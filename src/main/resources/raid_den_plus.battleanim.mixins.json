@@ -1,0 +1,27 @@
+{
+  "required": true,
+  "package": "dev.raiddenplus.battleanim.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ArenaPauseMixin",
+    "ArenaTransformHoldMixin",
+    "SendOutSwingMixin"
+  ],
+  "client": [
+    "BallOpenMixin",
+    "BeamModeHoldMixin",
+    "DynamaxHideMixin",
+    "HeldItemHideMixin",
+    "PlayerPoseMixin",
+    "RecallBallMixin",
+    "RecallBeamDrawnMixin",
+    "SendOutBallMixin",
+    "SendOutFxMixin",
+    "SendOutHoldMixin",
+    "TorsoAccessoryMixin",
+    "TrainerSwingMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

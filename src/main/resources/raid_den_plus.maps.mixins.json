@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "package": "dev.raiddenplus.maps.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [],
+  "client": [
+    "XaeroWorldMapDensMixin",
+    "XaeroMinimapDensMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

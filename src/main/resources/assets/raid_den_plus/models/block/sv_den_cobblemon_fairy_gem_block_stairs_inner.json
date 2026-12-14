@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/inner_stairs",
+  "textures": {
+    "bottom": "cobblemon:block/type_gems/fairy_gem_block",
+    "top": "cobblemon:block/type_gems/fairy_gem_block",
+    "side": "cobblemon:block/type_gems/fairy_gem_block"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "required": true,
+  "package": "dev.raiddenplus.compat.svwin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "RaidWinInstanceMixin",
+    "RaidWinRewardMixin",
+    "RaidWinBossHealthMixin",
+    "RaidWinBossFaintMixin",
+    "RaidWinTrackedMixin",
+    "RaidCatchHitMixin",
+    "RaidCatchInvoker"
+  ],
+  "client": [
+    "RaidWinFlashMixin",
+    "RaidCatchNoBallsMixin",
+    "MaxCatchPullMixin",
+    "RaidFxCameraMixin",
+    "RaidFxGlowMixin",
+    "RaidFxWhiteMixin",
+    "RaidFxHideMixin",
+    "RaidFxToastMixin",
+    "RaidFxHudMixin",
+    "RaidFxPartyMixin",
+    "RaidFxParticlesMixin",
+    "RaidFxPoofMixin",
+    "RaidMusicKeepMixin",
+    "RaidMusicPacketMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

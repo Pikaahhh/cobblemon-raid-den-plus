@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "dev.raiddenplus.maxmove.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [],
+  "client": [
+    "MaxMoveHandMixin",
+    "MaxMoveAnimMixin",
+    "MaxPowerTileMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

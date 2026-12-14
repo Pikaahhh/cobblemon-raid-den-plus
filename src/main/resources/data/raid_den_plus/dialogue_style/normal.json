@@ -1,0 +1,8 @@
+{
+  "_comment": "The talk box (dialogue.TalkScreen): name tab, typing three letters a tick with the speaker's blips, the chevron, the camera eased round to whoever speaks.",
+  "tab": true,
+  "chevron": true,
+  "letters": 3,
+  "sounds": true,
+  "camera": "speaker"
+}

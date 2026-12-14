@@ -1,0 +1,4258 @@
+{
+ "10571613fb3632a7": {
+  "at": [
+   0.0,
+   -18.57,
+   -20.39
+  ],
+  "bone": "locator_head",
+  "model": "basculegion_female",
+  "size": 1.0,
+  "turn": [
+   -0.1594,
+   -0.0121,
+   0.0005,
+   0.9871
+  ]
+ },
+ "13b85354399d1b5f": {
+  "at": [
+   0.02,
+   -34.48,
+   0.26
+  ],
+  "bone": "head",
+  "model": "diggersby",
+  "size": 0.83,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "1432a1eaf2d1bd16": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_f",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "1527fb377adef736": {
+  "at": [
+   0.0,
+   -29.36,
+   -7.66
+  ],
+  "bone": "locator_head",
+  "model": "darmanitan_galar_zen",
+  "size": 1.43,
+  "turn": [
+   -0.0098,
+   0.0,
+   0.0,
+   0.9996
+  ]
+ },
+ "15e1a83342ba2867": {
+  "at": [
+   -0.16,
+   -7.04,
+   1.01
+  ],
+  "bone": "body",
+  "model": "luvdisc",
+  "size": 0.5,
+  "turn": [
+   0.0093,
+   0.0124,
+   0.6558,
+   0.7548
+  ]
+ },
+ "16783aa55c09b1a5": {
+  "at": [
+   0.04,
+   -39.09,
+   -0.47
+  ],
+  "bone": "head_rotation",
+  "model": "scizor_female",
+  "size": 1.0,
+  "turn": [
+   0.0872,
+   0.0,
+   0.0,
+   0.9962
+  ]
+ },
+ "16b3165e0eed9893": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_l",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "17af84152e5f7c01": {
+  "at": [
+   0.0,
+   -15.5,
+   -9.5
+  ],
+  "bone": "locator_head",
+  "model": "magnezone",
+  "size": 1.39,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "1a8d7e3cbe587fed": {
+  "at": [
+   -1.37,
+   -43.46,
+   -9.22
+  ],
+  "bone": "head",
+  "model": "virizion",
+  "size": 1.0,
+  "turn": [
+   0.1305,
+   0.0,
+   0.0,
+   0.9914
+  ]
+ },
+ "1aa8b0ab9d37b153": {
+  "at": [
+   -0.5,
+   -109.22,
+   -9.5
+  ],
+  "bone": "bone2",
+  "model": "gengar_gmax",
+  "size": 2.86,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "1c058c8d9a672300": {
+  "at": [
+   -1.44,
+   -16.7,
+   -7.0
+  ],
+  "bone": "locator_head",
+  "model": "alomomola",
+  "size": 0.83,
+  "turn": [
+   0.0,
+   0.0,
+   -0.6561,
+   0.7547
+  ]
+ },
+ "1c17a976cfbf40e1": {
+  "at": [
+   0.0,
+   -19.83,
+   -5.51
+  ],
+  "bone": "locator_head",
+  "model": "flaaffy",
+  "size": 0.83,
+  "turn": [
+   0.0698,
+   0.0,
+   0.0,
+   0.9976
+  ]
+ },
+ "1c5a89dd7edbaf91": {
+  "at": [
+   0.0,
+   -16.59,
+   -6.87
+  ],
+  "bone": "locator_head",
+  "model": "pidgeotto",
+  "size": 0.71,
+  "turn": [
+   0.0872,
+   0.0,
+   0.0,
+   0.9962
+  ]
+ },
+ "1d3c62863d685d44": {
+  "at": [
+   0.0,
+   -60.14,
+   -21.35
+  ],
+  "bone": "head_ai",
+  "model": "goodra_hisuian",
+  "size": 0.87,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "1df9d2e2cb3abfdd": {
+  "at": [
+   0.0,
+   -18.61,
+   -4.15
+  ],
+  "bone": "head",
+  "model": "sensu_oricorio",
+  "size": 0.71,
+  "turn": [
+   0.0436,
+   0.0,
+   0.0,
+   0.999
+  ]
+ },
+ "1edfd9e040ef8513": {
+  "at": [
+   0.0,
+   -25.82,
+   -1.06
+  ],
+  "bone": "locator_head",
+  "model": "cacturne_female",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "1f67cc657b2ab9e5": {
+  "at": [
+   1.34,
+   -23.42,
+   -12.1
+  ],
+  "bone": "locator_head",
+  "model": "excadrill",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "1fc2fe84720d08ca": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_x",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "21f8956455faa878": {
+  "at": [
+   0.18,
+   -16.42,
+   -0.05
+  ],
+  "bone": "torso",
+  "model": "magikarp_male",
+  "size": 0.7,
+  "turn": [
+   0.0143,
+   -0.1836,
+   0.6299,
+   0.7546
+  ]
+ },
+ "251f6f48e26ae1dc": {
+  "at": [
+   -0.52,
+   -44.54,
+   0.85
+  ],
+  "bone": "locator_head",
+  "model": "greninja_ash",
+  "size": 1.0,
+  "turn": [
+   0.0218,
+   0.0,
+   0.0,
+   0.9998
+  ]
+ },
+ "256b64f1d53a705f": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_o",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "25733c77a10a0d53": {
+  "at": [
+   -0.05,
+   -52.32,
+   3.95
+  ],
+  "bone": "head",
+  "model": "urshifu",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "29e7eaf85a6d64e8": {
+  "at": [
+   0.0,
+   -88.0,
+   -25.0
+  ],
+  "bone": "flamemask_tera",
+  "model": "ogerpon_firetera",
+  "size": 2.5,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "2c6acd05ab82694c": {
+  "at": [
+   0.05,
+   -56.87,
+   -0.59
+  ],
+  "bone": "head",
+  "model": "blaziken_mega",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "2d155ab963aa8ad1": {
+  "at": [
+   0.0,
+   -34.0,
+   -8.0
+  ],
+  "bone": "locator_head",
+  "model": "metagross",
+  "size": 1.21,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "2d61bd59fe9a4b43": {
+  "at": [
+   0.0,
+   -27.6,
+   -16.67
+  ],
+  "bone": "locator_head",
+  "model": "ninetales_alolan",
+  "size": 0.85,
+  "turn": [
+   0.0872,
+   0.0,
+   0.0,
+   0.9962
+  ]
+ },
+ "2edede2eb29df70f": {
+  "at": [
+   0.0,
+   -26.16,
+   -26.65
+  ],
+  "bone": "head",
+  "model": "volcanion",
+  "size": 1.0,
+  "turn": [
+   -0.0671,
+   0.0,
+   0.0,
+   0.9977
+  ]
+ },
+ "2eee18ae9c430695": {
+  "at": [
+   0.0,
+   -6.5,
+   -0.96
+  ],
+  "bone": "locator_head",
+  "model": "dwebble",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "2fd697a3b77afc88": {
+  "at": [
+   0.0,
+   -13.37,
+   -6.38
+  ],
+  "bone": "locator_head",
+  "model": "phanpy",
+  "size": 1.0,
+  "turn": [
+   -0.0698,
+   0.0,
+   0.0,
+   0.9976
+  ]
+ },
+ "3118f393f1a54032": {
+  "at": [
+   0.0,
+   -12.26,
+   0.0
+  ],
+  "bone": "locator_head",
+  "model": "victini",
+  "size": 0.65,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "314117bcd4db47d": {
+  "at": [
+   -0.01,
+   -19.65,
+   -8.29
+  ],
+  "bone": "locator_head",
+  "model": "cyndaquil",
+  "size": 1.0,
+  "turn": [
+   -0.046,
+   -0.0006,
+   0.011,
+   0.9989
+  ]
+ },
+ "3240b81b06f031fc": {
+  "at": [
+   0.0,
+   -6.25,
+   2.16
+  ],
+  "bone": "torso",
+  "model": "krabby",
+  "size": 0.75,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "324ff461078183e": {
+  "at": [
+   0.0,
+   -28.0,
+   0.0
+  ],
+  "bone": "head",
+  "model": "regieleki",
+  "size": 1.86,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "32cef99307371515": {
+  "at": [
+   0.0,
+   -38.0,
+   -25.0
+  ],
+  "bone": "locator_head",
+  "model": "wailord",
+  "size": 1.54,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "3358a7641100b36b": {
+  "at": [
+   0.05,
+   -22.79,
+   -38.03
+  ],
+  "bone": "head_angle",
+  "model": "turtonator",
+  "size": 1.08,
+  "turn": [
+   0.536,
+   0.2597,
+   0.1123,
+   0.7954
+  ]
+ },
+ "3402720c1d28acfd": {
+  "at": [
+   0.0,
+   -59.17,
+   -30.65
+  ],
+  "bone": "head",
+  "model": "walkingwake",
+  "size": 1.21,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "363b7871733aa6b9": {
+  "at": [
+   -0.01,
+   -34.13,
+   -12.72
+  ],
+  "bone": "locator_head",
+  "model": "arbok",
+  "size": 1.0,
+  "turn": [
+   -0.069,
+   -0.002,
+   -0.0066,
+   0.9976
+  ]
+ },
+ "376210895cefee74": {
+  "at": [
+   0.0,
+   -98.0,
+   -39.0
+  ],
+  "bone": "stonemask_tera",
+  "model": "ogerpon_rocktera",
+  "size": 2.5,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "37c600011b0c83f5": {
+  "at": [
+   -0.01,
+   -10.74,
+   -9.75
+  ],
+  "bone": "locator_head",
+  "model": "sharpedo",
+  "size": 1.0,
+  "turn": [
+   0.0001,
+   0.0387,
+   0.0027,
+   0.9992
+  ]
+ },
+ "3914a3d20a83193e": {
+  "at": [
+   0.0,
+   -32.66,
+   2.1
+  ],
+  "bone": "head",
+  "model": "wiglett",
+  "size": 0.7,
+  "turn": [
+   -0.6884,
+   0.0,
+   0.0,
+   0.7254
+  ]
+ },
+ "3a036172bedb040b": {
+  "at": [
+   0.0,
+   -8.11,
+   -36.24
+  ],
+  "bone": "locator_head",
+  "model": "eelektross",
+  "size": 1.0,
+  "turn": [
+   0.0001,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "3b9af459b9a02f9": {
+  "at": [
+   0.0,
+   -11.43,
+   -5.04
+  ],
+  "bone": "locator_head",
+  "model": "fletchling",
+  "size": 0.71,
+  "turn": [
+   0.0218,
+   0.0,
+   0.0,
+   0.9998
+  ]
+ },
+ "3bdbcd864b85508c": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_g",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "3c518586dee78603": {
+  "at": [
+   0.0,
+   -12.0,
+   -4.0
+  ],
+  "bone": "head",
+  "model": "masquerain",
+  "size": 1.3,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "3cf3ad877d6cccf5": {
+  "at": [
+   0.0,
+   -33.02,
+   -20.76
+  ],
+  "bone": "locator_head",
+  "model": "braviary_hisuian",
+  "size": 1.0,
+  "turn": [
+   0.2122,
+   0.0,
+   0.0,
+   0.9772
+  ]
+ },
+ "3dab82f1f781e9d0": {
+  "at": [
+   1.5,
+   -38.3,
+   -8.5
+  ],
+  "bone": "head_ai",
+  "model": "archaludon",
+  "size": 0.6,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "3df0252963949343": {
+  "at": [
+   0.0,
+   -23.34,
+   -9.16
+  ],
+  "bone": "hair_shaggy_mass",
+  "model": "furfrou",
+  "size": 1.0,
+  "turn": [
+   0.0436,
+   0.0,
+   0.0,
+   0.999
+  ]
+ },
+ "3eec3ebf3ecf203c": {
+  "at": [
+   0.0,
+   -30.0,
+   -1.0
+  ],
+  "bone": "head",
+  "model": "ogerpon_water",
+  "size": 0.83,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "3f5a053cfc038079": {
+  "at": [
+   0.0,
+   -12.5,
+   0.0
+  ],
+  "bone": "horn_bottom",
+  "model": "bergmite",
+  "size": 0.75,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "3fcaae81f87ec6d1": {
+  "at": [
+   0.02,
+   -40.5,
+   -0.06
+  ],
+  "bone": "locator_head",
+  "model": "emboar_mega",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "3fd9f98a5a31eff5": {
+  "at": [
+   0.0,
+   -55.0,
+   1.0
+  ],
+  "bone": "head2",
+  "model": "calyrex_ice_rider",
+  "size": 0.45,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "406741338e07c083": {
+  "at": [
+   0.0,
+   -14.67,
+   -3.3
+  ],
+  "bone": "head",
+  "model": "baile_oricorio",
+  "size": 0.71,
+  "turn": [
+   0.0654,
+   0.0,
+   0.0,
+   0.9979
+  ]
+ },
+ "4288e14b9d743d08": {
+  "at": [
+   0.0,
+   -16.44,
+   -0.43
+  ],
+  "bone": "hat2",
+  "model": "murkrow_male",
+  "size": 1.0,
+  "turn": [
+   -0.0846,
+   0.0,
+   0.0,
+   0.9964
+  ]
+ },
+ "42b16ce362de1bd6": {
+  "at": [
+   2.24,
+   -13.33,
+   -1.59
+  ],
+  "bone": "tail",
+  "model": "feebas",
+  "size": 0.7,
+  "turn": [
+   0.0143,
+   0.0143,
+   0.6559,
+   0.7546
+  ]
+ },
+ "430bcdbd043a87fc": {
+  "at": [
+   0.24,
+   -55.88,
+   1.83
+  ],
+  "bone": "head",
+  "model": "blaziken_male",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "437d09f8fc78b7fe": {
+  "at": [
+   -0.07,
+   -31.85,
+   -9.43
+  ],
+  "bone": "locator_head",
+  "model": "steelix_mega",
+  "size": 2.71,
+  "turn": [
+   -0.1388,
+   -0.0494,
+   -0.0502,
+   0.9878
+  ]
+ },
+ "438849c22fec34b4": {
+  "at": [
+   0.0,
+   -20.9,
+   -1.14
+  ],
+  "bone": "head",
+  "model": "pau_oricorio",
+  "size": 0.71,
+  "turn": [
+   0.0218,
+   0.0,
+   0.0,
+   0.9998
+  ]
+ },
+ "44b6832bb271a118": {
+  "at": [
+   0.0,
+   -35.75,
+   -2.5
+  ],
+  "bone": "locator_head",
+  "model": "arboliva",
+  "size": 0.83,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "468b5b0bd75d949": {
+  "at": [
+   0.0,
+   -9.1,
+   -5.0
+  ],
+  "bone": "head",
+  "model": "sandile",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "4a7fa39fe9c7412c": {
+  "at": [
+   0.01,
+   -27.0,
+   -6.0
+  ],
+  "bone": "locator_special",
+  "model": "cursola",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "4b2ab23e78596915": {
+  "at": [
+   0.0,
+   -26.66,
+   -14.83
+  ],
+  "bone": "locator_head",
+  "model": "ninetales",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "4c0e7df2c3778e9a": {
+  "at": [
+   -0.16,
+   -38.86,
+   -5.53
+  ],
+  "bone": "head",
+  "model": "lopunny_mega",
+  "size": 0.89,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "4d227addedce14cf": {
+  "at": [
+   0.0,
+   -24.84,
+   -14.98
+  ],
+  "bone": "locator_head",
+  "model": "houndstone",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "4e69045d9e708110": {
+  "at": [
+   -0.02,
+   -22.57,
+   -0.05
+  ],
+  "bone": "star_back_right",
+  "model": "gossifleur",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "4edd8947d80ad8a8": {
+  "at": [
+   0.0,
+   -7.02,
+   -1.68
+  ],
+  "bone": "head",
+  "model": "wimpod",
+  "size": 0.75,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "4f222e42d2fade94": {
+  "at": [
+   0.0,
+   -38.0,
+   -22.09
+  ],
+  "bone": "hat",
+  "model": "tinglu",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "4f5f6206455e138": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_r",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "4fc2a3783de5d257": {
+  "at": [
+   0.0,
+   -35.52,
+   -11.84
+  ],
+  "bone": "neck5",
+  "model": "silvally",
+  "size": 1.0,
+  "turn": [
+   0.0837,
+   0.0,
+   0.0,
+   0.9965
+  ]
+ },
+ "4ffbd29e6ea1f190": {
+  "at": [
+   0.06,
+   -29.02,
+   -1.08
+  ],
+  "bone": "head_angle",
+  "model": "excadrill_mega",
+  "size": 0.92,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "51ba2dc3ef25b12c": {
+  "at": [
+   0.0,
+   -88.0,
+   -56.0
+  ],
+  "bone": "springmask_tera",
+  "model": "ogerpon_watertera",
+  "size": 2.5,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "535536429fddb52f": {
+  "at": [
+   0.0,
+   -30.1,
+   -11.33
+  ],
+  "bone": "locator_head",
+  "model": "girafarig_male",
+  "size": 0.79,
+  "turn": [
+   0.1305,
+   0.0,
+   0.0,
+   0.9914
+  ]
+ },
+ "53bc6192a96e84a1": {
+  "at": [
+   0.0,
+   -34.0,
+   0.0
+  ],
+  "bone": "torso",
+  "model": "regidrago",
+  "size": 2.07,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "53cb53d9ef5ac005": {
+  "at": [
+   -0.01,
+   -19.38,
+   -25.13
+  ],
+  "bone": "head_rotation",
+  "model": "flamigo",
+  "size": 0.6,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "54a53c0281babae8": {
+  "at": [
+   0.0,
+   -26.23,
+   6.3
+  ],
+  "bone": "head",
+  "model": "eldegoss",
+  "size": 0.82,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "54a776be83835759": {
+  "at": [
+   0.08,
+   -43.48,
+   1.69
+  ],
+  "bone": "locator_head",
+  "model": "greninja",
+  "size": 1.0,
+  "turn": [
+   -0.0689,
+   0.0015,
+   -0.0004,
+   0.9976
+  ]
+ },
+ "54b697f38c7e2438": {
+  "at": [
+   0.0,
+   -9.98,
+   1.5
+  ],
+  "bone": "locator_head",
+  "model": "venomoth",
+  "size": 0.6,
+  "turn": [
+   -0.0698,
+   0.0,
+   0.0,
+   0.9976
+  ]
+ },
+ "5619b55d134ccc3b": {
+  "at": [
+   -0.11,
+   -68.45,
+   -5.35
+  ],
+  "bone": "head_angle",
+  "model": "koraidon",
+  "size": 1.0,
+  "turn": [
+   -0.1186,
+   0.0151,
+   -0.0088,
+   0.9928
+  ]
+ },
+ "567b31f91d45293": {
+  "at": [
+   -0.01,
+   -13.81,
+   0.38
+  ],
+  "bone": "eye_right",
+  "model": "bramblin",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "57388630f195d82": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_question",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "5811a707de4d4db9": {
+  "at": [
+   0.0,
+   -7.79,
+   -11.08
+  ],
+  "bone": "head",
+  "model": "corphish",
+  "size": 0.7,
+  "turn": [
+   0.6157,
+   0.0,
+   0.0,
+   0.788
+  ]
+ },
+ "585435ff13da720a": {
+  "at": [
+   0.0,
+   -24.75,
+   -2.0
+  ],
+  "bone": "locator_head",
+  "model": "pinsir_mega",
+  "size": 1.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "58974f8e3ffbe964": {
+  "at": [
+   1.42,
+   -7.2,
+   -0.5
+  ],
+  "bone": "torso",
+  "model": "finneon",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.6561,
+   0.7547
+  ]
+ },
+ "58c5240e1ecf77a0": {
+  "at": [
+   0.24,
+   -55.88,
+   1.83
+  ],
+  "bone": "head",
+  "model": "blaziken_female",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "59686e8b7f00310f": {
+  "at": [
+   0.0,
+   -18.84,
+   -8.12
+  ],
+  "bone": "nose",
+  "model": "hippopotas",
+  "size": 0.83,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "5bd84fcc0260fa4e": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_exclamation",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "5da627562605df5f": {
+  "at": [
+   -0.07,
+   -31.85,
+   -9.43
+  ],
+  "bone": "locator_head",
+  "model": "steelix_female",
+  "size": 2.71,
+  "turn": [
+   -0.1388,
+   -0.0494,
+   -0.0502,
+   0.9878
+  ]
+ },
+ "5db45d8bf6255ab1": {
+  "at": [
+   -0.21,
+   -37.36,
+   2.72
+  ],
+  "bone": "locator_head",
+  "model": "scyther_male",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "5e082eadd47f79f8": {
+  "at": [
+   0.0,
+   -33.59,
+   -9.61
+  ],
+  "bone": "locator_head",
+  "model": "feraligatr",
+  "size": 1.0,
+  "turn": [
+   0.0845,
+   0.0,
+   -0.0065,
+   0.9964
+  ]
+ },
+ "5e627b5bde4142d8": {
+  "at": [
+   0.0,
+   -15.95,
+   -0.69
+  ],
+  "bone": "hat2",
+  "model": "murkrow_female",
+  "size": 1.0,
+  "turn": [
+   -0.0846,
+   0.0,
+   0.0,
+   0.9964
+  ]
+ },
+ "5fe3975856651e1e": {
+  "at": [
+   -0.42,
+   -54.61,
+   -16.25
+  ],
+  "bone": "head_angle",
+  "model": "feraligatr_mega",
+  "size": 0.92,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "60f480db2e9e8cf4": {
+  "at": [
+   -0.14,
+   -90.76,
+   -28.86
+  ],
+  "bone": "head_rotation",
+  "model": "drampa",
+  "size": 1.24,
+  "turn": [
+   -0.5741,
+   0.0027,
+   -0.0202,
+   0.8185
+  ]
+ },
+ "61bedef982abc100": {
+  "at": [
+   0.0,
+   -37.0,
+   4.0
+  ],
+  "bone": "locator_head",
+  "model": "heatmor",
+  "size": 0.71,
+  "turn": [
+   -0.7071,
+   0.0,
+   0.0,
+   0.7071
+  ]
+ },
+ "62f6f41ce09c810a": {
+  "at": [
+   0.0,
+   -30.65,
+   -7.01
+  ],
+  "bone": "locator_head",
+  "model": "wochien",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "6431978ed79324b1": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_t",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "644408217568aa2e": {
+  "at": [
+   0.0,
+   -71.01,
+   -6.64
+  ],
+  "bone": "upper_head2",
+  "model": "miraidon",
+  "size": 0.97,
+  "turn": [
+   -0.1689,
+   0.0,
+   0.0,
+   0.9856
+  ]
+ },
+ "64d6e25c317a5ce0": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_u",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "65692ca527a009a7": {
+  "at": [
+   0.0,
+   -61.25,
+   -92.25
+  ],
+  "bone": "head",
+  "model": "eternatus",
+  "size": 1.73,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "68803d702ed63a9e": {
+  "at": [
+   0.0,
+   -18.04,
+   0.0
+  ],
+  "bone": "head",
+  "model": "hattrem",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "68e5066f229ac297": {
+  "at": [
+   0.0,
+   -34.89,
+   2.93
+  ],
+  "bone": "tree3",
+  "model": "venusaur_gmax",
+  "size": 1.2,
+  "turn": [
+   -0.0544,
+   -0.0041,
+   -0.002,
+   0.9985
+  ]
+ },
+ "6910dad5ee22c1de": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_q",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "6927cf2a6987effb": {
+  "at": [
+   0.0,
+   -30.75,
+   1.99
+  ],
+  "bone": "body",
+  "model": "sigilyph",
+  "size": 0.92,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "69c9aa040035e749": {
+  "at": [
+   0.0,
+   -7.0,
+   -14.0
+  ],
+  "bone": "head",
+  "model": "gorebyss",
+  "size": 0.45,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "6d75814dc9e6601e": {
+  "at": [
+   0.0,
+   -13.14,
+   -20.84
+  ],
+  "bone": "locator_head",
+  "model": "toxtricity_gigantamax",
+  "size": 1.0,
+  "turn": [
+   -0.0885,
+   0.0,
+   0.0,
+   0.9961
+  ]
+ },
+ "6d75f53e63d2a79f": {
+  "at": [
+   0.0,
+   -20.19,
+   -6.49
+  ],
+  "bone": "locator_head",
+  "model": "palpitoad",
+  "size": 1.0,
+  "turn": [
+   0.0622,
+   0.0,
+   0.0,
+   0.9981
+  ]
+ },
+ "6f5e28582d5248d9": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_b",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "7059b1ebf33d363e": {
+  "at": [
+   0.03,
+   -78.5,
+   -0.51
+  ],
+  "bone": "head",
+  "model": "necrozma_dawnwings",
+  "size": 1.08,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "707ffe5f6ec5d64e": {
+  "at": [
+   0.0,
+   -38.22,
+   -11.16
+  ],
+  "bone": "head",
+  "model": "rillaboom_gigantamax",
+  "size": 1.43,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "7208ac4ab7f35828": {
+  "at": [
+   0.0,
+   -17.5,
+   -2.0
+  ],
+  "bone": "head",
+  "model": "bunnelby",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "72aa52dabddd7674": {
+  "at": [
+   0.45,
+   -47.72,
+   3.88
+  ],
+  "bone": "head_angle_left",
+  "model": "scovillain_mega",
+  "size": 1.13,
+  "turn": [
+   -0.6066,
+   -0.0535,
+   -0.2854,
+   0.7401
+  ]
+ },
+ "72d39bcab1bd57de": {
+  "at": [
+   0.0,
+   -9.8,
+   -6.4
+  ],
+  "bone": "locator_head",
+  "model": "rattata_female",
+  "size": 0.75,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "733eb7119f663bc6": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_w",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "738a2d926bef205e": {
+  "at": [
+   0.01,
+   -20.21,
+   -5.76
+  ],
+  "bone": "locator_head",
+  "model": "togetic",
+  "size": 0.83,
+  "turn": [
+   0.0816,
+   0.0174,
+   -0.0058,
+   0.9965
+  ]
+ },
+ "73c7f9d8fd79c544": {
+  "at": [
+   0.0,
+   -27.73,
+   -25.96
+  ],
+  "bone": "head_ai",
+  "model": "fearow",
+  "size": 0.71,
+  "turn": [
+   0.1521,
+   0.0,
+   0.0,
+   0.9884
+  ]
+ },
+ "73d92493fd74be05": {
+  "at": [
+   0.0,
+   -27.0,
+   -9.0
+  ],
+  "bone": "face",
+  "model": "spiritomb",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "75b339e775e90f10": {
+  "at": [
+   0.0,
+   -23.26,
+   0.0
+  ],
+  "bone": "head",
+  "model": "palossand",
+  "size": 1.42,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "75c7eff60e13d7f": {
+  "at": [
+   0.0,
+   -36.35,
+   0.67
+  ],
+  "bone": "torso1",
+  "model": "falinks_mega",
+  "size": 0.75,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "76049364ed47ead0": {
+  "at": [
+   0.0,
+   -30.1,
+   -11.33
+  ],
+  "bone": "locator_head",
+  "model": "girafarig_female",
+  "size": 0.79,
+  "turn": [
+   0.1305,
+   0.0,
+   0.0,
+   0.9914
+  ]
+ },
+ "760ff92fb1a45586": {
+  "at": [
+   -0.18,
+   -20.14,
+   -2.51
+  ],
+  "bone": "locator_head",
+  "model": "cinccino",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "76c360214a6a9600": {
+  "at": [
+   0.0,
+   -11.75,
+   -8.5
+  ],
+  "bone": "locator_head",
+  "model": "durant",
+  "size": 0.83,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "790869efe32de78c": {
+  "at": [
+   -0.28,
+   -36.01,
+   -1.53
+  ],
+  "bone": "locator_head",
+  "model": "sceptile",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "7a127cdf8bb626c2": {
+  "at": [
+   0.0,
+   -27.85,
+   -18.08
+  ],
+  "bone": "locator_head",
+  "model": "zebstrika",
+  "size": 1.0,
+  "turn": [
+   0.1423,
+   0.0,
+   0.0,
+   0.9898
+  ]
+ },
+ "7adab91a27c8bab6": {
+  "at": [
+   0.0,
+   -15.22,
+   -3.29
+  ],
+  "bone": "locator_head",
+  "model": "boldore",
+  "size": 1.0,
+  "turn": [
+   -0.0698,
+   0.0,
+   0.0,
+   0.9976
+  ]
+ },
+ "7af859d510db697d": {
+  "at": [
+   0.04,
+   -25.97,
+   -5.98
+  ],
+  "bone": "head",
+  "model": "cloyster",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "7b4f9cbc744b4925": {
+  "at": [
+   0.0,
+   -98.0,
+   -37.0
+  ],
+  "bone": "teramask",
+  "model": "ogerpon_tealtera",
+  "size": 2.5,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "7bf371a00abb4d31": {
+  "at": [
+   0.0,
+   -17.3,
+   -2.0
+  ],
+  "bone": "locator_head",
+  "model": "yamask",
+  "size": 0.45,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "7cf8c2d88c102ef7": {
+  "at": [
+   0.0,
+   -17.03,
+   -2.5
+  ],
+  "bone": "locator_head",
+  "model": "parasect",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "7f853028a15886a7": {
+  "at": [
+   0.0,
+   -18.57,
+   -20.39
+  ],
+  "bone": "locator_head",
+  "model": "basculegion_male",
+  "size": 1.0,
+  "turn": [
+   -0.1594,
+   -0.0121,
+   0.0005,
+   0.9871
+  ]
+ },
+ "7fe0f60d1285ebc": {
+  "at": [
+   2.27,
+   -98.01,
+   -50.01
+  ],
+  "bone": "head",
+  "model": "groudonprimal",
+  "size": 1.3,
+  "turn": [
+   0.0411,
+   -0.0233,
+   0.0018,
+   0.9989
+  ]
+ },
+ "80e8ff61849eef37": {
+  "at": [
+   0.04,
+   -39.09,
+   -0.47
+  ],
+  "bone": "head_rotation",
+  "model": "scizor_male",
+  "size": 1.0,
+  "turn": [
+   0.0872,
+   0.0,
+   0.0,
+   0.9962
+  ]
+ },
+ "821c1e901755a797": {
+  "at": [
+   0.0,
+   -34.75,
+   0.0
+  ],
+  "bone": "head",
+  "model": "dragalge",
+  "size": 0.57,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "822ea369a859027": {
+  "at": [
+   -1.54,
+   -52.45,
+   -2.12
+  ],
+  "bone": "locator_head",
+  "model": "zoroark_hisuian",
+  "size": 1.0,
+  "turn": [
+   -0.1097,
+   -0.0777,
+   0.0152,
+   0.9908
+  ]
+ },
+ "8488f319d1e9a4d6": {
+  "at": [
+   0.02,
+   -44.14,
+   -1.33
+  ],
+  "bone": "locator_head",
+  "model": "darmanitan_galar",
+  "size": 1.0,
+  "turn": [
+   -0.1089,
+   0.0,
+   0.0,
+   0.9941
+  ]
+ },
+ "84fac7486bcecda3": {
+  "at": [
+   -0.05,
+   -17.36,
+   0.24
+  ],
+  "bone": "head",
+  "model": "marshadow",
+  "size": 0.8,
+  "turn": [
+   -0.0431,
+   -0.0401,
+   -0.0074,
+   0.9982
+  ]
+ },
+ "8664f2558f0f5000": {
+  "at": [
+   0.0,
+   -16.75,
+   -31.85
+  ],
+  "bone": "head",
+  "model": "drapion",
+  "size": 1.32,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "86be370735d77553": {
+  "at": [
+   -2.14,
+   -36.6,
+   -3.74
+  ],
+  "bone": "body",
+  "model": "starmie_mega",
+  "size": 0.7,
+  "turn": [
+   -0.0087,
+   0.0005,
+   0.0617,
+   0.9981
+  ]
+ },
+ "894780dd1355176": {
+  "at": [
+   0.0,
+   -17.0,
+   26.5
+  ],
+  "bone": "head",
+  "model": "snorlax_gigantamax",
+  "size": 1.4,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "8952de1222fc8a5b": {
+  "at": [
+   -0.01,
+   -9.5,
+   -6.5
+  ],
+  "bone": "locator_head",
+  "model": "tynamo",
+  "size": 0.57,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "89fd03cb80d6e54d": {
+  "at": [
+   0.0,
+   -25.8,
+   0.0
+  ],
+  "bone": "head",
+  "model": "tapufini",
+  "size": 0.57,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "8a8571755e0a78c": {
+  "at": [
+   0.08,
+   -41.74,
+   -0.21
+  ],
+  "bone": "locator_head",
+  "model": "krookodile",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "8b622544c67fac1b": {
+  "at": [
+   0.0,
+   -15.03,
+   -5.21
+  ],
+  "bone": "locator_head",
+  "model": "spearow",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "8c94a1efdbd27c2a": {
+  "at": [
+   0.0,
+   -16.0,
+   0.0
+  ],
+  "bone": "cap",
+  "model": "morelull",
+  "size": 0.57,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "8f421f6ddd8c0da4": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_p",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "8f7281d4062062bf": {
+  "at": [
+   0.02,
+   -44.68,
+   2.03
+  ],
+  "bone": "locator_head",
+  "model": "charizard_mega_x",
+  "size": 1.0,
+  "turn": [
+   -0.7757,
+   0.0012,
+   -0.0029,
+   0.6311
+  ]
+ },
+ "8f7d9e84cfcdd0e6": {
+  "at": [
+   0.74,
+   -44.56,
+   -2.99
+  ],
+  "bone": "locator_head",
+  "model": "slaking",
+  "size": 1.0,
+  "turn": [
+   -0.0186,
+   -0.0851,
+   -0.4391,
+   0.8942
+  ]
+ },
+ "8fc3cedc6a296791": {
+  "at": [
+   0.0,
+   -8.6,
+   0.0
+  ],
+  "bone": "head",
+  "model": "pikipek",
+  "size": 0.57,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "9093379b23b75ef2": {
+  "at": [
+   -0.03,
+   -21.35,
+   3.7
+  ],
+  "bone": "locator_head",
+  "model": "sunflora",
+  "size": 1.0,
+  "turn": [
+   -0.6394,
+   0.0333,
+   0.0001,
+   0.7682
+  ]
+ },
+ "91498ec92cfd7398": {
+  "at": [
+   0.12,
+   -23.78,
+   0.95
+  ],
+  "bone": "locator_head",
+  "model": "bellsprout",
+  "size": 0.8,
+  "turn": [
+   -0.1775,
+   0.0134,
+   0.0234,
+   0.9838
+  ]
+ },
+ "946721a20ff43d13": {
+  "at": [
+   0.0,
+   -17.69,
+   -2.62
+  ],
+  "bone": "head",
+  "model": "beedrillmega",
+  "size": 0.65,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "96217c105a679fc6": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_i",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "96d533053074f5e0": {
+  "at": [
+   0.0,
+   -53.5,
+   -5.25
+  ],
+  "bone": "locator_head",
+  "model": "delphox",
+  "size": 1.21,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "96f16d9b46e239fb": {
+  "at": [
+   0.0,
+   -41.88,
+   -4.41
+  ],
+  "bone": "locator_head",
+  "model": "scizor_mega",
+  "size": 1.0,
+  "turn": [
+   0.1521,
+   0.0,
+   0.0,
+   0.9884
+  ]
+ },
+ "9c793c619d0b9951": {
+  "at": [
+   0.0,
+   -16.94,
+   0.0
+  ],
+  "bone": "hair",
+  "model": "bagon",
+  "size": 0.6,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "9cfedd8feaf40209": {
+  "at": [
+   0.0,
+   -20.66,
+   -9.34
+  ],
+  "bone": "locator_head",
+  "model": "whirlipede",
+  "size": 1.0,
+  "turn": [
+   0.0393,
+   0.0,
+   0.0,
+   0.9992
+  ]
+ },
+ "9d3e7c639e16dc32": {
+  "at": [
+   0.0,
+   -14.5,
+   -6.1
+  ],
+  "bone": "locator_head",
+  "model": "staravia_male",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "9dcb9b6fa000735": {
+  "at": [
+   -0.04,
+   -44.86,
+   -0.86
+  ],
+  "bone": "locator_head",
+  "model": "cinderace",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "9e0e7f6f67deb271": {
+  "at": [
+   -5.84,
+   -68.01,
+   0.08
+  ],
+  "bone": "eye_right",
+  "model": "dhelmise",
+  "size": 1.36,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "9eb550332132c981": {
+  "at": [
+   0.02,
+   -44.68,
+   2.03
+  ],
+  "bone": "locator_head",
+  "model": "charizard",
+  "size": 1.0,
+  "turn": [
+   -0.7757,
+   0.0012,
+   -0.0029,
+   0.6311
+  ]
+ },
+ "9f5fd739bc867d1c": {
+  "at": [
+   0.0,
+   -17.38,
+   4.5
+  ],
+  "bone": "sheath",
+  "model": "doublade",
+  "size": 0.84,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "9fbee81fbefacddb": {
+  "at": [
+   0.0,
+   -32.17,
+   2.49
+  ],
+  "bone": "jaw",
+  "model": "carnivine",
+  "size": 1.6,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "a0f80c3a6da79306": {
+  "at": [
+   0.0,
+   -36.93,
+   -5.52
+  ],
+  "bone": "locator_head",
+  "model": "lycanroc_midnight",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "a21ad819e65bf90b": {
+  "at": [
+   0.39,
+   -70.04,
+   -5.91
+  ],
+  "bone": "head",
+  "model": "hatterene_gmax",
+  "size": 0.83,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "a26d28e02c989de5": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_y",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "a2a204f0f8c9225d": {
+  "at": [
+   0.24,
+   -41.36,
+   -2.68
+  ],
+  "bone": "locator_head",
+  "model": "toxtricity_amped",
+  "size": 1.0,
+  "turn": [
+   -0.2192,
+   0.1128,
+   -0.131,
+   0.9602
+  ]
+ },
+ "a2b424f49516b7ad": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_k",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "a2d5c9b971733f14": {
+  "at": [
+   -0.07,
+   -31.85,
+   -9.43
+  ],
+  "bone": "locator_head",
+  "model": "steelix_male",
+  "size": 2.71,
+  "turn": [
+   -0.1388,
+   -0.0494,
+   -0.0502,
+   0.9878
+  ]
+ },
+ "a4de393d9eb27d60": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_c",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "a8349e121688786c": {
+  "at": [
+   0.0,
+   -11.92,
+   -3.52
+  ],
+  "bone": "head_angle",
+  "model": "pidgey",
+  "size": 0.8,
+  "turn": [
+   0.0218,
+   0.0,
+   0.0,
+   0.9998
+  ]
+ },
+ "a92a556b7c23c7bd": {
+  "at": [
+   0.0,
+   -7.9,
+   0.0
+  ],
+  "bone": "head",
+  "model": "clamperl",
+  "size": 0.57,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "aa51d17e1135d8d7": {
+  "at": [
+   0.0,
+   -31.17,
+   -6.96
+  ],
+  "bone": "head",
+  "model": "typenull",
+  "size": 1.0,
+  "turn": [
+   -0.0175,
+   0.0,
+   0.0,
+   0.9998
+  ]
+ },
+ "aa7c330f691314aa": {
+  "at": [
+   0.0,
+   -22.24,
+   -4.96
+  ],
+  "bone": "locator_head",
+  "model": "tranquill",
+  "size": 0.71,
+  "turn": [
+   0.0218,
+   0.0,
+   0.0,
+   0.9998
+  ]
+ },
+ "aaa67a23fdd4bc37": {
+  "at": [
+   0.0,
+   -22.4,
+   1.17
+  ],
+  "bone": "head_angle2",
+  "model": "cramorant_gulping",
+  "size": 0.71,
+  "turn": [
+   -0.1521,
+   0.0,
+   0.0,
+   0.9884
+  ]
+ },
+ "aab5115e0942c0b9": {
+  "at": [
+   0.0,
+   -54.11,
+   -0.38
+  ],
+  "bone": "head",
+  "model": "garganacl",
+  "size": 0.57,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "aca5a416b2ea51b5": {
+  "at": [
+   0.02,
+   -47.34,
+   -0.67
+  ],
+  "bone": "locator_head",
+  "model": "zoroark",
+  "size": 1.0,
+  "turn": [
+   0.0009,
+   0.0021,
+   -0.0026,
+   1.0
+  ]
+ },
+ "acf698e909247a96": {
+  "at": [
+   0.0,
+   -143.3,
+   0.03
+  ],
+  "bone": "core",
+  "model": "eternamax_eternatus",
+  "size": 3.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "ae462a3dc78c6ebb": {
+  "at": [
+   0.0,
+   -11.01,
+   2.0
+  ],
+  "bone": "head",
+  "model": "sandygast",
+  "size": 1.17,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "ae67115eaad1b5fb": {
+  "at": [
+   -0.21,
+   -37.36,
+   2.72
+  ],
+  "bone": "locator_head",
+  "model": "scyther_female",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "ae9e4b899c2ff395": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_d",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "b0489497915a98df": {
+  "at": [
+   0.0,
+   -9.87,
+   -4.0
+  ],
+  "bone": "locator_head",
+  "model": "cascoon",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "b0bce90e72307c13": {
+  "at": [
+   0.0,
+   -63.96,
+   -18.3
+  ],
+  "bone": "%head_tilt%1",
+  "model": "gmax_coalossal",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "b14c85fc976114de": {
+  "at": [
+   0.01,
+   -36.7,
+   -0.62
+  ],
+  "bone": "locator_head",
+  "model": "gholdengo",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "b1c9c9abb1a0b4d5": {
+  "at": [
+   0.0,
+   -94.01,
+   -6.74
+  ],
+  "bone": "locator_head",
+  "model": "tropius",
+  "size": 1.0,
+  "turn": [
+   -0.8488,
+   0.0,
+   0.0,
+   0.5287
+  ]
+ },
+ "b403877e830f0504": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_j",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "b45c29d9c28a9f10": {
+  "at": [
+   0.0,
+   -9.5,
+   -8.5
+  ],
+  "bone": "locator_head",
+  "model": "ariados",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "b512f8b04b4cf515": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_a",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "b518cf2c88d5ef99": {
+  "at": [
+   0.0,
+   -22.34,
+   -2.68
+  ],
+  "bone": "locator_head",
+  "model": "crobat",
+  "size": 1.0,
+  "turn": [
+   -0.2141,
+   0.0,
+   0.0,
+   0.9768
+  ]
+ },
+ "b59005944daaeb69": {
+  "at": [
+   0.0,
+   -42.45,
+   -29.41
+  ],
+  "bone": "head",
+  "model": "zacian_crown",
+  "size": 0.85,
+  "turn": [
+   -0.0008,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "b5b33a40341c1d3e": {
+  "at": [
+   0.0,
+   -29.62,
+   -18.92
+  ],
+  "bone": "head",
+  "model": "hippowdon",
+  "size": 1.6,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "b5cd174f32593253": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_m",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "b8aa6d789ff65f07": {
+  "at": [
+   -1.05,
+   -54.46,
+   3.0
+  ],
+  "bone": "bulb",
+  "model": "glimmora_mega",
+  "size": 1.05,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "b8adfa22caeb979a": {
+  "at": [
+   0.52,
+   -9.4,
+   5.31
+  ],
+  "bone": "head",
+  "model": "rellor",
+  "size": 0.6,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "b8e873c6df644f19": {
+  "at": [
+   -2.27,
+   -65.51,
+   2.3
+  ],
+  "bone": "head",
+  "model": "necrozma",
+  "size": 0.82,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "b8e8d5f1919078d8": {
+  "at": [
+   0.0,
+   -9.46,
+   -6.22
+  ],
+  "bone": "locator_horn",
+  "model": "corsola_galarian",
+  "size": 1.0,
+  "turn": [
+   -0.0984,
+   0.0,
+   0.0,
+   0.9951
+  ]
+ },
+ "ba897e5e054c8f23": {
+  "at": [
+   0.0,
+   -8.95,
+   -17.62
+  ],
+  "bone": "head_top",
+  "model": "veluza",
+  "size": 0.57,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "bb35d0584d06059a": {
+  "at": [
+   -0.03,
+   -51.02,
+   3.07
+  ],
+  "bone": "head",
+  "model": "urshifu_gmax",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "bd2c8cbf05e2e70c": {
+  "at": [
+   0.0,
+   -12.67,
+   -8.99
+  ],
+  "bone": "locator_head",
+  "model": "mareep",
+  "size": 0.57,
+  "turn": [
+   0.0698,
+   0.0,
+   0.0,
+   0.9976
+  ]
+ },
+ "be05f89b25df07fd": {
+  "at": [
+   0.0,
+   -27.52,
+   -20.98
+  ],
+  "bone": "locator_head",
+  "model": "swanna",
+  "size": 0.71,
+  "turn": [
+   0.3049,
+   0.0,
+   0.0,
+   0.9524
+  ]
+ },
+ "be31162c2359e4e3": {
+  "at": [
+   0.0,
+   -20.25,
+   -0.58
+  ],
+  "bone": "locator_head",
+  "model": "raichu_mega_x",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "bfb9872af8ece19d": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_e",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "c014687eef7545e2": {
+  "at": [
+   0.0,
+   -33.58,
+   -5.72
+  ],
+  "bone": "locator_head",
+  "model": "medicham_mega",
+  "size": 1.0,
+  "turn": [
+   0.0031,
+   0.0069,
+   -0.0007,
+   1.0
+  ]
+ },
+ "c2aaf67f008dd4ca": {
+  "at": [
+   0.0,
+   -55.08,
+   -20.45
+  ],
+  "bone": "head",
+  "model": "charizard_gigantamax",
+  "size": 0.73,
+  "turn": [
+   -0.0052,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "c325899139ec1657": {
+  "at": [
+   0.0,
+   -21.68,
+   -4.5
+  ],
+  "bone": "locator_head",
+  "model": "magcargo",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "c41f2261791ab390": {
+  "at": [
+   0.0,
+   -26.23,
+   -0.02
+  ],
+  "bone": "stem",
+  "model": "bonsly",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "c4fc3da688bd994a": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_n",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "c5f9cf638ff7b0c": {
+  "at": [
+   -0.37,
+   -28.63,
+   -1.47
+  ],
+  "bone": "locator_head",
+  "model": "carracosta",
+  "size": 1.0,
+  "turn": [
+   0.0872,
+   0.0,
+   0.0,
+   0.9962
+  ]
+ },
+ "c6745e91a1e5f1a0": {
+  "at": [
+   0.0,
+   -51.45,
+   -22.74
+  ],
+  "bone": "head_rotation",
+  "model": "arctovish",
+  "size": 1.6,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "c738396f5ad498a3": {
+  "at": [
+   0.03,
+   -10.48,
+   -13.44
+  ],
+  "bone": "locator_head",
+  "model": "crustle",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "c7f395ad0b0bebdd": {
+  "at": [
+   -0.29,
+   -20.26,
+   0.44
+  ],
+  "bone": "locator_head",
+  "model": "sableye",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "c8cedb38ae8d36bc": {
+  "at": [
+   0.43,
+   -45.2,
+   -0.64
+  ],
+  "bone": "helmet",
+  "model": "kingambit",
+  "size": 1.21,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "c90db221b9a90599": {
+  "at": [
+   0.03,
+   -22.08,
+   2.22
+  ],
+  "bone": "eye_right",
+  "model": "brambleghast",
+  "size": 1.1,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "c94ebc7d45bd945e": {
+  "at": [
+   0.0,
+   -55.45,
+   -20.94
+  ],
+  "bone": "chest",
+  "model": "mamoswine_female",
+  "size": 1.43,
+  "turn": [
+   -0.0218,
+   0.0,
+   0.0,
+   0.9998
+  ]
+ },
+ "cbdd072909845454": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_h",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "cf227ab0255906ec": {
+  "at": [
+   0.34,
+   -27.08,
+   -2.32
+  ],
+  "bone": "locator_head",
+  "model": "gabite_male",
+  "size": 0.79,
+  "turn": [
+   0.1089,
+   0.0,
+   0.0,
+   0.9941
+  ]
+ },
+ "cf30c0ee40384981": {
+  "at": [
+   0.0,
+   1.19,
+   -13.61
+  ],
+  "bone": "locator_head",
+  "model": "wurmple",
+  "size": 0.71,
+  "turn": [
+   0.6293,
+   0.0,
+   0.0,
+   0.7771
+  ]
+ },
+ "d00770ebebf5c8e": {
+  "at": [
+   0.0,
+   -74.03,
+   -36.19
+  ],
+  "bone": "locator_head",
+  "model": "farigiraf",
+  "size": 1.0,
+  "turn": [
+   0.1294,
+   0.0,
+   0.0,
+   0.9916
+  ]
+ },
+ "d01f63bd0c2e707e": {
+  "at": [
+   0.0,
+   -22.5,
+   -21.89
+  ],
+  "bone": "locator_head",
+  "model": "braviary",
+  "size": 1.0,
+  "turn": [
+   0.1239,
+   0.0,
+   0.0,
+   0.9923
+  ]
+ },
+ "d09015fb7fae9008": {
+  "at": [
+   0.0,
+   -19.75,
+   -0.5
+  ],
+  "bone": "head",
+  "model": "skrelp",
+  "size": 0.5,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "d0ba1615c1a40894": {
+  "at": [
+   0.0,
+   -17.3,
+   -10.77
+  ],
+  "bone": "head",
+  "model": "numel",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "d4afb49134741d8a": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_v",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "d56db60d8c43a656": {
+  "at": [
+   -0.1,
+   -52.74,
+   -0.28
+  ],
+  "bone": "locator_head",
+  "model": "haxorus",
+  "size": 0.8,
+  "turn": [
+   -0.4494,
+   -0.0104,
+   0.0032,
+   0.8933
+  ]
+ },
+ "d5868271c367c6e3": {
+  "at": [
+   0.0,
+   -22.4,
+   -7.37
+  ],
+  "bone": "head_angle",
+  "model": "blitzle",
+  "size": 1.0,
+  "turn": [
+   0.2377,
+   0.0,
+   0.0,
+   0.9713
+  ]
+ },
+ "d6957d450f85fd79": {
+  "at": [
+   0.0,
+   -37.32,
+   -0.85
+  ],
+  "bone": "head",
+  "model": "quaxwell",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "d7cb247004f7a763": {
+  "at": [
+   1.25,
+   -45.81,
+   3.86
+  ],
+  "bone": "head_angle_left",
+  "model": "scovillain",
+  "size": 0.83,
+  "turn": [
+   -0.6066,
+   -0.0535,
+   -0.2854,
+   0.7401
+  ]
+ },
+ "d820af683a40a210": {
+  "at": [
+   0.0,
+   -16.26,
+   -3.26
+  ],
+  "bone": "locator_head",
+  "model": "toxel",
+  "size": 1.0,
+  "turn": [
+   -0.1693,
+   0.0,
+   0.0,
+   0.9856
+  ]
+ },
+ "d8d96a9c9b5f301e": {
+  "at": [
+   0.0,
+   -14.5,
+   -6.1
+  ],
+  "bone": "locator_head",
+  "model": "staravia_female",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "d8efd3afa805246f": {
+  "at": [
+   -1.0,
+   -22.62,
+   -5.2
+  ],
+  "bone": "locator_head",
+  "model": "accelgor",
+  "size": 0.75,
+  "turn": [
+   0.1736,
+   0.0,
+   0.0,
+   0.9848
+  ]
+ },
+ "da49d2fb25c1a876": {
+  "at": [
+   0.0,
+   -17.68,
+   -4.45
+  ],
+  "bone": "head",
+  "model": "pompom_oricorio",
+  "size": 0.71,
+  "turn": [
+   0.1736,
+   0.0,
+   0.0,
+   0.9848
+  ]
+ },
+ "dde029ab52d6d092": {
+  "at": [
+   0.0,
+   -23.99,
+   6.0
+  ],
+  "bone": "head",
+  "model": "toxapex",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "de060cb38ca57755": {
+  "at": [
+   0.18,
+   -27.31,
+   -2.02
+  ],
+  "bone": "locator_head",
+  "model": "musharna",
+  "size": 1.0,
+  "turn": [
+   -0.4166,
+   -0.275,
+   0.1065,
+   0.8599
+  ]
+ },
+ "df286d97d95eccd8": {
+  "at": [
+   -0.06,
+   -16.84,
+   2.04
+  ],
+  "bone": "torso",
+  "model": "kingler",
+  "size": 1.6,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "dfe8ca9a37c36376": {
+  "at": [
+   2.75,
+   -18.5,
+   -0.5
+  ],
+  "bone": "head_angle",
+  "model": "grafaiai",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "e1b893c3e9add371": {
+  "at": [
+   0.0,
+   -27.0,
+   0.0
+  ],
+  "bone": "torso",
+  "model": "vanilluxe",
+  "size": 1.6,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "e29d41191d44511": {
+  "at": [
+   0.0,
+   -6.5,
+   -5.0
+  ],
+  "bone": "locator_head",
+  "model": "remoraid",
+  "size": 0.57,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "e2c798e588b54e06": {
+  "at": [
+   0.0,
+   -17.76,
+   -1.0
+  ],
+  "bone": "locator_head",
+  "model": "slugma",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "e2dc697ed3ad5e6c": {
+  "at": [
+   0.0,
+   -18.54,
+   -18.02
+  ],
+  "bone": "head",
+  "model": "cyclizar",
+  "size": 0.7,
+  "turn": [
+   0.2776,
+   0.0,
+   0.0,
+   0.9607
+  ]
+ },
+ "e30b2bdefee1e6f1": {
+  "at": [
+   0.0,
+   -27.29,
+   -0.75
+  ],
+  "bone": "locator_head",
+  "model": "poliwrath",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "e39ef314c5787b1c": {
+  "at": [
+   0.0,
+   -26.75,
+   0.25
+  ],
+  "bone": "locator_head",
+  "model": "clefable_mega",
+  "size": 1.89,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "e3fda2132e99a3b2": {
+  "at": [
+   0.0,
+   -9.8,
+   -6.4
+  ],
+  "bone": "locator_head",
+  "model": "rattata_alolan",
+  "size": 0.75,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "e4c7395e01da521f": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_z",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "e5119fbfd6cc243b": {
+  "at": [
+   0.0,
+   -29.55,
+   -7.6
+  ],
+  "bone": "head",
+  "model": "crocalor",
+  "size": 0.83,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "e77af6fcd89bc6c": {
+  "at": [
+   0.0,
+   -4.0,
+   -7.0
+  ],
+  "bone": "head",
+  "model": "arrokuda",
+  "size": 0.57,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "e7f1a8a68d95f244": {
+  "at": [
+   0.0,
+   -30.73,
+   -3.77
+  ],
+  "bone": "locator_head",
+  "model": "duraludon",
+  "size": 0.45,
+  "turn": [
+   -0.0753,
+   0.0,
+   0.0,
+   0.9972
+  ]
+ },
+ "ea621378d2b6ce4f": {
+  "at": [
+   -0.01,
+   -21.43,
+   -2.43
+  ],
+  "bone": "locator_head",
+  "model": "golbat_male",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "eb0d3a498039ce5c": {
+  "at": [
+   0.0,
+   -48.7,
+   2.02
+  ],
+  "bone": "locator_head",
+  "model": "charizard_mega_y",
+  "size": 1.0,
+  "turn": [
+   -0.7757,
+   0.0012,
+   -0.0029,
+   0.6311
+  ]
+ },
+ "eb76e58a22be4f39": {
+  "at": [
+   0.0,
+   -38.99,
+   -5.46
+  ],
+  "bone": "head",
+  "model": "malamar",
+  "size": 0.75,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "ec64fb0da766f512": {
+  "at": [
+   0.0,
+   -21.31,
+   -7.41
+  ],
+  "bone": "locator_head",
+  "model": "ponyta",
+  "size": 0.71,
+  "turn": [
+   0.0436,
+   0.0,
+   0.0,
+   0.999
+  ]
+ },
+ "ec9455b645f34c1f": {
+  "at": [
+   0.0,
+   -57.19,
+   -5.01
+  ],
+  "bone": "head",
+  "model": "quaquaval",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "ed0d2d6db74d1ed6": {
+  "at": [
+   -0.04,
+   -6.52,
+   -5.95
+  ],
+  "bone": "locator_head",
+  "model": "spinarak",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "eea8456bd22c4d17": {
+  "at": [
+   -0.01,
+   -21.43,
+   -2.43
+  ],
+  "bone": "locator_head",
+  "model": "golbat_female",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "efa0f3136dc4523d": {
+  "at": [
+   0.0,
+   -8.98,
+   -8.04
+  ],
+  "bone": "%head_shell%0",
+  "model": "clawitzer_left",
+  "size": 0.7,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "f09b937db57ab505": {
+  "at": [
+   0.0,
+   -20.83,
+   -3.73
+  ],
+  "bone": "locator_head",
+  "model": "pansear",
+  "size": 1.0,
+  "turn": [
+   0.0175,
+   0.0,
+   0.0,
+   0.9998
+  ]
+ },
+ "f2128f5bd78b960a": {
+  "at": [
+   0.0,
+   -55.45,
+   -20.94
+  ],
+  "bone": "chest",
+  "model": "mamoswine_male",
+  "size": 1.43,
+  "turn": [
+   -0.0218,
+   0.0,
+   0.0,
+   0.9998
+  ]
+ },
+ "f2867766f18e1529": {
+  "at": [
+   -0.01,
+   -27.24,
+   -3.64
+  ],
+  "bone": "body",
+  "model": "starmie",
+  "size": 0.7,
+  "turn": [
+   -0.0087,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "f29122bf3fa09b65": {
+  "at": [
+   0.0,
+   -20.89,
+   0.0
+  ],
+  "bone": "%hair_top_left%0",
+  "model": "whimsicott",
+  "size": 0.89,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "f5f81eb42cb6ec8e": {
+  "at": [
+   0.0,
+   -20.5,
+   0.0
+  ],
+  "bone": "head2",
+  "model": "meltan",
+  "size": 0.45,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "f71d4dcb78ceac81": {
+  "at": [
+   0.0,
+   -18.01,
+   -1.23
+  ],
+  "bone": "locator_head",
+  "model": "beedrill",
+  "size": 0.7,
+  "turn": [
+   0.1305,
+   0.0,
+   0.0,
+   0.9914
+  ]
+ },
+ "f86662d05759339f": {
+  "at": [
+   0.03,
+   -9.25,
+   -5.0
+  ],
+  "bone": "locator_head",
+  "model": "beldum",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "f8df1a20844cf3c0": {
+  "at": [
+   2.5,
+   -26.0,
+   -2.75
+  ],
+  "bone": "locator_head",
+  "model": "doduo_male",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "f9b6cbd097d1d184": {
+  "at": [
+   -0.14,
+   -25.0,
+   -13.93
+  ],
+  "bone": "head",
+  "model": "golem_alolan",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "fb2b55f05a3ee776": {
+  "at": [
+   0.0,
+   -30.44,
+   -25.57
+  ],
+  "bone": "locator_head",
+  "model": "swampert_mega",
+  "size": 1.57,
+  "turn": [
+   0.1736,
+   0.0,
+   0.0,
+   0.9848
+  ]
+ },
+ "fbd03defdc32fcd0": {
+  "at": [
+   0.0,
+   -79.42,
+   3.73
+  ],
+  "bone": "torso2",
+  "model": "kingler_gmax",
+  "size": 2.73,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "fc4a4169c1918cdb": {
+  "at": [
+   0.0,
+   -9.8,
+   -6.4
+  ],
+  "bone": "locator_head",
+  "model": "rattata_male",
+  "size": 0.75,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "fc7bcbdac3709b4a": {
+  "at": [
+   -0.03,
+   -52.18,
+   0.4
+  ],
+  "bone": "head",
+  "model": "barbaracle_mega",
+  "size": 0.75,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "fcac261912812b40": {
+  "at": [
+   0.99,
+   -47.77,
+   -7.18
+  ],
+  "bone": "locator_head",
+  "model": "victreebel_mega",
+  "size": 1.61,
+  "turn": [
+   0.3232,
+   0.028,
+   0.0148,
+   0.9458
+  ]
+ },
+ "fcdc0ab696991bed": {
+  "at": [
+   0.0,
+   -25.82,
+   -1.06
+  ],
+  "bone": "locator_head",
+  "model": "cacturne_male",
+  "size": 1.0,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "fd472026ecc41d4d": {
+  "at": [
+   0.45,
+   -61.77,
+   -3.83
+  ],
+  "bone": "jaw_upper",
+  "model": "baxcalibur_mega",
+  "size": 1.0,
+  "turn": [
+   -0.0997,
+   0.0029,
+   -0.0009,
+   0.995
+  ]
+ },
+ "fd4a545904af2952": {
+  "at": [
+   0.0,
+   -10.1,
+   -0.6
+  ],
+  "bone": "locator_head",
+  "model": "unown_s",
+  "size": 0.71,
+  "turn": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ }
+}

@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "package": "dev.raiddenplus.solo.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "SoloEntityMixin",
+    "TrackedEntityMixin",
+    "ChunkMapAccessor"
+  ],
+  "client": [
+    "BattleSoundEngineMixin",
+    "BattleSoundLevelMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

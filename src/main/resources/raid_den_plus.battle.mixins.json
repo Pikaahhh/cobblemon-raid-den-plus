@@ -1,0 +1,27 @@
+{
+  "required": true,
+  "package": "dev.raiddenplus.battle.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "JumpLockMixin",
+    "BattlePushMixin",
+    "BattlePlayerMixin",
+    "PokemonHealthAccessor"
+  ],
+  "client": [
+    "SoundVolumeAccessor",
+    "SoundEngineAccessor",
+    "SoundManagerAccessor",
+    "MusicChannelStartMixin",
+    "BattleHoldMixin",
+    "BattleMusicKeepMixin",
+    "BattleStartMixin",
+    "BattleEndMixin",
+    "BattleGuiCloseMixin",
+    "GuiTransitionMixin",
+    "BattleFovMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

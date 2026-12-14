@@ -1,0 +1,313 @@
+{
+  "_comment": "What a won raid in our dens gives each player (compat.SvRaidRewards). \"stars\" is the Tera raid table, after Scarlet and Violet's Tera Raid rewards; \"max\" is the Max raid table, after Sword and Shield's Max Raid rewards. Counts and odds follow the games (tools/loot/sources.md); items this mod hasn't got are left out, and a draw the game would spend on one gives nothing (#none), so every other item keeps the game's odds. Bottle Caps come out as an IV candy. Edit freely; /reload reads it again. Dev commands: svraid rewards <stars> [max] shows a card, svraid rewardtable and maxrewardtable <stars> [rolls] put the averages in the log.",
+  "_stars": "always: everyone gets it (who host: only the raid's host; guest: only the others), or with chance (in percent) only that often. draws: how many at least out of pool, by weight (it needn't add to 100); more_draws is how likely 0, 1, 2, 3 and 4 more are. rare: at the top of the card. Items with a # go by the boss: #iv_up and #iv_down (an IV candy of its boss's stat or one other), #feather, #berry (the EV-lowering one), #vitamin and #mint are of the stat it gives EVs in (stats, below; a stat without mints gives none), #material is what it drops, each piece rolled, #tera_shard its Tera type's. #none gives nothing. An item the game doesn't have comes out as an IV candy.",
+  "more_draws": [10, 30, 30, 20, 10],
+  "stats": {
+    "hp": {"iv_up": "cobblemon:health_candy", "iv_down": "cobblemon:sickly_candy", "feather": "cobblemon:health_feather", "berry": "cobblemon:pomeg_berry", "vitamin": "cobblemon:hp_up", "mints": []},
+    "attack": {"iv_up": "cobblemon:mighty_candy", "iv_down": "cobblemon:weak_candy", "feather": "cobblemon:muscle_feather", "berry": "cobblemon:kelpsy_berry", "vitamin": "cobblemon:protein", "mints": ["cobblemon:lonely_mint", "cobblemon:adamant_mint", "cobblemon:naughty_mint", "cobblemon:brave_mint"]},
+    "defence": {"iv_up": "cobblemon:tough_candy", "iv_down": "cobblemon:brittle_candy", "feather": "cobblemon:resist_feather", "berry": "cobblemon:qualot_berry", "vitamin": "cobblemon:iron", "mints": ["cobblemon:bold_mint", "cobblemon:impish_mint", "cobblemon:lax_mint", "cobblemon:relaxed_mint"]},
+    "special_attack": {"iv_up": "cobblemon:smart_candy", "iv_down": "cobblemon:numb_candy", "feather": "cobblemon:genius_feather", "berry": "cobblemon:hondew_berry", "vitamin": "cobblemon:calcium", "mints": ["cobblemon:modest_mint", "cobblemon:mild_mint", "cobblemon:rash_mint", "cobblemon:quiet_mint"]},
+    "special_defence": {"iv_up": "cobblemon:courage_candy", "iv_down": "cobblemon:coward_candy", "feather": "cobblemon:clever_feather", "berry": "cobblemon:grepa_berry", "vitamin": "cobblemon:zinc", "mints": ["cobblemon:calm_mint", "cobblemon:gentle_mint", "cobblemon:careful_mint", "cobblemon:sassy_mint"]},
+    "speed": {"iv_up": "cobblemon:quick_candy", "iv_down": "cobblemon:slow_candy", "feather": "cobblemon:swift_feather", "berry": "cobblemon:tamato_berry", "vitamin": "cobblemon:carbos", "mints": ["cobblemon:timid_mint", "cobblemon:hasty_mint", "cobblemon:jolly_mint", "cobblemon:naive_mint"]}
+  },
+  "stars": {
+    "1": {
+      "always": [
+        {"item": "cobblemon:exp_candy_xs", "count": 1},
+        {"item": "cobblemon:exp_candy_s", "count": 1},
+        {"item": "#material", "count": 1},
+        {"item": "#feather", "count": 1},
+        {"item": "#material", "count": 1, "who": "guest"}
+      ],
+      "draws": 4,
+      "pool": [
+        {"item": "cobblemon:exp_candy_xs", "count": 1, "weight": 22},
+        {"item": "cobblemon:exp_candy_s", "count": 1, "weight": 8.5},
+        {"item": "#feather", "count": 1, "weight": 8.5},
+        {"item": "cobblemon:rawst_berry", "count": 1, "weight": 4},
+        {"item": "cobblemon:aspear_berry", "count": 2, "weight": 4},
+        {"item": "cobblemon:chesto_berry", "count": 1, "weight": 4},
+        {"item": "cobblemon:cheri_berry", "count": 1, "weight": 3},
+        {"item": "cobblemon:pecha_berry", "count": 2, "weight": 3},
+        {"item": "cobblemon:persim_berry", "count": 1, "weight": 3},
+        {"item": "cobblemon:oran_berry", "count": 1, "weight": 3},
+        {"item": "#none", "weight": 30, "_for": "Pearl, Stardust or Tiny Mushroom"},
+        {"item": "#material", "count": 1, "weight": 7}
+      ]
+    },
+    "2": {
+      "always": [
+        {"item": "cobblemon:exp_candy_s", "count": 3},
+        {"item": "#material", "count": 2},
+        {"item": "#feather", "count": 1},
+        {"item": "#material", "count": 1, "who": "guest"}
+      ],
+      "draws": 4,
+      "pool": [
+        {"item": "cobblemon:exp_candy_s", "count": 1, "weight": 23.71},
+        {"item": "cobblemon:exp_candy_m", "count": 1, "weight": 12.37},
+        {"item": "#feather", "count": 1, "weight": 10.31},
+        {"item": "cobblemon:persim_berry", "count": 1, "weight": 2},
+        {"item": "cobblemon:chesto_berry", "count": 2, "weight": 2},
+        {"item": "cobblemon:aspear_berry", "count": 1, "weight": 2},
+        {"item": "cobblemon:rawst_berry", "count": 1, "weight": 2},
+        {"item": "cobblemon:pecha_berry", "count": 2, "weight": 1.5},
+        {"item": "cobblemon:oran_berry", "count": 1, "weight": 1.5},
+        {"item": "cobblemon:cheri_berry", "count": 1, "weight": 1.36},
+        {"item": "#none", "weight": 30.93, "_for": "Pearl, Stardust or Tiny Mushroom"},
+        {"item": "#material", "count": 1, "weight": 10.31}
+      ]
+    },
+    "3": {
+      "always": [
+        {"item": "cobblemon:exp_candy_s", "count": 1},
+        {"item": "cobblemon:exp_candy_m", "count": 2},
+        {"item": "#material", "count": 3},
+        {"item": "#feather", "count": 2},
+        {"item": "#material", "count": 2, "who": "guest"},
+        {"item": "#tera_shard", "count": 1},
+        {"item": "#tera_shard", "count": 1, "who": "host"}
+      ],
+      "draws": 5,
+      "pool": [
+        {"item": "cobblemon:exp_candy_s", "count": 1, "weight": 9.9},
+        {"item": "cobblemon:exp_candy_m", "count": 1, "weight": 13.86},
+        {"item": "cobblemon:exp_candy_m", "count": 2, "weight": 4.95},
+        {"item": "#feather", "count": 1, "weight": 9.9},
+        {"item": "cobblemon:mago_berry", "count": 1, "weight": 1.2},
+        {"item": "cobblemon:wiki_berry", "count": 1, "weight": 1.2},
+        {"item": "cobblemon:aguav_berry", "count": 1, "weight": 1.2},
+        {"item": "cobblemon:figy_berry", "count": 1, "weight": 1.2},
+        {"item": "cobblemon:iapapa_berry", "count": 1, "weight": 1.2},
+        {"item": "cobblemon:sitrus_berry", "count": 1, "weight": 0.93},
+        {"item": "cobblemon:lum_berry", "count": 1, "weight": 7.92},
+        {"item": "#none", "weight": 36.63, "_for": "Tiny Mushroom, Pearl or Stardust; Big Mushroom, Big Pearl or Star Piece"},
+        {"item": "#material", "count": 1, "weight": 9.9}
+      ]
+    },
+    "4": {
+      "always": [
+        {"item": "cobblemon:exp_candy_m", "count": 2},
+        {"item": "cobblemon:exp_candy_l", "count": 1},
+        {"item": "#material", "count": 4},
+        {"item": "#feather", "count": 2},
+        {"item": "#material", "count": 2, "who": "guest"},
+        {"item": "#tera_shard", "count": 1},
+        {"item": "#tera_shard", "count": 2, "who": "host"}
+      ],
+      "draws": 5,
+      "pool": [
+        {"item": "cobblemon:exp_candy_m", "count": 1, "weight": 15},
+        {"item": "cobblemon:exp_candy_l", "count": 1, "weight": 15},
+        {"item": "cobblemon:exp_candy_l", "count": 2, "weight": 4},
+        {"item": "#feather", "count": 1, "weight": 10},
+        {"item": "cobblemon:mago_berry", "count": 1, "weight": 1.2},
+        {"item": "cobblemon:wiki_berry", "count": 1, "weight": 1.2},
+        {"item": "cobblemon:aguav_berry", "count": 1, "weight": 1.2},
+        {"item": "cobblemon:figy_berry", "count": 1, "weight": 1.2},
+        {"item": "cobblemon:iapapa_berry", "count": 1, "weight": 1.2},
+        {"item": "cobblemon:sitrus_berry", "count": 1, "weight": 1},
+        {"item": "cobblemon:lum_berry", "count": 1, "weight": 7},
+        {"item": "#berry", "count": 3, "weight": 10},
+        {"item": "#none", "weight": 20, "_for": "Big Mushroom, Big Pearl or Star Piece; Nugget"},
+        {"item": "#tera_shard", "count": 1, "weight": 3},
+        {"item": "#material", "count": 2, "weight": 9}
+      ]
+    },
+    "5": {
+      "always": [
+        {"item": "cobblemon:exp_candy_l", "count": 1},
+        {"item": "cobblemon:exp_candy_xl", "count": 1},
+        {"item": "#material", "count": 5},
+        {"item": "#feather", "count": 3},
+        {"item": "#material", "count": 3, "who": "guest"},
+        {"item": "#tera_shard", "count": 2},
+        {"item": "#tera_shard", "count": 2, "who": "host"}
+      ],
+      "draws": 6,
+      "pool": [
+        {"item": "cobblemon:exp_candy_l", "count": 1, "weight": 21.7},
+        {"item": "cobblemon:exp_candy_l", "count": 2, "weight": 10.38},
+        {"item": "cobblemon:rare_candy", "count": 1, "weight": 3.77, "rare": true},
+        {"item": "#feather", "count": 2, "weight": 9.43},
+        {"item": "#berry", "count": 3, "weight": 7.55},
+        {"item": "#none", "weight": 20.29, "_for": "Big Mushroom, Balm Mushroom, Nugget (or pearls and Star Pieces), Herba Mystica"},
+        {"item": "#mint", "count": 1, "weight": 9.44},
+        {"item": "cobblemon:pp_up", "count": 1, "weight": 2.83},
+        {"item": "#iv_up", "count": 1, "weight": 3.77, "rare": true, "_for": "Bottle Cap"},
+        {"item": "#tera_shard", "count": 1, "weight": 3.77},
+        {"item": "#material", "count": 2, "weight": 5.19},
+        {"item": "cobblemon:ability_capsule", "count": 1, "weight": 1.89, "rare": true}
+      ]
+    },
+    "6": {
+      "always": [
+        {"item": "cobblemon:exp_candy_l", "count": 4},
+        {"item": "cobblemon:exp_candy_xl", "count": 1},
+        {"item": "#material", "count": 5},
+        {"item": "#feather", "count": 3},
+        {"item": "#material", "count": 3, "who": "guest"},
+        {"item": "#tera_shard", "count": 3},
+        {"item": "#tera_shard", "count": 3, "who": "host"}
+      ],
+      "draws": 7,
+      "pool": [
+        {"item": "cobblemon:exp_candy_l", "count": 1, "weight": 12.12},
+        {"item": "cobblemon:exp_candy_l", "count": 2, "weight": 8.08},
+        {"item": "cobblemon:rare_candy", "count": 1, "weight": 5.05, "rare": true},
+        {"item": "#feather", "count": 2, "weight": 10.1},
+        {"item": "cobblemon:exp_candy_xl", "count": 1, "weight": 5.05},
+        {"item": "#none", "weight": 20.2, "_for": "Star Piece, Comet Shard, Nugget, Herba Mystica"},
+        {"item": "#mint", "count": 1, "weight": 12.12},
+        {"item": "cobblemon:pp_up", "count": 1, "weight": 5.05},
+        {"item": "#iv_up", "count": 1, "weight": 4.04, "rare": true, "_for": "Bottle Cap"},
+        {"item": "#tera_shard", "count": 1, "weight": 5.05},
+        {"item": "#material", "count": 2, "weight": 10.1},
+        {"item": "cobblemon:ability_capsule", "count": 1, "weight": 2.02, "rare": true},
+        {"item": "cobblemon:ability_patch", "count": 1, "weight": 1.01, "rare": true}
+      ]
+    },
+    "7": {
+      "always": [
+        {"item": "cobblemon:exp_candy_l", "count": 6},
+        {"item": "cobblemon:exp_candy_xl", "count": 4},
+        {"item": "#vitamin", "count": 5},
+        {"item": "#tera_shard", "count": 20},
+        {"item": "#tera_shard", "count": 10, "who": "host"}
+      ],
+      "draws": 7,
+      "pool": [
+        {"item": "cobblemon:exp_candy_l", "count": 3, "weight": 13},
+        {"item": "cobblemon:exp_candy_l", "count": 5, "weight": 16},
+        {"item": "cobblemon:rare_candy", "count": 2, "weight": 8, "rare": true},
+        {"item": "cobblemon:exp_candy_xl", "count": 2, "weight": 5},
+        {"item": "#vitamin", "count": 5, "weight": 8},
+        {"item": "#none", "weight": 30, "_for": "Star Piece, Comet Shard, Nugget, Herba Mystica"},
+        {"item": "#mint", "count": 1, "weight": 3},
+        {"item": "cobblemon:pp_up", "count": 1, "weight": 5},
+        {"item": "#iv_up", "count": 1, "weight": 4, "rare": true, "_for": "Bottle Cap"},
+        {"item": "#tera_shard", "count": 10, "weight": 5},
+        {"item": "cobblemon:ability_capsule", "count": 1, "weight": 2, "rare": true},
+        {"item": "cobblemon:ability_patch", "count": 1, "weight": 1, "rare": true}
+      ]
+    }
+  },
+  "max": {
+    "_comment": "Max raids. Sword and Shield give fixed Exp. Candy and Dynamax Candy, then each bonus item on its own chance: an EV-lowering berry and one other berry at 80 % each, Rare Candy at 25 %, a Bottle Cap at 1 to 3 % from 3 stars. 6 stars (none in the games) uses their best 5-star dens' counts; 7 stars uses 6. The one draw is the second berry.",
+    "more_draws": [1],
+    "stars": {
+      "1": {
+        "always": [
+          {"item": "cobblemon:exp_candy_xs", "count": 5},
+          {"item": "cobblemon:exp_candy_s", "count": 1},
+          {"item": "mega_showdown:dynamax_candy", "count": 1},
+          {"item": "#berry", "count": 1, "chance": 80},
+          {"item": "cobblemon:rare_candy", "count": 1, "chance": 25, "rare": true}
+        ],
+        "draws": 1,
+        "pool": [
+          {"item": "cobblemon:sitrus_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:lum_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:figy_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:mago_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:wiki_berry", "count": 1, "weight": 16},
+          {"item": "#none", "weight": 20}
+        ]
+      },
+      "2": {
+        "always": [
+          {"item": "cobblemon:exp_candy_s", "count": 5},
+          {"item": "cobblemon:exp_candy_m", "count": 1},
+          {"item": "mega_showdown:dynamax_candy", "count": 1},
+          {"item": "#berry", "count": 1, "chance": 80},
+          {"item": "cobblemon:rare_candy", "count": 1, "chance": 25, "rare": true}
+        ],
+        "draws": 1,
+        "pool": [
+          {"item": "cobblemon:sitrus_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:lum_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:figy_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:mago_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:wiki_berry", "count": 1, "weight": 16},
+          {"item": "#none", "weight": 20}
+        ]
+      },
+      "3": {
+        "always": [
+          {"item": "cobblemon:exp_candy_m", "count": 5},
+          {"item": "cobblemon:exp_candy_l", "count": 1},
+          {"item": "mega_showdown:dynamax_candy", "count": 1},
+          {"item": "#berry", "count": 1, "chance": 80},
+          {"item": "cobblemon:rare_candy", "count": 1, "chance": 25, "rare": true},
+          {"item": "#iv_up", "count": 1, "chance": 1, "rare": true, "_for": "Bottle Cap"}
+        ],
+        "draws": 1,
+        "pool": [
+          {"item": "cobblemon:sitrus_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:lum_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:figy_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:mago_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:wiki_berry", "count": 1, "weight": 16},
+          {"item": "#none", "weight": 20}
+        ]
+      },
+      "4": {
+        "always": [
+          {"item": "cobblemon:exp_candy_m", "count": 2},
+          {"item": "cobblemon:exp_candy_l", "count": 3},
+          {"item": "mega_showdown:dynamax_candy", "count": 1},
+          {"item": "#berry", "count": 1, "chance": 80},
+          {"item": "cobblemon:rare_candy", "count": 1, "chance": 25, "rare": true},
+          {"item": "#iv_up", "count": 1, "chance": 2, "rare": true, "_for": "Bottle Cap"}
+        ],
+        "draws": 1,
+        "pool": [
+          {"item": "cobblemon:sitrus_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:lum_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:figy_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:mago_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:wiki_berry", "count": 1, "weight": 16},
+          {"item": "#none", "weight": 20}
+        ]
+      },
+      "5": {
+        "always": [
+          {"item": "cobblemon:exp_candy_l", "count": 2},
+          {"item": "cobblemon:exp_candy_xl", "count": 1},
+          {"item": "mega_showdown:dynamax_candy", "count": 2},
+          {"item": "#berry", "count": 1, "chance": 80},
+          {"item": "cobblemon:rare_candy", "count": 1, "chance": 25, "rare": true},
+          {"item": "#iv_up", "count": 1, "chance": 3, "rare": true, "_for": "Bottle Cap"}
+        ],
+        "draws": 1,
+        "pool": [
+          {"item": "cobblemon:sitrus_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:lum_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:figy_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:mago_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:wiki_berry", "count": 1, "weight": 16},
+          {"item": "#none", "weight": 20}
+        ]
+      },
+      "6": {
+        "always": [
+          {"item": "cobblemon:exp_candy_l", "count": 3},
+          {"item": "cobblemon:exp_candy_xl", "count": 3},
+          {"item": "mega_showdown:dynamax_candy", "count": 3},
+          {"item": "#berry", "count": 1, "chance": 80},
+          {"item": "cobblemon:rare_candy", "count": 1, "chance": 25, "rare": true},
+          {"item": "#iv_up", "count": 1, "chance": 10, "rare": true, "_for": "Bottle Cap"}
+        ],
+        "draws": 1,
+        "pool": [
+          {"item": "cobblemon:sitrus_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:lum_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:figy_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:mago_berry", "count": 1, "weight": 16},
+          {"item": "cobblemon:wiki_berry", "count": 1, "weight": 16},
+          {"item": "#none", "weight": 20}
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "raid_den_plus:block/sv_den_cobblemon_ground_gem_block_slab"
+    },
+    "type=double": {
+      "model": "cobblemon:block/type_gems/ground_gem_block"
+    },
+    "type=top": {
+      "model": "raid_den_plus:block/sv_den_cobblemon_ground_gem_block_slab_top"
+    }
+  }
+}

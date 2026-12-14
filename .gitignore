@@ -1,0 +1,11 @@
+# Built or downloaded by Gradle
+build/
+.gradle/
+run/
+out/
+bin/
+# Editors
+.idea/
+.vscode/
+*.iml
+*.log

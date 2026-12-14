@@ -1,0 +1,20 @@
+{
+    "timeline": [
+        {
+            "type": "add_holds",
+            "holds": ["effects"]
+        },
+        {
+            "type": "animation",
+            "animation": ["q.move.name", "q.move.damage_category"]
+        },
+        {
+            "type": "pause",
+            "pause": 0.2
+        },
+        {
+            "type": "remove_holds",
+            "holds": ["effects"]
+        }
+    ]
+}

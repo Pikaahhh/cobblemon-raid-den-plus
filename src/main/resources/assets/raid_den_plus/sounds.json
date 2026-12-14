@@ -1,0 +1,518 @@
+{
+  "battle.wild.terarium": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:battle/wild/terarium",
+        "stream": true
+      }
+    ]
+  },
+  "battle.wild.terarium_tera": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:battle/wild/terarium_tera",
+        "stream": true
+      }
+    ]
+  },
+  "arena.mega.shine": {
+    "sounds": [
+      "raid_den_plus:arena/mega/c02_mega_shine"
+    ]
+  },
+  "arena.mega.streams": {
+    "sounds": [
+      "raid_den_plus:arena/mega/c07_mega_streams_only"
+    ]
+  },
+  "battle.max_raid": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:battle/max_raid",
+        "stream": true
+      }
+    ]
+  },
+  "max_raid.join": {
+    "sounds": [
+      "raid_den_plus:max_raid/join"
+    ]
+  },
+  "max_raid.ready": {
+    "sounds": [
+      "raid_den_plus:max_raid/ready"
+    ]
+  },
+  "max_raid.start": {
+    "sounds": [
+      "raid_den_plus:max_raid/start"
+    ]
+  },
+  "max_raid.den_hum": {
+    "sounds": [
+      "raid_den_plus:max_raid/den_hum"
+    ]
+  },
+  "max_raid.dyn_signal": {
+    "sounds": [
+      "raid_den_plus:max_raid/dyn_signal"
+    ]
+  },
+  "max_raid.dyn_ball1": {
+    "sounds": [
+      "raid_den_plus:max_raid/dyn_ball1"
+    ]
+  },
+  "max_raid.dyn_ball2": {
+    "sounds": [
+      "raid_den_plus:max_raid/dyn_ball2"
+    ]
+  },
+  "max_raid.dyn_ball3": {
+    "sounds": [
+      "raid_den_plus:max_raid/dyn_ball3"
+    ]
+  },
+  "max_raid.dyn_ball4": {
+    "sounds": [
+      "raid_den_plus:max_raid/dyn_ball4"
+    ]
+  },
+  "max_raid.dyn_ball5": {
+    "sounds": [
+      "raid_den_plus:max_raid/dyn_ball5"
+    ]
+  },
+  "max_raid.dyn_ball6": {
+    "sounds": [
+      "raid_den_plus:max_raid/dyn_ball6"
+    ]
+  },
+  "max_raid.dyn_ball7": {
+    "sounds": [
+      "raid_den_plus:max_raid/dyn_ball7"
+    ]
+  },
+  "max_raid.dyn_ball9": {
+    "sounds": [
+      "raid_den_plus:max_raid/dyn_ball9"
+    ]
+  },
+  "max_raid.dyn_shrink": {
+    "sounds": [
+      "raid_den_plus:max_raid/dyn_shrink"
+    ]
+  },
+  "max_raid.catch_nage1": {
+    "sounds": [
+      "raid_den_plus:max_raid/catch_nage1"
+    ]
+  },
+  "max_raid.catch_nage2": {
+    "sounds": [
+      "raid_den_plus:max_raid/catch_nage2"
+    ]
+  },
+  "max_raid.catch_nage3": {
+    "sounds": [
+      "raid_den_plus:max_raid/catch_nage3"
+    ]
+  },
+  "max_raid.catch_nage4": {
+    "sounds": [
+      "raid_den_plus:max_raid/catch_nage4"
+    ]
+  },
+  "max_raid.catch_nage5": {
+    "sounds": [
+      "raid_den_plus:max_raid/catch_nage5"
+    ]
+  },
+  "max_raid.catch_nage6": {
+    "sounds": [
+      "raid_den_plus:max_raid/catch_nage6"
+    ]
+  },
+  "max_raid.catch_nage7": {
+    "sounds": [
+      "raid_den_plus:max_raid/catch_nage7"
+    ]
+  },
+  "max_raid.catch_nage8": {
+    "sounds": [
+      "raid_den_plus:max_raid/catch_nage8"
+    ]
+  },
+  "max_raid.catch_nage9": {
+    "sounds": [
+      "raid_den_plus:max_raid/catch_nage9"
+    ]
+  },
+  "max_raid.catch_shake": {
+    "sounds": [
+      "raid_den_plus:max_raid/catch_shake"
+    ]
+  },
+  "max_raid.catch_success": {
+    "sounds": [
+      "raid_den_plus:max_raid/catch_success"
+    ]
+  },
+  "max_raid.catch_failure": {
+    "sounds": [
+      "raid_den_plus:max_raid/catch_failure"
+    ]
+  },
+  "battle.max_raid_get": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:battle/max_raid_get",
+        "stream": true
+      }
+    ]
+  },
+  "battle.max_raid_win": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:battle/max_raid_win",
+        "stream": true
+      }
+    ]
+  },
+  "battle.sv_raid": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:battle/sv_raid",
+        "stream": true
+      }
+    ]
+  },
+  "battle.sv_raid_result": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:battle/sv_raid_result",
+        "stream": true
+      }
+    ]
+  },
+  "sv_raid.lobby_all_ready_start": {
+    "sounds": [
+      "raid_den_plus:sv_raid/lobby_all_ready_start"
+    ]
+  },
+  "sv_raid.lobby_cancel": {
+    "sounds": [
+      "raid_den_plus:sv_raid/lobby_cancel"
+    ]
+  },
+  "sv_raid.lobby_cursor": {
+    "sounds": [
+      "raid_den_plus:sv_raid/lobby_cursor"
+    ]
+  },
+  "sv_raid.lobby_decide": {
+    "sounds": [
+      "raid_den_plus:sv_raid/lobby_decide"
+    ]
+  },
+  "sv_raid.lobby_open": {
+    "sounds": [
+      "raid_den_plus:sv_raid/lobby_open"
+    ]
+  },
+  "sv_raid.lobby_player_join": {
+    "sounds": [
+      "raid_den_plus:sv_raid/lobby_player_join"
+    ]
+  },
+  "sv_raid.raid_intro_sequence": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_intro_sequence"
+    ]
+  },
+  "sv_raid.raid_shield_up": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_shield_up"
+    ]
+  },
+  "sv_raid.raid_shield_break": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_shield_break"
+    ]
+  },
+  "sv_raid.raid_shield_hit_ui": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_shield_hit_ui"
+    ]
+  },
+  "sv_raid.raid_shield_hit_last_ui": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_shield_hit_last_ui"
+    ]
+  },
+  "sv_raid.raid_boss_action_1": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_boss_action_1"
+    ]
+  },
+  "sv_raid.raid_boss_action_2": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_boss_action_2"
+    ]
+  },
+  "sv_raid.raid_boss_action_3": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_boss_action_3"
+    ]
+  },
+  "sv_raid.tera_orb_full": {
+    "sounds": [
+      "raid_den_plus:sv_raid/tera_orb_full"
+    ]
+  },
+  "sv_raid.raid_boss_down": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_boss_down"
+    ]
+  },
+  "sv_raid.raid_win_crystals_break": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_win_crystals_break"
+    ]
+  },
+  "sv_raid.raid_no_catch": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_no_catch"
+    ]
+  },
+  "sv_raid.raid_reward_star": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_reward_star"
+    ]
+  },
+  "sv_raid.raid_lose_energy": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_lose_energy"
+    ]
+  },
+  "sv_raid.raid_lose_blast": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_lose_blast"
+    ]
+  },
+  "sv_raid.raid_pokemon_faint_return": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_pokemon_faint_return"
+    ]
+  },
+  "sv_raid.raid_pokemon_resend": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_pokemon_resend"
+    ]
+  },
+  "sv_raid.raid_crystal_hum_loop": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_crystal_hum_loop"
+    ]
+  },
+  "sv_raid.raid_cheer": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_cheer"
+    ]
+  },
+  "sv_raid.terastallize_sequence": {
+    "sounds": [
+      "raid_den_plus:sv_raid/terastallize_sequence"
+    ]
+  },
+  "sv_raid.tera_den_loop": {
+    "sounds": [
+      "raid_den_plus:sv_raid/tera_den_loop"
+    ]
+  },
+  "max_move.guard": {
+    "sounds": [
+      "raid_den_plus:max_move/guard"
+    ]
+  },
+  "max_move.flare": {
+    "sounds": [
+      "raid_den_plus:max_move/flare"
+    ]
+  },
+  "max_move.flare_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/flare_shock"
+    ]
+  },
+  "max_move.flutterby": {
+    "sounds": [
+      "raid_den_plus:max_move/flutterby"
+    ]
+  },
+  "max_move.flutterby_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/flutterby_shock"
+    ]
+  },
+  "max_move.lightning": {
+    "sounds": [
+      "raid_den_plus:max_move/lightning"
+    ]
+  },
+  "max_move.lightning_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/lightning_shock"
+    ]
+  },
+  "max_move.strike": {
+    "sounds": [
+      "raid_den_plus:max_move/strike"
+    ]
+  },
+  "max_move.strike_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/strike_shock"
+    ]
+  },
+  "max_move.hit": {
+    "sounds": [
+      "raid_den_plus:max_move/hit"
+    ]
+  },
+  "max_move.knuckle": {
+    "sounds": [
+      "raid_den_plus:max_move/knuckle"
+    ]
+  },
+  "max_move.knuckle_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/knuckle_shock"
+    ]
+  },
+  "max_move.phantasm": {
+    "sounds": [
+      "raid_den_plus:max_move/phantasm"
+    ]
+  },
+  "max_move.phantasm_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/phantasm_shock"
+    ]
+  },
+  "max_move.hailstorm": {
+    "sounds": [
+      "raid_den_plus:max_move/hailstorm"
+    ]
+  },
+  "max_move.hailstorm_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/hailstorm_shock"
+    ]
+  },
+  "max_move.ooze": {
+    "sounds": [
+      "raid_den_plus:max_move/ooze"
+    ]
+  },
+  "max_move.ooze_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/ooze_shock"
+    ]
+  },
+  "max_move.geyser": {
+    "sounds": [
+      "raid_den_plus:max_move/geyser"
+    ]
+  },
+  "max_move.geyser_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/geyser_shock"
+    ]
+  },
+  "max_move.airstream": {
+    "sounds": [
+      "raid_den_plus:max_move/airstream"
+    ]
+  },
+  "max_move.airstream_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/airstream_shock"
+    ]
+  },
+  "max_move.starfall": {
+    "sounds": [
+      "raid_den_plus:max_move/starfall"
+    ]
+  },
+  "max_move.starfall_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/starfall_shock"
+    ]
+  },
+  "max_move.wyrmwind": {
+    "sounds": [
+      "raid_den_plus:max_move/wyrmwind"
+    ]
+  },
+  "max_move.wyrmwind_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/wyrmwind_shock"
+    ]
+  },
+  "max_move.mindstorm": {
+    "sounds": [
+      "raid_den_plus:max_move/mindstorm"
+    ]
+  },
+  "max_move.mindstorm_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/mindstorm_shock"
+    ]
+  },
+  "max_move.rockfall": {
+    "sounds": [
+      "raid_den_plus:max_move/rockfall"
+    ]
+  },
+  "max_move.rockfall_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/rockfall_shock"
+    ]
+  },
+  "max_move.quake": {
+    "sounds": [
+      "raid_den_plus:max_move/quake"
+    ]
+  },
+  "max_move.quake_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/quake_shock"
+    ]
+  },
+  "max_move.darkness": {
+    "sounds": [
+      "raid_den_plus:max_move/darkness"
+    ]
+  },
+  "max_move.overgrowth": {
+    "sounds": [
+      "raid_den_plus:max_move/overgrowth"
+    ]
+  },
+  "max_move.overgrowth_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/overgrowth_shock"
+    ]
+  },
+  "max_move.steelspike": {
+    "sounds": [
+      "raid_den_plus:max_move/steelspike"
+    ]
+  },
+  "max_move.steelspike_shock": {
+    "sounds": [
+      "raid_den_plus:max_move/steelspike_shock"
+    ]
+  }
+}

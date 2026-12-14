@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "raid_den_plus",
+  "version": "${version}",
+  "name": "Cobblemon: Raid Den Plus",
+  "description": "Tera Raids and Max Raids for Cobblemon Raid Dens.",
+  "authors": [
+    "Pikaahhh"
+  ],
+  "license": "All Rights Reserved",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "dev.raiddenplus.RaidDenPlus"
+    ],
+    "client": [
+      "dev.raiddenplus.RaidDenPlusClient"
+    ]
+  },
+  "mixins": [
+    "raid_den_plus.battleanim.mixins.json",
+    "raid_den_plus.compat.mixins.json",
+    "raid_den_plus.look.mixins.json",
+    "raid_den_plus.maps.mixins.json",
+    "raid_den_plus.maxmove.mixins.json",
+    "raid_den_plus.mega.mixins.json",
+    "raid_den_plus.svraidwin.mixins.json",
+    "raid_den_plus.battle.mixins.json",
+    "raid_den_plus.solo.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "fabric-api": "*",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "cobblemon": ">=1.8.4",
+    "cobblemonraiddens": "*",
+    "mega_showdown": "*"
+  },
+  "suggests": {
+    "cobbledollars": "*",
+    "xaerominimap": "*",
+    "xaeroworldmap": "*",
+    "journeymap": "*"
+  },
+  "custom": {
+    "raid_den_plus:dev_build": "dev"
+  }
+}
