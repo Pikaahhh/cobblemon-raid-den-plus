@@ -233,9 +233,14 @@ abstract class RaidCardScreen extends DesignScreen {
 
     /** The stars, the ★ glyph at 2x with its drop shadow, centred on cx. */
     void stars(GuiGraphics graphics, int stars, int cx, int y) {
+        stars(graphics, stars, cx, y, false);
+    }
+
+    /** The stars; on a Max card always gold, as a 5 star Max card's (a pink 6 star row would vanish into the Max card's pink panel). */
+    void stars(GuiGraphics graphics, int stars, int cx, int y, boolean max) {
         String row = STAR.repeat(Math.max(1, stars));
         int w = font.width(row) * 2 - 2;
-        text(graphics, Component.literal(row), cx - w / 2, y, stars >= 7 ? STARS_BLUE : stars == 6 ? STARS_PINK : STARS_GOLD, true, 2f);
+        text(graphics, Component.literal(row), cx - w / 2, y, max ? STARS_GOLD : stars >= 7 ? STARS_BLUE : stars == 6 ? STARS_PINK : STARS_GOLD, true, 2f);
     }
 
     /** A Z-A style spaced bold heading (each letter bold and one font pixel apart, spaces not made bold), with its shadow. Returns

@@ -1,5 +1,6 @@
 package dev.raiddenplus.compat;
 
+import com.mojang.blaze3d.vertex.BufferBuilder;
 import dev.raiddenplus.RaidDenPlus;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -157,25 +158,41 @@ public final class SvRaidShieldClient {
         if (left <= 0 || most <= 0) return;
         int each = Math.min(16, (w - 8) / most), x0 = x + (w - each * most + 1) / 2;
         float hit = (float) hit();
-        for (int i = 0; i < most; i++) {
-            int at = x0 + i * each;
-            g.fill(at, y, at + each - 1, y + 4, argb(a, 0x2A0E2C));
-            if (i >= left) continue;
-            g.fill(at + 1, y + 1, at + each - 2, y + 3, argb(a, mix(0xFF3C96, 0xFFFFFF, hit)));
-            g.fill(at + 1, y + 1, at + each - 2, y + 2, argb(a, mix(0xFF9CD2, 0xFFFFFF, hit)));
-        }
+        g.drawManaged(() -> {
+            for (int i = 0; i < most; i++) {
+                int at = x0 + i * each;
+                g.fill(at, y, at + each - 1, y + 4, argb(a, 0x2A0E2C));
+                if (i >= left) continue;
+                g.fill(at + 1, y + 1, at + each - 2, y + 3, argb(a, mix(0xFF3C96, 0xFFFFFF, hit)));
+                g.fill(at + 1, y + 1, at + each - 2, y + 2, argb(a, mix(0xFF9CD2, 0xFFFFFF, hit)));
+            }
+        });
     }
 
     private static void shield(GuiGraphics g, int x, int y, int w, int h, float hp, int[] inset, float a) {
         int end = Math.round(Mth.clamp(hp, 0f, 1f) * w), from = Math.max(0, Math.round((hp - shown) * w));
         if (end > from) {
+            // the crystal rows in one draw: each row only covers its own pixels, so the light on the top two rows looks the same
+            // drawn after all of them
+            BufferBuilder quads = RaidGui.begin();
             for (int r = 0; r < h; r++) {
                 int c0 = Math.max(from, inset[r]), c1 = Math.min(end, w - inset[r]);
                 for (int c = c0; c < c1; c += OPAL_W) {
-                    RaidGui.blit(g, OPAL, x + c, y + r, 0, (r + 3) % OPAL_H, Math.min(OPAL_W, c1 - c), 1, OPAL_W, OPAL_H, argb(a * 0.6f, 0xFFFFFF));
+                    RaidGui.add(g, quads, x + c, y + r, 0, (r + 3) % OPAL_H, Math.min(OPAL_W, c1 - c), 1, OPAL_W, OPAL_H);
                 }
+            }
+            RaidGui.draw(quads, OPAL, argb(a * 0.6f, 0xFFFFFF));
+        }
+        // the rest is all fills, so one batch
+        g.drawManaged(() -> shieldFills(g, x, y, w, h, end, from, inset, a));
+    }
+
+    private static void shieldFills(GuiGraphics g, int x, int y, int w, int h, int end, int from, int[] inset, float a) {
+        if (end > from) {
+            for (int r = 0; r < Math.min(2, h); r++) {
+                int c0 = Math.max(from, inset[r]), c1 = Math.min(end, w - inset[r]);
                 // lit along the top, like the game's crystal
-                if (r < 2 && c1 > c0) g.fill(x + c0, y + r, x + c1, y + r + 1, argb(a * (r == 0 ? 0.7f : 0.4f), 0xFFFFFF));
+                if (c1 > c0) g.fill(x + c0, y + r, x + c1, y + r + 1, argb(a * (r == 0 ? 0.7f : 0.4f), 0xFFFFFF));
             }
             g.fill(x + from, y - 2, x + from + 1, y + h + 2, argb(a, 0xFFFFFF));
             float flash = (float) Math.max(0, 1 - (System.nanoTime() - raisedAt) / 1e9 / FLASH);

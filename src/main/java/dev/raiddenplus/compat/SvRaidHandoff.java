@@ -22,8 +22,11 @@ import java.util.Locale;
  * The white is drawn over everything but toasts (RaidHandoffMixin, at the battle transition's spot in Gui).
  */
 public final class SvRaidHandoff {
-    /** Seconds: the fade to white, the fade away when cancelled, the longest white with no intro. */
-    static final double FADE_IN = 0.9, CANCEL_FADE = 0.4, GIVE_UP = 12;
+    /**
+     * Seconds: the fade to white, the fade away when cancelled, the longest white with no intro. Raid Dens places a den over several
+     * ticks before anyone goes in (a Max den takes a few seconds), and the server cancels the white itself if the raid doesn't start.
+     */
+    static final double FADE_IN = 0.9, CANCEL_FADE = 0.4, GIVE_UP = 30;
     private static long whiteFrom = -1, cancelAt = -1;
 
     public static void register() {

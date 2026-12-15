@@ -3,7 +3,6 @@ package dev.raiddenplus.screen;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.RewardItem;
-import dev.raiddenplus.compat.MaxRaids;
 import dev.raiddenplus.compat.SvRaidIntroClient;
 import dev.raiddenplus.compat.SvRaidWin;
 import dev.raiddenplus.compat.SvRaidWinClient;
@@ -57,6 +56,8 @@ public class RaidRewardsScreen extends RaidCardScreen {
 
     private final int stars;
     private final String tera, species;
+    /** A Max raid's card (SvRaidWinClient: told by the den, since a 6 star Tera raid's boss is Tera Stellar too). */
+    private final boolean max;
     private final List<String> aspects;
     private final List<RewardItem> items;
     private final boolean preview;
@@ -70,10 +71,11 @@ public class RaidRewardsScreen extends RaidCardScreen {
     private final ScrollDrag listBar = scrollDrag(() -> scroll, value -> scroll = value);
 
     public RaidRewardsScreen(Component name, int stars, String tera, List<RewardItem> items, boolean preview, boolean caught, String species,
-                             List<String> aspects) {
+                             List<String> aspects, boolean max) {
         super(Component.translatable(caught ? "raid_den_plus.sv_raid.caught" : "raid_den_plus.sv_raid.defeated", name));
         this.stars = Math.max(1, Math.min(7, stars));
         this.tera = tera == null ? "normal" : tera;
+        this.max = max;
         this.species = species == null ? "" : species;
         this.aspects = aspects == null ? List.of() : List.copyOf(aspects);
         this.items = List.copyOf(items);
@@ -176,7 +178,6 @@ public class RaidRewardsScreen extends RaidCardScreen {
 
     @Override
     void drawCard(GuiGraphics graphics, int mx, int my, float partialTick) {
-        boolean max = tera.equalsIgnoreCase(MaxRaids.STELLAR);   // a Max raid's
         // a Max card keeps the lobby's 45 degree slash (RaidLobbyScreen.SLASH_TOP) so the two match, even where it crosses the list
         if (max) maxBackground(graphics, y -> LOBBY_SLASH_TOP - y);
         else background(graphics, stars, this::slash);

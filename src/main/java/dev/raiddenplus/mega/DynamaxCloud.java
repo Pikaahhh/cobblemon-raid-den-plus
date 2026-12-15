@@ -5,8 +5,8 @@ import com.cobblemon.mod.common.client.render.models.blockbench.LocatorAccess;
 import com.cobblemon.mod.common.client.render.models.blockbench.PosableModel;
 import com.cobblemon.mod.common.client.render.models.blockbench.PosableState;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.math.Axis;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.arena.DynamaxShow;
 import dev.raiddenplus.battleanim.BattleAnims;
@@ -53,9 +53,19 @@ public final class DynamaxCloud {
     /** The model's own locator names (LocatorAccess). */
     private static final Map<PosableModel, Set<String>> NAMES = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<PosableModel, Optional<TeraCrownSpot.Spot>> SPOTS = Collections.synchronizedMap(new WeakHashMap<>());
-    private static final Map<PosableModel, List<TeraCrownSpot.Spot>> ALTERNATIVES = Collections.synchronizedMap(new WeakHashMap<>());
     /** What was last logged for each model, so it is only logged again when the placement changes. */
     private static final Map<PosableModel, String> LOGGED = Collections.synchronizedMap(new WeakHashMap<>());
+    /** The reason and spot behind a model's last message for a TeraCrownSpot spot, so the message isn't rebuilt every frame. */
+    private record Placing(String why, TeraCrownSpot.Spot spot) {
+    }
+
+    private static final Map<PosableModel, Placing> PLACING = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final String NO_OWN = "no \"clouds_loc\" or \"head\" locator";
+    /** The messages and reasons for OWN and HEAD, made once. */
+    private static final String OWN_USED = "its own \"" + OWN + "\" locator", HEAD_USED = "its own \"" + HEAD + "\" locator",
+            OWN_HIDDEN = "its \"" + OWN + "\" locator is hidden in this pose", HEAD_HIDDEN = "its \"" + HEAD + "\" locator is hidden in this pose";
+    /** Reused by updated() on the render thread. */
+    private static final PoseStack STACK = new PoseStack();
     /** When each Pokémon's aspects were last fixed, in milliseconds. */
     private static final Map<Entity, Long> HEALED = Collections.synchronizedMap(new WeakHashMap<>());
 
@@ -94,23 +104,27 @@ public final class DynamaxCloud {
         MatrixWrapper at = own == null ? null : locators.get(own);
         if (at != null && shows(at.getMatrix(), root)) {
             put(locators, at.getMatrix());
-            note(model, mon, "its own \"" + own + "\" locator");
+            note(model, mon, own == OWN ? OWN_USED : HEAD_USED);
             return;
         }
-        String why = own == null ? "no \"clouds_loc\" or \"head\" locator" : "its \"" + own + "\" locator is hidden in this pose";
+        String why = own == null ? NO_OWN : own == OWN ? OWN_HIDDEN : HEAD_HIDDEN;
         TeraCrownSpot.Spot spot = spot(model, mon, state);
         if (spot != null) {
             spot = shown(model, spot);
-            PoseStack stack = new PoseStack();
+            PoseStack stack = RenderSystem.isOnRenderThread() ? STACK : new PoseStack();
             stack.last().pose().set(base.last().pose());
             stack.last().normal().set(base.last().normal());
             for (ModelPart part : spot.path()) part.translateAndRotate(stack);
             stack.translate(spot.x() / 16f, spot.y() / 16f, spot.z() / 16f);
             stack.mulPose(spot.upright());
-            stack.mulPose(Axis.ZP.rotationDegrees(180f));   // Cobblemon turns every locator this way
+            stack.mulPose(TeraCrown.TURN);   // Cobblemon turns every locator this way
             put(locators, stack.last().pose());
-            note(model, mon, why + ", so on the " + spot.how() + " " + spot.bone() + " at (" + TeraCrown.round(spot.atRest().x) + ", "
-                    + TeraCrown.round(spot.atRest().y) + ", " + TeraCrown.round(spot.atRest().z) + ") px");
+            Placing last = PLACING.get(model);
+            if (last == null || last.why() != why || last.spot() != spot) {
+                note(model, mon, why + ", so on the " + spot.how() + " " + spot.bone() + " at (" + TeraCrown.round(spot.atRest().x) + ", "
+                        + TeraCrown.round(spot.atRest().y) + ", " + TeraCrown.round(spot.atRest().z) + ") px");
+                PLACING.put(model, new Placing(why, spot));
+            }
             return;
         }
         MatrixWrapper top = locators.get("top");
@@ -123,6 +137,7 @@ public final class DynamaxCloud {
         }
     }
 
+    /** updateMatrix keeps its own copy of m. */
     private static void put(Map<String, MatrixWrapper> locators, Matrix4f m) {
         locators.computeIfAbsent(LOCATOR, k -> new MatrixWrapper()).updateMatrix(m);
     }
@@ -157,7 +172,7 @@ public final class DynamaxCloud {
         if (found == null) {
             TeraCrownSpot.Spot spot = null;
             try {
-                if ((Object) model.getRootPart() instanceof ModelPart root) spot = TeraCrownSpot.decide(root, TeraCrown.drawn(mon, state)).spot();
+                if ((Object) model.getRootPart() instanceof ModelPart root) spot = TeraCrown.decision(model, root, mon, state).spot();
             } catch (RuntimeException e) {
                 RaidDenPlus.LOGGER.warn("Couldn't read the model of {} to place its Dynamax clouds ({})", who(mon), e.toString());
             }
@@ -171,8 +186,7 @@ public final class DynamaxCloud {
      *  that is shown, else the last shown part on the path holds it (as TeraCrown.shown does). */
     private static TeraCrownSpot.Spot shown(PosableModel model, TeraCrownSpot.Spot spot) {
         if (TeraCrown.visible(spot.path())) return spot;
-        List<TeraCrownSpot.Spot> others = ALTERNATIVES.computeIfAbsent(model, m -> (Object) m.getRootPart() instanceof ModelPart root
-                ? TeraCrownSpot.alternatives(root, TeraCrown.PARTS) : List.of());
+        List<TeraCrownSpot.Spot> others = TeraCrown.alternatives(model);
         for (TeraCrownSpot.Spot other : others) if (TeraCrown.visible(other.path())) return other;
         int shows = 0;
         while (shows < spot.path().length && TeraCrown.visible(spot.path()[shows])) shows++;
@@ -195,6 +209,7 @@ public final class DynamaxCloud {
     }
 
     private static void note(PosableModel model, PokemonEntity mon, String how) {
+        PLACING.remove(model);   // the caller on a spot puts it back after
         if (how.equals(LOGGED.put(model, how))) return;
         RaidDenPlus.LOGGER.debug("Dynamax clouds for {}: {}", who(mon), how);
     }

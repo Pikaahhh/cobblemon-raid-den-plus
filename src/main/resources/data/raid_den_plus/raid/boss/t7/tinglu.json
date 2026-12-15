@@ -1,0 +1,33 @@
+{
+  "pokemon": {
+    "species": "cobblemon:tinglu",
+    "level": 100,
+    "tera_type": "ground",
+    "moves": [
+      "earthquake",
+      "ruination",
+      "heavyslam",
+      "rockslide"
+    ]
+  },
+  "raid_tier": "TIER_SEVEN",
+  "raid_type": "DARK",
+  "raid_feature": "TERA",
+  "loot_table": "raid_den_plus:raid/legendary/tera",
+  "weight": 1.0,
+  "script": {
+    "join:1": [
+      "SET_SANDSTORM"
+    ],
+    "hp:0.75": [
+      "SHIELD_UP"
+    ],
+    "hp:0.5": [
+      "BOSS_DEF_1",
+      "BOSS_SPD_1"
+    ],
+    "after:225": [
+      "RESET_PLAYER"
+    ]
+  }
+}

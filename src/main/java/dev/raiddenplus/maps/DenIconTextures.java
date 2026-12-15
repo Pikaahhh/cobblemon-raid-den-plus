@@ -25,9 +25,9 @@ import java.util.Optional;
 
 /**
  * The den map icons, made from the dependencies' own textures whenever resources load, so this mod ships none of their art. A Tera
- * den's icon is Raid Dens' crystal model (CrystalIcon) in that type's crystal texture, shrunk to 16 x 16 with a dark outline; an
- * inactive den's is the plain crystal in grey. A Max den's is Mega Showdown's Dynamax Candy with its edge darkened, grey when
- * inactive. Marked dens get a gold outline. They're registered under the textures/map names DenIcons uses.
+ * den's icon is Raid Dens' crystal model (CrystalIcon) in that type's crystal texture, shrunk to 16 x 16 with a dark outline (a 6
+ * star Tera den's, Tera Stellar, in the Stellar crystal texture); an inactive den's is the plain crystal in grey. A Max den's is Mega
+ * Showdown's Dynamax Candy with its edge darkened, grey when inactive. Marked dens get a gold outline. They're registered under the textures/map names DenIcons uses.
  */
 public final class DenIconTextures implements SimpleSynchronousResourceReloadListener {
     private static final String RAID_DENS = "cobblemonraiddens";
@@ -68,6 +68,7 @@ public final class DenIconTextures implements SimpleSynchronousResourceReloadLis
             return;
         }
         for (String type : TYPES) crystal(manager, model, "raid_crystal_block_" + type, "raid_den_" + type, false);
+        crystal(manager, model, "raid_crystal_block_stellar", "raid_den_tera_stellar", false);
         crystal(manager, model, "raid_crystal_block", "raid_den_inactive", true);
     }
 

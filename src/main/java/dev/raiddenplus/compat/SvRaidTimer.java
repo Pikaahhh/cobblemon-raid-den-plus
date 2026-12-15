@@ -46,17 +46,17 @@ import java.util.WeakHashMap;
  * in ticks, counted down by its TimerRunnable; a boss's own "timer" script still takes priority). Every raid in one of our dens is
  * given seconds(stars) when its first battle starts (RaidInstanceMixin on addBattle), and SvRaidHud sends it to the raiders.
  * <ul>
- * <li>Knockouts work as in Scarlet and Violet. No life is lost (loseLife returns false in our dens while a timer runs, so Raid
- *     Dens' default of one life doesn't remove the player). The fainted Pokémon's level comes off the timer in seconds, and REVIVE
- *     seconds later (longer with each faint) it is healed and sent out at the boss again through Raid Dens' own challenge. The
- *     player is held in place meanwhile (battle.BattleHold.lock). Only a real faint counts, meaning the player's Pokémon is on 0 HP
- *     when their battle ends; a battle stopped any other way, or fled, is left to Raid Dens.</li>
- * <li>Out of time: Raid Dens' plain failure (stopRaid false at 0) is held back (RaidInstanceMixin on stopRaid). Every battle in the
- *     raid is stopped (PokemonBattle.stop: no winner, no EXP, nothing lost), anyone waiting to revive is healed, and every raider
- *     and anyone else in the den is sent OutOfTime with the boss's name. Their client shows the out of time message, flashes white
- *     and replies with Home at full white, which sends them back where they stood. When the last one leaves, or after LEAVE_WAIT
- *     seconds, Raid Dens' failure runs after all with its action bar message suppressed (RaidQuietMixin), so its end events and
- *     clean-up still happen.</li>
+ * <li>Knockouts work as in Scarlet and Violet. No life is lost (RaidSession.loseLife returns false in our dens while a timer
+ *     runs, so Raid Dens' default of one life doesn't remove the player). The fainted Pokémon's level comes off the timer in
+ *     seconds, and REVIVE seconds later (longer with each faint) it is healed and sent out at the boss again through Raid Dens' own
+ *     challenge. The player is held in place meanwhile (battle.BattleHold.lock). Only a real faint counts, meaning the player's
+ *     Pokémon is on 0 HP when their battle ends; a battle stopped any other way, or fled, is left to Raid Dens.</li>
+ * <li>Out of time: Raid Dens' plain failure (stopInstance false at 0) is held back (RaidInstanceMixin on stopInstance). Every
+ *     battle in the raid is stopped (PokemonBattle.stop: no winner, no EXP, nothing lost), anyone waiting to revive is healed, and
+ *     every raider and anyone else in the den is sent OutOfTime with the boss's name. Their client shows the out of time message,
+ *     flashes white and replies with Home at full white, which sends them back where they stood. When the last one leaves, or after
+ *     LEAVE_WAIT seconds, Raid Dens' failure runs after all with its action bar message suppressed (RaidQuietMixin), so its end
+ *     events and clean-up still happen.</li>
  * <li>A boss beaten at the same moment (win queued, HP 0) never counts as out of time.</li>
  * <li>Max raids count turns, not seconds. A fainted Pokémon comes back after MAX_REVIVE_TURNS of the raid's turns, using
  *     MaxStorm's shared count, so at the start of the second turn after the faint. Nothing is shown on screen while they wait.
@@ -288,8 +288,8 @@ public final class SvRaidTimer {
     }
 
     /**
-     * Called from RaidInstanceMixin at the start of loseLife. Returns true (no life lost) for a faint in our dens while the timer
-     * runs, takes the Pokémon's level off the timer in seconds and schedules its revival.
+     * Called from RaidSessionMixin at the start of RaidSession.loseLife. Returns true (no life lost) for a faint in our dens while
+     * the timer runs, takes the Pokémon's level off the timer in seconds and schedules its revival.
      */
     public static boolean knockedOut(RaidInstance raid, UUID player) {
         Fainted fainted = FAINTED.remove(player);
@@ -335,8 +335,13 @@ public final class SvRaidTimer {
         }
     }
 
-    /** Called from RaidInstanceMixin at the start of stopRaid: whether to hold this stop back (our out of time, or a failure while a win is queued). */
+    /**
+     * Called from RaidInstanceMixin at the start of stopInstance: whether to hold this stop back (our out of time, or a failure while
+     * a win is queued). A fight that is already over is never ended again: Raid Dens closes its session a tick later, and a second
+     * queued win, or a raider leaving the den in that tick (RaidUtils.leaveRaid), would otherwise run its win or failure twice.
+     */
     public static boolean holdStop(RaidInstance raid, boolean success) {
+        if (raid != releasing && SvRaidAccess.finished(raid) && SvRaidAccess.ours(raid)) return true;
         if (raid == releasing || success || !SvRaidAccess.ours(raid)) return false;
         if (OUT.containsKey(raid)) return true;
         if (SvRaidAccess.hp(raid) <= 0) return true;

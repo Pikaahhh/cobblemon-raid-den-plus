@@ -17,7 +17,7 @@ public abstract class RewardResponseMixin {
     @Final
     private boolean catchPokemon;
 
-    @Inject(method = "handleServer", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "handle", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$ourCatch(ServerPlayer player, CallbackInfo info) {
         if (SvRaidWin.respond(player, catchPokemon)) info.cancel();
     }

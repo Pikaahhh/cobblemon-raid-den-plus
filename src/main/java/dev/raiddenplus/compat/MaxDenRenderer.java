@@ -25,7 +25,8 @@ import java.util.function.Consumer;
  * storm grows (SvRaidHudClient.storm) they turn faster, redden and strike more often.
  * <p>Each part is queued on RaidRender, camera-relative: negative orders draw before the entities, the rest after. Parts use the
  * max_den shader (RaidRender.maxDen) or position, texture and colour (RaidRender.texColor), nearest filtered and repeating, both
- * sides, depth tested.
+ * sides, depth tested. The sky, ground, floor light and mist are kept in BakedMeshes in the den's frame (the max_den shader moves
+ * them by DenOffset) and only rewritten when the storm's strength changes.
  */
 public final class MaxDenRenderer {
     private static final float END_R = 200;
@@ -35,6 +36,12 @@ public final class MaxDenRenderer {
     private static final float[][] MISTS = {{0.35f, 0.5f}, {0.9f, 0.42f}, {1.6f, 0.34f}, {2.4f, 0.26f}};
     private static final int SIDES = 64, MOTES = 40;
     private static final float[] SIN = new float[SIDES + 1], COS = new float[SIDES + 1];
+    /** Each side's edge angle as the storm layers use it, and that angle turned by the layer's spin (filled per layer). */
+    private static final float[] ANG = new float[SIDES + 1];
+    private static final double[] TURN_SIN = new double[SIDES + 1], TURN_COS = new double[SIDES + 1];
+    private static final BakedMesh SKY_MESH = new BakedMesh(true), GROUND_MESH = new BakedMesh(true), FLOOR_MESH = new BakedMesh(true),
+            MIST_MESH = new BakedMesh(true);
+    private static int bakedPower = -1;
     private static final float[] SEEDS = new float[MOTES * 4];
     private static double turned;
     private static long last;
@@ -43,6 +50,7 @@ public final class MaxDenRenderer {
         for (int i = 0; i <= SIDES; i++) {
             SIN[i] = (float) Math.sin(2 * Math.PI * i / SIDES);
             COS[i] = (float) Math.cos(2 * Math.PI * i / SIDES);
+            ANG[i] = (float) (2 * Math.PI * i / SIDES);
         }
         Random random = new Random(20261211L);
         for (int i = 0; i < SEEDS.length; i++) SEEDS[i] = random.nextFloat();
@@ -83,36 +91,43 @@ public final class MaxDenRenderer {
         turned += dt * (1 + 2.2 * storm);
         int power = Math.round(storm * 255);
         // all of this goes before the entities (order 0): a Pokémon's glow writes no depth, so fog drawn after it would cover it
-        Draw cave = (order, name, blend, texture, with) -> RaidRender.submit(order, caveType("max_den_" + name, blend, texture), with);
-        cave.go(-4, "sky", false, "white", out -> {
+        Draw cave = (order, name, blend, texture, with) -> RaidRender.submit(order, caveType(name, blend, texture), with);
+        // the baked parts are in the den's frame, so only the storm's strength rewrites them
+        boolean restorm = power != bakedPower;
+        bakedPower = power;
+        if (restorm || SKY_MESH.empty()) SKY_MESH.rebuild(out -> {
             int c = part(255, SKY, power);
             for (int i = 0; i < SIDES; i++) {
-                wall(out, i, END_R, -20, 190, 0, 0, ox, oy, oz, c);
-                v(out, SIN[i] * END_R + ox, 190 + oy, COS[i] * END_R + oz, 0, 0, c);
-                v(out, SIN[i + 1] * END_R + ox, 190 + oy, COS[i + 1] * END_R + oz, 0, 0, c);
-                v(out, ox, 200 + oy, oz, 0, 0, c);
-                v(out, ox, 200 + oy, oz, 0, 0, c);
+                wall(out, i, END_R, -20, 190, 0, 0, 0, 0, 0, c);
+                v(out, SIN[i] * END_R, 190, COS[i] * END_R, 0, 0, c);
+                v(out, SIN[i + 1] * END_R, 190, COS[i + 1] * END_R, 0, 0, c);
+                v(out, 0, 200, 0, 0, 0, c);
+                v(out, 0, 200, 0, 0, 0, c);
             }
         });
-        cave.go(-4, "ground", false, "max_floor", out -> {
+        RaidRender.submit(-4, caveType("max_den_sky", false, "white"), SKY_MESH, ox, oy, oz);
+        if (restorm || GROUND_MESH.empty()) GROUND_MESH.rebuild(out -> {
             int c = part(255, GROUND, power);
-            for (int i = 0; i < SIDES; i++) ring(out, i, FLOOR_R - 1, END_R - 2, 0.004f + oy, ox, oz, c);
+            for (int i = 0; i < SIDES; i++) ring(out, i, FLOOR_R - 1, END_R - 2, 0.004f, 0, 0, c);
         });
-        cave.go(-4, "storm", false, "white", out -> bolts(out, time, storm, ox, oy, oz));
+        RaidRender.submit(-4, caveType("max_den_ground", false, "max_floor"), GROUND_MESH, ox, oy, oz);
+        cave.go(-4, "max_den_storm", false, "white", out -> bolts(out, time, storm, ox, oy, oz));
         // the storm: the cloud texture on see-through umbrella layers (LAYERS), highest first, each turning at its own speed
-        cave.go(-3, "storm_cloud", true, "max_storm_cloud", out -> {
+        cave.go(-3, "max_den_storm_cloud", true, "max_storm_cloud", out -> {
             for (int k = 0; k < LAYERS.length; k++) {
                 float[] l = LAYERS[k];
                 double a = turned * l[3] / 60 * 2 * Math.PI + k * 2.1;
                 cloud(out, l[0], l[1], l[2], (float) a, l[4], k, ox, oy, oz, power);
             }
         });
-        cave.go(-3, "floor", true, "white", out -> {
-            for (int i = 0; i < SIDES; i++) ring(out, i, 0, FLOOR_R - 0.5f, 0.008f + oy, ox, oz, part(255, FLOOR, power));
+        if (restorm || FLOOR_MESH.empty()) FLOOR_MESH.rebuild(out -> {
+            for (int i = 0; i < SIDES; i++) ring(out, i, 0, FLOOR_R - 0.5f, 0.008f, 0, 0, part(255, FLOOR, power));
         });
-        cave.go(-2, "mist", true, "white", out -> {
-            for (float[] m : MISTS) for (int i = 0; i < SIDES; i++) ring(out, i, 10, 118, m[0] + oy, ox, oz, part(Math.round(m[1] * 255), MIST, power));
+        RaidRender.submit(-3, caveType("max_den_floor", true, "white"), FLOOR_MESH, ox, oy, oz);
+        if (restorm || MIST_MESH.empty()) MIST_MESH.rebuild(out -> {
+            for (float[] m : MISTS) for (int i = 0; i < SIDES; i++) ring(out, i, 10, 118, m[0], 0, 0, part(Math.round(m[1] * 255), MIST, power));
         });
+        RaidRender.submit(-2, caveType("max_den_mist", true, "white"), MIST_MESH, ox, oy, oz);
         // sparks rising off the ground around the boss
         Camera cam = context.camera();
         Vector3f up = new Vector3f(cam.getUpVector()), right = new Vector3f(cam.getLookVector()).cross(up).normalize();
@@ -213,25 +228,41 @@ public final class MaxDenRenderer {
      *  for the shader. */
     private static void cloud(VertexConsumer out, float high, float r, float droop, float a, float shade, int k, float ox, float oy, float oz, int power) {
         int c = part(Math.round(shade * 255), STORM_CLOUD, power) & 0x00FFFFFF | Math.min(255, 64 * k) << 24;
+        // every band shares the side edges' turned angles
+        for (int i = 0; i <= SIDES; i++) {
+            double t = ANG[i] + a;
+            TURN_SIN[i] = Math.sin(t);
+            TURN_COS[i] = Math.cos(t);
+        }
         for (int b = 0; b < CLOUD_BANDS; b++) {
             float r0 = r * b / CLOUD_BANDS, r1 = r * (b + 1) / CLOUD_BANDS;
             float y0 = high - droop * (r0 / r) * (r0 / r), y1 = high - droop * (r1 / r) * (r1 / r);
             for (int i = 0; i < SIDES; i++) {
-                float[] ang = {(float) (2 * Math.PI * i / SIDES), (float) (2 * Math.PI * (i + 1) / SIDES)};
-                float[][] q = {{r0, y0, ang[0]}, {r1, y1, ang[0]}, {r1, y1, ang[1]}, {r0, y0, ang[1]}};
-                for (float[] p : q) {
-                    double t = p[2] + a;
-                    float u = (float) (p[2] / (2 * Math.PI) * 3 + p[0] / r * 0.8 + k * 0.37), w = p[0] / r * 1.6f + k * 0.21f;
-                    v(out, (float) (Math.sin(t) * p[0]) + ox, p[1] + oy, (float) (Math.cos(t) * p[0]) + oz, u, w, c);
-                }
+                cloudVertex(out, r0, y0, i, r, k, ox, oy, oz, c);
+                cloudVertex(out, r1, y1, i, r, k, ox, oy, oz, c);
+                cloudVertex(out, r1, y1, i + 1, r, k, ox, oy, oz, c);
+                cloudVertex(out, r0, y0, i + 1, r, k, ox, oy, oz, c);
             }
         }
     }
 
+    /** A storm layer's point at radius pr, height py and side edge i (TURN_SIN and TURN_COS hold the layer's turned angles). */
+    private static void cloudVertex(VertexConsumer out, float pr, float py, int i, float r, int k, float ox, float oy, float oz, int c) {
+        float ang = ANG[i];
+        float u = (float) (ang / (2 * Math.PI) * 3 + pr / r * 0.8 + k * 0.37), w = pr / r * 1.6f + k * 0.21f;
+        v(out, (float) (TURN_SIN[i] * pr) + ox, py + oy, (float) (TURN_COS[i] * pr) + oz, u, w, c);
+    }
+
     /** One segment of a flat ring, textured at 4 blocks per texture repeat. */
     private static void ring(VertexConsumer out, int i, float in, float outer, float y, float ox, float oz, int c) {
-        float[][] p = {{SIN[i] * in, COS[i] * in}, {SIN[i] * outer, COS[i] * outer}, {SIN[i + 1] * outer, COS[i + 1] * outer}, {SIN[i + 1] * in, COS[i + 1] * in}};
-        for (float[] q : p) v(out, q[0] + ox, y, q[1] + oz, q[0] / 4, q[1] / 4, c);
+        ringVertex(out, SIN[i] * in, COS[i] * in, y, ox, oz, c);
+        ringVertex(out, SIN[i] * outer, COS[i] * outer, y, ox, oz, c);
+        ringVertex(out, SIN[i + 1] * outer, COS[i + 1] * outer, y, ox, oz, c);
+        ringVertex(out, SIN[i + 1] * in, COS[i + 1] * in, y, ox, oz, c);
+    }
+
+    private static void ringVertex(VertexConsumer out, float x, float z, float y, float ox, float oz, int c) {
+        v(out, x + ox, y, z + oz, x / 4, z / 4, c);
     }
 
     private static void billboard(VertexConsumer out, float x, float y, float z, Vector3f right, Vector3f up, float r, int c) {

@@ -1,15 +1,21 @@
 package dev.raiddenplus.compat;
 
 import com.necro.raid.dens.common.CobblemonRaidDens;
+import com.necro.raid.dens.common.blocks.block.RaidCrystalBlock;
 import com.necro.raid.dens.common.blocks.entity.RaidCrystalBlockEntity;
 import com.necro.raid.dens.common.config.RaidConfig;
 import com.necro.raid.dens.common.data.raid.RaidCycleMode;
+import com.necro.raid.dens.common.data.raid.RaidResetContext;
 import com.necro.raid.dens.common.data.raid.RaidTier;
 import com.necro.raid.dens.common.data.raid.RaidTimerMode;
-import com.necro.raid.dens.common.registry.RaidRegistry;
+import com.necro.raid.dens.common.registry.CustomRaidRegistries;
+import com.necro.raid.dens.common.registry.custom.RaidRegistry;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.compat.mixin.RaidCrystalResetAccessor;
 import dev.raiddenplus.maps.DenRecords;
 import dev.raiddenplus.maps.MapDens;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.core.BlockPos;
@@ -32,6 +38,12 @@ import org.jetbrains.annotations.Nullable;
  *     (DenRecords.Next), shown on the maps straight away, and given to the crystal when its chunk loads.</li>
  * <li>A den in an unloaded chunk whose boss the maps have never known (saved without one and not loaded since) gets
  *     its boss picked early, in its own stars and Tera type and on its own clock (early).</li>
+ * <li>A 6 star den's boss is made to fit its den (fitSix, SvRaidStars): a G-Max boss or another pack's Dynamax boss in a Max den,
+ *     any other in a Tera den.</li>
+ * <li>A 7 star den's boss must fit 7 stars (SvRaidStars.keeps): a den holding one that doesn't (a legendary that isn't
+ *     implemented) gets a new boss.</li>
+ * <li>A Dynamax boss (our 7 star Max den ones, or another pack's) only goes in a Max den and a Tera boss only in a Tera den (fitDen,
+ *     SvRaidTiers.denFits), and a 7 star Tera den's crystal shows its boss's own Tera type (SvRaidStars.crystalType).</li>
  * </ul>
  * Picks use Raid Dens' own logic (weighted tier, then a boss of that tier) with a random Tera type from SvRaidTypes. Only crystals
  * on Raid Dens' default reset rules (game time, everything cycling) are handled; others are left to Raid Dens. A failure inside
@@ -43,6 +55,10 @@ public final class SvRaidCycle {
     private SvRaidCycle() {
     }
 
+    private static RaidRegistry bosses() {
+        return CustomRaidRegistries.RAID_REGISTRY;
+    }
+
     private static boolean fail(RuntimeException e) {
         broken = true;
         RaidDenPlus.LOGGER.warn("Raid Dens' crystals failed; dens will change on Raid Dens' own schedule and the map may lag behind", e);
@@ -50,14 +66,14 @@ public final class SvRaidCycle {
     }
 
     /**
-     * Called by SvRaidLobby when a player clicks a den whose star level is turned off (6 stars while sixStarOpen is off). Picks
+     * Called by SvRaidLobby when a player clicks a den whose star level is turned off (SvRaidStars.offered). Picks
      * a new boss the way Raid Dens does; the star pick goes through RaidTierWeightMixin, so it lands on an allowed level. False if
      * that couldn't run.
      */
     static boolean redo(ServerLevel level, BlockPos pos, RaidCrystalBlockEntity crystal, BlockState state) {
         if (broken) return false;
         try {
-            crystal.generateRaidBoss(level, pos, state);
+            crystal.generateRaid(level, pos, state);
             RaidDenPlus.LOGGER.debug("the den at {} was {} stars, which aren't on: a new boss picked", pos.toShortString(), value(state, "raid_tier"));
             return true;
         } catch (RuntimeException e) {
@@ -93,9 +109,11 @@ public final class SvRaidCycle {
         if (!(crystal instanceof RaidCrystalBlockEntity raidCrystal) || broken) return;
         try {
             if (raidCrystal.isInProgress()) return;
+            if (value(state, "is_active").equals("true") && !SvRaidTypes.pending(crystal) && !SvRaidLobby.hasLobby(crystal)
+                    && fitDen(level, pos, raidCrystal, state, MaxRaids.isMax(state))) return;
             // a Max den made before its room was checked, now known to be cramped: a new boss at once, which comes out Tera
             if (MaxRaids.crampedMax(level, records, pos, state)) {
-                raidCrystal.generateRaidBoss(level, pos, state);
+                raidCrystal.generateRaid(level, pos, state);
                 RaidDenPlus.LOGGER.debug("The Max den at {} has no room: a new boss picked (Tera)", pos.toShortString());
                 return;
             }
@@ -108,9 +126,9 @@ public final class SvRaidCycle {
             ResourceLocation boss = raidCrystal.getRaidBossLocation();
             boolean resets = value(state, "can_reset").equals("true") && resetTicks() > 0;
             long left = resets ? raidCrystal.getTicksUntilNextReset() : -1;
-            if (boss == null || !RaidRegistry.exists(boss) || resets && left == 0
-                    || !SvRaidStars.offered(SvRaidTiers.stars(value(state, "raid_tier").toUpperCase(Locale.ROOT)))) {
-                raidCrystal.generateRaidBoss(level, pos, state);
+            int stars = SvRaidTiers.stars(value(state, "raid_tier").toUpperCase(Locale.ROOT));
+            if (boss == null || !bosses().exists(boss) || resets && left == 0 || !SvRaidStars.offered(stars) || !SvRaidStars.keeps(stars, boss)) {
+                raidCrystal.generateRaid(level, pos, state);
                 RaidDenPlus.LOGGER.debug("the den at {} is due a new boss (had {})", pos.toShortString(), boss);
                 return;
             }
@@ -139,7 +157,7 @@ public final class SvRaidCycle {
         DenRecords.Next next = records.next(pos);
         if (next == null) return false;
         records.next(pos, null);
-        if (!RaidRegistry.exists(next.boss()) || !give(level, pos, crystal, state, next)) return false;
+        if (!bosses().exists(next.boss()) || !give(level, pos, crystal, state, next)) return false;
         long cycle = cycle();
         records.due(pos, cycle > 0 ? next.at() + cycle : 0);
         return true;
@@ -164,14 +182,20 @@ public final class SvRaidCycle {
             if (cycle <= 0) return false;
             RandomSource random = level.getRandom();
             RaidTier tier = RaidTier.getWeightedRandom(random, level);
-            ResourceLocation boss = RaidRegistry.getRandomRaidBoss(random, level, tier, null, null);
+            ResourceLocation boss = bosses().getRandomRaidBoss(random, level, tier, null, null, false);
             if (boss == null) return false;
+            // a 7 star roll that no other pack's boss fits comes back lower (SvRaidTiers.check)
+            RaidTier picked = SvRaidTiers.tierOf(boss);
+            if (picked != null) tier = picked;
             // the reset it would have had: after a long time away several have passed, and only the last counts
             long when = at > 0 && now >= at ? at + (now - at) / cycle * cycle : now;
             String[] types = SvRaidTypes.TYPES;
             // a Max den only where it is known to have a free 3x3 space
             String type = MaxRaids.nextBossUnloaded(records, pos, was) ? MaxRaids.STELLAR : types[ThreadLocalRandom.current().nextInt(types.length)].toLowerCase(Locale.ROOT);
-            RaidRegistry.requestRaidBoss(boss);   // loaded ahead, so a boss not named for its species can be looked up for the map
+            boss = fitting(boss, tier, type.equals(MaxRaids.STELLAR), level, random);
+            String own = type.equals(MaxRaids.STELLAR) ? null : SvRaidStars.crystalType(tier.ordinal() + 1, boss);
+            if (own != null) type = own;
+            bosses().requestRaidBoss(boss);   // loaded ahead, so a boss not named for its species can be looked up for the map
             records.due(pos, when + cycle);   // set first, so the den shown from now on counts down to it (DenRecords.next)
             records.next(pos, new DenRecords.Next(pos, boss, tier.name().toLowerCase(Locale.ROOT), tier.ordinal() + 1, type, when));
             RaidDenPlus.LOGGER.debug("the den at {} will be {} ({}, {} Tera)", pos.toShortString(), boss, tier, type);
@@ -200,9 +224,12 @@ public final class SvRaidCycle {
             long cycle = cycle();
             if (cycle <= 0 || due - now > cycle) return false;
             RaidTier tier = tiers[stars - 1];
-            ResourceLocation boss = RaidRegistry.getRandomRaidBoss(level.getRandom(), level, tier, null, null);
+            ResourceLocation boss = bosses().getRandomRaidBoss(level.getRandom(), level, tier, null, null, false);
             if (boss == null) return false;
-            RaidRegistry.requestRaidBoss(boss);
+            RaidTier picked = SvRaidTiers.tierOf(boss);
+            if (picked != null && picked != tier) return false;   // a 7 star pick can come back lower (SvRaidTiers.check)
+            boss = fitting(boss, tier, den.type().equals(MaxRaids.STELLAR), level, level.getRandom());
+            bosses().requestRaidBoss(boss);
             records.next(pos, new DenRecords.Next(pos, boss, tier.name().toLowerCase(Locale.ROOT), stars, den.type(), due - cycle));
             RaidDenPlus.LOGGER.debug("The den at {} had no boss on the map: it will be {} ({} stars, {} Tera, same clock)", pos.toShortString(), boss, stars, den.type());
             return true;
@@ -215,18 +242,157 @@ public final class SvRaidCycle {
         boolean max = next.type().equals(MaxRaids.STELLAR);
         if (max && !MaxRaids.mayStayMax(level, pos, state)) {   // a Max boss picked for a spot that turns out too cramped
             max = false;
+            String own = SvRaidStars.crystalType(next.stars(), next.boss());
             next = new DenRecords.Next(next.pos(), next.boss(), next.tier(), next.stars(),
-                    SvRaidTypes.TYPES[ThreadLocalRandom.current().nextInt(SvRaidTypes.TYPES.length)].toLowerCase(Locale.ROOT), next.at());
+                    own != null ? own : SvRaidTypes.TYPES[ThreadLocalRandom.current().nextInt(SvRaidTypes.TYPES.length)].toLowerCase(Locale.ROOT), next.at());
         }
         BlockState to = with(with(with(state, "raid_tier", next.tier()), "raid_type", next.type()), "is_active", "true");
         if (to == null) return false;
         crystal.setRaidBoss(next.boss(), next.at());
+        crystal.setWishesLeft(CobblemonRaidDens.CONFIG.wish_uses);   // a new boss, so its Wishing Piece uses refill as Raid Dens' own would
         SvRaidTypes.keep(crystal);   // its type is already picked
-        RaidRegistry.requestRaidBoss(next.boss());
+        bosses().requestRaidBoss(next.boss());
         level.setBlock(pos, to, 2);
         RaidDenPlus.LOGGER.debug("the den at {} is now what the map showed: {}, {} stars, {} Tera", pos.toShortString(), next.boss(), next.stars(), next.type());
         if (max) MaxRaids.turnedMax(level, pos);
+        fitDen(level, pos, crystal, to, max);
         return true;
+    }
+
+    /**
+     * Makes a 6 star den's boss fit its den (SvRaidStars): one of the G-Max bosses or another pack's Dynamax boss in a Max den, any
+     * other in a Tera den bar a Dynamax boss (sixFits). Called through fitDen once it is known which the den is (SvRaidTypes: a crystal
+     * just given its boss and its type; give: a boss picked while it was unloaded; loaded: every second, for any other den whose boss
+     * doesn't fit yet). The den keeps its clock (its last reset) and its type. True when the boss was swapped. Nothing happens while
+     * 6 stars are off, since such a den gets a new boss anyway.
+     */
+    static boolean fitSix(ServerLevel level, BlockPos pos, BlockEntity crystal, BlockState state, boolean max) {
+        if (broken || !(crystal instanceof RaidCrystalBlockEntity raidCrystal) || !SvRaidStars.offered(6)) return false;
+        if (!state.hasProperty(RaidCrystalBlock.RAID_TIER) || state.getValue(RaidCrystalBlock.RAID_TIER) != RaidTier.TIER_SIX) return false;
+        try {
+            ResourceLocation boss = raidCrystal.getRaidBossLocation();
+            if (boss == null || sixFits(boss, max)) return false;
+            ResourceLocation to = sixFor(max, level.getRandom());
+            if (to == null) {
+                RaidDenPlus.LOGGER.warn("The 6 star den at {} has {}, but no {} boss was found to replace it", pos.toShortString(), boss,
+                        max ? "G-Max" : "Tera");
+                return false;
+            }
+            swap(level, raidCrystal, to);
+            RaidDenPlus.LOGGER.debug("the 6 star {} den at {}: {} swapped for {}", max ? "Max" : "Tera", pos.toShortString(), boss, to);
+            return true;
+        } catch (RuntimeException e) {
+            RaidDenPlus.LOGGER.warn("Couldn't fit the 6 star den at {}", pos.toShortString(), e);
+            return false;
+        }
+    }
+
+    /**
+     * Makes a den's boss fit its den, once it is known whether the den is Max (SvRaidTypes, give, loaded): a 6 star den by fitSix, and
+     * for the rest a Dynamax boss only in a Max den and a Tera boss only in a Tera den (SvRaidTiers.denFits). A boss that doesn't fit
+     * is swapped for one of the same stars that does, and the den keeps its clock and its type, except that a 7 star Tera den's
+     * crystal takes its boss's Tera type (retype). True when swapped or retyped.
+     */
+    static boolean fitDen(ServerLevel level, BlockPos pos, BlockEntity crystal, BlockState state, boolean max) {
+        if (broken || !(crystal instanceof RaidCrystalBlockEntity raidCrystal) || !state.hasProperty(RaidCrystalBlock.RAID_TIER)) return false;
+        RaidTier tier = state.getValue(RaidCrystalBlock.RAID_TIER);
+        if (tier == RaidTier.TIER_SIX) return fitSix(level, pos, crystal, state, max);
+        if (!SvRaidStars.offered(tier.ordinal() + 1)) return false;
+        try {
+            ResourceLocation boss = raidCrystal.getRaidBossLocation();
+            if (boss == null) return false;
+            if (SvRaidTiers.denFits(boss, max)) return !max && retype(level, pos, state, boss, tier);
+            ResourceLocation to = fitting(boss, tier, max, level, level.getRandom());
+            if (to.equals(boss)) {
+                RaidDenPlus.LOGGER.debug("the {} den at {} has {}, which can't be its boss, and nothing else fits", max ? "Max" : "Tera", pos.toShortString(), boss);
+                return false;
+            }
+            swap(level, raidCrystal, to);
+            RaidDenPlus.LOGGER.debug("the {} star {} den at {}: {} swapped for {}", tier.ordinal() + 1, max ? "Max" : "Tera", pos.toShortString(), boss, to);
+            if (!max) retype(level, pos, level.getBlockState(pos), to, tier);
+            return true;
+        } catch (RuntimeException e) {
+            RaidDenPlus.LOGGER.warn("Couldn't fit the den at {}", pos.toShortString(), e);
+            return false;
+        }
+    }
+
+    /** Gives a 7 star Tera den's crystal its boss's own Tera type (SvRaidStars.crystalType) where it shows another. True when changed. */
+    private static boolean retype(ServerLevel level, BlockPos pos, BlockState state, ResourceLocation boss, RaidTier tier) {
+        String own = SvRaidStars.crystalType(tier.ordinal() + 1, boss);
+        if (own == null || own.equals(value(state, "raid_type"))) return false;
+        BlockState to = with(state, "raid_type", own);
+        if (to == null) return false;
+        level.setBlock(pos, to, 2);
+        RaidDenPlus.LOGGER.debug("the 7 star den at {} now shows {}'s Tera type, {}", pos.toShortString(), boss, own);
+        return true;
+    }
+
+    /** This boss if it can be the boss of a den of these stars that is Max (max) or Tera, otherwise one that can (sixFor for 6 stars,
+     *  SvRaidTiers.pickFor for the rest). This boss again when none is found. */
+    private static ResourceLocation fitting(ResourceLocation boss, RaidTier tier, boolean max, Level level, RandomSource random) {
+        if (tier == RaidTier.TIER_SIX) {
+            if (sixFits(boss, max)) return boss;
+            ResourceLocation fit = sixFor(max, random);
+            return fit == null ? boss : fit;
+        }
+        if (SvRaidTiers.denFits(boss, max)) return boss;
+        ResourceLocation fit = SvRaidTiers.pickFor(random, level, tier, max);
+        // a 7 star pick nothing fits comes back lower (SvRaidTiers.check), which this den can't take
+        return fit != null && SvRaidTiers.starsOf(fit) == tier.ordinal() + 1 && SvRaidTiers.denFits(fit, max) ? fit : boss;
+    }
+
+    /** Gives a crystal a new boss in place of its own, keeping its clock (its last reset) and its type. */
+    private static void swap(ServerLevel level, RaidCrystalBlockEntity crystal, ResourceLocation to) {
+        RaidResetContext reset = ((RaidCrystalResetAccessor) crystal).raid_den_plus$getLastReset();
+        crystal.setRaidBoss(to, reset == null ? level.getGameTime() : reset.gameTime());
+        if (reset != null) ((RaidCrystalResetAccessor) crystal).raid_den_plus$setLastReset(reset);
+        SvRaidTypes.keep(crystal);
+        bosses().requestRaidBoss(to);
+    }
+
+    /** Whether this 6 star boss may be the boss of a Max den (max: a G-Max boss, or another pack's Dynamax boss) or a Tera den
+     *  (anything else but a Dynamax boss). */
+    static boolean sixFits(ResourceLocation boss, boolean max) {
+        return max ? SvRaidStars.gmax(boss) || SvRaidTiers.otherPack(boss) && SvRaidTiers.dynamaxOnly(boss)
+                : !SvRaidStars.gmax(boss) && SvRaidTiers.denFits(boss, false);
+    }
+
+    /** A random 6 star boss: for a Max den a G-Max one or another pack's Dynamax one that fits 6 stars, by Raid Dens' weights;
+     *  otherwise one SvRaidTiers lets in (the Tera Stellar pool). Null if none is found. */
+    static @Nullable ResourceLocation sixFor(boolean max, RandomSource random) {
+        List<ResourceLocation> fits = new ArrayList<>();
+        for (ResourceLocation id : List.copyOf(bosses().getAll())) if (six(id) && sixFits(id, max)) fits.add(id);
+        if (max) return weighted(fits, random);
+        for (int tries = 0; tries < 60 && !fits.isEmpty(); tries++) {
+            ResourceLocation id = fits.get(random.nextInt(fits.size()));
+            if (bosses().exists(id) && SvRaidTiers.fits(6, id)) return id;
+        }
+        return null;
+    }
+
+    /** One of these Max den bosses by Raid Dens' weights, leaving out any that doesn't exist or (another pack's) doesn't fit 6 stars. */
+    private static @Nullable ResourceLocation weighted(List<ResourceLocation> ids, RandomSource random) {
+        List<ResourceLocation> kept = new ArrayList<>();
+        List<Double> weights = new ArrayList<>();
+        double total = 0;
+        for (ResourceLocation id : ids) {
+            Integer index = bosses().getIndex(id);
+            double weight = index == null ? 0 : bosses().getWeight(index);
+            if (weight <= 0 || !bosses().exists(id) || !SvRaidStars.gmax(id) && !SvRaidTiers.fits(6, id)) continue;
+            kept.add(id);
+            weights.add(weight);
+            total += weight;
+        }
+        double roll = random.nextDouble() * total;
+        for (int i = 0; i < kept.size(); i++) if ((roll -= weights.get(i)) < 0) return kept.get(i);
+        return kept.isEmpty() ? null : kept.getLast();
+    }
+
+    /** Whether this boss is a 6 star one: ours by its id (t6/...), any other by Raid Dens' index. */
+    private static boolean six(ResourceLocation id) {
+        if (id.getNamespace().equals(RaidDenPlus.NAMESPACE)) return id.getPath().startsWith("t6/");
+        return SvRaidTiers.tierOf(id) == RaidTier.TIER_SIX;
     }
 
     private static @Nullable BlockState with(@Nullable BlockState state, String property, String value) {

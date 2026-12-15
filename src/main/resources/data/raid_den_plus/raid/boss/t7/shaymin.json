@@ -1,0 +1,11 @@
+{
+  "pokemon": {
+    "species": "cobblemon:shaymin",
+    "level": 100
+  },
+  "raid_tier": "TIER_SEVEN",
+  "raid_type": "GRASS",
+  "raid_feature": "TERA",
+  "loot_table": "raid_den_plus:raid/legendary/tera",
+  "weight": 1.0
+}

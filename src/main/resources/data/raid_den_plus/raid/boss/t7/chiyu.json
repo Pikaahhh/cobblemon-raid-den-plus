@@ -1,0 +1,32 @@
+{
+  "pokemon": {
+    "species": "cobblemon:chiyu",
+    "level": 100,
+    "tera_type": "fire",
+    "moves": [
+      "flamethrower",
+      "darkpulse",
+      "ruination",
+      "nastyplot"
+    ]
+  },
+  "raid_tier": "TIER_SEVEN",
+  "raid_type": "DARK",
+  "raid_feature": "TERA",
+  "loot_table": "raid_den_plus:raid/legendary/tera",
+  "weight": 1.0,
+  "script": {
+    "join:1": [
+      "SET_SUN"
+    ],
+    "hp:0.8": [
+      "SHIELD_UP"
+    ],
+    "hp:0.5": [
+      "USE_MOVE_nastyplot_1"
+    ],
+    "hp:0.3": [
+      "RESET_PLAYER"
+    ]
+  }
+}

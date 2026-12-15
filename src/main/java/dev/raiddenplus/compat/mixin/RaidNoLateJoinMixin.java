@@ -2,7 +2,7 @@ package dev.raiddenplus.compat.mixin;
 
 import com.necro.raid.dens.common.blocks.block.RaidCrystalBlock;
 import com.necro.raid.dens.common.blocks.entity.RaidCrystalBlockEntity;
-import com.necro.raid.dens.common.raids.RaidInstance;
+import com.necro.raid.dens.common.raids.RaidSession;
 import com.necro.raid.dens.common.raids.helpers.RaidHelper;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.SvRaidAccess;
@@ -25,7 +25,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class RaidNoLateJoinMixin {
     @Inject(method = "requestJoinRaid", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$noLateJoin(Player player, RaidCrystalBlockEntity crystal, ItemStack key, CallbackInfoReturnable<Boolean> info) {
-        RaidInstance raid = RaidHelper.ACTIVE_RAIDS.get(crystal.getUuid());
+        RaidSession raid = RaidHelper.ACTIVE_RAIDS.get(crystal.getUuid());
         if (raid != null && !SvRaidAccess.ours(raid)) return;
         player.displayClientMessage(Component.translatable("raid_den_plus.raid.in_progress"), true);
         RaidDenPlus.LOGGER.debug("{} clicked a den whose raid is under way: no joining part-way", player.getName().getString());

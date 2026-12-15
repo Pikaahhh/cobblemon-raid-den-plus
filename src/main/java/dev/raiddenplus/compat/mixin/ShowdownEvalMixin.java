@@ -8,10 +8,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Adds Showdown's ">eval" command, which the Showdown files Cobblemon ships leave out. Cobblemon Raid Dens sends it at the start of
- * every raid battle to mark its boss, and without it that battle's stream stops after the first move. Our raid scripts use it too
- * (SvRaidTera, SvRaidShield, MaxRaids). Battle script errors, which Showdown's BattleStream otherwise swallows, are printed to the
- * server log. The Graal context is reached by reflection, since GraalVM isn't on the compile classpath.
+ * Adds Showdown's ">eval" command, which the Showdown files Cobblemon ships leave out, as do the ones Asymmetric Battles puts in
+ * their place for Raid Dens (which mark the boss with their own ">raidstart"). Our raid scripts need it (SvRaidTera, SvRaidShield,
+ * MaxRaids). Battle script errors, which Showdown's BattleStream otherwise swallows, are printed to the server log. The Graal
+ * context is reached by reflection, since GraalVM isn't on the compile classpath.
  */
 @Mixin(value = GraalShowdownService.class, remap = false)
 public abstract class ShowdownEvalMixin {

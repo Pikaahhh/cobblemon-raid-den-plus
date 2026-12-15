@@ -35,12 +35,12 @@ public abstract class MaxDenSpotMixin {
         original.call(renderer, pose, crystal, model, type, buffers, buffer, reRender, partial, light, overlay, colour);
     }
 
-    @Inject(method = "renderBeam(Lcom/necro/raid/dens/common/blocks/entity/RaidCrystalBlockEntity;F)V", at = @At("HEAD"), remap = false)
-    private void raid_den_plus$maxBeamOf(@Coerce BlockEntity crystal, float partial, CallbackInfo info) {
+    @Inject(method = "renderBeam(Lcom/necro/raid/dens/common/blocks/entity/RaidCrystalBlockEntity;)V", at = @At("HEAD"), remap = false)
+    private void raid_den_plus$maxBeamOf(@Coerce BlockEntity crystal, CallbackInfo info) {
         MaxDenSpot.beaming(crystal);
     }
 
-    @ModifyArg(method = "renderBeam(Lcom/necro/raid/dens/common/blocks/entity/RaidCrystalBlockEntity;F)V",
+    @ModifyArg(method = "renderBeam(Lcom/necro/raid/dens/common/blocks/entity/RaidCrystalBlockEntity;)V",
             at = @At(value = "INVOKE", target = "Lcom/necro/raid/dens/common/client/block/RaidCrystalBeamRenderer;render"),
             index = 3, remap = false)
     private int raid_den_plus$maxBeam(int colour) {

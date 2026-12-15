@@ -6,6 +6,7 @@ import dev.raiddenplus.compat.MaxRaids;
 import dev.raiddenplus.compat.SvRaidIntroClient;
 import dev.raiddenplus.compat.SvRaidLobby;
 import dev.raiddenplus.compat.SvRaidLobbyClient;
+import dev.raiddenplus.compat.SvRaidStars;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.PlayerFaceRenderer;
@@ -327,9 +328,9 @@ public class RaidLobbyScreen extends RaidCardScreen {
     /** The lobby card's right side: the Tera icon (a Max den's: the boss's types), the boss's silhouette and its stars. */
     static @Nullable RaidModel band(RaidCardScreen screen, GuiGraphics graphics, SvRaidLobby.State s, @Nullable RaidModel boss, float partialTick) {
         if (max(s)) typeIcons(graphics, s.boss(), s.bossAspects());
-        else teraIcon(graphics, s.tera());
+        else teraIcon(graphics, SvRaidStars.shownTera(s.tera(), s.stars(), false));
         boss = bossSilhouette(screen, graphics, s, boss, partialTick);
-        screen.stars(graphics, s.stars(), BOSS_CX, STAR_Y);
+        screen.stars(graphics, s.stars(), BOSS_CX, STAR_Y, max(s));
         return boss;
     }
 }

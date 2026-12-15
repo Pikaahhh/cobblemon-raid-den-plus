@@ -1,0 +1,33 @@
+{
+  "pokemon": {
+    "species": "cobblemon:koraidon",
+    "level": 100,
+    "tera_type": "fire",
+    "moves": [
+      "collisioncourse",
+      "flareblitz",
+      "drainpunch",
+      "swordsdance"
+    ]
+  },
+  "raid_tier": "TIER_SEVEN",
+  "raid_type": "FIGHTING",
+  "raid_feature": "TERA",
+  "loot_table": "raid_den_plus:raid/legendary/tera",
+  "weight": 1.0,
+  "script": {
+    "join:1": [
+      "SET_SUN"
+    ],
+    "hp:0.75": [
+      "SHIELD_UP"
+    ],
+    "hp:0.5": [
+      "BOSS_ATK_1",
+      "RESET_PLAYER"
+    ],
+    "hp:0.25": [
+      "USE_MOVE_swordsdance_1"
+    ]
+  }
+}

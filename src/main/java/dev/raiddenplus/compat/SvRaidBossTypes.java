@@ -9,8 +9,9 @@ import com.cobblemon.mod.common.pokemon.FormData;
 import com.cobblemon.mod.common.pokemon.Species;
 import com.necro.raid.dens.common.blocks.entity.RaidCrystalBlockEntity;
 import com.necro.raid.dens.common.data.raid.RaidBoss;
-import com.necro.raid.dens.common.registry.RaidRegistry;
+import com.necro.raid.dens.common.registry.CustomRaidRegistries;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -24,13 +25,13 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Looks up a raid boss's own types and species for its den on the maps (maps.MapDens, maps.DenIcons). Our own bosses carry the
- * species in the id (t&lt;star&gt;/&lt;species&gt;), read the same way as SvRaidTiers, because Raid Dens only loads a boss once
- * it is asked for. Other bosses are read from Raid Dens' RaidBoss once it has loaded, species and aspects included so regional
+ * species in the id (t&lt;star&gt;/&lt;species&gt;, where a 7 star one can add a form after an underscore), read the same way as
+ * SvRaidTiers, because Raid Dens only loads a boss once it is asked for. Other bosses are read from Raid Dens' RaidBoss once it has loaded, species and aspects included so regional
  * forms count. Types are Cobblemon's names in order ("fire", "flying") and are cached per id. When the types can't be found the
  * list is empty and the den shows "Dynamax".
  */
 public final class SvRaidBossTypes {
-    private static final Pattern OURS = Pattern.compile("t([1-7])/(.+)");
+    private static final Pattern OURS = Pattern.compile("t([1-7])/(?:" + SvRaidStars.GMAX + ")?(.+)");
     private static final Map<ResourceLocation, List<String>> KNOWN = new ConcurrentHashMap<>();
     private static final Map<ResourceLocation, Shape> SHAPES = new ConcurrentHashMap<>();
 
@@ -74,10 +75,11 @@ public final class SvRaidBossTypes {
         Shape shape = Shape.NONE;
         Matcher ours = OURS.matcher(boss.getPath());
         if (boss.getNamespace().equals(RaidDenPlus.NAMESPACE) && ours.matches()) {
-            Species species = species(ours.group(2));
-            if (species != null) shape = new Shape(species.getResourceIdentifier().toString(), List.of());
+            Species species = species(ourSpecies(ours.group(2)));
+            // a G-Max boss (SvRaidStars.gmax) in its Gigantamax look on the den's card
+            if (species != null) shape = new Shape(species.getResourceIdentifier().toString(), SvRaidStars.gmax(boss) ? List.of(MaxRaids.GMAX_LOOK) : List.of());
         }
-        if (shape == Shape.NONE) shape = shape(RaidRegistry.getRaidBoss(boss));
+        if (shape == Shape.NONE) shape = shape(CustomRaidRegistries.RAID_REGISTRY.getRaidBoss(boss));
         if (shape != Shape.NONE) SHAPES.put(boss, shape);
         return shape;
     }
@@ -87,8 +89,9 @@ public final class SvRaidBossTypes {
         PokemonProperties props = raidBoss.getBossProperties();
         Species species = props == null ? null : species(props.getSpecies());
         if (species == null) return Shape.NONE;
-        Set<String> aspects = props.getAspects();
-        return new Shape(species.getResourceIdentifier().toString(), aspects == null ? List.of() : List.copyOf(aspects));
+        Set<String> aspects = props.getAspects() == null ? new HashSet<>() : new HashSet<>(props.getAspects());
+        if (Boolean.TRUE.equals(props.getGmaxFactor())) aspects.add(MaxRaids.GMAX_LOOK);
+        return new Shape(species.getResourceIdentifier().toString(), List.copyOf(aspects));
     }
 
     /** The types of this crystal's boss, or an empty list. */
@@ -111,9 +114,9 @@ public final class SvRaidBossTypes {
         List<String> types = List.of();
         Matcher ours = OURS.matcher(boss.getPath());
         if (boss.getNamespace().equals(RaidDenPlus.NAMESPACE) && ours.matches()) {
-            types = types(species(ours.group(2)), Set.of());
+            types = types(species(ourSpecies(ours.group(2))), Set.of());
         }
-        if (types.isEmpty()) types = types(RaidRegistry.getRaidBoss(boss));
+        if (types.isEmpty()) types = types(CustomRaidRegistries.RAID_REGISTRY.getRaidBoss(boss));
         if (!types.isEmpty()) KNOWN.put(boss, types);
         return types;
     }
@@ -135,6 +138,12 @@ public final class SvRaidBossTypes {
             if (name != null && !types.contains(name)) types.add(name);
         }
         return List.copyOf(types);
+    }
+
+    /** The species in one of our ids' names: a 7 star one's form after an underscore (ogerpon_wellspring) left off. */
+    private static String ourSpecies(String name) {
+        int form = name.indexOf('_');
+        return form < 0 ? name : name.substring(0, form);
     }
 
     private static @Nullable Species species(@Nullable String name) {

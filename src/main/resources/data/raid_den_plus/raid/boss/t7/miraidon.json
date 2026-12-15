@@ -1,0 +1,33 @@
+{
+  "pokemon": {
+    "species": "cobblemon:miraidon",
+    "level": 100,
+    "tera_type": "electric",
+    "moves": [
+      "electrodrift",
+      "dracometeor",
+      "paraboliccharge",
+      "calmmind"
+    ]
+  },
+  "raid_tier": "TIER_SEVEN",
+  "raid_type": "ELECTRIC",
+  "raid_feature": "TERA",
+  "loot_table": "raid_den_plus:raid/legendary/tera",
+  "weight": 1.0,
+  "script": {
+    "join:1": [
+      "SET_ELECTRIC_TERRAIN"
+    ],
+    "after:45": [
+      "SHIELD_UP"
+    ],
+    "hp:0.6": [
+      "BOSS_SPA_1"
+    ],
+    "hp:0.3": [
+      "RESET_PLAYER",
+      "USE_MOVE_calmmind_1"
+    ]
+  }
+}

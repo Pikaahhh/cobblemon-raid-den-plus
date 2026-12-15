@@ -21,7 +21,7 @@ import com.necro.raid.dens.common.data.raid.RaidBoss;
 import com.necro.raid.dens.common.data.raid.RaidTier;
 import com.necro.raid.dens.common.network.RaidDenNetworkMessages;
 import com.necro.raid.dens.common.raids.RaidInstance;
-import com.necro.raid.dens.common.registry.RaidRegistry;
+import com.necro.raid.dens.common.registry.CustomRaidRegistries;
 import com.necro.raid.dens.common.util.IRaidAccessor;
 import com.necro.raid.dens.common.util.IRaidTeleporter;
 import com.necro.raid.dens.common.util.RaidUtils;
@@ -82,12 +82,13 @@ import java.util.concurrent.ConcurrentHashMap;
  * rewards screen are SvRaidWinClient's and screen.RaidRewardsScreen's.
  * <ul>
  * <li>The boss doesn't faint. When the shared HP hits 0, Raid Dens' battle leaves the boss's Pokémon at 0 HP, and three seconds
- *     later RaidInstance.stopRaid(true) sets the boss's health to 0 and closeRaid blows it away (explosion particle and discard). In
- *     our dens (RaidWinBossHealthMixin, RaidWinInstanceMixin) none of that happens: the boss stays on its plinth, healed, until Raid
- *     Dens clears the den after everyone has left. Nor does the battle's last hit kill it: Pokemon.setCurrentHealth(0), from Raid
- *     Dens' damage and Cobblemon's faint, would set the entity's own health to 0, so every client would play Cobblemon's faint and
- *     the boss would be removed before the copy stands in; RaidWinBossFaintMixin skips that for our bosses (skipsFaint). The rest
- *     of stopRaid runs as normal (the raid counts as won and cleared, with its stats and advancements), but the reward
+ *     later RaidInstance.stopInstance(true) sets the boss's health to 0, and closeInstance blows it away a tick after (explosion
+ *     particle and discard). In our dens (RaidWinBossHealthMixin, RaidWinInstanceMixin) none of that happens: the boss stays on its
+ *     plinth, healed, until nobody of its win is left in the den, and then SvRaidCleanup discards it. It's never saved either
+ *     (SvRaidCleanup). Nor does the battle's last hit kill it: Pokemon.setCurrentHealth(0), from Raid Dens' damage and Cobblemon's
+ *     faint, would set the entity's own health to 0, so every client would play Cobblemon's faint and the boss would be removed
+ *     before the copy stands in; RaidWinBossFaintMixin skips that for our bosses (skipsFaint). The rest
+ *     of stopInstance runs as normal (the raid counts as won and cleared, with its stats and advancements), but the reward
  *     (RewardHandler.sendRewardMessage: the catch overlay and raid pouch) is handled here instead (RaidWinRewardMixin), using the
  *     reward Pokémon Raid Dens rolled for each player. The players' raid battles are stopped straight away.</li>
  * <li>Each player separately, once their battle has closed (ASK_AFTER): the boss they see becomes their own copy (the real one is
@@ -98,8 +99,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *     it's asked, and can only Pass. A Catch given after their last ball is gone counts as Pass.</li>
  * <li>Catch: Cobblemon's "Throw a Poké Ball" message, and they throw the ball in their hand. The question comes back if they have
  *     no ball in hand and throw nothing for CATCH_IDLE, if nothing is thrown at all for CATCH_MAX_WAIT, or if their last ball is
- *     gone. Their copy is the reward Pokémon itself, dressed as the boss (its size and
- *     forced aspects) until caught, with the raid's Tera type. The catch is Cobblemon's own: the throw, the hit, the suck-in, three
+ *     gone. Their copy is the reward Pokémon itself, dressed as the boss (its size and forced aspects) until caught, with the
+ *     raid's Tera type. The catch is Cobblemon's own: the throw, the hit, the suck-in, three
  *     shakes, the stars and the click. Only a few things are ours: the ball flies an arc that ends on their copy whatever is in the
  *     way (guide), its hit can't be refused (ballHit, hit), it always catches (POKE_BALL_CAPTURE_CALCULATED), and if the ball
  *     disappears or never finishes the Pokémon is still given (caught). Extra balls come back to them, nobody else's ball touches
@@ -109,8 +110,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *     the result is worked out by Cobblemon's catch logic with the sure catch above, and Sword's full sequence plays on their client
  *     with their own model throwing. The Pokémon is given, or lost, when it finishes (maxDone).</li>
  * <li>EXP: every raider's whole party gets EXP at the win (SvRaidExp).</li>
- * <li>Rewards replace Raid Dens' pouch: SvRaidRewards, rolled by star once for each player, into the inventory with any overflow
- *     dropped at their feet.</li>
+ * <li>Rewards replace Raid Dens' pouch: SvRaidRewards, rolled by star once for each player (or from the boss file's loot_table when
+ *     it has one), into the inventory with any overflow dropped at their feet.</li>
  * <li>Next (sent at the peak of the client's white flash) takes them out of the raid and back where they stood before it.</li>
  * </ul>
  * A player who logs out or leaves the den before the rewards gets their roll then without the screen, and the Pokémon too if they
@@ -247,6 +248,17 @@ public final class SvRaidWin {
         return LAST_BOSS.get(player);
     }
 
+    /** For SvRaidCleanup: whether this is the boss of a win still going on for a player who is online and in its den. */
+    static boolean inWin(Entity boss) {
+        if (WINS.isEmpty() || boss.getServer() == null) return false;
+        for (Win win : WINS.values()) {
+            if (win.boss != boss) continue;
+            ServerPlayer player = boss.getServer().getPlayerList().getPlayer(win.player);
+            if (player != null && !player.isRemoved() && player.level() == boss.level()) return true;
+        }
+        return false;
+    }
+
     /** The copy of the boss a player currently sees, or null. */
     static @Nullable PokemonEntity copyOf(UUID player) {
         Win win = WINS.get(player);
@@ -258,6 +270,8 @@ public final class SvRaidWin {
     private static final Set<UUID> PREVIEW = ConcurrentHashMap.newKeySet();
     /** The raid currently being stopped as a win in one of our dens (between stopping and stopped), its players and their rolled rewards. */
     private static @Nullable RaidInstance stopping;
+    /** Raids won in our dens, whose boss Raid Dens' closeInstance (the tick after the win) leaves standing too. */
+    private static final Set<RaidInstance> STANDING = Collections.newSetFromMap(new WeakHashMap<>());
     private static final List<ServerPlayer> STOPPING = new ArrayList<>();
     private static final Map<UUID, Pokemon> CLAIMED = new HashMap<>();
     /** Each won raid and the players it has already counted as a win for. */
@@ -275,6 +289,7 @@ public final class SvRaidWin {
         SvRaidRewards.init();
         SvRaidExp.init();
         SvRaidStars.init();
+        SvRaidCleanup.init();
         ServerTickEvents.END_SERVER_TICK.register(SvRaidWin::tick);
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> left(handler.getPlayer(), "logged out"));
         ServerLifecycleEvents.SERVER_STOPPED.register(stopped -> {
@@ -283,6 +298,7 @@ public final class SvRaidWin {
             PREVIEW.clear();
             LAST_BOSS.clear();
             WON.clear();
+            STANDING.clear();
             stopping = null;
         });
         CobblemonEvents.THROWN_POKEBALL_HIT.subscribe(Priority.HIGHEST, event -> {
@@ -317,7 +333,7 @@ public final class SvRaidWin {
         });
         // A player's Terastallization in our raid dens plays the normal Tera sequence (arena.ArenaShow), as in any battle; the
         // game's Tera scene (SvRaidFx.TERA) is only used by a dev command.
-        DevCommands.register(dev -> dev.then(command()).then(shinyCommand()).then(previewCommand()).then(MaxCatch.command()));
+        DevCommands.register(dev -> dev.then(command()).then(hpCommand()).then(shinyCommand()).then(previewCommand()).then(MaxCatch.command()));
     }
 
     // ------------------------------------------------------------------ the boss stays up (svwin mixins)
@@ -344,23 +360,25 @@ public final class SvRaidWin {
         return true;
     }
 
-    /** Called from RaidWinInstanceMixin at the start of RaidInstance.stopRaid. */
+    /** Called from RaidWinInstanceMixin at the start of RaidInstance.stopInstance. */
     public static void stopping(RaidInstance raid, boolean success) {
-        if (!success) return;
+        if (!success || raid.isFinished()) return;   // already ended, so SvRaidTimer.holdStop turns this one away
         PokemonEntity boss = raid.getBossEntity();
         if (!keeps(boss)) return;
         stopping = raid;
+        STANDING.add(raid);
         STOPPING.clear();
-        STOPPING.addAll(raid.getPlayers());
+        STOPPING.addAll(raid.session().activePlayers());
         CLAIMED.clear();
         List<String> names = new ArrayList<>();
         for (ServerPlayer player : STOPPING) names.add(player.getName().getString());
         RaidDenPlus.LOGGER.debug("{} beaten in a Scarlet/Violet den by {}: it stays standing; Raid Dens' rewards are replaced", boss.getPokemon().getSpecies().getName(), names);
     }
 
-    /** For RaidWinInstanceMixin: whether to skip stopRaid's setHealth(0) on the boss and closeRaid's explosion and discard for this raid. */
+    /** For RaidWinInstanceMixin: whether to skip stopInstance's setHealth(0) on the boss, and closeInstance's explosion and discard,
+     *  for this raid. */
     public static boolean keepsStanding(RaidInstance raid) {
-        return raid != null && raid == stopping;
+        return raid != null && (raid == stopping || STANDING.contains(raid));
     }
 
     /**
@@ -373,13 +391,14 @@ public final class SvRaidWin {
         return true;
     }
 
-    /** Called from RaidWinInstanceMixin when RaidInstance.stopRaid returns: starts everyone's win sequence. */
+    /** Called from RaidWinInstanceMixin when RaidInstance.stopInstance returns: starts everyone's win sequence. */
     public static void stopped(RaidInstance raid, boolean success) {
         if (raid == null || raid != stopping) return;
         stopping = null;
         try {
             PokemonEntity boss = raid.getBossEntity();
-            RaidBoss raidBoss = raid.getRaidBoss();
+            SvRaidCleanup.kept(boss);   // kept standing for the win; discarded once nobody of it is left in the den
+            RaidBoss raidBoss = raid.boss();
             boss.getPokemon().heal();   // its Pokémon was left at 0 HP by the last hit; heal it so nothing treats it as fainted
             int stars = stars(raidBoss);
             String tera = tera(boss.getPokemon());
@@ -488,7 +507,7 @@ public final class SvRaidWin {
                         win.teraShown = false;
                         if (win.reward != null) {
                             Set<String> look = new HashSet<>(win.reward.getForcedAspects());
-                            look.removeIf(a -> a.startsWith("msd:tera_") || a.equals("msd:dmax"));
+                            look.removeIf(a -> a.startsWith("msd:tera_") || a.equals("msd:dmax") || a.equals(MaxRaids.GMAX_LOOK));
                             win.reward.setForcedAspects(look);
                         }
                         RaidDenPlus.LOGGER.debug("{}: the copy's Tera look off (the beaten scene's frame 85)", player.getName().getString());
@@ -642,7 +661,11 @@ public final class SvRaidWin {
         Set<String> look = new HashSet<>(win.aspects);
         // The boss's look without its Tera aspects (msd:tera_<type>), since the beaten scene has just shattered the crystal and crown.
         // A copy made before that frame keeps them (teraShown) until then.
-        for (String aspect : boss.getForcedAspects()) if (win.teraShown || !aspect.startsWith("msd:tera_") && !aspect.equals("msd:dmax")) look.add(aspect);
+        for (String aspect : boss.getForcedAspects())
+            if (win.teraShown || !aspect.startsWith("msd:tera_") && !aspect.equals("msd:dmax") && !aspect.equals(MaxRaids.GMAX_LOOK)) look.add(aspect);
+        // Raid Dens marks its boss with a raid=boss species feature, which isn't among the forced aspects, so the copy needs the
+        // aspect added to count as the boss
+        look.add("raid-boss");
         reward.setForcedAspects(look);
         win.dressed = true;
     }
@@ -993,7 +1016,8 @@ public final class SvRaidWin {
 
     private static void rewards(ServerPlayer player, Win win) {
         quietRecall(player, win, "done with (the rewards)");
-        SvRaidRewards.Got got = win.given ? SvRaidRewards.Got.NOTHING : SvRaidRewards.roll(player, win.stars, win.tera, win.boss.getPokemon(), win.host);
+        SvRaidRewards.Got got = win.given ? SvRaidRewards.Got.NOTHING
+                : SvRaidRewards.roll(player, win.raidBoss, win.stars, win.tera, win.boss.getPokemon(), win.host, win.max);
         win.given = true;
         SvRaidRewards.give(player, got);
         boolean caught = win.stage == Stage.CAUGHT || win.pokemonGiven;
@@ -1045,7 +1069,7 @@ public final class SvRaidWin {
         quietRecall(player, win, "left behind (" + why + ")");
         if (win.given || win.stage == Stage.REWARDS) return;
         win.given = true;
-        SvRaidRewards.Got got = SvRaidRewards.roll(player, win.stars, win.tera, win.boss.getPokemon(), win.host);
+        SvRaidRewards.Got got = SvRaidRewards.roll(player, win.raidBoss, win.stars, win.tera, win.boss.getPokemon(), win.host, win.max);
         SvRaidRewards.give(player, got);
         RaidDenPlus.LOGGER.debug("{} {} before the rewards screen, so given now: {}", player.getName().getString(), why, got);
     }
@@ -1068,7 +1092,7 @@ public final class SvRaidWin {
 
     /** The stars of a raid (RaidInstance), or 1 when its boss is unknown. */
     static int raidStars(RaidInstance raid) {
-        return stars(((RaidInstance) raid).getRaidBoss());
+        return stars(raid.boss());
     }
 
     private static int stars(@Nullable RaidBoss raidBoss) {
@@ -1102,10 +1126,10 @@ public final class SvRaidWin {
         ServerPlayer player = ctx.getSource().getPlayer();
         if (player == null) return 0;
         Set<RaidTier> done = new HashSet<>();
-        for (ResourceLocation id : List.copyOf(RaidRegistry.RAID_LIST)) {
-            RaidTier tier = RaidRegistry.getTierAndType(id).getFirst();
-            if (!done.add(tier)) continue;
-            RaidRegistry.requestRaidBoss(id).thenAccept(found -> ctx.getSource().getServer().execute(() -> {
+        for (ResourceLocation id : List.copyOf(CustomRaidRegistries.RAID_REGISTRY.getAll())) {
+            RaidTier tier = SvRaidTiers.tierOf(id);
+            if (tier == null || !done.add(tier)) continue;
+            CustomRaidRegistries.RAID_REGISTRY.requestRaidBoss(id).thenAccept(found -> ctx.getSource().getServer().execute(() -> {
                 RaidBoss boss = found.orElse(null);
                 int shiny = 0;
                 for (int i = 0; boss != null && i < rolls; i++) {
@@ -1153,6 +1177,38 @@ public final class SvRaidWin {
         if (boss != null) boss.getPokemon().setCurrentHealth(0);
     }
 
+    /** Dev command: brings the raid's shared HP down to this percentage of its full HP, as damage, so HP-triggered scripts run. */
+    private static LiteralArgumentBuilder<CommandSourceStack> hpCommand() {
+        return Commands.literal("raidhp").then(Commands.argument("percent", IntegerArgumentType.integer(1, 99))
+                .executes(ctx -> hpNow(ctx, IntegerArgumentType.getInteger(ctx, "percent"))));
+    }
+
+    private static int hpNow(CommandContext<CommandSourceStack> ctx, int percent) {
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (player == null) return 0;
+        try {
+            RaidInstance raid = SvRaidAccess.raidOf(player);
+            PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
+            if (raid == null || battle == null) {
+                ctx.getSource().sendFailure(Component.literal("Not battling a raid boss (start the raid's battle first)."));
+                return 0;
+            }
+            float current = raid.getCurrentHealth(), target = raid.getMaxHealth() * percent / 100f;
+            if (target >= current) {
+                ctx.getSource().sendFailure(Component.literal("The raid's HP is already at or below " + percent + "%."));
+                return 0;
+            }
+            raid.syncHealth(player, battle, current - target);
+            RaidDenPlus.LOGGER.debug("Dev raid HP by {}: {} -> {} ({}%)", player.getName().getString(), Math.round(current),
+                    Math.round(raid.getCurrentHealth()), percent);
+            return 1;
+        } catch (RuntimeException e) {
+            RaidDenPlus.LOGGER.warn("Dev raid HP failed", e);
+            ctx.getSource().sendFailure(Component.literal("Couldn't: " + e));
+            return 0;
+        }
+    }
+
     private static int winNow(CommandContext<CommandSourceStack> ctx) {
         ServerPlayer player = ctx.getSource().getPlayer();
         if (player == null) return 0;
@@ -1177,7 +1233,7 @@ public final class SvRaidWin {
     static int preview(CommandContext<CommandSourceStack> ctx, int stars, String type) {
         ServerPlayer player = ctx.getSource().getPlayer();
         if (player == null) return 0;
-        SvRaidRewards.Got got = SvRaidRewards.roll(player, stars, type, null, true);
+        SvRaidRewards.Got got = SvRaidRewards.roll(player, stars, type, null, true, type.equalsIgnoreCase(MaxRaids.STELLAR));
         PREVIEW.add(player.getUUID());
         ServerPlayNetworking.send(player, new Rewards(Component.translatable("cobblemon.species.magnezone.name"), stars, type, got.items(), true, false,
                 "cobblemon:magnezone", List.of()));

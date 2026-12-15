@@ -2,7 +2,7 @@ package dev.raiddenplus.compat.mixin;
 
 import com.necro.raid.dens.common.data.raid.RaidTier;
 import com.necro.raid.dens.common.data.raid.RaidType;
-import com.necro.raid.dens.common.registry.RaidRegistry;
+import com.necro.raid.dens.common.registry.custom.RaidRegistry;
 import dev.raiddenplus.compat.SvRaidTiers;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.RandomSource;
@@ -18,12 +18,12 @@ import java.util.List;
 @Mixin(value = RaidRegistry.class, remap = false)
 public abstract class RaidTierPickMixin {
     // The selector isn't remapped, so it is written with both Mojang (dev) and intermediary (production) names.
-    @Inject(method = {"getRandomRaidBoss(Lnet/minecraft/util/RandomSource;Lnet/minecraft/world/level/Level;Ljava/util/List;Ljava/util/List;Ljava/util/List;)Lnet/minecraft/resources/ResourceLocation;",
-            "getRandomRaidBoss(Lnet/minecraft/class_5819;Lnet/minecraft/class_1937;Ljava/util/List;Ljava/util/List;Ljava/util/List;)Lnet/minecraft/class_2960;"},
+    @Inject(method = {"getRandomRaidBoss(Lnet/minecraft/util/RandomSource;Lnet/minecraft/world/level/Level;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/lang/Boolean;)Lnet/minecraft/resources/ResourceLocation;",
+            "getRandomRaidBoss(Lnet/minecraft/class_5819;Lnet/minecraft/class_1937;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/lang/Boolean;)Lnet/minecraft/class_2960;"},
             at = @At("RETURN"), cancellable = true)
-    private static void raid_den_plus$fitTier(RandomSource random, Level level, List<RaidTier> tiers, List<RaidType> types, List<String> features,
-                                              CallbackInfoReturnable<ResourceLocation> info) {
-        ResourceLocation fit = SvRaidTiers.check(info.getReturnValue(), random, level, tiers, types, features);
+    private void raid_den_plus$fitTier(RandomSource random, Level level, List<RaidTier> tiers, List<RaidType> types, List<String> features,
+                                       Boolean adventure, CallbackInfoReturnable<ResourceLocation> info) {
+        ResourceLocation fit = SvRaidTiers.check(info.getReturnValue(), random, level, tiers, types, features, adventure);
         if (fit != info.getReturnValue()) info.setReturnValue(fit);
     }
 }

@@ -21,6 +21,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.necro.raid.dens.common.data.raid.RaidBoss;
 import com.necro.raid.dens.common.raids.RaidInstance;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.dev.DevBuild;
@@ -61,7 +62,9 @@ import java.util.WeakHashMap;
 
 /**
  * Server side of the Scarlet/Violet 5 star and higher Tera Raid rules in our dens. Each boss's numbers come from
- * data/raid_den_plus/sv_raid/boss_actions.json, keyed by species; species without an entry use the most common script.
+ * data/raid_den_plus/sv_raid/boss_actions.json, keyed by species; species without an entry use the most common script. A boss
+ * whose Raid Dens file has a script of its own (such as our 7 star legendaries) uses that instead: its shield only goes up and its
+ * actions only happen when that script says (scriptShield, scriptAct, through RaidScripts), at any star level.
  * <ul>
  * <li><b>Tera shield</b> (the game's "power charge"), once per raid. It goes up when the boss's HP or the time left drops to the
  *     script's percentage. While it is up, damage is cut to 20%, or for a Terastallized attacker to 75% with a move of its Tera
@@ -149,6 +152,8 @@ public final class SvRaidShield {
         boolean raised, up, breaking;
         /** Set by a dev command to apply these rules regardless of stars. */
         boolean forced;
+        /** The boss's file has a Raid Dens script of its own, which decides the shield and the actions (RaidScripts). */
+        boolean scripted;
         float shield;
         final Set<Integer> done = new HashSet<>();
         final ArrayDeque<Act> queue = new ArrayDeque<>();
@@ -231,10 +236,12 @@ public final class SvRaidShield {
         }
     }
 
-    /** Whether the shield rules run in this raid: one of our dens, still going, and MIN_STARS or more (or forced by a dev command). */
+    /** Whether the shield rules run in this raid: one of our dens, still going, and MIN_STARS or more (or forced by a dev command, or
+     *  a boss with a script of its own). */
     private static boolean rules(RaidInstance raid) {
+        Raid r = RAIDS.get(raid);
         return SvRaidAccess.ours(raid) && !MaxRaids.isMax(raid) && SvRaidAccess.active(raid) && !SvRaidTimer.outOfTime(raid)
-                && (SvRaidAccess.stars(raid) >= MIN_STARS || RAIDS.containsKey(raid) && RAIDS.get(raid).forced);
+                && (SvRaidAccess.stars(raid) >= MIN_STARS || r != null && (r.forced || r.scripted));
     }
 
     /**
@@ -260,6 +267,13 @@ public final class SvRaidShield {
             Script own = scripts().getOrDefault(table, Map.of()).get(dex);
             r.script = own != null ? own : DEFAULTS.getOrDefault(table, new Script(50, 30, 25, List.of()));
             r.from = own != null ? "the game's" : "the commonest";
+            RaidBoss file = raid.boss();
+            if (file != null && file.getScript() != null && !file.getScript().isEmpty()) {
+                // its own script raises the shield and runs the actions; only how much breaks the shield is ours
+                r.script = new Script(-1, -1, r.script.shieldBreak, List.of());
+                r.from = "its file's";
+                r.scripted = true;
+            }
             RaidDenPlus.LOGGER.debug("{} stars, {} (dex {}): {} script, shield at {}% HP or {}% time, broken by {}% of its HP, {} action(s)", stars,
                     boss == null ? "?" : boss.getPokemon().getSpecies().getName(), dex, r.from, r.script.shieldHp, r.script.shieldTime, r.script.shieldBreak,
                     r.script.acts.size());
@@ -291,6 +305,27 @@ public final class SvRaidShield {
             r.nextAt = now + GAP;
             act(raid, r, act.what, act.move);
         }
+    }
+
+    /** Called from RaidScripts for a boss script's SHIELD_UP (up) or SHIELD_DOWN in one of our Tera raids: raises the shield if it
+     *  isn't up, or breaks it if it is. */
+    static void scriptShield(RaidInstance raid, boolean up) {
+        if (MaxRaids.isMax(raid) || !SvRaidAccess.active(raid) || SvRaidTimer.outOfTime(raid)) return;
+        Raid r = of(raid);
+        if (up && !r.up) raise(raid, r, "its script");
+        else if (!up && r.up) breakShield(raid, r);
+    }
+
+    /**
+     * Called from RaidScripts for a boss script's RESET_PLAYER (players), RESET_BOSS (boss) or USE_MOVE (move, by number): queued with
+     * the boss's other actions where these rules run, otherwise (a Max raid) done on the next tick.
+     */
+    static void scriptAct(RaidInstance raid, String what, int move) {
+        Raid r = of(raid);
+        if (rules(raid)) r.queue.add(new Act(true, 0, what, move));
+        else LATER.add(new Later(now + 1, () -> {
+            if (SvRaidAccess.active(raid)) act(raid, r, what, move);
+        }));
     }
 
     // ------------------------------------------------------------------ the shield

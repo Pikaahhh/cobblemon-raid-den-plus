@@ -1,0 +1,32 @@
+{
+  "pokemon": {
+    "species": "cobblemon:pecharunt",
+    "level": 100,
+    "tera_type": "poison",
+    "moves": [
+      "malignantchain",
+      "shadowball",
+      "recover",
+      "nastyplot"
+    ]
+  },
+  "raid_tier": "TIER_SEVEN",
+  "raid_type": "POISON",
+  "raid_feature": "TERA",
+  "loot_table": "raid_den_plus:raid/legendary/tera",
+  "weight": 1.0,
+  "script": {
+    "after:45": [
+      "SHIELD_UP"
+    ],
+    "hp:0.6": [
+      "USE_MOVE_nastyplot_1"
+    ],
+    "hp:0.4": [
+      "USE_MOVE_recover_1"
+    ],
+    "hp:0.25": [
+      "RESET_PLAYER"
+    ]
+  }
+}

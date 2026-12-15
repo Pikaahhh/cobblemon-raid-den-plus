@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 import java.util.Map;
 import java.util.UUID;
 
-/** Raid Dens' RaidInstance fields that have no public getter or setter: the timer, the shared HP, the damage tracker and the per-player state. */
+/** Raid Dens' RaidInstance fields that have no public getter or setter: the timer, the shared HP and the per-player state. */
 @Mixin(value = RaidInstance.class, remap = false)
 public interface RaidInstanceAccessor {
     @Accessor("time")
@@ -25,10 +25,7 @@ public interface RaidInstanceAccessor {
     @Accessor("currentHealth")
     void raid_den_plus$setCurrentHealth(float health);
 
-    @Accessor("damageTracker")
-    Map<UUID, Float> raid_den_plus$getDamageTracker();
-
-    /** Each player's RaidInstance.RaidPlayer (see RaidPlayerAccessor). */
+    /** Each player's cheers and catch rate. */
     @Accessor("playerMap")
-    Map<UUID, ?> raid_den_plus$getPlayerMap();
+    Map<UUID, RaidInstance.RaidPlayer> raid_den_plus$getPlayerMap();
 }

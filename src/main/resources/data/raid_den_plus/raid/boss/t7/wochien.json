@@ -1,0 +1,33 @@
+{
+  "pokemon": {
+    "species": "cobblemon:wochien",
+    "level": 100,
+    "tera_type": "poison",
+    "moves": [
+      "ruination",
+      "gigadrain",
+      "foulplay",
+      "leechseed"
+    ]
+  },
+  "raid_tier": "TIER_SEVEN",
+  "raid_type": "DARK",
+  "raid_feature": "TERA",
+  "loot_table": "raid_den_plus:raid/legendary/tera",
+  "weight": 1.0,
+  "script": {
+    "join:1": [
+      "SET_GRASSY_TERRAIN"
+    ],
+    "hp:0.75": [
+      "SHIELD_UP"
+    ],
+    "hp:0.5": [
+      "USE_MOVE_leechseed_0"
+    ],
+    "hp:0.3": [
+      "BOSS_DEF_1",
+      "BOSS_SPD_1"
+    ]
+  }
+}

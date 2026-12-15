@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = RaidCrystalRenderer.class, remap = false)
 public abstract class RaidCrystalGreyMixin {
     @Inject(method = "renderBeam", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$svGreyNoBeam(RaidCrystalBlockEntity crystal, float partial, CallbackInfo info) {
+    private void raid_den_plus$svGreyNoBeam(RaidCrystalBlockEntity crystal, CallbackInfo info) {
         if (SvRaidHudClient.grey(crystal)) info.cancel();
     }
 

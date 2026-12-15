@@ -1,0 +1,32 @@
+{
+  "pokemon": {
+    "species": "cobblemon:okidogi",
+    "level": 100,
+    "tera_type": "poison",
+    "moves": [
+      "gunkshot",
+      "drainpunch",
+      "knockoff",
+      "bulkup"
+    ]
+  },
+  "raid_tier": "TIER_SEVEN",
+  "raid_type": "POISON",
+  "raid_feature": "TERA",
+  "loot_table": "raid_den_plus:raid/legendary/tera",
+  "weight": 1.0,
+  "script": {
+    "after:45": [
+      "SHIELD_UP"
+    ],
+    "hp:0.6": [
+      "USE_MOVE_bulkup_1"
+    ],
+    "hp:0.4": [
+      "RESET_PLAYER"
+    ],
+    "hp:0.2": [
+      "RESET_BOSS"
+    ]
+  }
+}

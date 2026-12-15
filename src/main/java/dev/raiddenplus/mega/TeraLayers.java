@@ -1,6 +1,9 @@
 package dev.raiddenplus.mega;
 
 import com.cobblemon.mod.common.client.entity.PokemonClientDelegate;
+import net.minecraft.world.entity.Entity;
+import com.cobblemon.mod.common.client.render.models.blockbench.FloatingState;
+import com.cobblemon.mod.common.client.render.models.blockbench.PosableState;
 import com.cobblemon.mod.common.client.render.ModelLayer;
 import com.cobblemon.mod.common.client.render.ModelTextureSupplier;
 import com.cobblemon.mod.common.client.render.models.blockbench.PosableModel;
@@ -32,6 +35,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * which that shader would wipe out; those layers are left as they are.
  */
 public final class TeraLayers {
+    /** The texture of the crystal layer swap() last handed out (render thread), null when the last one wasn't crystal. */
+    private static @Nullable ResourceLocation crystalTexture;
+    private static final PosableState BLANK = new FloatingState();
     static final float FAINT_SHARE = 0.25f;
     private static final Map<ResourceLocation, Boolean> SOLID = new ConcurrentHashMap<>();
     private static volatile boolean broken;
@@ -39,24 +45,38 @@ public final class TeraLayers {
     private TeraLayers() {
     }
 
-    /** The crystal render type for this layer of the model being drawn now, or null to keep the layer's own. */
+    /** The texture of the crystal layer just handed out by swap(), or null. */
+    public static @Nullable ResourceLocation crystalTexture() {
+        return crystalTexture;
+    }
+
+    /** The crystal render type for this layer of the model being drawn now (a Pokémon or its crown), or null to keep the layer's own. */
     public static @Nullable RenderType swap(PosableModel model, @Nullable ModelLayer layer) {
+        crystalTexture = null;
         if (broken || layer == null || layer.getScrolling() != null) return null;
-        if (!(model.getCurrentState() instanceof PokemonClientDelegate delegate)) return null;
-        String aspect = TeraCrown.aspect(delegate.currentEntity);
+        PosableState state = model.getCurrentState();
+        boolean crown = !(state instanceof PokemonClientDelegate);
+        Entity entity = crown ? TeraCrown.crownEntity : ((PokemonClientDelegate) state).currentEntity;
+        // on a crown only its see-through layer (the Stellar crown's outer crystals) changes; its other layers stay Mega Showdown's
+        if (entity == null || crown && !layer.getTranslucent()) return null;
+        if (state == null) state = BLANK;   // the crown's model has no state: PosableModel.render picks layer textures with a fresh one
+        String aspect = TeraCrown.aspect(entity);
         if (aspect == null) return null;
         ModelTextureSupplier supplier = layer.getTexture();
         if (supplier == null) return null;
         try {
             if (MegaShowdownConfig.legacyTeraEffect) return null;
-            ResourceLocation texture = supplier.invoke(delegate);
+            ResourceLocation texture = supplier.invoke(state);
             if (texture == null) return null;
             // a raid boss drawn white is white all over, layers included
-            if (SvRaidFxClient.crownWhite(delegate.currentEntity) > 0.4f)
+            if (SvRaidFxClient.crownWhite(entity) > 0.4f)
                 return RenderType.entityCutout(SvRaidIntroClient.whiteTexture(texture));
             if (TeraCrystal.on()) {
                 RenderType crystal = TeraCrystal.layerType(texture, aspect);
-                if (crystal != null) return crystal;
+                if (crystal != null) {
+                    crystalTexture = texture;
+                    return crystal;
+                }
             }
             if (!SOLID.computeIfAbsent(texture, TeraLayers::solid)) return null;
             return MSDRenderTypes.pokemonShader(texture, aspect);

@@ -18,22 +18,24 @@ import java.nio.file.Path;
  * The mod's settings in config/raid_den_plus.json, read at start-up. The file is written with the defaults when it or a setting is
  * missing.
  * <ul>
- * <li>sixStarOpen (default true): 6-star dens are open to everyone. False keeps them shut for everyone.</li>
+ * <li>otherPackLegendaries (default true): legendary, mythical, Ultra Beast and restricted bosses from other datapacks keep the
+ *     star their pack gives them, where the usual star rules would never let them be bosses, so their 7 star ones join ours.</li>
  * </ul>
+ * Which star levels are open is set with gamerules instead (RaidRules).
  */
 public final class RaidsConfig {
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("raid_den_plus.json");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static volatile boolean sixStarOpen = true;
+    private static volatile boolean otherPackLegendaries = true;
     private static volatile boolean loaded;
 
     private RaidsConfig() {
     }
 
-    /** Whether 6-star dens are open to everyone. */
-    public static boolean sixStarOpen() {
+    /** Whether other datapacks' legendary bosses keep their pack's star, their 7 star ones included. */
+    public static boolean otherPackLegendaries() {
         if (!loaded) load();
-        return sixStarOpen;
+        return otherPackLegendaries;
     }
 
     public static synchronized void load() {
@@ -49,9 +51,10 @@ public final class RaidsConfig {
                 json = new JsonObject();
             }
         }
-        if (json.has("sixStarOpen") && json.get("sixStarOpen").isJsonPrimitive()) sixStarOpen = json.get("sixStarOpen").getAsBoolean();
-        else {
-            json.addProperty("sixStarOpen", sixStarOpen);
+        if (json.has("otherPackLegendaries") && json.get("otherPackLegendaries").isJsonPrimitive()) {
+            otherPackLegendaries = json.get("otherPackLegendaries").getAsBoolean();
+        } else {
+            json.addProperty("otherPackLegendaries", otherPackLegendaries);
             write = true;
         }
         if (write) {
@@ -65,6 +68,6 @@ public final class RaidsConfig {
             }
         }
         loaded = true;
-        RaidDenPlus.LOGGER.debug("Config: sixStarOpen {}", sixStarOpen);
+        RaidDenPlus.LOGGER.debug("Config: otherPackLegendaries {}", otherPackLegendaries);
     }
 }

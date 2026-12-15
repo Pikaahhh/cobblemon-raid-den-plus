@@ -1,0 +1,33 @@
+{
+  "pokemon": {
+    "species": "cobblemon:fezandipiti",
+    "level": 100,
+    "tera_type": "fairy",
+    "moves": [
+      "moonblast",
+      "sludgebomb",
+      "roost",
+      "calmmind"
+    ]
+  },
+  "raid_tier": "TIER_SEVEN",
+  "raid_type": "POISON",
+  "raid_feature": "TERA",
+  "loot_table": "raid_den_plus:raid/legendary/tera",
+  "weight": 1.0,
+  "script": {
+    "join:1": [
+      "SET_MISTY_TERRAIN"
+    ],
+    "after:45": [
+      "SHIELD_UP"
+    ],
+    "hp:0.5": [
+      "USE_MOVE_calmmind_1"
+    ],
+    "hp:0.3": [
+      "RESET_PLAYER",
+      "RESET_BOSS"
+    ]
+  }
+}

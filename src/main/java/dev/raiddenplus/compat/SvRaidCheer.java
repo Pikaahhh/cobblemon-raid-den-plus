@@ -11,7 +11,6 @@ import com.necro.raid.dens.common.items.item.CheerItem;
 import com.necro.raid.dens.common.raids.RaidInstance;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.mixin.RaidInstanceAccessor;
-import dev.raiddenplus.compat.mixin.RaidPlayerAccessor;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -207,9 +206,9 @@ public final class SvRaidCheer {
 
     /** The cheers this player has left by Raid Dens' count (their RaidPlayer entry, or else the boss's max_cheers). */
     private static int left(RaidInstance raid, ServerPlayer player) {
-        Object entry = ((RaidInstanceAccessor) raid).raid_den_plus$getPlayerMap().get(player.getUUID());
-        if (entry != null) return ((RaidPlayerAccessor) entry).raid_den_plus$getCheers();
-        RaidBoss boss = raid.getRaidBoss();
+        RaidInstance.RaidPlayer entry = ((RaidInstanceAccessor) raid).raid_den_plus$getPlayerMap().get(player.getUUID());
+        if (entry != null) return entry.getCheers();
+        RaidBoss boss = raid.boss();
         Integer max = boss == null ? null : boss.getMaxCheers();
         return max == null ? 0 : max;
     }

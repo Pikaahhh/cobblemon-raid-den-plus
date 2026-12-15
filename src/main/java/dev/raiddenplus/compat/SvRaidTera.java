@@ -23,6 +23,10 @@ import java.util.Locale;
  * forme changes (Ogerpon and Terapagos, which are never our bosses) and the event. That side can't Terastallize or Mega Evolve
  * again afterwards. The result is read back from Showdown, and clients are only told (BattleTera.mark) if it worked; otherwise
  * the battle carries on unchanged.
+ * <p>
+ * A Tera Stellar boss (6 star Tera dens, SvRaidStars) keeps its own types, as Stellar does, and its Stellar boost on every move of every
+ * type for the whole raid, as Scarlet and Violet's Stellar raid bosses do (a player's Stellar Pokémon spends it once per type): the
+ * boosted-types list is emptied before each of its hits (battle-actions modifyDamage, wrapped once per battle).
  */
 public final class SvRaidTera {
     private static final String ANSWER = "globalThis.raidDenPlusRaidTera";
@@ -37,6 +41,9 @@ public final class SvRaidTera {
             + "if (!battle.dex.types.isName(t)) return 'Showdown has no type ' + t; "
             + "p.teraType = t; p.terastallized = t; p.addedType = ''; p.knownType = true; p.apparentType = t; p.canMegaEvo = null; "
             + "for (const a of p.side.pokemon) a.canTerastallize = null; } "
+            + "if (p.terastallized === 'Stellar') { p.raidDenPlusStellarBoss = true; const acts = battle.actions; if (!acts.raidDenPlusStellar) { acts.raidDenPlusStellar = true; "
+            + "const md = acts.modifyDamage; acts.modifyDamage = function (d, source) { if (source && source.raidDenPlusStellarBoss) source.stellarBoostedTypes = []; "
+            + "return md.apply(this, arguments); }; } } "
             + "return 'ok|' + p.terastallized + '|' + p.species.name + ' is Tera ' + p.terastallized + ' (its type now ' + p.getTypes().join('/') + ', its own ' + own + ')'; })()";
 
     private SvRaidTera() {
@@ -85,9 +92,18 @@ public final class SvRaidTera {
 
     /** Reads back the script's result. The Graal context is reached by reflection, since GraalVM isn't on the compile classpath. */
     private static String answer() throws ReflectiveOperationException {
-        if (!(ShowdownService.Companion.getService() instanceof GraalShowdownService service)) return "it can't be read back from this Showdown";
-        Object context = GraalShowdownService.class.getMethod("getContext").invoke(service);
-        Object said = context.getClass().getMethod("eval", String.class, CharSequence.class).invoke(context, "js", "String(" + ANSWER + ")");
-        return (String) said.getClass().getMethod("asString").invoke(said);
+        return read(ANSWER.substring("globalThis.".length()));
+    }
+
+    /** A global a battle script left in Showdown (MaxRaids' "raidDenPlusGmaxSaid"), as a string, or why it couldn't be read. */
+    static String read(String global) {
+        try {
+            if (!(ShowdownService.Companion.getService() instanceof GraalShowdownService service)) return "it can't be read back from this Showdown";
+            Object context = GraalShowdownService.class.getMethod("getContext").invoke(service);
+            Object said = context.getClass().getMethod("eval", String.class, CharSequence.class).invoke(context, "js", "String(globalThis." + global + ")");
+            return (String) said.getClass().getMethod("asString").invoke(said);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return "not read back (" + e + ")";
+        }
     }
 }

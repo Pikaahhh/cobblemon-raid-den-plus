@@ -58,11 +58,16 @@ import java.util.WeakHashMap;
  * <li>The boss: Dynamaxed in Showdown for the whole raid, without the HP doubling since Raid Dens sets the raid's HP, and shown in
  *     Mega Showdown's Dynamax look (msd:dmax) instead of Terastallized. As in Sword, every damaging move it uses becomes its Max Move
  *     while status moves stay as they are (Showdown would turn them into Max Guard).</li>
+ * <li>A 6 star den's boss is Gigantamax (SvRaidStars): the Gigantamax Factor from its boss file, Cobblemon's Gmax form (the gmax aspect,
+ *     GMAX_LOOK, as Mega Showdown's own Gigantamax gives it) in place of msd:dmax, and Gigantamaxed in Showdown, so its move of its G-Max
+ *     Move's type becomes that G-Max Move (Mega Showdown's gmaxMap by species).</li>
  * <li>The battle: MaxStorm's storm and barrier replace the Tera raid's timer and shield.</li>
  * </ul>
  */
 public final class MaxRaids {
     public static final String STELLAR = "stellar";
+    /** A Gigantamax boss's look: the aspect of Cobblemon's Gmax form (Mega Showdown's Gigantamax model). */
+    public static final String GMAX_LOOK = "gmax";
     /** One natural den in this many is a Max den. */
     private static final int ONE_IN = 2;
     /** The raid's HP relative to a Tera raid of the same stars, since a Max raid lasts ten turns instead of five minutes. */
@@ -329,25 +334,35 @@ public final class MaxRaids {
     private static final String SCRIPT = ">eval (() => { const p = battle.sides.flatMap(s => s.pokemon).find(q => q.uuid === '%s'); if (!p) return; "
             + "if (!p.volatiles['dynamax']) p.volatiles['dynamax'] = { id: 'dynamax', name: 'Dynamax', target: p, turns: -1000000 }; "
             + "p.side.dynamaxUsed = true; p.canMegaEvo = null; for (const a of p.side.pokemon) a.canTerastallize = null; "
+            + "globalThis.raidDenPlusGmaxSaid = 'not Gigantamax'; if (%s) { p.gigantamax = true; "
+            + "const gf = p.species.forme === 'Gmax', b = battle.dex.species.get(gf ? (p.species.changesFrom || p.species.baseSpecies) : p.species.name); if (gf && b.exists) p.setSpecies(b); "
+            + "p.raidDenPlusGmax = b.canGigantamax || battle.dex.species.get(p.species.baseSpecies).canGigantamax || null; "
+            + "globalThis.raidDenPlusGmaxSaid = p.species.name + ' (packed as ' + b.name + '), its G-Max Move ' + (p.raidDenPlusGmax || 'by species, gmaxMap'); } "
             + "p.raidDenPlusBoss = true; const s = p.side; if (!s.raidDenPlusStatusKept) { s.raidDenPlusStatusKept = true; const choose = s.chooseMove; "
             + "s.chooseMove = function () { this.battle.raidDenPlusChoosing = true; try { return choose.apply(this, arguments); } finally { this.battle.raidDenPlusChoosing = false; } }; } "
             + "const acts = battle.actions; if (!acts.raidDenPlusStatusKept) { acts.raidDenPlusStatusKept = true; const max = acts.getMaxMove; "
             + "acts.getMaxMove = function (move, pokemon) { if (this.battle.raidDenPlusChoosing && pokemon && pokemon.raidDenPlusBoss) { "
             + "const m = typeof move === 'string' ? this.dex.moves.get(move) : move; if (m && m.category === 'Status') return undefined; } "
+            + "if (pokemon && pokemon.raidDenPlusGmax) { const m = typeof move === 'string' ? this.dex.moves.get(move) : move; "
+            + "const g = this.dex.moves.get(pokemon.raidDenPlusGmax); if (m && m.category !== 'Status' && g.exists && g.type === m.type) return g; } "
             + "return max.apply(this, arguments); }; } })()";
 
     /** Called by mixin.RaidInstanceMixin when a battle joins a Max raid. The boss is Dynamaxed in it by adding the dynamax volatile
      *  directly: no battle line, no HP change, and it never wears off. While that volatile is on, Side.chooseMove turns every chosen
      *  move into its Max Move through actions.getMaxMove, whoever picks it (Raid Dens' AI or RaidTurns). A status move would become Max
      *  Guard, so while the boss's side is choosing, getMaxMove returns nothing for status moves and they are used as normal, as in
-     *  Sword. The request's maxMoves list (getDynamaxRequest, outside chooseMove) is left untouched. */
+     *  Sword. The request's maxMoves list (getDynamaxRequest, outside chooseMove) is left untouched. A boss with the Gigantamax Factor
+     *  is Gigantamaxed too: the Gmax species Cobblemon sends is set back to its base species, and getMaxMove gives its G-Max Move for a
+     *  damaging move of that Move's type. */
     public static void battleAdded(RaidInstance raid, PokemonBattle battle) {
         try {
             MaxStorm.battleAdded(raid);
             BattlePokemon boss = SvRaidTera.boss(raid, battle);
             if (boss == null) return;
-            battle.writeShowdownAction(String.format(Locale.ROOT, SCRIPT, boss.getUuid()));
-            RaidDenPlus.LOGGER.debug("{} Dynamaxed in {}'s battle", boss.getEffectedPokemon().getSpecies().getName(),
+            boolean gmax = boss.getEffectedPokemon().getGmaxFactor();
+            battle.writeShowdownAction(String.format(Locale.ROOT, SCRIPT, boss.getUuid(), gmax));
+            RaidDenPlus.LOGGER.debug("{} {} in {}'s battle", boss.getEffectedPokemon().getSpecies().getName(),
+                    gmax ? "Gigantamaxed (Showdown: " + SvRaidTera.read("raidDenPlusGmaxSaid") + ")" : "Dynamaxed",
                     battle.getPlayers().isEmpty() ? "nobody" : battle.getPlayers().getFirst().getName().getString());
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't Dynamax the Max raid boss in a battle", e);
@@ -539,12 +554,17 @@ public final class MaxRaids {
         return Math.round(v * 10) / 10.0;
     }
 
-    /** Called as the raid's intro begins (SvRaidIntro.tera): gives the boss Mega Showdown's Dynamax clouds and red glow. */
+    /** Called as the raid's intro begins (SvRaidIntro.tera): gives the boss Mega Showdown's Dynamax clouds and red glow. A Gigantamax
+     *  boss (its Factor, and a Gmax form to show) gets its Gigantamax form instead (GMAX_LOOK; Cobblemon's battle-only Gmax form, which
+     *  Mega Showdown's G-Max models draw, clouds and all). */
     static void look(PokemonEntity boss) {
         try {
-            AspectPropertyType.INSTANCE.fromString("msd:dmax").apply(boss.getPokemon());
+            Pokemon mon = boss.getPokemon();
+            boolean gmax = mon.getGmaxFactor() && mon.getSpecies().getForms().stream().anyMatch(f -> f.getAspects().contains(GMAX_LOOK));
+            AspectPropertyType.INSTANCE.fromString(gmax ? GMAX_LOOK : "msd:dmax").apply(mon);
             GlowHandler.applyDynamaxGlow(boss);
-            RaidDenPlus.LOGGER.debug("{} given the Dynamax look", boss.getPokemon().getSpecies().getName());
+            RaidDenPlus.LOGGER.debug("{} given the {} look (form {})", mon.getSpecies().getName(), gmax ? "Gigantamax" : "Dynamax",
+                    mon.getForm().getName());
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't give the Max raid boss the Dynamax look: {}", e.toString());
         }

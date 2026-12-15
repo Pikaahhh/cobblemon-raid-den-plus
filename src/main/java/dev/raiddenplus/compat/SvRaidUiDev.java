@@ -70,7 +70,7 @@ public final class SvRaidUiDev {
     private static int rewards(CommandContext<CommandSourceStack> ctx, boolean caught) {
         ServerPlayer player = ctx.getSource().getPlayer();
         if (player == null || !ServerPlayNetworking.canSend(player, SvRaidWin.Rewards.TYPE)) return 0;
-        SvRaidRewards.Got got = SvRaidRewards.roll(player, 3, TERA, null, true);
+        SvRaidRewards.Got got = SvRaidRewards.roll(player, 3, TERA, null, true, false);
         ServerPlayNetworking.send(player, new SvRaidWin.Rewards(Component.translatable("cobblemon.species.alakazam.name"), 3, TERA, got.items(), true, caught, BOSS,
                 List.of()));
         return 1;

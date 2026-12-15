@@ -71,8 +71,10 @@ public final class SvRaidWinClient {
     }
 
     private static RaidRewardsScreen screen(SvRaidWin.Rewards payload) {
+        // a Max raid's card by the den it's in (a 6 star Tera raid's boss is Tera Stellar too); a preview's by its type
+        boolean max = payload.preview() ? MaxRaids.STELLAR.equalsIgnoreCase(payload.tera()) : SvRaidDensClient.max();
         return new RaidRewardsScreen(payload.name(), payload.stars(), payload.tera(), payload.items(), payload.preview(), payload.caught(),
-                payload.species(), payload.aspects());
+                payload.species(), payload.aspects(), max);
     }
 
     /** SvRaidFxClient: the throw and catch are under way in our den (the player's own HUD shows and chat stays quiet). */

@@ -49,8 +49,12 @@ public final class TeraCrystal {
             Map.entry("dark", new float[] {14, 4, 4}), Map.entry("fairy", new float[] {16, 6, 16}),
             Map.entry("stellar", new float[] {12, 12, 12}));
     private static final float EXPOSURE = 0.15f;
-    private static final String SOLID = "", LAYER = "_layer", CROWN = "_crown", RIM = "_rim", HALO = "_halo";
-    private static final Map<String, RenderType> TYPES = new ConcurrentHashMap<>();
+    /** The variants, by index: the index is also the shader's Mode uniform. */
+    private static final int SOLID = 0, LAYER = 1, CROWN = 2, RIM = 3, HALO = 4, LAYER_RIM = 5, LAYER_HALO = 6;
+    private static final String[] KINDS = {"", "_layer", "_crown", "_rim", "_halo", "_layer_rim", "_layer_halo"};
+    /** Render types made so far, by texture, then aspect, then variant. Looked up for every body, layer and crown drawn, so the key
+     *  is never built as a string. */
+    private static final Map<ResourceLocation, Map<String, RenderType[]>> TYPES = new ConcurrentHashMap<>();
     private static volatile boolean broken;
     /** The texture last asked for: the body or crown about to be drawn. */
     private static volatile @Nullable ResourceLocation last;
@@ -75,6 +79,16 @@ public final class TeraCrystal {
         return texture == null ? null : make(texture, aspect, RIM);
     }
 
+    /** The bright line round a see-through model layer, cut out at the layer's own faint alpha. */
+    static @Nullable RenderType layerRimType(ResourceLocation texture, String aspect) {
+        return make(texture, aspect, LAYER_RIM);
+    }
+
+    /** The light off a layer's line. */
+    static @Nullable RenderType layerHaloType(ResourceLocation texture, String aspect) {
+        return make(texture, aspect, LAYER_HALO);
+    }
+
     /** The light off that line, or null. Its vertex colour sets how strong it is; it is alpha blended because added light washed out
      *  to white in daylight. */
     static @Nullable RenderType haloType(String aspect) {
@@ -87,13 +101,19 @@ public final class TeraCrystal {
         return !OFF && !broken;
     }
 
-    private static @Nullable RenderType make(ResourceLocation texture, String aspect, String kind) {
+    private static @Nullable RenderType make(ResourceLocation texture, String aspect, int kind) {
         if (OFF || broken || aspect == null || !aspect.startsWith("msd:tera_")) return null;
+        Map<String, RenderType[]> byAspect = TYPES.get(texture);
+        RenderType[] made = byAspect == null ? null : byAspect.get(aspect);
+        if (made != null && made[kind] != null) return made[kind];
         String type = aspect.substring("msd:tera_".length());
         if (!TINTS.containsKey(type)) return null;
-        String name = type + kind;
         try {
-            return TYPES.computeIfAbsent(texture + "|" + name, key -> create(texture, type, kind));
+            made = TYPES.computeIfAbsent(texture, key -> new ConcurrentHashMap<>()).computeIfAbsent(aspect, key -> new RenderType[KINDS.length]);
+            synchronized (made) {
+                if (made[kind] == null) made[kind] = create(texture, type, kind);
+                return made[kind];
+            }
         } catch (RuntimeException e) {
             broken = true;
             RaidDenPlus.LOGGER.warn("Couldn't create the Tera crystal render type, falling back to Mega Showdown's: {}", e.toString());
@@ -104,19 +124,14 @@ public final class TeraCrystal {
     /** An entity render type (NEW_ENTITY vertices, depth tested): translucent, culled and writing depth for the body, a layer and the
      *  crown (with crumbling and the outline, like the body's own); opaque and two-sided for the rim; translucent, two-sided and
      *  writing no depth for the halo. */
-    private static RenderType create(ResourceLocation texture, String type, String kind) {
+    private static RenderType create(ResourceLocation texture, String type, int kind) {
         float[] tint = TINTS.get(type), light = EMISSION.get(type);
         float[] glow = {glow(light[0]), glow(light[1]), glow(light[2])};
-        int mode = switch (kind) {
-            case LAYER -> 1;
-            case CROWN -> 2;
-            case RIM -> 3;
-            case HALO -> 4;
-            default -> 0;
-        };
+        int mode = kind;
+        String name = type + KINDS[kind];
         int stellar = type.equals("stellar") ? 1 : 0;
-        boolean rim = kind.equals(RIM), halo = kind.equals(HALO);
-        RenderStateShard.TexturingStateShard uniforms = new RenderStateShard.TexturingStateShard("raid_den_plus_tera_crystal_" + type + kind, () -> {
+        boolean rim = kind == RIM || kind == LAYER_RIM, halo = kind == HALO || kind == LAYER_HALO;
+        RenderStateShard.TexturingStateShard uniforms = new RenderStateShard.TexturingStateShard("raid_den_plus_tera_crystal_" + name, () -> {
             ShaderInstance shader = RaidRender.teraCrystalShader();
             if (shader == null) return;
             shader.safeGetUniform("Tint").set(tint[0], tint[1], tint[2]);
@@ -135,7 +150,7 @@ public final class TeraCrystal {
                 .setLightmapState(RenderStateShard.LIGHTMAP)
                 .setOverlayState(RenderStateShard.OVERLAY)
                 .createCompositeState(!rim && !halo);
-        return RenderType.create("raid_den_plus_tera_crystal_" + type + kind, DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 1536,
+        return RenderType.create("raid_den_plus_tera_crystal_" + name, DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 1536,
                 !rim && !halo, !rim, state);
     }
 

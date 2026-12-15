@@ -2,7 +2,7 @@ package dev.raiddenplus.compat;
 
 import com.necro.raid.dens.common.data.raid.RaidBoss;
 import com.necro.raid.dens.common.data.raid.RaidType;
-import com.necro.raid.dens.common.registry.RaidDenRegistry;
+import com.necro.raid.dens.common.registry.CustomRaidRegistries;
 import dev.raiddenplus.RaidDenPlus;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -19,7 +19,7 @@ import java.util.Locale;
  * there is one den per Raid Dens RaidType: data/raid_den_plus/structure/raid_den/sv_&lt;type&gt;.nbt.
  * <p>
  * A boss still on Raid Dens' default den list ("#cobblemonraiddens:default", which every built-in boss uses) is sent to the den of
- * its type; a boss given its own dens by a datapack keeps them. RaidDenRegistry.isNotValidStructure also confirms the den has
+ * its type; a boss given its own dens by a datapack keeps them. Raid Dens' den registry (isNotValidStructure) also confirms the den has
  * loaded; if it hasn't, Raid Dens' own choice stands.
  */
 public final class SvRaidDens {
@@ -41,9 +41,24 @@ public final class SvRaidDens {
     /** The Scarlet/Violet den for this boss, or null to leave Raid Dens' choice alone. */
     public static @Nullable ResourceLocation denFor(RaidBoss boss) {
         if (!DEFAULT.equals(boss.getDens())) return null;
-        RaidType type = boss.getType();
+        RaidType type = SvRaidTypes.den();
+        if (type == null) type = boss.getType();
         if (type == null) return null;
         ResourceLocation id = RaidDenPlus.id("raid_den/sv_" + type.name().toLowerCase(Locale.ROOT));
-        return RaidDenRegistry.isNotValidStructure(id) ? null : id;
+        return CustomRaidRegistries.RAID_DEN_REGISTRY.isNotValidStructure(id) ? null : id;
+    }
+
+    /**
+     * The raid_feature a boss fought in our dens goes by: the den makes it Tera or Max (SvRaidTera, MaxRaids), so a boss file's
+     * dynamax or tera counts as default. Another pack's dynamax or tera boss is only ever given a den of that kind
+     * (SvRaidCycle.fitDen), so it still fights as its file says. Any other feature (mega, shadow) is kept.
+     */
+    public static String feature(@Nullable String feature) {
+        return feature == null || feature.equalsIgnoreCase("dynamax") || feature.equalsIgnoreCase("tera") ? "default" : feature;
+    }
+
+    /** Whether this den (a raid region's structure) is one of ours. */
+    public static boolean ours(@Nullable ResourceLocation den) {
+        return den != null && den.getNamespace().equals(RaidDenPlus.NAMESPACE) && den.getPath().startsWith("raid_den/sv_");
     }
 }

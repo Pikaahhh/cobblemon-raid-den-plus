@@ -2,6 +2,7 @@ package dev.raiddenplus.compat;
 
 import com.cobblemon.mod.common.Cobblemon;
 import com.cobblemon.mod.common.pokemon.Pokemon;
+import com.necro.raid.dens.common.raids.helpers.RaidJoinHelper;
 import com.necro.raid.dens.common.util.IRaidTeleporter;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.mixin.RaidHomeAccessor;
@@ -49,7 +50,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *     dimension is saved, so a logout in the den returns them there. On entry (RaidTeleportMixin HEAD and TAIL) that spot is
  *     checked while its chunk is loaded (safe). A player standing on the ground always keeps the spot itself (STOOD: they stood
  *     there a moment ago). With nothing near that will do (the End's void, lava) or no home outside the raid dimension, the den
- *     they joined at (the lobby's crystal, denAt) is used, or else the world spawn.</li>
+ *     they joined at (the lobby's crystal, denAt, or denLater for a host) is used, or else the world spawn.</li>
  * <li>safe is the one check: exactly the spot (a player's box there hits nothing, with ground or water under it and no fire or
  *     lava); else the ground under it; else stepped up out of a block; else a column round it (up to AROUND blocks away, down or up
  *     from the same height); else the top of the ground at that x/z, then round it. A path block, farmland, carpet, slab, a door or
@@ -98,6 +99,14 @@ public final class SvRaidReturn {
     /** The crystal of the raid the lobby is currently sending people into (set by SvRaidLobby around Raid Dens' start and join). */
     private static @Nullable ServerLevel denLevel;
     private static @Nullable BlockPos denPos;
+    /**
+     * The crystal of a raid a host has started, for when Raid Dens moves them in: it places the den over several ticks first, so
+     * that comes after SvRaidLobby's start has returned (denLater). Only used for that raid.
+     */
+    private record Later(UUID raid, ServerLevel level, BlockPos pos) {
+    }
+
+    private static final Map<UUID, Later> LATER = new HashMap<>();
     private static long tick;
 
     /** A player who has just joined, checked at the given tick. */
@@ -121,6 +130,7 @@ public final class SvRaidReturn {
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             PENDING.clear();
             DEN.clear();
+            LATER.clear();
             STOOD.clear();
             STRAY.clear();
             synchronized (JOINED) {
@@ -133,6 +143,11 @@ public final class SvRaidReturn {
     static void denAt(@Nullable ServerLevel level, @Nullable BlockPos pos) {
         denLevel = level;
         denPos = pos;
+    }
+
+    /** Set by SvRaidLobby for the host of a raid it has started: the raid's crystal, used as denAt is when Raid Dens moves them in. */
+    static void denLater(ServerPlayer host, UUID raid, ServerLevel level, BlockPos pos) {
+        LATER.put(host.getUUID(), new Later(raid, level, pos));
     }
 
     static boolean inRaid(Level level) {
@@ -149,8 +164,16 @@ public final class SvRaidReturn {
             MinecraftServer server = player.level().getServer();
             UUID id = player.getUUID();
             boolean here = !inRaid(player.level());
-            if (denLevel != null && denPos != null) {
-                Spot den = denSpot(denLevel, denPos);
+            ServerLevel atLevel = denLevel;
+            BlockPos atPos = denPos;
+            Later later = LATER.remove(id);
+            RaidJoinHelper.Participant in = RaidJoinHelper.getParticipant(player);
+            if (atLevel == null && later != null && in != null && later.raid().equals(in.raid())) {
+                atLevel = later.level();
+                atPos = later.pos();
+            }
+            if (atLevel != null && atPos != null) {
+                Spot den = denSpot(atLevel, atPos);
                 if (den != null) DEN.put(id, den);
                 else DEN.remove(id);
             } else if (here) {

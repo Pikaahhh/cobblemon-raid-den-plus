@@ -1,0 +1,32 @@
+{
+  "pokemon": {
+    "species": "cobblemon:munkidori",
+    "level": 100,
+    "tera_type": "psychic",
+    "moves": [
+      "sludgebomb",
+      "psychic",
+      "focusblast",
+      "nastyplot"
+    ]
+  },
+  "raid_tier": "TIER_SEVEN",
+  "raid_type": "POISON",
+  "raid_feature": "TERA",
+  "loot_table": "raid_den_plus:raid/legendary/tera",
+  "weight": 1.0,
+  "script": {
+    "join:1": [
+      "SET_PSYCHIC_TERRAIN"
+    ],
+    "hp:0.75": [
+      "SHIELD_UP"
+    ],
+    "hp:0.5": [
+      "USE_MOVE_nastyplot_1"
+    ],
+    "after:225": [
+      "RESET_PLAYER"
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "pokemon": {
+    "species": "cobblemon:ogerpon",
+    "level": 100,
+    "tera_type": "rock",
+    "moves": [
+      "ivycudgel",
+      "hornleech",
+      "lowkick",
+      "swordsdance"
+    ],
+    "custom_properties": [
+      {
+        "name": "ogre_mask",
+        "value": "cornerstone"
+      }
+    ]
+  },
+  "raid_tier": "TIER_SEVEN",
+  "raid_type": "GRASS",
+  "raid_feature": "TERA",
+  "loot_table": "raid_den_plus:raid/legendary/tera",
+  "weight": 0.25,
+  "script": {
+    "join:1": [
+      "SET_SANDSTORM"
+    ],
+    "after:45": [
+      "SHIELD_UP"
+    ],
+    "hp:0.5": [
+      "BOSS_DEF_2"
+    ],
+    "hp:0.3": [
+      "RESET_PLAYER"
+    ]
+  }
+}

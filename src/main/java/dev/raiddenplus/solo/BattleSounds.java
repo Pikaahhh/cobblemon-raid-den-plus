@@ -5,7 +5,6 @@ import com.cobblemon.mod.common.battles.BattleRegistry;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.necro.raid.dens.common.dimensions.ModDimensions;
 import com.necro.raid.dens.common.raids.RaidInstance;
-import com.necro.raid.dens.common.raids.helpers.RaidHelper;
 import com.necro.raid.dens.common.util.IRaidAccessor;
 import dev.raiddenplus.compat.RaidTurns;
 import dev.raiddenplus.compat.SvRaidAccess;
@@ -80,7 +79,7 @@ public final class BattleSounds {
         }
         UUID raidId = ((IRaidAccessor) pokemon).crd_getRaidId();
         if (raidId != null) {
-            RaidInstance raid = RaidHelper.ACTIVE_RAIDS.get(raidId);
+            RaidInstance raid = SvRaidAccess.raid(raidId);
             if (raid != null) return raid;
         }
         RaidInstance nearest = null;

@@ -22,11 +22,12 @@ import com.necro.raid.dens.common.data.dimension.RaidRegion;
 import com.necro.raid.dens.common.data.raid.RaidBoss;
 import com.necro.raid.dens.common.data.raid.RaidTier;
 import com.necro.raid.dens.common.raids.RaidInstance;
+import com.necro.raid.dens.common.raids.RaidSession;
 import com.necro.raid.dens.common.raids.helpers.RaidHelper;
 import com.necro.raid.dens.common.raids.helpers.RaidJoinHelper;
 import com.necro.raid.dens.common.raids.helpers.RaidRegionHelper;
 import dev.raiddenplus.RaidDenPlus;
-import dev.raiddenplus.compat.mixin.RaidInstanceAccessor;
+import dev.raiddenplus.compat.mixin.RaidDamageAccessor;
 import dev.raiddenplus.dev.DevCommands;
 import dev.raiddenplus.maxmove.MaxMoveList;
 import dev.raiddenplus.maxmove.MaxMoves;
@@ -91,10 +92,10 @@ import java.util.UUID;
  *     bare pose) the boss flinches and loses HIT of its Pokémon's max HP, give or take HIT_SPREAD, from the raid's shared health. The
  *     damage goes through Raid Dens' own RaidInstance.syncHealth on behalf of a player whose battle is running, so it updates every
  *     battle's boss HP, the boss bar, Raid Dens' damage and HP scripts and, at 0, its own win, exactly like a player's hit. The
- *     damage that call credits to that player (its damageTracker, used for required_damage rewards) is put back afterwards. Helpers
- *     attack while at least one player's battle is running, and also while every raider is knocked out and waiting to revive
- *     (SvRaidTimer.downIn), as in the games: then the hit goes through one of the waiting raiders with no battle. In a Max raid
- *     with no battle running they attack at the end of each stand-in turn (standInTurn).</li>
+ *     damage that call credits to that player (their RaidSession damage record, used for required_damage rewards) is put back
+ *     afterwards. Helpers attack while at least one player's battle is running, and also while every raider is knocked out and
+ *     waiting to revive (SvRaidTimer.downIn), as in the games: then the hit goes through one of the waiting raiders with no
+ *     battle. In a Max raid with no battle running they attack at the end of each stand-in turn (standInTurn).</li>
  * <li>Tuning: a raid boss has Raid Dens' multiplier (5 to 30) times its own HP, and HIT is a share of that base HP, so it compares
  *     directly with player damage. A strong player Pokémon deals about 0.07 of it a second at 5 stars. The three helpers together
  *     deal about 0.023 a second at 1 and 2 stars, 0.032 at 3 and 0.047 at 4, where they only help, and 0.088 at 5, 0.105 at 6 and
@@ -122,7 +123,7 @@ public final class SvRaidHelpers {
     }
 
     public static final String KIND = "sv_raid_helper";
-    private static final String TAG = "raid_den_plus.sv_raid_helper";
+    static final String TAG = "raid_den_plus.sv_raid_helper";
     /** Places in the line (SvRaidIntro.trainerSpot). */
     static final int LINE = 4;
     /** Raid Dens' default boss_level of tiers one to seven, for when its config can't be read. */
@@ -373,7 +374,7 @@ public final class SvRaidHelpers {
         ServerPlayer host = server.getPlayerList().getPlayer(p.host());
         if (host == null) return false;
         UUID raidId = raidIdOf(host);
-        RaidInstance instance = raidId == null ? null : RaidHelper.ACTIVE_RAIDS.get(raidId);
+        RaidInstance instance = SvRaidAccess.raid(raidId);
         if (instance == null) return false;
         if (RAIDS.containsKey(raidId)) {
             RaidDenPlus.LOGGER.debug("{}'s raid already has its helpers: these {} not added", p.hostName(), p.helpers().size());
@@ -386,7 +387,7 @@ public final class SvRaidHelpers {
         Entity bossEntity = instance.getBossEntity();
         RaidRegion region = RaidRegionHelper.getRegion(raidId);
         Vec3 spot = region == null ? null : region.getPlayerPos();
-        List<ServerPlayer> players = instance.getPlayers();
+        List<ServerPlayer> players = instance.session().activePlayers();
         if (bossEntity == null || bossEntity.isRemoved() || !(bossEntity.level() instanceof ServerLevel level)) return false;
         boolean denSpot = spot != null;
         if (spot == null) {
@@ -485,14 +486,14 @@ public final class SvRaidHelpers {
     /** Why this raid's helpers should be removed now, or null to keep them. */
     private static @Nullable String ended(Raid r) {
         if (r.instance.isFinished()) return "the raid is over";
-        if (RaidHelper.ACTIVE_RAIDS.get(r.id) != r.instance) return "the raid was closed";
+        if (SvRaidAccess.raid(r.id) != r.instance) return "the raid was closed";
         Entity boss = r.instance.getBossEntity();
         if (boss == null || boss.isRemoved()) return "the boss is gone";
         boolean anyHelper = false;
         for (Member m : r.members) if (m.npc != null && !m.npc.isRemoved()) anyHelper = true;
         if (!anyHelper) return "the helpers were taken out of the den";
         boolean here = false;
-        for (ServerPlayer p : new ArrayList<>(r.instance.getPlayers())) {
+        for (ServerPlayer p : new ArrayList<>(r.instance.session().activePlayers())) {
             if (!p.isRemoved() && p.level() == r.level) here = true;
         }
         if (here) {
@@ -696,7 +697,7 @@ public final class SvRaidHelpers {
         boolean max = MaxRaids.isMax(raid);
         Hit h = estimate(boss.getPokemon(), m.mon.getPokemon(), moveId, max, false);
         if (h == null) return -1;
-        String shown = max ? MaxMoves.ofType(h.type()) : null;
+        String shown = max ? MaxMoves.ofType(boss.getPokemon(), h.type()) : null;
         if (shown == null) shown = moveId;
         allyLine(raid, Component.translatable(USED_LINE, boss.getPokemon().getSpecies().getTranslatedName(), Component.translatable("cobblemon.move." + shown)));
         double length = -1;
@@ -1060,7 +1061,7 @@ public final class SvRaidHelpers {
         try {
             float current = r.instance.getCurrentHealth();
             if (current <= 0 || SvRaidTimer.outOfTime(r.instance)) return;
-            if (battle == null && !r.instance.getPlayers().contains(player)) {
+            if (battle == null && !r.instance.session().activePlayers().contains(player)) {
                 RaidDenPlus.LOGGER.debug("{}'s hit didn't land: no battle on and {} isn't in the raid's players", m.helper.name(), player.getName().getString());
                 return;
             }
@@ -1069,14 +1070,14 @@ public final class SvRaidHelpers {
             int own = Math.max(1, boss.getPokemon().getMaxHealth());
             double spread = 1 + (RANDOM.nextDouble() * 2 - 1) * HIT_SPREAD;
             float damage = Math.min(current, SvRaidShield.helperDamage(r.instance, (float) Math.max(1, Math.round(own * HIT[star(r)] * spread))));
-            Map<UUID, Float> tracker = ((RaidInstanceAccessor) r.instance).raid_den_plus$getDamageTracker();
-            Float credit = tracker.get(player.getUUID());
+            RaidDamageAccessor record = (RaidDamageAccessor) r.instance.session().getDamageRecord(player);
+            float credit = record.raid_den_plus$getDamage();
             try {
                 r.instance.syncHealth(player, battle, damage);
             } catch (RuntimeException e) {
                 RaidDenPlus.LOGGER.warn("Raid Dens' health sync failed part way through {}'s hit: {}", m.helper.name(), e.toString());
             } finally {
-                if (credit != null) tracker.put(player.getUUID(), credit);
+                record.raid_den_plus$setDamage(credit);
             }
             // the boss flinches as it does from a battle hit (Cobblemon's DamageInstruction plays "recoil" on the Pokémon hit)
             new PlayPosableAnimationPacket(boss.getId(), new LinkedHashSet<>(List.of("recoil", "hurt")), List.of())
@@ -1156,10 +1157,10 @@ public final class SvRaidHelpers {
             say(context, "This raid already has its helpers (the clear command takes them out).");
             return 0;
         }
-        RaidInstance instance = RaidHelper.ACTIVE_RAIDS.get(raid);
-        RaidBoss boss = instance.getRaidBoss();
+        RaidSession session = RaidHelper.ACTIVE_RAIDS.get(raid);
+        RaidBoss boss = session.boss();
         int stars = boss == null ? 3 : boss.getTier().ordinal() + 1;
-        int inRaid = instance.getPlayers().size();
+        int inRaid = session.activePlayers().size();
         int n = count >= 0 ? count : Math.max(0, LINE - inRaid);
         if (n == 0) {
             say(context, "The line is full: no helpers needed.");

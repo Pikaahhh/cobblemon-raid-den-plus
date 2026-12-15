@@ -9,6 +9,8 @@ import com.cobblemon.mod.common.battles.interpreter.instructions.MissInstruction
 import com.cobblemon.mod.common.battles.interpreter.instructions.MoveInstruction;
 import com.cobblemon.mod.common.battles.pokemon.BattlePokemon;
 import com.cobblemon.mod.common.api.moves.Move;
+import com.cobblemon.mod.common.api.moves.MoveTemplate;
+import com.cobblemon.mod.common.api.moves.Moves;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -139,8 +141,15 @@ public final class MaxMoves {
         try {
             if (MaxRaids.raidOf(battle) == null) return;
             String id = move.getEffect().getId().toLowerCase(Locale.ROOT);
-            MaxMoveFx.Move m = MaxMoveList.of(id);
+            // a G-Max Move (a 6 star Max den's Gigantamax boss, compat.SvRaidStars) has no look of its own: its type's Max Move's
+            MaxMoveFx.Move own = MaxMoveList.of(id);
+            String typed = own == null ? gmaxFallback(id) : null;
+            MaxMoveFx.Move m = own != null ? own : typed == null ? null : MaxMoveList.of(typed);
             if (m == null) return;
+            if (own == null) {
+                RaidDenPlus.LOGGER.debug("{}: shown as {} (its type's Max Move)", id, m.name);
+                id = typed;
+            }
             BattlePokemon user = move.getUserPokemon();
             PokemonEntity at = user == null ? null : user.getEntity();
             if (at == null) {
@@ -186,6 +195,7 @@ public final class MaxMoves {
      *  on its beats. Returns the move's length in seconds, or -1 when there is no such move. */
     public static double playOn(PokemonEntity user, Entity target, String id, Set<ServerPlayer> cam) {
         MaxMoveFx.Move m = MaxMoveList.of(id);
+        if (m == null && gmaxFallback(id) != null) m = MaxMoveList.of(gmaxFallback(id));   // a G-Max Move: its type's look
         if (m == null || user == null || target == null) return -1;
         Vec3 spot = target.position();
         String anim = category(m.id, user.getPokemon());
@@ -193,6 +203,37 @@ public final class MaxMoves {
         RaidDenPlus.LOGGER.debug("{} by {} on {} outside battle: sent to {}, {} with the camera, attack animation {}", m.name,
                 user.getPokemon().getSpecies().getName(), target.getName().getString(), sent, cam.size(), anim);
         return m.length;
+    }
+
+    /** Each species' G-Max Move (Mega Showdown's gmaxMap in its battle-actions.js). */
+    private static final Map<String, String> GMAX = Map.ofEntries(Map.entry("venusaur", "gmaxvinelash"),
+            Map.entry("charizard", "gmaxwildfire"), Map.entry("blastoise", "gmaxcannonade"), Map.entry("butterfree", "gmaxbefuddle"),
+            Map.entry("pikachu", "gmaxvoltcrash"), Map.entry("meowth", "gmaxgoldrush"), Map.entry("machamp", "gmaxchistrike"),
+            Map.entry("gengar", "gmaxterror"), Map.entry("kingler", "gmaxfoamburst"), Map.entry("lapras", "gmaxresonance"),
+            Map.entry("eevee", "gmaxcuddle"), Map.entry("snorlax", "gmaxreplenish"), Map.entry("garbodor", "gmaxmalodor"),
+            Map.entry("melmetal", "gmaxmeltdown"), Map.entry("copperajah", "gmaxsteelsurge"), Map.entry("duraludon", "gmaxdepletion"),
+            Map.entry("corviknight", "gmaxwindrage"), Map.entry("orbeetle", "gmaxgravitas"), Map.entry("toxtricity", "gmaxstunshock"),
+            Map.entry("centiskorch", "gmaxcentiferno"), Map.entry("hatterene", "gmaxsmite"), Map.entry("grimmsnarl", "gmaxsnooze"),
+            Map.entry("alcremie", "gmaxfinale"), Map.entry("drednaw", "gmaxstonesurge"), Map.entry("coalossal", "gmaxvolcalith"),
+            Map.entry("flapple", "gmaxtartness"), Map.entry("appletun", "gmaxsweetness"), Map.entry("sandaconda", "gmaxsandblast"),
+            Map.entry("inteleon", "gmaxhydrosnipe"), Map.entry("cinderace", "gmaxfireball"), Map.entry("rillaboom", "gmaxdrumsolo"));
+
+    /** The Max Move a Dynamaxed Pokémon's move of this type becomes: its G-Max Move when it has the Gigantamax Factor and that Move
+     *  is of this type (a 6 star Max den's boss on a helper, compat.SvRaidHelpers), otherwise the type's Max Move (ofType). */
+    public static @Nullable String ofType(@Nullable Pokemon user, String type) {
+        String gmax = user != null && user.getGmaxFactor() ? GMAX.get(user.getSpecies().getResourceIdentifier().getPath()) : null;
+        if (gmax != null) {
+            MoveTemplate template = Moves.getByName(gmax);
+            if (template != null && template.getElementalType().getName().equalsIgnoreCase(type)) return gmax;
+        }
+        return ofType(type);
+    }
+
+    /** A G-Max Move's ("gmaxwildfire") Max Move of its type ("maxflare"), from Cobblemon's move data; null for anything else. */
+    static @Nullable String gmaxFallback(String id) {
+        if (!id.startsWith("gmax")) return null;
+        MoveTemplate template = Moves.getByName(id);
+        return template == null ? null : ofType(template.getElementalType().getName());
     }
 
     /** The Max Move for a type ("Fire" or "fire" gives maxflare), or null. */

@@ -1,0 +1,12 @@
+{
+  "pokemon": {
+    "species": "cobblemon:calyrex",
+    "level": 100
+  },
+  "raid_tier": "TIER_SEVEN",
+  "raid_type": "PSYCHIC",
+  "raid_feature": "DYNAMAX",
+  "force_dynamax": true,
+  "loot_table": "raid_den_plus:raid/legendary/max",
+  "weight": 1.0
+}

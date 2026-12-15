@@ -5,6 +5,7 @@ import com.cobblemon.mod.common.client.CobblemonResources;
 import com.cobblemon.mod.common.client.gui.battle.BattleGUI;
 import com.cobblemon.mod.common.client.sound.BattleMusicController;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.necro.raid.dens.common.util.IRaidAccessor;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.mixin.StatBoxInvoker;
@@ -473,13 +474,18 @@ public final class SvRaidHudClient {
             Component name = Component.translatable(boss.name());
             g.drawString(font, name, Math.round(centre - font.width(name) / 2f), HP_TOP - 11, withAlpha(a, TEXT), true);
             // the glow behind (btl_app_raid_glow_00), the navy slot, the red trail, the gauge, a hit's white flash, then the
-            // crystal glass over it all (W_grass_00: lit along the top, with cut facets at both ends)
-            for (int r = 0; r < 22; r++) sliced(g, GLOW_TEX, GLOW_W, 22, GLOW_END, left - 7, HP_TOP - 6 + r, r, 0, width + GLOW_W - TEX_W, withAlpha(a, 0xFFFFFF));
-            rounded(g, left, HP_TOP, width, HP_HEIGHT, withAlpha(a, NAVY));
+            // crystal glass over it all (W_grass_00: lit along the top, with cut facets at both ends). The fills between the
+            // blits go out as one batch each, as every lone fill or blit is its own draw.
+            BufferBuilder glow = RaidGui.begin();
+            for (int r = 0; r < 22; r++) sliced(g, glow, GLOW_W, 22, GLOW_END, left - 7, HP_TOP - 6 + r, r, 0, width + GLOW_W - TEX_W);
+            RaidGui.draw(glow, GLOW_TEX, withAlpha(a, 0xFFFFFF));
             int[] low = boss.hp() <= 0.2f ? HP_RED : boss.hp() <= 0.5f ? HP_YELLOW : HP_GREEN;
-            gauge(g, left, HP_TOP, width, HP_HEIGHT, hpTrail, TRAIL, TRAIL, a);
-            gauge(g, left, HP_TOP, width, HP_HEIGHT, hpShown, low[0], low[1], a);
-            if (flash > 0) rounded(g, left, HP_TOP, width, HP_HEIGHT, withAlpha(a * flash * 0.7f, 0xFFFFFF));
+            g.drawManaged(() -> {
+                rounded(g, left, HP_TOP, width, HP_HEIGHT, withAlpha(a, NAVY));
+                gauge(g, left, HP_TOP, width, HP_HEIGHT, hpTrail, TRAIL, TRAIL, a);
+                gauge(g, left, HP_TOP, width, HP_HEIGHT, hpShown, low[0], low[1], a);
+                if (flash > 0) rounded(g, left, HP_TOP, width, HP_HEIGHT, withAlpha(a * flash * 0.7f, 0xFFFFFF));
+            });
             roundedBlit(g, GLASS_TEX, left, HP_TOP, width, HP_HEIGHT, withAlpha(a, 0xFFFFFF));
             // a 5 star raid's Tera shield over the bar
             SvRaidShieldClient.draw(g, left, HP_TOP, width, HP_HEIGHT, hpShown, insets(HP_HEIGHT), a);
@@ -493,16 +499,20 @@ public final class SvRaidHudClient {
             float a = visibility;
             // the timer (gauge_hp_raid_00): its navy slot at 75%, the red-orange to amber gauge, the rim over it, then the small
             // clock inside its left end
-            int tLeft = (g.guiWidth() - TIMER_W) / 2;
-            rounded(g, tLeft, timerTop, TIMER_W, TIMER_HEIGHT, withAlpha(a * 0.75f, NAVY));
-            gauge(g, tLeft, timerTop, TIMER_W, TIMER_HEIGHT, display, TIME_LEFT, TIME_RIGHT, a);
+            int tLeft = (g.guiWidth() - TIMER_W) / 2, top = timerTop;
+            g.drawManaged(() -> {
+                rounded(g, tLeft, top, TIMER_W, TIMER_HEIGHT, withAlpha(a * 0.75f, NAVY));
+                gauge(g, tLeft, top, TIMER_W, TIMER_HEIGHT, display, TIME_LEFT, TIME_RIGHT, a);
+            });
             roundedBlit(g, RIM_TEX, tLeft, timerTop, TIMER_W, TIMER_HEIGHT, withAlpha(a, 0xFFFFFF));
-            for (int r = 0; r < CLOCK_SMALL.length; r++) {
-                for (int c = 0; c < CLOCK_SMALL[r].length(); c++) {
-                    int x = tLeft + CLOCK_PAD + c, y = timerTop + CLOCK_PAD + r;
-                    if (CLOCK_SMALL[r].charAt(c) == '#') g.fill(x, y, x + 1, y + 1, withAlpha(a, 0xFFFFFF));
+            g.drawManaged(() -> {
+                for (int r = 0; r < CLOCK_SMALL.length; r++) {
+                    for (int c = 0; c < CLOCK_SMALL[r].length(); c++) {
+                        int x = tLeft + CLOCK_PAD + c, y = top + CLOCK_PAD + r;
+                        if (CLOCK_SMALL[r].charAt(c) == '#') g.fill(x, y, x + 1, y + 1, withAlpha(a, 0xFFFFFF));
+                    }
                 }
-            }
+            });
             stages(g, font, now, boss != null && bossVisibility >= MIN_ALPHA ? boss.status() : "", centre, 182,
                     timerTop + TIMER_HEIGHT + BOX_GAP, Math.round(a * 255f) << 24);
         }
@@ -524,17 +534,22 @@ public final class SvRaidHudClient {
         int w = (int) Math.round(576 * k), h = Math.max(3, (int) Math.round(12 * k));
         int x = (pw - w) / 2, y = Math.round(HP_TOP * s);
         int slant = Math.max(1, (int) Math.round(6 * k));
-        g.pose().pushPose();
-        g.pose().scale(1 / s, 1 / s, 1);
-        slanted(g, x, y, w, h, slant, 1f, withAlpha(a * 0xA0 / 255f, 0x464646));
-        slanted(g, x, y, w, h, slant, hpTrail, withAlpha(a, 0xC30000));
         float hp = boss.hp();
         int body = hp <= 0.2f ? 0xFF4A4A : hp <= 0.5f ? 0xFFBE00 : 0x00DC00;
-        slanted(g, x, y, w, h, slant, hpShown, withAlpha(a, body));
-        if (flash > 0) slanted(g, x, y, w, h, slant, hpShown, withAlpha(a * flash * 0.7f, 0xFFFFFF));
         int pieceH = Math.max(3, (int) Math.round(16 * k));
         int cy = Math.round((HP_TOP + TIMER_BELOW) * s) + pieceH / 2;
-        int under = SvRaidShieldClient.swordBarrier(g, pw / 2, cy, k, a);
+        int[] barrier = new int[1];
+        g.pose().pushPose();
+        g.pose().scale(1 / s, 1 / s, 1);
+        // all fills, so one batch
+        g.drawManaged(() -> {
+            slanted(g, x, y, w, h, slant, 1f, withAlpha(a * 0xA0 / 255f, 0x464646));
+            slanted(g, x, y, w, h, slant, hpTrail, withAlpha(a, 0xC30000));
+            slanted(g, x, y, w, h, slant, hpShown, withAlpha(a, body));
+            if (flash > 0) slanted(g, x, y, w, h, slant, hpShown, withAlpha(a * flash * 0.7f, 0xFFFFFF));
+            barrier[0] = SvRaidShieldClient.swordBarrier(g, pw / 2, cy, k, a);
+        });
+        int under = barrier[0];
         g.pose().popPose();
         // no barrier: the stat boxes go in the Tera raid's timer row
         if (under == cy) return HP_TOP + TIMER_BELOW;
@@ -557,16 +572,36 @@ public final class SvRaidHudClient {
         int filled = Math.round(Mth.clamp(fill, 0f, 1f) * w);
         if (fill > 0) filled = Math.max(filled, 1);
         int[] inset = insets(h);
-        for (int c = 0; c < filled; c++) {
-            // the column cut to the bar's round ends, so a short fill never pokes past the curve
-            int from = c < w / 2 ? c : w - 1 - c, top = 0;
-            while (top < h / 2 && inset[top] > from) top++;
-            g.fill(x + c, y + top, x + c + 1, y + h - top, withAlpha(a, lerp(left, right, c / (float) Math.max(1, w - 1))));
+        // neighbouring columns of the same height and colour go out as one fill
+        int runFrom = 0, runTop = 0, runColour = 0;
+        for (int c = 0; c <= filled; c++) {
+            int top = 0, colour = 0;
+            if (c < filled) {
+                // the column cut to the bar's round ends, so a short fill never pokes past the curve
+                int from = c < w / 2 ? c : w - 1 - c;
+                while (top < h / 2 && inset[top] > from) top++;
+                colour = withAlpha(a, lerp(left, right, c / (float) Math.max(1, w - 1)));
+                if (c > runFrom && top == runTop && colour == runColour) continue;
+            }
+            if (c > runFrom) g.fill(x + runFrom, y + runTop, x + c, y + h - runTop, runColour);
+            runFrom = c;
+            runTop = top;
+            runColour = colour;
         }
     }
 
-    /** Each row's first pixel inside the bar's round ends (a quarter circle of CORNER, at most half the height). */
+    private static final int[][] INSETS = new int[32][];
+
+    /** Each row's first pixel inside the bar's round ends (a quarter circle of CORNER, at most half the height). Worked out once
+     *  per height and shared, so don't change the array. */
     private static int[] insets(int h) {
+        if (h >= INSETS.length) return roundEnds(h);
+        int[] cut = INSETS[h];
+        if (cut == null) INSETS[h] = cut = roundEnds(h);
+        return cut;
+    }
+
+    private static int[] roundEnds(int h) {
         int r = Math.min(CORNER, h / 2);
         int[] out = new int[h];
         for (int y = 0; y < h; y++) {
@@ -591,17 +626,19 @@ public final class SvRaidHudClient {
     /** A bar texture (TEX_W x h) drawn w wide, cut to round ends. */
     private static void roundedBlit(GuiGraphics g, ResourceLocation texture, int x, int y, int w, int h, int colour) {
         int[] inset = insets(h);
-        for (int r = 0; r < h; r++) sliced(g, texture, TEX_W, h, TEX_END, x, y + r, r, inset[r], w, colour);
+        BufferBuilder quads = RaidGui.begin();
+        for (int r = 0; r < h; r++) sliced(g, quads, TEX_W, h, TEX_END, x, y + r, r, inset[r], w);
+        RaidGui.draw(quads, texture, colour);
     }
 
-    /** Row r of a texture texW x texH drawn w wide at (x, y), skipping cut pixels at both ends: its first and last end columns 1:1,
-     *  its even middle (column end) stretched between them. */
-    private static void sliced(GuiGraphics g, ResourceLocation texture, int texW, int texH, int end, int x, int y, int r, int cut, int w, int colour) {
+    /** Row r of a texture texW x texH added to a RaidGui batch, w wide at (x, y), skipping cut pixels at both ends: its first and
+     *  last end columns 1:1, its even middle (column end) stretched between them. */
+    private static void sliced(GuiGraphics g, BufferBuilder quads, int texW, int texH, int end, int x, int y, int r, int cut, int w) {
         int a = Math.min(end, w / 2);
-        if (a > cut) RaidGui.blit(g, texture, x + cut, y, cut, r, a - cut, 1, texW, texH, colour);
-        if (w - 2 * a > 0) RaidGui.blit(g, texture, x + a, y, end, r, w - 2 * a, 1, 1, 1, texW, texH, colour);
+        if (a > cut) RaidGui.add(g, quads, x + cut, y, cut, r, a - cut, 1, texW, texH);
+        if (w - 2 * a > 0) RaidGui.add(g, quads, x + a, y, end, r, w - 2 * a, 1, 1, 1, texW, texH);
         int b0 = w - a, b1 = w - cut;
-        if (b1 > b0) RaidGui.blit(g, texture, x + b0, y, texW - a, r, b1 - b0, 1, texW, texH, colour);
+        if (b1 > b0) RaidGui.add(g, quads, x + b0, y, texW - a, r, b1 - b0, 1, texW, texH);
     }
 
     /** The boss's major status and stat stages under the timer, in boxes with Mega Showdown's stat labels. */

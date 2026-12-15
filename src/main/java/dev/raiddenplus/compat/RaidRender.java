@@ -25,6 +25,7 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,19 +39,22 @@ import java.util.function.Consumer;
  * Geometry is queued with {@link #submit} and drawn sorted by order (ties in the order submitted): orders below 0 before the
  * entities (WorldRenderEvents.BEFORE_ENTITIES, so the den's walls don't cover a Tera Pokémon's halo), the rest after them.
  * Collectors added with {@link #collect} run once a frame at the same two points. Vertices are camera-relative; the model-view
- * matrix holds the camera's rotation.
+ * matrix holds the camera's rotation. Static den geometry can go in a {@link BakedMesh} instead, kept between frames in the den's
+ * frame and drawn in the same queue moved by the den's offset from the camera.
  */
 public final class RaidRender {
     /** NONE, TRANSLUCENT (painted), ADDITIVE (one plus one), LIGHTNING (source alpha plus one). */
     public enum Blend { NONE, TRANSLUCENT, ADDITIVE, LIGHTNING }
 
     private static final List<Consumer<WorldRenderContext>> EARLY = new ArrayList<>(), LATE = new ArrayList<>();
-    private record Job(int order, int seq, RenderType type, Consumer<VertexConsumer> body) {}
-    private static final List<Job> JOBS = new ArrayList<>();
+    private record Job(int order, int seq, RenderType type, @Nullable Consumer<VertexConsumer> body, @Nullable BakedMesh mesh, float x, float y, float z) {}
+    private static final List<Job> JOBS = new ArrayList<>(), NOW = new ArrayList<>();
+    private static final Comparator<Job> BY_ORDER = (a, b) -> a.order != b.order ? Integer.compare(a.order, b.order) : Integer.compare(a.seq, b.seq);
     private static int seq;
     private static boolean registered;
     private static @Nullable ShaderInstance texColor, teraCrystal, maxDen;
-    private static final Map<String, RenderType> TYPES = new HashMap<>();
+    private record TypeKey(boolean maxDen, String name, ResourceLocation texture, Blend blend, boolean writeDepth) {}
+    private static final Map<TypeKey, RenderType> TYPES = new HashMap<>();
     /** Buffers for the extra copies of Pokémon drawn this frame, one per kind, so asking for one doesn't end the body's batch in
      *  the shared vanilla buffer. Drawn after the entities in this order: the Tera crystal's rim and halo (TeraRim), the glows
      *  (RaidGlowDrawMixin, RaidCrownGlowMixin, MaxGlow) and the scenes' glows (RaidFxGlowMixin). */
@@ -81,7 +85,13 @@ public final class RaidRender {
 
     /** Queues geometry for this frame: body writes camera-relative quads, drawn in order (see the class Javadoc). */
     public static void submit(int order, RenderType type, Consumer<VertexConsumer> body) {
-        JOBS.add(new Job(order, seq++, type, body));
+        JOBS.add(new Job(order, seq++, type, body, null, 0, 0, 0));
+    }
+
+    /** Queues a baked mesh for this frame, moved by (x, y, z) from its den frame to camera-relative and drawn in order like submit's
+     *  geometry. */
+    static void submit(int order, RenderType type, BakedMesh mesh, float x, float y, float z) {
+        JOBS.add(new Job(order, seq++, type, null, mesh, x, y, z));
     }
 
     /** The glow buffer (see RIM). */
@@ -128,6 +138,7 @@ public final class RaidRender {
         for (Consumer<WorldRenderContext> c : LATE) run(c, context);
         drawJobs(false);
         JOBS.clear();
+        BakedMesh.sweep();
     }
 
     private static void run(Consumer<WorldRenderContext> c, WorldRenderContext context) {
@@ -140,12 +151,19 @@ public final class RaidRender {
 
     /** Draws the queued jobs below order 0 (before) or the rest (after), sorted by order then as submitted. */
     private static void drawJobs(boolean before) {
-        List<Job> now = new ArrayList<>();
-        for (Job j : JOBS) if ((j.order < 0) == before) now.add(j);
-        if (now.isEmpty()) return;
-        JOBS.removeAll(now);
-        now.sort((a, b) -> a.order != b.order ? Integer.compare(a.order, b.order) : Integer.compare(a.seq, b.seq));
-        for (Job j : now) draw(j.type, j.body);
+        NOW.clear();
+        for (Job j : JOBS) if ((j.order < 0) == before) NOW.add(j);
+        if (NOW.isEmpty()) return;
+        if (before) JOBS.removeIf(j -> j.order < 0);
+        NOW.sort(BY_ORDER);
+        try {
+            for (Job j : NOW) {
+                if (j.mesh != null) j.mesh.draw(j.type, j.x, j.y, j.z);
+                else draw(j.type, j.body);
+            }
+        } finally {
+            NOW.clear();
+        }
     }
 
     /** Draws one batch of a render type now. */
@@ -200,7 +218,7 @@ public final class RaidRender {
     /** position_tex_color quads with a nearest, repeating texture, both sides, depth tested, blended as given and writing depth or
      *  not. Cached per name, texture, blend and depth write. */
     public static RenderType texColor(String name, ResourceLocation texture, Blend blend, boolean writeDepth) {
-        return TYPES.computeIfAbsent(name + "|" + texture + "|" + blend + "|" + writeDepth, k -> RenderType.create("raid_den_plus_" + name,
+        return TYPES.computeIfAbsent(new TypeKey(false, name, texture, blend, writeDepth), k -> RenderType.create("raid_den_plus_" + name,
                 DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS, 1536, false, false,
                 RenderType.CompositeState.builder()
                         .setShaderState(TEX_COLOR_SHADER)
@@ -214,7 +232,7 @@ public final class RaidRender {
 
     /** MaxDenRenderer's own shader (shaders/core/max_den): its camera from the den's grid point set at each draw. */
     public static RenderType maxDen(String name, ResourceLocation texture, Blend blend, boolean writeDepth) {
-        return TYPES.computeIfAbsent("max_den " + name + "|" + texture + "|" + blend + "|" + writeDepth, k -> RenderType.create("raid_den_plus_" + name,
+        return TYPES.computeIfAbsent(new TypeKey(true, name, texture, blend, writeDepth), k -> RenderType.create("raid_den_plus_" + name,
                 DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS, 1536, false, false,
                 RenderType.CompositeState.builder()
                         .setShaderState(MAX_DEN_SHADER)
@@ -233,5 +251,11 @@ public final class RaidRender {
         Vec3 c = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         double gx = Math.round(Math.floor(c.x) / 2000.0) * 2000.0, gz = Math.round(Math.floor(c.z) / 2000.0) * 2000.0;
         maxDen.safeGetUniform("DenCamera").set((float) (c.x - gx), (float) c.y, (float) (c.z - gz));
+    }
+
+    /** max_den's DenOffset: what its vertices are moved by to camera-relative, zero for everything but MaxDenRenderer's baked parts. */
+    static void denOffset(float x, float y, float z) {
+        if (maxDen == null) return;
+        maxDen.safeGetUniform("DenOffset").set(x, y, z);
     }
 }

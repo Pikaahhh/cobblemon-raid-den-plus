@@ -6,7 +6,6 @@ import dev.raiddenplus.compat.BattleTera;
 import dev.raiddenplus.compat.MaxRaids;
 import dev.raiddenplus.compat.RaidGimmicks;
 import dev.raiddenplus.compat.SvDenShapes;
-import dev.raiddenplus.compat.SvRaidDenClear;
 import dev.raiddenplus.compat.SvRaidHelpers;
 import dev.raiddenplus.compat.SvRaidHud;
 import dev.raiddenplus.compat.TeraDenLoop;
@@ -16,6 +15,7 @@ import dev.raiddenplus.compat.SvRaidNoItems;
 import dev.raiddenplus.compat.SvRaidShield;
 import dev.raiddenplus.compat.SvRaidTypes;
 import dev.raiddenplus.compat.SvRaidWin;
+import dev.raiddenplus.config.RaidRules;
 import dev.raiddenplus.config.RaidsConfig;
 import dev.raiddenplus.dev.DevBuild;
 import dev.raiddenplus.dialogue.Dialogue;
@@ -46,6 +46,7 @@ public final class RaidDenPlus implements ModInitializer {
     public void onInitialize() {
         LOGGER.info("Cobblemon: Raid Den Plus loading");
         RaidsConfig.load();
+        RaidRules.register();
         HelperNpc.register();
         Dialogue.register();
         SoloEntities.register();
@@ -54,7 +55,6 @@ public final class RaidDenPlus implements ModInitializer {
         SvDenShapes.register();
         SvRaidIntro.register();
         SvRaidTypes.register();
-        SvRaidDenClear.register();
         MaxRaids.register();
         SvRaidHelpers.register();
         SvRaidLobby.register();

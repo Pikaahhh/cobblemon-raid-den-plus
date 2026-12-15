@@ -21,6 +21,7 @@ import com.cobblemon.mod.common.exception.IllegalActionChoiceException;
 import com.cobblemon.mod.common.net.messages.client.battle.BattleMakeChoicePacket;
 import com.cobblemon.mod.common.net.messages.client.battle.BattleQueueRequestPacket;
 import com.necro.raid.dens.common.raids.RaidInstance;
+import com.necro.raid.dens.common.raids.RaidSession;
 import com.necro.raid.dens.common.util.IRaidBattle;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.dev.DevCommands;
@@ -384,9 +385,10 @@ public final class RaidTurns {
         return s;
     }
 
-    /** The raid a battle belongs to, through Raid Dens' IRaidBattle interface or else by searching the active raids. */
+    /** The raid a battle belongs to: its Raid Dens session's boss fight (IRaidBattle), or else found among the active raids. */
     public static @Nullable RaidInstance raidOf(PokemonBattle battle) {
-        RaidInstance raid = ((IRaidBattle) battle).crd_getRaidBattle();
+        RaidSession session = ((IRaidBattle) battle).crd_getRaidSession();
+        RaidInstance raid = session == null ? null : session.getActive();
         if (raid != null) return raid;
         for (RaidInstance each : SvRaidAccess.raids()) {
             if (each.getBattles().contains(battle)) return each;

@@ -16,7 +16,7 @@ import com.necro.raid.dens.common.data.dimension.RaidRegion;
 import com.necro.raid.dens.common.data.raid.RaidBoss;
 import com.necro.raid.dens.common.events.RaidEvents;
 import com.necro.raid.dens.common.events.RaidJoinEvent;
-import com.necro.raid.dens.common.raids.RaidInstance;
+import com.necro.raid.dens.common.raids.RaidSession;
 import com.necro.raid.dens.common.raids.helpers.RaidHelper;
 import com.necro.raid.dens.common.raids.helpers.RaidJoinHelper;
 import com.necro.raid.dens.common.raids.helpers.RaidRegionHelper;
@@ -44,6 +44,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import org.jetbrains.annotations.Nullable;
@@ -79,8 +80,9 @@ import java.util.UUID;
  *     and it can battle, else the first in their party that can.</li>
  * <li>Starting: each pick is moved into the party (from the PC into a free slot, or swapped with the party's last Pokémon so
  *     nothing is lost) and leads (SvRaidIntro.lead). The host goes in through Raid Dens' own startOrJoinRaid, with all its checks,
- *     and everyone else through the same Raid Dens calls its RequestResponsePacket makes for a joiner (joinRaid). Free places then
- *     go to helpers (SvRaidHelpers.join) so it is always 4 against 1. SvRaidIntro plays the intro and starts each battle.</li>
+ *     and everyone else through the same Raid Dens calls its RequestResponsePacket makes for a joiner (joinRaid), once Raid Dens has
+ *     placed the den and brought the boss out (GOING). Free places then go to helpers (SvRaidHelpers.join) so it is always 4
+ *     against 1. SvRaidIntro plays the intro and starts each battle.</li>
  * </ul>
  */
 public final class SvRaidLobby {
@@ -277,6 +279,15 @@ public final class SvRaidLobby {
     /** Set while the lobby itself starts the raid, so RaidLobbyMixin lets Raid Dens' start through. */
     private static final ThreadLocal<Boolean> STARTING = ThreadLocal.withInitial(() -> false);
     private static long tick;
+    /**
+     * Raids the host has started, waiting for Raid Dens to place the den and bring the boss out before everyone else goes in. Raid
+     * Dens places a den over several ticks and moves the host in when it's done. GOING_TICKS is the longest wait.
+     */
+    private record Going(Lobby lobby, List<ServerPlayer> people, UUID host, long until) {
+    }
+
+    private static final List<Going> GOING = new ArrayList<>();
+    private static final int GOING_TICKS = 60 * 20;
 
     public static void register() {
         PayloadTypeRegistry.playS2C().register(State.TYPE, State.CODEC);
@@ -291,6 +302,7 @@ public final class SvRaidLobby {
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> left(handler.getPlayer()));
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             LOBBIES.clear();
+            GOING.clear();
             BY_PLAYER.clear();
             REFUSED.clear();
             INVITED.clear();
@@ -315,12 +327,13 @@ public final class SvRaidLobby {
         if (STARTING.get() || !(who instanceof ServerPlayer player) || !(be.getLevel() instanceof ServerLevel)) return null;
         try {
             int stars = 1 + ordinal(be.getBlockState(), "raid_tier");
-            if (!SvRaidStars.offered(stars) && SvRaidCycle.redo((ServerLevel) be.getLevel(), be.getBlockPos(), be, be.getBlockState())) {
-                // the den was at a turned-off star level (6 while sixStarOpen is off) and has been re-rolled, so open it as the new raid
+            if ((!SvRaidStars.offered(stars) || !SvRaidStars.keeps(stars, be.getRaidBossLocation()))
+                    && SvRaidCycle.redo((ServerLevel) be.getLevel(), be.getBlockPos(), be, be.getBlockState())) {
+                // re-rolled (a turned-off star level, or a 7 star den whose boss doesn't fit 7 stars): open it as the new raid
                 stars = 1 + ordinal(be.getLevel().getBlockState(be.getBlockPos()), "raid_tier");
             }
             if (!SvRaidStars.open(player, stars)) {
-                tell(player, "champions");
+                tell(player, stars == 7 ? "seven_off" : "champions");
                 RaidDenPlus.LOGGER.debug("{} clicked a {} star crystal: not for them", player.getName().getString(), stars);
                 return false;
             }
@@ -365,6 +378,12 @@ public final class SvRaidLobby {
             }
             BlockState state = be.getBlockState();
             String tera = name(state, "raid_type");
+            // a 6 star Max den's G-Max boss drawn in its Gigantamax look (its Gigantamax Factor; the form comes with the aspect)
+            if (MaxRaids.isMax(state) && Boolean.TRUE.equals(props.getGmaxFactor()) && !aspects.contains(MaxRaids.GMAX_LOOK)) {
+                List<String> withGmax = new ArrayList<>(aspects);
+                withGmax.add(MaxRaids.GMAX_LOOK);
+                aspects = List.copyOf(withGmax);
+            }
             Lobby lobby = new Lobby(player, be, raid, species, aspects, Math.max(1, Math.min(7, stars)), tera, tick);
             Member host = new Member(player);
             host.pokemon = defaultPick(player);
@@ -378,6 +397,11 @@ public final class SvRaidLobby {
             RaidDenPlus.LOGGER.warn("Couldn't open a raid lobby for {}; the raid starts the Raid Dens way", player.getName().getString(), e);
             return null;
         }
+    }
+
+    /** SvRaidCycle: whether this crystal has a lobby open. */
+    static boolean hasLobby(@Nullable BlockEntity crystal) {
+        return crystal instanceof RaidCrystalBlockEntity raidCrystal && !LOBBIES.isEmpty() && lobbyAt(raidCrystal.getUuid()) != null;
     }
 
     private static @Nullable Lobby lobbyAt(UUID raid) {
@@ -570,7 +594,7 @@ public final class SvRaidLobby {
             return false;
         }
         if (!SvRaidStars.open(player, lobby.stars)) {
-            REFUSED.put(id, "champions");
+            REFUSED.put(id, lobby.stars == 7 ? "seven_off" : "champions");
             RaidDenPlus.LOGGER.debug("{} took up the invite to {}: not for them", player.getName().getString(), lobby.describe());
             return false;
         }
@@ -597,6 +621,7 @@ public final class SvRaidLobby {
 
     private static void tick(MinecraftServer server) {
         tick++;
+        if (!GOING.isEmpty()) for (Going going : List.copyOf(GOING)) going(server, going);
         if (LOBBIES.isEmpty()) return;
         for (Lobby lobby : List.copyOf(LOBBIES.values())) {
             if (!LOBBIES.containsKey(lobby.id)) continue;
@@ -702,6 +727,7 @@ public final class SvRaidLobby {
         boolean in;
         STARTING.set(true);
         SvRaidReturn.denAt(lobby.level, lobby.pos);   // fallback home for anyone not standing on the ground (flying, over the void)
+        SvRaidReturn.denLater(host, lobby.raid, lobby.level, lobby.pos);   // Raid Dens moves the host in once the den is placed
         try {
             BlockState state = lobby.crystal.getBlockState();
             in = ((RaidCrystalBlockInvoker) state.getBlock()).raid_den_plus$startOrJoinRaid(host, state, lobby.crystal, null);
@@ -720,6 +746,24 @@ public final class SvRaidLobby {
         }
         // snapshot the party and fully heal it as each raider goes in, restored when they leave (battleheal.BattleHeal), as in the games
         BattleHeal.raidStart(host);
+        GOING.add(new Going(lobby, people, host.getUUID(), tick + GOING_TICKS));
+    }
+
+    /** Each tick while the host's raid gets ready: once its boss is out, everyone else goes in and helpers take the free places. */
+    private static void going(MinecraftServer server, Going going) {
+        Lobby lobby = going.lobby();
+        List<ServerPlayer> people = going.people();
+        ServerPlayer host = server.getPlayerList().getPlayer(going.host());
+        RaidSession session = RaidHelper.ACTIVE_RAIDS.get(lobby.raid);
+        if (host != null && session != null && !session.isFinished() && session.getActive() == null && tick < going.until()) return;
+        GOING.remove(going);
+        if (host == null || session == null || session.isFinished() || session.getActive() == null) {
+            SvRaidIntro.handoffOff(people);
+            for (ServerPlayer player : people) if (!player.hasDisconnected() && player != host) tell(player, "start_failed");
+            RaidDenPlus.LOGGER.debug("{}: the raid didn't get going ({})", lobby.describe(), host == null ? "the host left"
+                    : session == null || session.isFinished() ? "Raid Dens closed it" : "no boss after " + GOING_TICKS / 20 + " s");
+            return;
+        }
         int inside = 1;
         for (ServerPlayer player : people) {
             if (player == host) continue;
@@ -755,9 +799,9 @@ public final class SvRaidLobby {
                 return false;
             }
             RaidRegion region = RaidRegionHelper.getRegion(lobby.raid);
-            RaidInstance raid = RaidHelper.ACTIVE_RAIDS.get(lobby.raid);
+            RaidSession raid = RaidHelper.ACTIVE_RAIDS.get(lobby.raid);
             if (region == null || raid == null) {
-                RaidDenPlus.LOGGER.debug("{} couldn't go in: the raid has no region or instance", who);
+                RaidDenPlus.LOGGER.debug("{} couldn't go in: the raid has no region or session", who);
                 return false;
             }
             if (!RaidJoinHelper.addParticipant(player, lobby.raid, false, true)) {

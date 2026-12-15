@@ -1,0 +1,50 @@
+{
+  "pokemon": {
+    "species": "cobblemon:mewtwo",
+    "level": 100,
+    "tera_type": "psychic",
+    "moves": [
+      "psystrike",
+      "aurasphere",
+      "icebeam",
+      "calmmind"
+    ],
+    "ability": "unnerve",
+    "nature": "modest",
+    "held_item": "cobblemon:chesto_berry",
+    "evs": {
+      "def": 252,
+      "spd": 252,
+      "spa": 6
+    }
+  },
+  "raid_tier": "TIER_SEVEN",
+  "raid_type": "PSYCHIC",
+  "raid_feature": "TERA",
+  "loot_table": "raid_den_plus:raid/legendary/tera",
+  "weight": 1.0,
+  "script": {
+    "join:1": [
+      "SHIELD_UP",
+      "USE_MOVE_calmmind_1"
+    ],
+    "hp:0.99": [
+      "SHIELD_UP"
+    ],
+    "hp:0.75": [
+      "RESET_PLAYER"
+    ],
+    "hp:0.5": [
+      "RESET_BOSS"
+    ],
+    "hp:0.48": [
+      "USE_MOVE_rest_1"
+    ],
+    "hp:0.35": [
+      "RESET_PLAYER"
+    ],
+    "after:112": [
+      "RESET_BOSS"
+    ]
+  }
+}

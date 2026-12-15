@@ -7,6 +7,7 @@ import com.cobblemon.mod.common.client.CobblemonClient;
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.compat.SvRaidStars;
 import dev.raiddenplus.screen.RaidModel;
 import dev.raiddenplus.ui.UiColours;
 import net.minecraft.ChatFormatting;
@@ -179,7 +180,7 @@ public final class DenCard {
                 if (type != null) orbs.add(type);
             }
         } else if (TERA_ICONS.contains(den.type())) {
-            tera = den.type();
+            tera = SvRaidStars.shownTera(den.type(), den.stars(), false);   // a 6 star Tera den's: Stellar
         }
         if (tera == null && orbs.isEmpty()) return;
         int teraK = 3 * k / 4, orbK = k / 2, left = TEXT_X * k, top = SYMBOLS_Y * k;

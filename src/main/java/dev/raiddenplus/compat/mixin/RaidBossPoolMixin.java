@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Skips Raid Dens' built-in boss files (one star each, typed to match the species) so our own boss pool, which covers every
- * non-legendary species at every star, is the only one loaded.
+ * non-legendary species at 1 to 6 stars and the legendary and mythical ones at 7, is the only one loaded.
  */
 @Mixin(value = RaidBossReloadImpl.class, remap = false)
 public abstract class RaidBossPoolMixin {

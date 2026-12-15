@@ -23,7 +23,8 @@ Both raids have their own Raid Lobby, a menu that lets you invite players in you
 
 - Fabric API
 - Cobblemon 1.8.4
-- Cobblemon Raid Dens
+- Cobblemon Raid Dens 0.14.6 or newer
+- Asymmetric Battles API
 - Cobblemon: Mega Showdown
 
 This mod is for Fabric 1.21.1, and needs to be installed on both the client and the server.

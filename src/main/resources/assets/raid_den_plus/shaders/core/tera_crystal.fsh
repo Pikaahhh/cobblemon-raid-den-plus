@@ -9,7 +9,8 @@
 //   its red.
 // Uniforms, set per render type by mega.TeraCrystal: Tint the type's colour, Glow the game's edge light for it, Stellar 1 for a
 // rainbow, Mode 1 a model layer (LAYER: its pixels keep their alpha), 2 the crown (CROWN: keeps its own colours), 3 the bright line
-// round the body (RIM) and 4 the light off it (HALO, mega.TeraRim), else 0.
+// round the body (RIM) and 4 the light off it (HALO, mega.TeraRim), 5 and 6 the same round a model layer (cut at the layer's faint
+// alpha), else 0.
 
 uniform float GameTime;
 uniform vec3 Tint;
@@ -65,7 +66,7 @@ void main() {
     }
 
     vec4 tex = textureLod(Sampler0, vUv, 0.0);
-    if (tex.a < (Mode == 1 ? 0.02 : 0.5)) discard;
+    if (tex.a < (Mode == 1 || Mode >= 5 ? 0.02 : 0.5)) discard;
     vec3 base = tex.rgb;
     vec2 tc = floor(t) + 0.5;
     vec3 glow = Glow, white = vec3(1.0);
@@ -81,11 +82,11 @@ void main() {
     vec3 R = reflect(unit(vPos + T * toMiddle.x + B * toMiddle.y), facetN);   // the whole square from its middle: a facet flashes as one
     if (Stellar == 1) glow = 0.55 + 0.45 * cos(TAU * (id * 0.6 + dot(R, vec3(0.5, 0.3, 0.2)) * 0.6 + vec3(0.0, 0.333, 0.667)));
 
-    if (Mode == 4) {
+    if (Mode == 4 || Mode == 6) {
         FragColor = vec4(glow * 0.85 + 0.15, vLight);
         return;
     }
-    if (Mode == 3) {
+    if (Mode == 3 || Mode == 5) {
         FragColor = vec4(glow * 0.72 + 0.16, 1.0);
         return;
     }

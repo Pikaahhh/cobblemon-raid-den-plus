@@ -39,12 +39,15 @@ import java.util.Random;
  *     and plinths, and slow dust motes.</li>
  * </ul>
  * All of it is drawn in the world, depth tested; nothing tints the screen. SvRaidDensClient says which den the player is in.
+ * <p>The walls and the rim glow are kept in BakedMeshes in the den frame, moved to the camera at each draw, and only rewritten when
+ * the wall order or a facet's stepped shade changes. The rest moves with the camera or with time and is written every frame.
  */
 public final class SvDenRenderer {
 
     // RaidRender.texColor types (depth tested, no depth written, two-sided), alpha blended or additive
     private static final Blend BLEND = Blend.TRANSLUCENT, GLOW = Blend.ADDITIVE;
-    private static final Map<String, RenderType> TYPES = new HashMap<>();
+    private static final Map<String, RenderType> TYPES = new HashMap<>(), WALL_TYPES = new HashMap<>(), REFLECT_TYPES = new HashMap<>();
+    private static final BakedMesh WALLS = new BakedMesh(false), RIM = new BakedMesh(false);
 
     /** Distance haze on the walls: a point HAZE_END blocks from the camera keeps 1 - HAZE_DARK of its light. */
     private static final float HAZE_START = 20, HAZE_END = 90, HAZE_DARK = 0.35f;
@@ -77,12 +80,14 @@ public final class SvDenRenderer {
     private static float[] walls;         // per facet 4 corners of x y z u v a: the backdrop first, then the walls, then the shards
     private static int backTris;
     private static float[] wallMid;       // per facet its middle
-    private static int[] wallOrder;
+    private static int[] wallOrder, bakedOrder;
+    private static int[] wallColour;      // per facet its colour in the baked walls
     private static float sortX = Float.NaN, sortY, sortZ;
     private static float[] reflect;       // the walls and shards above the floor (for the reflection), 3 corners of x y z u v
     private static float[] tops;          // the gem blocks' open tops, 4 corners of x y z u v
     private static float[] skin;          // the plinths' skin, 4 corners of x y z u v shade
     private static byte[] skinKind;       // 0 side, 1 top inside, 2 rim glow (additive), 3 top on the rim
+    private static int[] skinColour;      // per skin quad its colour in the baked rim
     private static float[] flakes;        // 3 corners x y z, shade, phase
     private static float[] anchors;       // each crystal chunk's top middle x y z and radius
     private static float[] glints, motes; // x y z size phase per glint / mote (seeded, fixed)
@@ -121,18 +126,29 @@ public final class SvDenRenderer {
         // the walls and glaze go before the entities (negative order): a Tera Pokémon's halo writes no depth, so walls drawn after it
         // would cover it
         // walls: backdrop, facets and shards, far to near
-        RaidRender.submit(-2, type("sv_den_walls_" + t, BLEND, "dome_" + t), out -> {
-            for (int f : wallOrder) {
-                int i = f * 24;
-                int a = Math.round(walls[i + 5] * 255) << 24;
-                // one flat haze shade per facet, to keep the pixel-art look
-                int h = a | grey3(step(haze(wallMid[f * 3] + ox, wallMid[f * 3 + 1] + oy, wallMid[f * 3 + 2] + oz))) & 0xFFFFFF;
-                for (int k = 0; k < 4; k++) {
-                    int c = i + k * 6;
-                    out.addVertex(walls[c] + ox, walls[c + 1] + oy, walls[c + 2] + oz).setUv(walls[c + 3], walls[c + 4]).setColor(h);
-                }
+        boolean rewall = WALLS.empty() || wallOrder != bakedOrder;
+        for (int f = 0; f < wallColour.length; f++) {
+            int a = Math.round(walls[f * 24 + 5] * 255) << 24;
+            // one flat haze shade per facet, to keep the pixel-art look
+            int h = a | grey3(step(haze(wallMid[f * 3] + ox, wallMid[f * 3 + 1] + oy, wallMid[f * 3 + 2] + oz))) & 0xFFFFFF;
+            if (h != wallColour[f]) {
+                wallColour[f] = h;
+                rewall = true;
             }
-        });
+        }
+        if (rewall) {
+            final int[] order = bakedOrder = wallOrder;
+            WALLS.rebuild(out -> {
+                for (int f : order) {
+                    int i = f * 24, h = wallColour[f];
+                    for (int k = 0; k < 4; k++) {
+                        int c = i + k * 6;
+                        out.addVertex(walls[c], walls[c + 1], walls[c + 2]).setUv(walls[c + 3], walls[c + 4]).setColor(h);
+                    }
+                }
+            });
+        }
+        RaidRender.submit(-2, WALL_TYPES.computeIfAbsent(t, k -> type("sv_den_walls_" + k, BLEND, "dome_" + k)), WALLS, ox, oy, oz);
         // floor: the glaze, the reflection (only with the camera above the floor), caustics, flakes
         RaidRender.submit(-1, type("sv_den_glaze", BLEND, "white"), out -> {
             int c = Math.round(GLAZE_ALPHA * 255) << 24;
@@ -144,7 +160,7 @@ public final class SvDenRenderer {
         });
         if (-oy > 0.05f) {
             float cy = -oy;
-            RaidRender.submit(2, type("sv_den_reflect_" + t, GLOW, "dome_" + t), out -> {
+            RaidRender.submit(2, REFLECT_TYPES.computeIfAbsent(t, k -> type("sv_den_reflect_" + k, GLOW, "dome_" + k)), out -> {
                 for (int i = 0; i < reflect.length; i += 20) {
                     float mx = (reflect[i] + reflect[i + 10]) / 2, my = (reflect[i + 1] + reflect[i + 11]) / 2, mz = (reflect[i + 2] + reflect[i + 12]) / 2;
                     int c0 = scaled(0xFFFFFF, step(fresnel(mx + ox, my, mz + oz, cy) * haze(mx + ox, my + oy, mz + oz)));
@@ -186,7 +202,8 @@ public final class SvDenRenderer {
         int hue = col[0];
         RaidRender.submit(2, type("sv_den_flakes", GLOW, "white"), out -> {
             for (int i = 0; i < flakes.length; i += 11) {
-                float glint = (float) Math.pow(Math.max(0, Math.sin(2 * Math.PI * (time * 0.23f + flakes[i + 10]))), 14) * 2.5f;
+                double g = Math.max(0, Math.sin(2 * Math.PI * (time * 0.23f + flakes[i + 10]))), g2 = g * g, g4 = g2 * g2;
+                float glint = (float) (g4 * g4 * g4 * g2) * 2.5f;   // to the 14th
                 float s = FLAKE_GAIN * flakes[i + 9];
                 float h = haze(flakes[i] + ox, flakes[i + 1] + oy, flakes[i + 2] + oz);
                 int c = rgb(channel(hue, 16) * s + glint * (0.5f + 0.5f * channel(hue, 16)), channel(hue, 8) * s + glint * (0.5f + 0.5f * channel(hue, 8)),
@@ -198,7 +215,7 @@ public final class SvDenRenderer {
             }
         });
         // the plinths' rim glow
-        skinPass(context, "sv_den_skin_rim", "crystal_top", 2, 1f, scaled(col[1], RIM_GLOW), ox, oy, oz);
+        skinPass(RIM, "sv_den_skin_rim", "crystal_top", 2, 1f, scaled(col[1], RIM_GLOW), ox, oy, oz);
         // light: the god ray, glints, dust
         Minecraft mc = Minecraft.getInstance();
         Camera cam = mc.gameRenderer.getMainCamera();
@@ -223,7 +240,8 @@ public final class SvDenRenderer {
         }
         RaidRender.submit(2, type("sv_den_glints", GLOW, "glint"), out -> {
             for (int i = 0; i < glints.length; i += 5) {
-                float tw = (float) Math.pow(Math.max(0, Math.sin(2 * Math.PI * (time * 0.35f + glints[i + 4]))), 10);
+                double g = Math.max(0, Math.sin(2 * Math.PI * (time * 0.35f + glints[i + 4]))), g2 = g * g, g4 = g2 * g2;
+                float tw = (float) (g4 * g4 * g2);   // to the 10th
                 if (tw < 0.02f) continue;
                 float gx = glints[i] + ox, gy = glints[i + 1] + oy, gz = glints[i + 2] + oz;
                 float h = haze(gx, gy, gz);
@@ -258,7 +276,7 @@ public final class SvDenRenderer {
         Arrays.sort(keys);
         int[] order = new int[n];
         for (int k = 0; k < n; k++) order[k] = (int) keys[n - 1 - k];
-        wallOrder = order;
+        if (!Arrays.equals(order, wallOrder)) wallOrder = order;   // a new array only when the order changed: the walls' mesh keys on it
     }
 
     /** A den-frame point mirrored in the floor, drawn on the floor plane where the camera would see the reflection. x and z are
@@ -274,7 +292,8 @@ public final class SvDenRenderer {
         float my = -y - cy;
         float len = (float) Math.sqrt(rx * rx + my * my + rz * rz);
         float slope = Math.abs(my) / Math.max(len, 1e-3f);
-        return REFLECT_BASE + REFLECT_GRAZE * (float) Math.pow(1 - slope, 4);
+        double s = 1 - slope, s2 = s * s;
+        return REFLECT_BASE + REFLECT_GRAZE * (float) (s2 * s2);
     }
 
     /** Light rounded to 16 steps, for flat pixel-art shading. */
@@ -282,21 +301,32 @@ public final class SvDenRenderer {
         return Math.round(v * 16f) / 16f;
     }
 
-    private static void skinPass(WorldRenderContext context, String name, String texture, int kind, float alpha, int rgb, float ox, float oy, float oz) {
-        RaidRender.submit(2, type(name, kind == 2 ? GLOW : BLEND, texture), out -> {
-            int a = Math.round(alpha * 255) << 24;
+    /** One kind of skin quad, baked in the den frame in mesh and only rewritten when a quad's stepped shade changes. */
+    private static void skinPass(BakedMesh mesh, String name, String texture, int kind, float alpha, int rgb, float ox, float oy, float oz) {
+        boolean changed = mesh.empty();
+        int a = Math.round(alpha * 255) << 24;
+        for (int q = 0; q < skinKind.length; q++) {
+            if (skinKind[q] != kind) continue;
+            int b = q * 24;
+            float qx = (skin[b] + skin[b + 12]) / 2 + ox, qy = (skin[b + 1] + skin[b + 13]) / 2 + oy, qz = (skin[b + 2] + skin[b + 14]) / 2 + oz;
+            float f = 1 - smooth(FOG_START, FOG_END, (float) Math.sqrt(qx * qx + qy * qy + qz * qz));
+            int cq = a | scaled(rgb, step(skin[b + 5] * f)) & 0xFFFFFF;          // one flat shade per face, from the baked data
+            if (cq != skinColour[q]) {
+                skinColour[q] = cq;
+                changed = true;
+            }
+        }
+        if (changed) mesh.rebuild(out -> {
             for (int q = 0; q < skinKind.length; q++) {
                 if (skinKind[q] != kind) continue;
-                int b = q * 24;
-                float qx = (skin[b] + skin[b + 12]) / 2 + ox, qy = (skin[b + 1] + skin[b + 13]) / 2 + oy, qz = (skin[b + 2] + skin[b + 14]) / 2 + oz;
-                float f = 1 - smooth(FOG_START, FOG_END, (float) Math.sqrt(qx * qx + qy * qy + qz * qz));
-                int cq = a | scaled(rgb, step(skin[b + 5] * f)) & 0xFFFFFF;          // one flat shade per face, from the baked data
+                int b = q * 24, cq = skinColour[q];
                 for (int k = 0; k < 4; k++) {
                     int c = b + k * 6;
-                    out.addVertex(skin[c] + ox, skin[c + 1] + oy, skin[c + 2] + oz).setUv(skin[c + 3], skin[c + 4]).setColor(cq);
+                    out.addVertex(skin[c], skin[c + 1], skin[c + 2]).setUv(skin[c + 3], skin[c + 4]).setColor(cq);
                 }
             }
         });
+        RaidRender.submit(2, type(name, kind == 2 ? GLOW : BLEND, texture), mesh, ox, oy, oz);
     }
 
     /** A ribbon from the source (narrow, bright end of the texture) to the end (wide), turned to face the camera (at the origin). */
@@ -404,6 +434,7 @@ public final class SvDenRenderer {
                 }
                 wallOrder = new int[n];
                 for (int f = 0; f < n; f++) wallOrder[f] = f;
+                wallColour = new int[n];
                 // the reflection: the walls and shards wholly over the floor (x y z u v per corner)
                 float[] r = new float[(nw + ns) * 20];
                 int m = 0;
@@ -418,6 +449,7 @@ public final class SvDenRenderer {
                 int nk = in.readInt();
                 skin = new float[nk * 24];
                 skinKind = new byte[nk];
+                skinColour = new int[nk];
                 for (int q = 0; q < nk; q++) {
                     for (int i = 0; i < 24; i++) skin[q * 24 + i] = in.readFloat();
                     skinKind[q] = in.readByte();

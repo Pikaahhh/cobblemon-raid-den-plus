@@ -10,9 +10,11 @@ import dev.raiddenplus.compat.SvRaidFxClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
 /**
@@ -27,14 +29,18 @@ public final class TeraRim extends RaidGlowConsumer {
     /** The light beyond it: how far out each step is (in line widths) and how bright, 0 to 255. */
     private static final float[] OUT = {1.7f, 2.5f, 3.4f};
     private static final int[] BRIGHT = {60, 35, 16};
+    private static final int[] COLOURS = new int[BRIGHT.length];
     private static volatile boolean broken;
+
+    static {
+        for (int i = 0; i < BRIGHT.length; i++) COLOURS[i] = 0xFF000000 | BRIGHT[i] * 0x10101;
+    }
 
     private final VertexConsumer halo;
     private final float pixel, ox, oy, oz;
-    private final float[] at = new float[12];
 
     private TeraRim(VertexConsumer base, VertexConsumer rim, VertexConsumer halo, float pixel, Vector3f from) {
-        super(base, rim, new float[0], new float[0], 0xFFFFFF);
+        super(base, rim, NONE, NONE, 0xFFFFFF);
         this.halo = halo;
         this.pixel = pixel;
         ox = from.x;
@@ -42,19 +48,30 @@ public final class TeraRim extends RaidGlowConsumer {
         oz = from.z;
     }
 
-    /** Whether a Pokémon is drawn with TeraCrystal's look. */
-    private static boolean on(Entity entity) {
-        return !broken && TeraCrystal.on() && TeraCrown.aspect(entity) != null
-                && !MegaShowdownConfig.legacyTeraEffect;
+    /** The Pokémon's Tera aspect when it is drawn with TeraCrystal's look, else null. */
+    private static @Nullable String on(Entity entity) {
+        if (broken || !TeraCrystal.on()) return null;
+        String aspect = TeraCrown.aspect(entity);
+        return aspect != null && !MegaShowdownConfig.legacyTeraEffect ? aspect : null;
     }
 
     /** Wraps base so the line is drawn along with it, or returns base when the Pokémon isn't Tera crystal. Must be called right after
      *  its crystal render type was asked for, since TeraCrystal.rimType uses that texture. */
     public static VertexConsumer wrap(Entity entity, PoseStack pose, VertexConsumer base, MultiBufferSource buffer) {
+        return wrap(entity, pose, base, buffer, null);
+    }
+
+    /** The same round a see-through model layer drawn with this texture (TeraLayers), for the crown's outer crystals. */
+    public static VertexConsumer wrapLayer(Entity entity, PoseStack pose, VertexConsumer base, MultiBufferSource buffer, ResourceLocation texture) {
+        return wrap(entity, pose, base, buffer, texture);
+    }
+
+    private static VertexConsumer wrap(Entity entity, PoseStack pose, VertexConsumer base, MultiBufferSource buffer, @Nullable ResourceLocation layer) {
         try {
-            if (!on(entity) || SvRaidFxClient.crownWhite(entity) > 0.02f) return base;   // no line round a raid boss drawn white
-            RenderType type = TeraCrystal.rimType(TeraCrown.aspect(entity));
-            RenderType light = TeraCrystal.haloType(TeraCrown.aspect(entity));
+            String aspect = on(entity);
+            if (aspect == null || SvRaidFxClient.crownWhite(entity) > 0.02f) return base;   // no line round a raid boss drawn white
+            RenderType type = layer != null ? TeraCrystal.layerRimType(layer, aspect) : TeraCrystal.rimType(aspect);
+            RenderType light = layer != null ? TeraCrystal.layerHaloType(layer, aspect) : TeraCrystal.haloType(aspect);
             if (type == null || light == null) return base;
             Minecraft mc = Minecraft.getInstance();
             Vec3 feet = entity.getPosition(mc.getTimer().getGameTimeDeltaPartialTick(false)).subtract(mc.gameRenderer.getMainCamera().getPosition());
@@ -76,28 +93,16 @@ public final class TeraRim extends RaidGlowConsumer {
         float mx = (q[0] + q[8] + q[16] + q[24]) / 4 + ox, my = (q[1] + q[9] + q[17] + q[25]) / 4 + oy, mz = (q[2] + q[10] + q[18] + q[26]) / 4 + oz;
         if (nx * mx + ny * my + nz * mz <= 0) return;   // faces the camera: only back faces are kept
         float d = Math.max(WIDTH * pixel, FAR * (float) Math.sqrt(mx * mx + my * my + mz * mz));
+        edges(q);
         shell(q, d, glow, -1);
-        for (int i = 0; i < OUT.length; i++) shell(q, d * OUT[i], halo, 0xFF000000 | BRIGHT[i] * 0x10101);
+        for (int i = 0; i < OUT.length; i++) shell(q, d * OUT[i], halo, COLOURS[i]);
     }
 
     /** A back face grown by d in every direction. */
     private void shell(float[] q, float d, VertexConsumer out, int colour) {
-        for (int k = 0; k < 4; k++) {
-            int a = k * 8;
-            for (int j = 0; j < 3; j++) at[k * 3 + j] = q[a + j] + q[a + 5 + j] * d;
-            grow(q, a, (k + 1) % 4 * 8, k, d);
-            grow(q, a, (k + 3) % 4 * 8, k, d);
-        }
+        grow(q, d);
         for (int k = 0; k < 4; k++) {
             out.addVertex(at[k * 3], at[k * 3 + 1], at[k * 3 + 2], colour, q[k * 8 + 3], q[k * 8 + 4], OverlayTexture.NO_OVERLAY, 0xF000F0, q[5], q[6], q[7]);
         }
-    }
-
-    private void grow(float[] q, int a, int b, int k, float d) {
-        float x = q[a] - q[b], y = q[a + 1] - q[b + 1], z = q[a + 2] - q[b + 2], l = (float) Math.sqrt(x * x + y * y + z * z);
-        if (l < 1e-4f) return;
-        at[k * 3] += x / l * d;
-        at[k * 3 + 1] += y / l * d;
-        at[k * 3 + 2] += z / l * d;
     }
 }

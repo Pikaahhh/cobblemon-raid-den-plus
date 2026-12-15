@@ -4,6 +4,7 @@ import com.cobblemon.mod.common.api.types.ElementalType;
 import com.cobblemon.mod.common.api.types.ElementalTypes;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.MaxRaids;
+import dev.raiddenplus.compat.SvRaidStars;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -40,6 +41,8 @@ public final class DenIcons {
     private static final Map<ResourceLocation, ResourceLocation> MARKED = new HashMap<>();
     private static final ResourceLocation INACTIVE = RaidDenPlus.id("textures/map/raid_den_inactive.png");
     private static final ResourceLocation MAX_INACTIVE = RaidDenPlus.id("textures/map/raid_den_max_inactive.png");
+    /** A 6 star Tera den's (Tera Stellar; raid_den_stellar is the Max dens' Dynamax Candy): the crystal in Stellar's colours. */
+    private static final ResourceLocation TERA_STELLAR = RaidDenPlus.id("textures/map/raid_den_tera_stellar.png");
     private static volatile List<MapDens.Den> dens = List.of();
     /** The same dens by dimension and place (maxOut). */
     private static volatile Map<ResourceLocation, Map<BlockPos, MapDens.Den>> places = Map.of();
@@ -49,6 +52,7 @@ public final class DenIcons {
         for (ResourceLocation icon : ICONS.values()) MARKED.put(icon, icon.withPath(path -> path.replace(".png", "_marked.png")));
         MARKED.put(INACTIVE, INACTIVE.withPath(path -> path.replace(".png", "_marked.png")));
         MARKED.put(MAX_INACTIVE, MAX_INACTIVE.withPath(path -> path.replace(".png", "_marked.png")));
+        MARKED.put(TERA_STELLAR, TERA_STELLAR.withPath(path -> path.replace(".png", "_marked.png")));
     }
 
     private DenIcons() {}
@@ -95,6 +99,7 @@ public final class DenIcons {
         boolean max = isMax(den);
         if (!den.active()) return max ? MAX_INACTIVE : INACTIVE;
         if (max) return ICONS.get(MaxRaids.STELLAR);
+        if (SvRaidStars.stellarTera(den.stars(), false)) return TERA_STELLAR;
         return ICONS.getOrDefault(den.type(), ICONS.get("normal"));
     }
 
@@ -118,7 +123,7 @@ public final class DenIcons {
         boolean max = isMax(den);
         lines.add(Component.translatable(max ? "map_dens.raid_den_plus.max" : "map_dens.raid_den_plus.tera",
                 Component.literal("★".repeat(stars(den))).withStyle(ChatFormatting.GOLD)).withStyle(ChatFormatting.LIGHT_PURPLE));
-        String type = den.type();
+        String type = SvRaidStars.shownTera(den.type(), den.stars(), max);
         if (max) {
             MutableComponent types = Component.empty();
             for (String each : den.bossTypes()) {

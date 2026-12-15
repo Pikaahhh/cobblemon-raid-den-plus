@@ -1,0 +1,37 @@
+{
+  "pokemon": {
+    "species": "cobblemon:terapagos",
+    "level": 100,
+    "tera_type": "stellar",
+    "moves": [
+      "terastarstorm",
+      "earthpower",
+      "darkpulse",
+      "calmmind"
+    ],
+    "custom_properties": [
+      {
+        "name": "tera_form",
+        "value": "stellar"
+      }
+    ]
+  },
+  "raid_tier": "TIER_SEVEN",
+  "raid_type": "NORMAL",
+  "raid_feature": "TERA",
+  "loot_table": "raid_den_plus:raid/legendary/tera",
+  "weight": 1.0,
+  "script": {
+    "join:1": [
+      "SHIELD_UP",
+      "USE_MOVE_calmmind_1"
+    ],
+    "hp:0.5": [
+      "RESET_PLAYER"
+    ],
+    "hp:0.25": [
+      "BOSS_SPA_1",
+      "BOSS_SPD_1"
+    ]
+  }
+}

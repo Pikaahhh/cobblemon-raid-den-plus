@@ -4,7 +4,6 @@ import com.cobblemon.mod.common.Cobblemon;
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
 import com.cobblemon.mod.common.api.battles.model.actor.BattleActor;
 import com.cobblemon.mod.common.battles.ActiveBattlePokemon;
-import com.cobblemon.mod.common.battles.BattleFormat;
 import com.cobblemon.mod.common.battles.BattleRegistry;
 import com.cobblemon.mod.common.battles.BattleStartResult;
 import com.cobblemon.mod.common.battles.pokemon.BattlePokemon;
@@ -21,6 +20,7 @@ import com.necro.raid.dens.common.events.RaidEvents;
 import com.necro.raid.dens.common.network.packets.RaidChallengePacket;
 import com.necro.raid.dens.common.raids.RaidBuilder;
 import com.necro.raid.dens.common.raids.RaidInstance;
+import com.necro.raid.dens.common.raids.RaidSession;
 import com.necro.raid.dens.common.raids.RaidState;
 import com.necro.raid.dens.common.raids.helpers.RaidHelper;
 import com.necro.raid.dens.common.raids.helpers.RaidJoinHelper;
@@ -78,7 +78,8 @@ import java.util.WeakHashMap;
  * (frame numbers below are at 60 a second).
  * <ul>
  * <li>Hand-off (handoff, from SvRaidLobby): every lobby member is sent Handoff and their screen fades to white. HANDOFF_TICKS
- *     later Raid Dens moves them, behind the white.</li>
+ *     later the raid starts and Raid Dens moves them, behind the white: the host once it has placed the den, everyone else once the
+ *     boss is out. The intro waits for the boss (ARRIVING).</li>
  * <li>The line (trainerSpot): Raid Dens drops every player on the den's single player spot, and each moves to their place in the
  *     game's line: the host in the middle, the second to their left, the third to their right and the fourth further left, scaled
  *     to the den. They face the boss and are held there (battle.BattleHold.lock).</li>
@@ -90,8 +91,8 @@ import java.util.WeakHashMap;
  * <li>Intro: the client is sent Intro with the boss, the raid's music and the line, plays its shots and reports back. BEGAN
  *     schedules the boss's cry (CRY, the roar at frame 302) and the team's cry (TEAM_CRY, frame 761). BREAK is when the boss breaks
  *     out with its Tera look (frame 341). LINE is when the line shot starts; the player is then sent every trainer in the line so
- *     they stand in their battle stance before throwing. GO starts the battle during the line shot so the
- *     throws land where the game's do.</li>
+ *     they stand in their battle stance before throwing. GO starts the battle during the line shot so the throws land where the
+ *     game's do.</li>
  * <li>The battle starts on its own at GO (or BEGAN_TIMEOUT after BEGAN, or TIMEOUT after the intro was sent, whatever the client
  *     does), exactly as if the player had thrown their lobby pick (SvRaidLobby, lead), or else their first Pokémon able to fight,
  *     at the boss through Raid Dens' own challenge with all its checks. Each trainer's throw is battleanim's.</li>
@@ -558,6 +559,12 @@ public final class SvRaidIntro {
      * rather than the id because the id belongs to the den and is the same for every attempt at it.
      */
     private static final Map<UUID, WeakReference<RaidInstance>> SEEN = new HashMap<>();
+    /**
+     * Players who arrived in one of our dens before its boss was out, and the tick to give up waiting. Raid Dens moves the host in
+     * as soon as the den is placed and brings the boss out after (RaidBossNodeMixin), so the intro waits for it, at most ARRIVE_WAIT.
+     */
+    private static final Map<UUID, Long> ARRIVING = new HashMap<>();
+    private static final int ARRIVE_WAIT = 10 * 20;
     /** Players held for a raid, and whether their battle has started yet. */
     private static final Map<UUID, Boolean> HELD = new HashMap<>();
     /** The Pokémon each player picked in the raid lobby (SvRaidLobby), which leads when their battle starts. */
@@ -596,6 +603,7 @@ public final class SvRaidIntro {
         LATER.clear();
         FACED.clear();
         SEEN.clear();
+        ARRIVING.clear();
         HELD.clear();
         LEAD.clear();
     }
@@ -617,7 +625,7 @@ public final class SvRaidIntro {
     /** Called by SvRaidLobby once everyone has moved: removes the white straight away for anyone without an intro about to take it over. */
     static void handoffCheck(List<ServerPlayer> people) {
         for (ServerPlayer p : people) {
-            if (p.hasDisconnected() || PENDING.containsKey(p.getUUID())) continue;
+            if (p.hasDisconnected() || PENDING.containsKey(p.getUUID()) || ARRIVING.containsKey(p.getUUID())) continue;
             RaidDenPlus.LOGGER.warn("No raid intro started for {}; clearing their white screen", p.getName().getString());
             handoffOff(List.of(p));
         }
@@ -631,8 +639,14 @@ public final class SvRaidIntro {
             RaidJoinHelper.Participant participant = RaidJoinHelper.getParticipant(player);
             if (participant == null) return;
             UUID raidId = participant.raid();
-            RaidInstance raid = RaidHelper.ACTIVE_RAIDS.get(raidId);
-            if (raid == null) return;
+            RaidSession session = RaidHelper.ACTIVE_RAIDS.get(raidId);
+            if (session == null) return;
+            RaidInstance raid = session.getActive();
+            if (raid == null) {
+                if (!session.isFinished() && SvRaidAccess.ours(session)) ARRIVING.putIfAbsent(player.getUUID(), tick + ARRIVE_WAIT);
+                return;
+            }
+            ARRIVING.remove(player.getUUID());
             PokemonEntity boss = raid.getBossEntity();
             if (boss == null || boss.level() != player.level()) return;
             if (!SvRaidDens.isOurs(player.level(), boss.position())) return;
@@ -646,7 +660,7 @@ public final class SvRaidIntro {
             Vec3 spot = MaxRaids.spacedSpot(boss, player.position());
             Vec3 f = new Vec3(boss.getX() - spot.x, 0, boss.getZ() - spot.z);
             f = f.lengthSqr() < 1e-6 ? new Vec3(0, 0, -1) : f.normalize();
-            int order = Math.max(0, raid.getPlayers().indexOf(player));
+            int order = Math.max(0, session.activePlayers().indexOf(player));
             Vec3 at = trainerSpot(spot, f, boss.position(), order);
             float yaw = (float) Math.toDegrees(Math.atan2(-f.x, f.z));
             player.teleportTo((ServerLevel) player.level(), at.x, at.y, at.z, yaw, 0f);
@@ -657,7 +671,7 @@ public final class SvRaidIntro {
             BattleHold.lock(player);
             HELD.put(player.getUUID(), false);
 
-            RaidBoss raidBoss = raid.getRaidBoss();
+            RaidBoss raidBoss = raid.boss();
             ResourceLocation music = raidBoss == null ? null : raidBoss.getMusic();
             ServerPlayNetworking.send(player, new Intro(boss.getId(), music == null ? "" : music.toString(), spot.x, spot.y, spot.z,
                     boss.getX(), boss.getY(), boss.getZ(), 0, SvRaidIntroClient.END_FRAME, false));
@@ -719,6 +733,22 @@ public final class SvRaidIntro {
 
     private static void tick(MinecraftServer server) {
         tick++;
+        if (!ARRIVING.isEmpty()) {
+            for (Map.Entry<UUID, Long> e : List.copyOf(ARRIVING.entrySet())) {
+                ServerPlayer player = server.getPlayerList().getPlayer(e.getKey());
+                if (player == null || RaidJoinHelper.getParticipant(player) == null) {
+                    ARRIVING.remove(e.getKey());
+                } else if (SvRaidAccess.raidOf(player) != null) {
+                    ARRIVING.remove(e.getKey());
+                    arrived(player);
+                } else if (tick > e.getValue()) {
+                    ARRIVING.remove(e.getKey());
+                    RaidDenPlus.LOGGER.warn("{}'s raid boss didn't come out within {} s, skipping the raid intro", player.getName().getString(),
+                            ARRIVE_WAIT / 20);
+                    handoffOff(List.of(player));
+                }
+            }
+        }
         if (!LATER.isEmpty()) {
             for (Later later : List.copyOf(LATER)) {
                 if (tick < later.at()) continue;
@@ -805,7 +835,8 @@ public final class SvRaidIntro {
         });
     }
 
-    /** Starts the battle as if the player had thrown their lobby pick (or else their first Pokémon able to fight) at the boss (RaidChallengePacket.handleServer). */
+    /** Starts the battle as if the player had thrown their lobby pick (or else their first Pokémon able to fight) at the boss
+     *  (RaidChallengePacket.handle). */
     private static void start(ServerPlayer player, Pending p) {
         if (BattleRegistry.getBattleByParticipatingPlayer(player) != null) return;
         Pokemon lead = null;
@@ -829,7 +860,7 @@ public final class SvRaidIntro {
         try {
             PokemonBattle battle = challengeOnce(player, p, lead);
             if (battle == null) {
-                // Raid Dens refuses most challenges silently (RaidChallengePacket.handleServer), so find and log the reason, fix what
+                // Raid Dens refuses most challenges silently (RaidChallengePacket.handle), so find and log the reason, fix what
                 // we can on our side, and try once more.
                 String why = refusal(player, p, lead, true);
                 RaidDenPlus.LOGGER.debug("Scarlet/Violet raid intro for {}: refused by Raid Dens ({}); trying once more", player.getName().getString(), why);
@@ -861,7 +892,7 @@ public final class SvRaidIntro {
      * traces the look and needs the boss first on it. The player's real look is restored afterwards.
      */
     private static @Nullable PokemonBattle challengeOnce(ServerPlayer player, Pending p, Pokemon lead) {
-        RaidChallengePacket packet = new RaidChallengePacket(p.boss, lead.getUuid(), BattleFormat.Companion.getGEN_9_SINGLES());
+        RaidChallengePacket packet = new RaidChallengePacket(p.boss, lead.getUuid());
         Entity boss = player.level().getEntity(p.boss);
         float yaw = player.getYRot(), pitch = player.getXRot(), head = player.getYHeadRot();
         if (boss != null) {
@@ -870,7 +901,7 @@ public final class SvRaidIntro {
             player.setXRot((float) -Math.toDegrees(Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z))));
         }
         try {
-            packet.handleServer(player);
+            packet.handle(player);
         } finally {
             player.setYRot(yaw);
             player.setXRot(pitch);
@@ -880,25 +911,25 @@ public final class SvRaidIntro {
     }
 
     /**
-     * Starts the battle the way RaidChallengePacket.handleServer does once its checks pass: RaidBuilder.build, then on success adds
-     * the player to the raid if needed, adds the battle and posts RAID_BATTLE_START.
+     * Starts the battle the way RaidChallengePacket.handle does once its checks pass: RaidBuilder.build, then on success adds the
+     * player to the raid if needed, adds the battle to the boss fight and posts RAID_BATTLE_START.
      */
     private static @Nullable PokemonBattle startDirect(ServerPlayer player, Pending p, Pokemon lead) {
         if (!(player.level().getEntity(p.boss) instanceof PokemonEntity boss)) return null;
-        RaidBoss raidBoss = ((IRaidAccessor) boss).crd_getRaidBoss();
-        RaidInstance raid = RaidHelper.ACTIVE_RAIDS.get(((IRaidAccessor) boss).crd_getRaidId());
-        if (raid == null) raid = RaidHelper.ACTIVE_RAIDS.get(p.raid);
-        if (raid == null || raidBoss == null) {
+        RaidSession session = RaidHelper.ACTIVE_RAIDS.get(((IRaidAccessor) boss).crd_getRaidId());
+        if (session == null) session = RaidHelper.ACTIVE_RAIDS.get(p.raid);
+        RaidInstance raid = session == null ? null : session.getActive();
+        if (raid == null) {
             RaidDenPlus.LOGGER.debug("Scarlet/Violet raid intro for {}: no running raid or raid boss for the builder", player.getName().getString());
             return null;
         }
-        RaidInstance r = raid;
-        BattleStartResult result = RaidBuilder.build(player, boss, lead.getUuid(), raidBoss);
+        RaidSession s = session;
+        BattleStartResult result = RaidBuilder.build(player, boss, lead.getUuid(), session.boss(), raid.boss());
         result.ifSuccessful(battle -> {
             try {
-                if (!r.isPlayerIn(player)) r.addPlayer(player);
-                r.addBattle(battle);
-                RaidEvents.RAID_BATTLE_START.emit(new RaidBattleStartEvent(player, raidBoss, battle));
+                if (!s.isPlayerIn(player)) s.addPlayer(player);
+                raid.addBattle(player, battle);
+                RaidEvents.RAID_BATTLE_START.emit(new RaidBattleStartEvent(player, raid.boss(), battle));
             } catch (RuntimeException ex) {
                 RaidDenPlus.LOGGER.warn("The raid battle started but Raid Dens' follow-up failed", ex);
             }
@@ -912,12 +943,12 @@ public final class SvRaidIntro {
     }
 
     /**
-     * Why RaidChallengePacket.handleServer would refuse right now, going through its checks in order: the boss (an unowned raid boss
-     * whose raid hasn't failed), the player taking part, the raid running, not failed for this player, the lead able to battle, the
-     * reach (wild battle distance x 4) and Cobblemon's canBattle (the boss not unbattleable, busy, in a battle or down, and the
-     * player's party not busy). Past those only Raid Dens' battle builder is left, whose errors go to the player's chat. With fix set
-     * it also clears what it safely can: a stale battle id on the boss, its busy locks, its unbattleable flag, and any busy Pokémon
-     * of the player's out in the world.
+     * Why RaidChallengePacket.handle would refuse right now, going through its checks in order: the boss (an unowned raid boss whose
+     * raid hasn't failed), the player taking part, the raid and its boss fight running, not failed for this player, the lead able
+     * to battle, the reach (wild battle distance x 4) and Cobblemon's canBattle (the boss not unbattleable, busy, in a battle or
+     * down, and the player's party not busy). Past those only Raid Dens' battle builder is left, whose errors go to the player's
+     * chat. With fix set it also clears what it safely can: a stale battle id on the boss, its busy locks, its unbattleable flag,
+     * and any busy Pokémon of the player's out in the world.
      */
     private static String refusal(ServerPlayer player, Pending p, Pokemon lead, boolean fix) {
         List<String> found = new ArrayList<>();
@@ -929,7 +960,7 @@ public final class SvRaidIntro {
         if (raidBoss.crd_getRaidState() == RaidState.FAILED) found.add("its raid state is FAILED");
         if (!RaidJoinHelper.isParticipating(player, false)) found.add("the player isn't counted as taking part (RaidJoinHelper)");
         UUID raidId = raidBoss.crd_getRaidId();
-        RaidInstance raid = raidId == null ? null : RaidHelper.ACTIVE_RAIDS.get(raidId);
+        RaidSession raid = raidId == null ? null : RaidHelper.ACTIVE_RAIDS.get(raidId);
         if (raid == null) {
             found.add("the boss's raid " + raidId + " isn't running (RaidHelper.ACTIVE_RAIDS has " + RaidHelper.ACTIVE_RAIDS.size() + ")");
             // A boss left from an earlier raid in this den (after a restart) carries that raid's id. The intro took it from this
@@ -938,6 +969,8 @@ public final class SvRaidIntro {
                 raidBoss.crd_setRaidId(p.raid);
                 found.add("given this raid's id " + p.raid);
             }
+        } else if (raid.getActive() == null) {
+            found.add("the raid's boss fight isn't running (RaidSession.getActive)");
         } else if (raid.hasFailed(player)) {
             found.add("the raid has the player as failed");
         }

@@ -32,6 +32,8 @@ public final class MaxGlow extends RaidGlowConsumer {
     /** The halo's colour and brightness; MaxCatchClient.halo changes them during the capture scene. */
     private final int rgb;
     private final float boost;
+    /** Each step's colour, worked out once per draw. */
+    private final int[] colours = new int[OUT.length];
     private final @Nullable Top top;
 
     /** A Dynamaxed Pokémon's real top, measured from the model as it is drawn, in blocks from its feet. The hitbox can be well short
@@ -53,7 +55,7 @@ public final class MaxGlow extends RaidGlowConsumer {
 
     /** unit is the halo's first step in blocks; from is the offset that makes a vertex camera-relative. */
     private MaxGlow(VertexConsumer base, VertexConsumer glow, float unit, Vector3f from, @Nullable Top top, Vec3 feet, int rgb, float boost) {
-        super(base, glow, OUT, BRIGHT, rgb);
+        super(base, glow, NONE, NONE, rgb);
         this.rgb = rgb;
         this.boost = boost;
         this.unit = unit;
@@ -66,6 +68,10 @@ public final class MaxGlow extends RaidGlowConsumer {
         oy = from.y;
         oz = from.z;
         pulse = 0.9f + 0.1f * (float) Math.sin(Util.getMillis() / 1000.0 * 2.4);
+        for (int i = 0; i < OUT.length; i++) {
+            float s = BRIGHT[i] * pulse * boost;
+            colours[i] = 0xFF000000 | Math.round(Math.min(255, (rgb >> 16 & 255) * s)) << 16 | Math.round(Math.min(255, (rgb >> 8 & 255) * s)) << 8 | Math.round(Math.min(255, (rgb & 255) * s));
+        }
     }
 
     /** Whether a Pokémon gets the glow: Dynamaxed (msd:dmax) or Gigantamaxed (gmax, which never has msd:dmax), in a den or not. Mega
@@ -121,8 +127,6 @@ public final class MaxGlow extends RaidGlowConsumer {
         return o.distanceSquared((float) feet.x, (float) feet.y, (float) feet.z) < o.lengthSquared();
     }
 
-    private final float[] at = new float[12];
-
     @Override
     protected void emit(float[] q) {
         if (top != null) {
@@ -134,28 +138,14 @@ public final class MaxGlow extends RaidGlowConsumer {
         float nx = q[5], ny = q[6], nz = q[7];
         float mx = (q[0] + q[8] + q[16] + q[24]) / 4 + ox, my = (q[1] + q[9] + q[17] + q[25]) / 4 + oy, mz = (q[2] + q[10] + q[18] + q[26]) / 4 + oz;
         if (nx * mx + ny * my + nz * mz <= 0) return;   // skip faces turned towards the camera: a glow on those lies over the model's layered faces in stripes
+        edges(q);
         for (int i = 0; i < OUT.length; i++) {
-            float d = OUT[i] * unit;
-            for (int k = 0; k < 4; k++) {   // the box's far side, grown by d in every direction
-                int a = k * 8, b = (k + 1) % 4 * 8, c = (k + 3) % 4 * 8;
-                for (int j = 0; j < 3; j++) at[k * 3 + j] = q[a + j] + q[a + 5 + j] * d;
-                grow(q, a, b, k, d);
-                grow(q, a, c, k, d);
-            }
-            for (int k = 0; k < 4; k++) put(at[k * 3], at[k * 3 + 1], at[k * 3 + 2], q[k * 8 + 3], q[k * 8 + 4], BRIGHT[i] * pulse * boost);
+            grow(q, OUT[i] * unit);   // the box's far side, grown by this step in every direction
+            for (int k = 0; k < 4; k++) put(at[k * 3], at[k * 3 + 1], at[k * 3 + 2], q[k * 8 + 3], q[k * 8 + 4], colours[i]);
         }
     }
 
-    private void grow(float[] q, int a, int b, int k, float d) {
-        float x = q[a] - q[b], y = q[a + 1] - q[b + 1], z = q[a + 2] - q[b + 2], l = (float) Math.sqrt(x * x + y * y + z * z);
-        if (l < 1e-4f) return;
-        at[k * 3] += x / l * d;
-        at[k * 3 + 1] += y / l * d;
-        at[k * 3 + 2] += z / l * d;
-    }
-
-    private void put(float x, float y, float z, float u, float v, float s) {
-        int c = 0xFF000000 | Math.round(Math.min(255, (rgb >> 16 & 255) * s)) << 16 | Math.round(Math.min(255, (rgb >> 8 & 255) * s)) << 8 | Math.round(Math.min(255, (rgb & 255) * s));
+    private void put(float x, float y, float z, float u, float v, int c) {
         // pushed further from the eye, where it looks the same but the body hides it; level with the body's own faces it shows in stripes
         glow.addVertex((x + ox) * away - ox, (y + oy) * away - oy, (z + oz) * away - oz, c, u, v, OverlayTexture.NO_OVERLAY, 0xF000F0, 0, 1, 0);
     }
