@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Hands SvRaidShieldSize Mega Showdown's Tera crown model and the pose stack it is drawn with, wherever it sits (TeraCrownMixin). */
 @Mixin(value = TeraHatsLayer.class, remap = false)
 public abstract class RaidShieldCrownMixin {
-    // by name only: the call's descriptor holds Minecraft types, intermediary in production, and neither method is overloaded
+    // by name only: neither method is overloaded
     @Inject(method = "render",
             at = @At(value = "INVOKE", target = "Lcom/cobblemon/mod/common/client/render/models/blockbench/PosableModel;render", ordinal = 0),
             remap = false)

@@ -7,9 +7,8 @@ import com.cobblemon.mod.common.client.gui.battle.BattleOverlay;
 import com.cobblemon.mod.common.client.render.models.blockbench.FloatingState;
 import com.cobblemon.mod.common.pokemon.Gender;
 import com.cobblemon.mod.common.pokemon.Species;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -17,6 +16,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -52,8 +53,8 @@ public final class SvRaidAlliesClient {
     }
 
     static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidAllies.Show.TYPE, (payload, context) -> show(payload));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+        Packets.onClient(SvRaidAllies.Show.TYPE, payload -> show(payload));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             rows = List.of();
             sample = false;
         });

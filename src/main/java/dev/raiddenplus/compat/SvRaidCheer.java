@@ -9,10 +9,9 @@ import com.cobblemon.mod.common.battles.pokemon.BattlePokemon;
 import com.necro.raid.dens.common.data.raid.RaidBoss;
 import com.necro.raid.dens.common.items.item.CheerItem;
 import com.necro.raid.dens.common.raids.RaidInstance;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.mixin.RaidInstanceAccessor;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -23,6 +22,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -87,9 +87,9 @@ public final class SvRaidCheer {
     }
 
     static void register() {
-        PayloadTypeRegistry.playC2S().register(Use.TYPE, Use.CODEC);
-        PayloadTypeRegistry.playS2C().register(State.TYPE, State.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(Use.TYPE, (payload, context) -> use(context.player(), payload.kind()));
+        Packets.toServer(Use.TYPE, Use.CODEC);
+        Packets.toClient(State.TYPE, State.CODEC);
+        Packets.onServer(Use.TYPE, (payload, player) -> use(player, payload.kind()));
     }
 
     /**
@@ -198,10 +198,10 @@ public final class SvRaidCheer {
     }
 
     private static void state(ServerPlayer player, RaidInstance raid) {
-        if (!ServerPlayNetworking.canSend(player, State.TYPE)) return;
+        if (!Packets.canSend(player, State.TYPE)) return;
         boolean others = false;
         if (raid != null) for (ServerPlayer them : SvRaidAccess.players(raid)) others |= !them.getUUID().equals(player.getUUID());
-        ServerPlayNetworking.send(player, new State(raid == null ? 0 : left(raid, player), others));
+        PacketDistributor.sendToPlayer(player, new State(raid == null ? 0 : left(raid, player), others));
     }
 
     /** The cheers this player has left by Raid Dens' count (their RaidPlayer entry, or else the boss's max_cheers). */

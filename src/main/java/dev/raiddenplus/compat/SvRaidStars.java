@@ -4,11 +4,13 @@ import com.necro.raid.dens.common.data.raid.RaidTier;
 import com.necro.raid.dens.common.data.raid.RaidType;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.config.RaidRules;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Locale;
@@ -41,8 +43,8 @@ public final class SvRaidStars {
     }
 
     static void init() {
-        ServerLifecycleEvents.SERVER_STARTED.register(started -> server = started);
-        ServerLifecycleEvents.SERVER_STOPPED.register(stopped -> server = null);
+        NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, event -> server = event.getServer());
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> server = null);
     }
 
     /** Whether dens may be this many stars now. */

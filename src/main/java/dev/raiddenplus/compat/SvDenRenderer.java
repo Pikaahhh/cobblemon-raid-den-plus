@@ -3,7 +3,6 @@ package dev.raiddenplus.compat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.RaidRender.Blend;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -11,6 +10,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Vector3f;
 
 import java.io.BufferedInputStream;
@@ -57,11 +57,10 @@ public final class SvDenRenderer {
     public static boolean fogOff;
 
     static void registerDev() {
-        dev.raiddenplus.dev.DevClientCommands.register((dispatcher, context) -> dispatcher.register(
-                net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("denfog")
-                        .then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("on").executes(c -> { fogOff = false; return 1; }))
-                        .then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("off").executes(c -> { fogOff = true; return 1; }))));
-        dev.raiddenplus.mega.TeraCrystal.registerDev();
+        dev.raiddenplus.dev.DevClientCommands.register(dispatcher -> dispatcher.register(
+                net.minecraft.commands.Commands.literal("denfog")
+                        .then(net.minecraft.commands.Commands.literal("on").executes(c -> { fogOff = false; return 1; }))
+                        .then(net.minecraft.commands.Commands.literal("off").executes(c -> { fogOff = true; return 1; }))));
     }
     private static final float FOG_SHADE = 0.09f;
     private static final float REFLECT_BASE = 0.01f, REFLECT_GRAZE = 0.12f, FLOOR_Y = 0.015f;
@@ -115,7 +114,7 @@ public final class SvDenRenderer {
     }
 
     /** Draws the den round origin (x, y, z) for a Tera type ("normal" for Stellar and unknowns). */
-    static void submit(WorldRenderContext context, double x, double y, double z, String teraType) {
+    static void submit(RenderLevelStageEvent context, double x, double y, double z, String teraType) {
         if (!load()) return;
         String t = COLOURS.containsKey(teraType) ? teraType : "normal";
         int[] col = COLOURS.get(t);

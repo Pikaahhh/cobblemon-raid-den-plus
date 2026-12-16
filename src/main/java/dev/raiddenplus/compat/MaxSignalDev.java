@@ -1,12 +1,13 @@
 package dev.raiddenplus.compat;
 
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.dev.DevBuild;
 import dev.raiddenplus.dev.DevCommands;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * Dev-build command that plays the "Dynamax Energy gathered" scene (MaxChance.Signal, MaxSignalShow) on the caller for every player
@@ -33,8 +34,8 @@ public final class MaxSignalDev {
     public static int send(ServerPlayer trainer) {
         int sent = 0;
         for (ServerPlayer p : trainer.serverLevel().players()) {
-            if (p.distanceToSqr(trainer) > RANGE * RANGE || !ServerPlayNetworking.canSend(p, MaxChance.Signal.TYPE)) continue;
-            ServerPlayNetworking.send(p, new MaxChance.Signal(trainer.getId()));
+            if (p.distanceToSqr(trainer) > RANGE * RANGE || !Packets.canSend(p, MaxChance.Signal.TYPE)) continue;
+            PacketDistributor.sendToPlayer(p, new MaxChance.Signal(trainer.getId()));
             sent++;
         }
         RaidDenPlus.LOGGER.debug("Dynamax signal on {} sent to {} player(s)", trainer.getName().getString(), sent);

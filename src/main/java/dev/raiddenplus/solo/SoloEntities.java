@@ -2,13 +2,16 @@ package dev.raiddenplus.solo;
 
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.solo.mixin.ChunkMapAccessor;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collections;
@@ -36,18 +39,20 @@ public final class SoloEntities {
     private static final Map<UUID, Set<Entity>> OWNED = new ConcurrentHashMap<>();
 
     public static void register() {
-        ServerLifecycleEvents.SERVER_STOPPING.register(SoloEntities::stopping);
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> clear());
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> cleanup(handler.getPlayer().getUUID()));
-        ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
-            if (entity.getTags().contains(TAG) && owner(entity) == null) {
+        NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, event -> SoloEntities.stopping(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> clear());
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> cleanup(event.getEntity().getUUID()));
+        NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, event -> {
+            Entity entity = event.getEntity();
+            if (!event.getLevel().isClientSide() && entity.getTags().contains(TAG) && owner(entity) == null) {
                 RaidDenPlus.LOGGER.debug("Dropped a saved per-player {} as it loaded", entity.getType().toShortString());
-                entity.discard();
+                event.setCanceled(true);
             }
         });
-        ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
-            UUID player = owner(entity);
-            if (player != null) forget(player, entity);
+        NeoForge.EVENT_BUS.addListener(EntityLeaveLevelEvent.class, event -> {
+            if (event.getLevel().isClientSide()) return;
+            UUID player = owner(event.getEntity());
+            if (player != null) forget(player, event.getEntity());
         });
     }
 

@@ -6,17 +6,17 @@ import com.cobblemon.mod.common.battles.interpreter.instructions.MoveInstruction
 import com.cobblemon.mod.common.battles.pokemon.BattlePokemon;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.necro.raid.dens.common.raids.RaidInstance;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.arena.DynamaxShrink;
 import dev.raiddenplus.maxmove.MaxMoveList;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -90,7 +90,7 @@ public final class RaidCam {
     }
 
     static void register() {
-        PayloadTypeRegistry.playS2C().register(Act.TYPE, Act.CODEC);
+        Packets.toClient(Act.TYPE, Act.CODEC);
     }
 
     /** The raid a battle is one of when its actions are filmed for everyone (a Max raid in our dens), else null. */
@@ -229,8 +229,8 @@ public final class RaidCam {
     private static void send(RaidInstance raid, Entity near, Act act) {
         int told = 0;
         for (ServerPlayer p : watchers(raid, near)) {
-            if (!ServerPlayNetworking.canSend(p, Act.TYPE)) continue;
-            ServerPlayNetworking.send(p, act);
+            if (!Packets.canSend(p, Act.TYPE)) continue;
+            PacketDistributor.sendToPlayer(p, act);
             told++;
         }
         RaidDenPlus.LOGGER.debug("Raid camera: {} {} {} on {} target(s){}, sent to {} raider(s)", act.kind() == BOSS ? "the boss" : act.kind() == HELPER ? "a helper's"

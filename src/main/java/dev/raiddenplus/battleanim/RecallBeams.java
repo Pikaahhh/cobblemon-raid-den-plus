@@ -9,11 +9,11 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.arena.ArenaFx;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -128,12 +128,12 @@ public final class RecallBeams {
     }
 
     /** Draws the beams Cobblemon isn't drawing this frame. */
-    static void draw(WorldRenderContext context) {
+    static void draw(RenderLevelStageEvent context) {
         if (WATCHES.isEmpty() || failed) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.isPaused()) return;
-        Vec3 camera = context.camera().getPosition();
-        float partial = context.tickCounter().getGameTimeDeltaPartialTick(false);
+        Vec3 camera = context.getCamera().getPosition();
+        float partial = context.getPartialTick().getGameTimeDeltaPartialTick(false);
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
         for (Watch w : WATCHES.values()) {
             PokemonEntity mon = w.mon;

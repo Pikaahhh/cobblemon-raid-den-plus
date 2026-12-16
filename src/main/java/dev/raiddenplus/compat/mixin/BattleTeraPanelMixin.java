@@ -23,8 +23,7 @@ import java.util.List;
  * here it starts from our line instead and gets no foes to add. setSTAB runs for the tile under the mouse as it draws, which is
  * where the panel learns the tile's type.
  * <p>
- * renderWidget is "method_48579" in the shipped jar, so both names are listed. Component.empty is a Minecraft method inside a
- * remap = false mixin, so its @At sets remap = true.
+ * Component.empty is a Minecraft method inside a remap = false mixin, so its @At sets remap = true.
  */
 @Mixin(value = MovePreviewWidget.class, remap = false)
 public abstract class BattleTeraPanelMixin {
@@ -42,13 +41,13 @@ public abstract class BattleTeraPanelMixin {
         if (BattleTeraClient.teraStab()) isSTAB = true;
     }
 
-    @Redirect(method = {"renderWidget", "method_48579"}, at = @At(value = "INVOKE",
+    @Redirect(method = "renderWidget", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/network/chat/Component;empty()Lnet/minecraft/network/chat/MutableComponent;", remap = true))
     private MutableComponent raid_den_plus$effectiveness() {
         return BattleTeraClient.line(move, raid_den_plus$attack);
     }
 
-    @Redirect(method = {"renderWidget", "method_48579"}, at = @At(value = "INVOKE",
+    @Redirect(method = "renderWidget", at = @At(value = "INVOKE",
             target = "Lcom/github/yajatkaul/mega_showdown/client/battle/hud/BattleHUD;getActiveOpponents()Ljava/util/List;"))
     private List<?> raid_den_plus$noFoes() {
         return List.of();

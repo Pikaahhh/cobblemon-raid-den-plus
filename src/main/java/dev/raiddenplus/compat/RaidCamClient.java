@@ -4,11 +4,10 @@ import com.cobblemon.mod.common.api.moves.Moves;
 import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.client.battle.ClientBattle;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.helper.HelperNpc;
 import dev.raiddenplus.maxmove.MaxMovesClient;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -17,6 +16,8 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -94,8 +95,8 @@ public final class RaidCamClient {
     }
 
     static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(RaidCam.Act.TYPE, (payload, context) -> context.client().execute(() -> got(payload)));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+        Packets.onClient(RaidCam.Act.TYPE, payload -> Minecraft.getInstance().execute(() -> got(payload)));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             shot = null;
             lens = -1;
         });

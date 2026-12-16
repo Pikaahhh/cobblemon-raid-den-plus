@@ -1,6 +1,9 @@
 package dev.raiddenplus.maxmove;
 
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
+import com.cobblemon.mod.common.api.moves.Move;
+import com.cobblemon.mod.common.api.moves.MoveTemplate;
+import com.cobblemon.mod.common.api.moves.Moves;
 import com.cobblemon.mod.common.battles.dispatch.BattleDispatch;
 import com.cobblemon.mod.common.battles.dispatch.UntilDispatch;
 import com.cobblemon.mod.common.battles.interpreter.instructions.DamageInstruction;
@@ -8,23 +11,17 @@ import com.cobblemon.mod.common.battles.interpreter.instructions.FailInstruction
 import com.cobblemon.mod.common.battles.interpreter.instructions.MissInstruction;
 import com.cobblemon.mod.common.battles.interpreter.instructions.MoveInstruction;
 import com.cobblemon.mod.common.battles.pokemon.BattlePokemon;
-import com.cobblemon.mod.common.api.moves.Move;
-import com.cobblemon.mod.common.api.moves.MoveTemplate;
-import com.cobblemon.mod.common.api.moves.Moves;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.MaxRaids;
 import dev.raiddenplus.compat.RaidCam;
 import dev.raiddenplus.dev.DevBuild;
 import dev.raiddenplus.dev.DevCommands;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -33,9 +30,15 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.server.level.ChunkMap;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerPlayerConnection;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -107,7 +110,7 @@ public final class MaxMoves {
     static final double BOSS_REACH = 64;
 
     public static void register() {
-        PayloadTypeRegistry.playS2C().register(Play.TYPE, Play.CODEC);
+        Packets.toClient(Play.TYPE, Play.CODEC);
         if (!DevBuild.on()) return;
         DevCommands.register(dev -> dev
                         .then(Commands.literal("maxmove")
@@ -116,13 +119,13 @@ public final class MaxMoves {
                                         .executes(c -> dev(c, null, false))
                                         .then(Commands.literal("boss").executes(c -> dev(c, null, true)))
                                         .then(Commands.argument("target", EntityArgument.entity()).executes(c -> dev(c, EntityArgument.getEntity(c, "target"), false))))));
-        ServerTickEvents.END_SERVER_TICK.register(server -> {
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> {
             if (QUEUE.isEmpty()) return;
             long now = System.nanoTime();
             for (Queued q : new ArrayList<>(QUEUE)) {
                 if (now < q.at) continue;
                 QUEUE.remove(q);
-                ServerPlayer p = server.getPlayerList().getPlayer(q.player);
+                ServerPlayer p = event.getServer().getPlayerList().getPlayer(q.player);
                 if (p != null) devPlay(p, q.move, null, null, q.boss);
             }
         });
@@ -294,17 +297,27 @@ public final class MaxMoves {
     private static int send(Entity user, Set<ServerPlayer> cam, Play play) {
         int sent = 0;
         for (ServerPlayer p : cam) {
-            if (!ServerPlayNetworking.canSend(p, Play.TYPE)) continue;
-            ServerPlayNetworking.send(p, play);
+            if (!Packets.canSend(p, Play.TYPE)) continue;
+            PacketDistributor.sendToPlayer(p, play);
             sent++;
         }
         Play onlook = new Play(play.token, play.move, play.user, play.targets, play.x, play.y, play.z, play.hit, false, play.anim, play.battle);
-        for (ServerPlayer p : PlayerLookup.tracking(user)) {
-            if (cam.contains(p) || !ServerPlayNetworking.canSend(p, Play.TYPE)) continue;
-            ServerPlayNetworking.send(p, onlook);
+        for (ServerPlayer p : tracking(user)) {
+            if (cam.contains(p) || !Packets.canSend(p, Play.TYPE)) continue;
+            PacketDistributor.sendToPlayer(p, onlook);
             sent++;
         }
         return sent;
+    }
+
+    /** The players whose clients are tracking this entity (not the entity itself). */
+    private static List<ServerPlayer> tracking(Entity entity) {
+        if (!(entity.level() instanceof ServerLevel level)) return List.of();
+        ChunkMap.TrackedEntity tracked = level.getChunkSource().chunkMap.entityMap.get(entity.getId());
+        if (tracked == null) return List.of();
+        List<ServerPlayer> players = new ArrayList<>();
+        for (ServerPlayerConnection connection : tracked.seenBy) players.add(connection.getPlayer());
+        return players;
     }
 
     private static int dev(CommandContext<CommandSourceStack> ctx, @Nullable Entity target, boolean boss) throws CommandSyntaxException {

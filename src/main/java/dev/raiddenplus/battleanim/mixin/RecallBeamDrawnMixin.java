@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Notes that Cobblemon drew this Pokémon's recall beam this frame, so RecallBeams only draws the beams Cobblemon skipped (Pokémon out
- *  of view). Targeted by name only, since the descriptor's Minecraft types are intermediary at runtime; there is one renderBeam. */
+ *  of view). Targeted by name only: there is one renderBeam. */
 @Mixin(value = PokemonRenderer.class, remap = false)
 public abstract class RecallBeamDrawnMixin {
     @Inject(method = "renderBeam", at = @At("HEAD"), remap = false)

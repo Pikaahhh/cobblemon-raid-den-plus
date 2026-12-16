@@ -7,13 +7,11 @@ import com.cobblemon.mod.common.battles.pokemon.BattlePokemon;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.necro.raid.dens.common.raids.RaidInstance;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.dev.DevCommands;
 import dev.raiddenplus.helper.HelperRoster;
 import io.netty.buffer.ByteBuf;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -21,6 +19,9 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -99,8 +100,8 @@ public final class SvRaidAllies {
     }
 
     static void register() {
-        PayloadTypeRegistry.playS2C().register(Show.TYPE, Show.CODEC);
-        ServerLifecycleEvents.SERVER_STOPPED.register(stopped -> {
+        Packets.toClient(Show.TYPE, Show.CODEC);
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             SENT.clear();
             LAST.clear();
         });
@@ -120,15 +121,15 @@ public final class SvRaidAllies {
         }
         for (Ally helper : SvRaidHelpers.allies(raid)) if (now.size() < MOST) now.add(helper);
         if (now.equals(SENT.get(player.getUUID()))) return;
-        if (!ServerPlayNetworking.canSend(player, Show.TYPE)) return;
+        if (!Packets.canSend(player, Show.TYPE)) return;
         SENT.put(player.getUUID(), now);
-        ServerPlayNetworking.send(player, new Show(now, false));
+        PacketDistributor.sendToPlayer(player, new Show(now, false));
     }
 
     /** The player has left the raid, or it has ended. */
     static void away(ServerPlayer player) {
         LAST.remove(player.getUUID());
-        if (SENT.remove(player.getUUID()) != null && ServerPlayNetworking.canSend(player, Show.TYPE)) ServerPlayNetworking.send(player, new Show(List.of(), false));
+        if (SENT.remove(player.getUUID()) != null && Packets.canSend(player, Show.TYPE)) PacketDistributor.sendToPlayer(player, new Show(List.of(), false));
     }
 
     static void gone(UUID player) {
@@ -169,6 +170,6 @@ public final class SvRaidAllies {
             allies.add(new Ally(UUID.nameUUIDFromBytes(("svallies" + i).getBytes(StandardCharsets.UTF_8)), i == 1 ? "SixteenLettersAB" : person != null ? person[0] : "Trainer",
                     person != null ? person[1] : "", rows[i][0], List.of(rows[i][1].split(",")), "", 75, rows[i][1].startsWith("female") ? "FEMALE" : "MALE", i == count - 1 ? 0f : hp[i]));
         }
-        ServerPlayNetworking.send(player, new Show(allies, true));
+        PacketDistributor.sendToPlayer(player, new Show(allies, true));
     }
 }

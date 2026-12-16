@@ -3,16 +3,15 @@ package dev.raiddenplus.compat;
 import com.cobblemon.mod.common.Cobblemon;
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
 import com.cobblemon.mod.common.api.battles.model.actor.BattleActor;
+import com.cobblemon.mod.common.battles.BattleRegistry;
 import com.cobblemon.mod.common.battles.MoveActionResponse;
 import com.cobblemon.mod.common.battles.ShowdownActionResponse;
 import com.cobblemon.mod.common.battles.ShowdownMoveset;
 import com.cobblemon.mod.common.battles.actor.PlayerBattleActor;
-import com.cobblemon.mod.common.battles.BattleRegistry;
 import com.github.yajatkaul.mega_showdown.gimmick.GimmickTurnCheck;
 import com.necro.raid.dens.common.raids.RaidInstance;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -20,6 +19,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -75,7 +75,7 @@ public final class MaxChance {
     }
 
     public static void register() {
-        PayloadTypeRegistry.playS2C().register(Signal.TYPE, Signal.CODEC);
+        Packets.toClient(Signal.TYPE, Signal.CODEC);
         MaxSignalDev.register();
     }
 
@@ -161,8 +161,8 @@ public final class MaxChance {
             return;
         }
         for (ServerPlayer p : SvRaidAccess.players(raid)) {
-            if (!ServerPlayNetworking.canSend(p, Signal.TYPE)) continue;
-            ServerPlayNetworking.send(p, new Signal(player.getId()));
+            if (!Packets.canSend(p, Signal.TYPE)) continue;
+            PacketDistributor.sendToPlayer(p, new Signal(player.getId()));
             sent++;
         }
         RaidDenPlus.LOGGER.debug("Dynamax Energy gathered around {} (round {}), scene sent to {} raider(s)", player.getName().getString(), c.round, sent);

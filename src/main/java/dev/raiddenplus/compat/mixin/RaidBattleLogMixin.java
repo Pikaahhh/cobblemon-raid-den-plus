@@ -14,8 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /** In a raid den battle, puts Cobblemon's battle log at the bottom centre (compat.SvRaidBattleLayout) and leaves it out, not drawn
- *  and not clickable, while the moves are up where it would overlap them. renderWidget, mouseClicked and mouseDragged are Minecraft
- *  overrides, so their intermediary names are listed too. */
+ *  and not clickable, while the moves are up where it would overlap them. */
 @Mixin(value = BattleMessagePane.class, remap = false)
 public class RaidBattleLogMixin {
     @Inject(method = "getAppropriateX", at = @At("HEAD"), cancellable = true)
@@ -29,17 +28,17 @@ public class RaidBattleLogMixin {
                 && gui.getCurrentActionSelection() instanceof BattleMoveSelection;
     }
 
-    @Inject(method = {"renderWidget", "method_48579"}, at = @At("HEAD"), cancellable = true)
+    @Inject(method = "renderWidget", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$hideDraw(GuiGraphics context, int mx, int my, float delta, CallbackInfo info) {
         if (raid_den_plus$hidden()) info.cancel();
     }
 
-    @Inject(method = {"mouseClicked", "method_25402"}, at = @At("HEAD"), cancellable = true)
+    @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$hideClick(double mouseX, double mouseY, int button, CallbackInfoReturnable<Boolean> info) {
         if (raid_den_plus$hidden()) info.setReturnValue(false);
     }
 
-    @Inject(method = {"mouseDragged", "method_25403"}, at = @At("HEAD"), cancellable = true)
+    @Inject(method = "mouseDragged", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$hideDrag(double mouseX, double mouseY, int button, double dx, double dy, CallbackInfoReturnable<Boolean> info) {
         if (raid_den_plus$hidden()) info.setReturnValue(false);
     }

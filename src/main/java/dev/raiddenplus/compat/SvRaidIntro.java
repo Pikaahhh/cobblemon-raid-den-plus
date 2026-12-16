@@ -25,16 +25,13 @@ import com.necro.raid.dens.common.raids.RaidState;
 import com.necro.raid.dens.common.raids.helpers.RaidHelper;
 import com.necro.raid.dens.common.raids.helpers.RaidJoinHelper;
 import com.necro.raid.dens.common.util.IRaidAccessor;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.arena.DynamaxBehind;
-import dev.raiddenplus.dev.DevCommands;
 import dev.raiddenplus.battle.BattleHold;
+import dev.raiddenplus.dev.DevCommands;
 import dev.raiddenplus.helper.HelperNpc;
 import kotlin.Unit;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -55,6 +52,10 @@ import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.ref.WeakReference;
@@ -572,14 +573,14 @@ public final class SvRaidIntro {
     private static long tick;
 
     public static void register() {
-        PayloadTypeRegistry.playS2C().register(Intro.TYPE, Intro.CODEC);
-        PayloadTypeRegistry.playS2C().register(Handoff.TYPE, Handoff.CODEC);
-        PayloadTypeRegistry.playS2C().register(Line.TYPE, Line.CODEC);
-        PayloadTypeRegistry.playC2S().register(Step.TYPE, Step.CODEC);
+        Packets.toClient(Intro.TYPE, Intro.CODEC);
+        Packets.toClient(Handoff.TYPE, Handoff.CODEC);
+        Packets.toClient(Line.TYPE, Line.CODEC);
+        Packets.toServer(Step.TYPE, Step.CODEC);
         SvRaidCheerAnim.register();
-        ServerPlayNetworking.registerGlobalReceiver(Step.TYPE, (payload, context) -> step(context.player(), payload.step()));
-        ServerTickEvents.END_SERVER_TICK.register(SvRaidIntro::tick);
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> clear());
+        Packets.onServer(Step.TYPE, (payload, player) -> step(player, payload.step()));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> SvRaidIntro.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> clear());
         DevCommands.register(dev -> dev
                 .then(Commands.literal("svstage")
                         .then(Commands.argument("beat", StringArgumentType.word())
@@ -612,14 +613,14 @@ public final class SvRaidIntro {
 
     /** Called by SvRaidLobby: puts the white up on each of these players' screens, then runs job (Raid Dens moving them) HANDOFF_TICKS later. */
     public static void handoff(List<ServerPlayer> people, Runnable job) {
-        for (ServerPlayer p : people) if (ServerPlayNetworking.canSend(p, Handoff.TYPE)) ServerPlayNetworking.send(p, new Handoff(true));
+        for (ServerPlayer p : people) if (Packets.canSend(p, Handoff.TYPE)) PacketDistributor.sendToPlayer(p, new Handoff(true));
         LATER.add(new Later(tick + HANDOFF_TICKS, job));
         RaidDenPlus.LOGGER.debug("Scarlet/Violet raid hand-off: white for {}; the raid starts in {} ticks", people.stream().map(p -> p.getName().getString()).toList(), HANDOFF_TICKS);
     }
 
     /** The raid didn't start after all, so the white fades again. */
     public static void handoffOff(List<ServerPlayer> people) {
-        for (ServerPlayer p : people) if (ServerPlayNetworking.canSend(p, Handoff.TYPE)) ServerPlayNetworking.send(p, new Handoff(false));
+        for (ServerPlayer p : people) if (Packets.canSend(p, Handoff.TYPE)) PacketDistributor.sendToPlayer(p, new Handoff(false));
     }
 
     /** Called by SvRaidLobby once everyone has moved: removes the white straight away for anyone without an intro about to take it over. */
@@ -673,7 +674,7 @@ public final class SvRaidIntro {
 
             RaidBoss raidBoss = raid.boss();
             ResourceLocation music = raidBoss == null ? null : raidBoss.getMusic();
-            ServerPlayNetworking.send(player, new Intro(boss.getId(), music == null ? "" : music.toString(), spot.x, spot.y, spot.z,
+            PacketDistributor.sendToPlayer(player, new Intro(boss.getId(), music == null ? "" : music.toString(), spot.x, spot.y, spot.z,
                     boss.getX(), boss.getY(), boss.getZ(), 0, SvRaidIntroClient.END_FRAME, false));
             PENDING.put(player.getUUID(), new Pending(raidId, boss.getId(), tick + Math.round(TIMEOUT * 20)));
             RaidDenPlus.LOGGER.debug("Scarlet/Violet raid intro for {}: place {} in the line (the game's, at {}), boss {}", player.getName().getString(),
@@ -728,7 +729,7 @@ public final class SvRaidIntro {
                 t -> SvRaidHelpers.KIND.equals(t.kind()))) {
             ids.add(helper.getId());
         }
-        if (ServerPlayNetworking.canSend(player, Line.TYPE)) ServerPlayNetworking.send(player, new Line(ids));
+        if (Packets.canSend(player, Line.TYPE)) PacketDistributor.sendToPlayer(player, new Line(ids));
     }
 
     private static void tick(MinecraftServer server) {
@@ -1050,9 +1051,9 @@ public final class SvRaidIntro {
         if (beat.equals("handoff")) {
             // the white, held for 4 s as the den loading would, then the eye shot clearing it
             handoff(List.of(player), () -> {});
-            LATER.add(new Later(tick + 80, () -> ServerPlayNetworking.send(player, intro)));
+            LATER.add(new Later(tick + 80, () -> PacketDistributor.sendToPlayer(player, intro)));
         } else {
-            ServerPlayNetworking.send(player, intro);
+            PacketDistributor.sendToPlayer(player, intro);
         }
         context.getSource().sendSuccess(() -> Component.literal("Playing the raid intro's " + beat + " (frames " + range[0] + " to " + range[1] + ")"), false);
         RaidDenPlus.LOGGER.debug("Scarlet/Violet raid intro: dev preview {} for {}", beat, player.getName().getString());

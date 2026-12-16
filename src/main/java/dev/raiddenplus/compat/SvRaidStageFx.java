@@ -4,13 +4,13 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.RaidRender.Blend;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
@@ -220,7 +220,7 @@ public final class SvRaidStageFx {
             }
         }
 
-        void submit(WorldRenderContext context, int order) {
+        void submit(RenderLevelStageEvent context, int order) {
             for (Map.Entry<String, List<float[]>> e : quads.entrySet()) {
                 boolean add = e.getKey().charAt(0) == '+';
                 List<float[]> list = e.getValue();
@@ -351,12 +351,12 @@ public final class SvRaidStageFx {
     // ---- drawing ----
 
     /** Each frame after the entities (SvRaidIntroClient's RaidRender collector). */
-    static void submit(WorldRenderContext context, Scene s) {
+    static void submit(RenderLevelStageEvent context, Scene s) {
         if (introFailed || s == null) return;
         try {
             Minecraft mc = Minecraft.getInstance();
             Camera camera = mc.gameRenderer.getMainCamera();
-            Batch b = new Batch(context.camera().getPosition(), new Vector3f(camera.getLookVector()), new Vector3f(camera.getUpVector()));
+            Batch b = new Batch(context.getCamera().getPosition(), new Vector3f(camera.getLookVector()), new Vector3f(camera.getUpVector()));
             double fr = s.frame();
             double tan = Math.tan(Math.toRadians(Math.max(1, s.lens())) / 2);
             b.tan = tan;
@@ -838,11 +838,11 @@ public final class SvRaidStageFx {
      *  (effect/battle_ej/ej_raid_cheer, ej_raid_cheer_soft / powerful / cheerful _TR02 at frames 60 and 76 and _TR01 at 114: their
      *  emitters' sizes, lives, size and fade curves and colours): a glow behind them, streaks and broken dashes flying out over them,
      *  then the ring opening in front with its spikes, stars and dust. Pixel art on one grid, the space round the trainer only. */
-    static void cheer(WorldRenderContext context, Vec3 feet, double fr, int kind, double lens) {
+    static void cheer(RenderLevelStageEvent context, Vec3 feet, double fr, int kind, double lens) {
         if (cheerFailed || fr < 60 || fr > 160) return;
         try {
             Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
-            Batch b = new Batch(context.camera().getPosition(), new Vector3f(camera.getLookVector()), new Vector3f(camera.getUpVector()));
+            Batch b = new Batch(context.getCamera().getPosition(), new Vector3f(camera.getLookVector()), new Vector3f(camera.getUpVector()));
             Vec3 chest = feet.add(0, 1.3, 0).subtract(b.cam);
             double depth = chest.dot(vec(b.fwd)), tan = Math.tan(Math.toRadians(lens) / 2), aspect = aspect();
             if (depth < 0.6) return;
@@ -991,11 +991,11 @@ public final class SvRaidStageFx {
      *      four-pointed glint, two rings opening round the band (the thick one fast, the thin one slower) and sparks thrown out;</li>
      *  <li>after it the band keeps a small pulsing glow, a few motes rising off it, until the end.</li>
      *  </ul> */
-    static void signal(WorldRenderContext context, Vec3 feet, Vec3 hand, float yaw, double scale, double fr) {
+    static void signal(RenderLevelStageEvent context, Vec3 feet, Vec3 hand, float yaw, double scale, double fr) {
         if (signalFailed || fr < 0 || fr > SIGNAL_END) return;
         try {
             Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
-            Batch b = new Batch(context.camera().getPosition(), new Vector3f(camera.getLookVector()), new Vector3f(camera.getUpVector()));
+            Batch b = new Batch(context.getCamera().getPosition(), new Vector3f(camera.getLookVector()), new Vector3f(camera.getUpVector()));
             b.plain = true;
             double t = WORLD_TEXEL, k = Math.max(0.6, scale);
             signalFill(b, feet, k, fr, t);

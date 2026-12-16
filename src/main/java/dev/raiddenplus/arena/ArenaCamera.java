@@ -9,7 +9,6 @@ import dev.raiddenplus.battleanim.BattleAnims;
 import dev.raiddenplus.battleanim.gestures.DynamaxGesture;
 import dev.raiddenplus.compat.RaidCamClient;
 import dev.raiddenplus.look.CutsceneFov;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
@@ -21,6 +20,8 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -57,7 +58,7 @@ public final class ArenaCamera {
 
     static void register() {
         CutsceneFov.register("arena camera", CutsceneFov.ORDER_OTHER - 4, game -> last == null ? CutsceneFov.OFF : last.fov);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> reset());
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> reset());
     }
 
     private static void reset() {

@@ -1,17 +1,18 @@
 package dev.raiddenplus.screen;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.raiddenplus.PacketsClient;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.SvRaidLobby;
 import dev.raiddenplus.compat.SvRaidLobbyClient;
 import dev.raiddenplus.ui.ScrollDrag;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -110,8 +111,8 @@ public class RaidInviteScreen extends RaidCardScreen {
     /** Invite: the server's chat line for them (SvRaidLobby.invite), and the button turns to Invited. */
     private void invite(SvRaidLobby.State s, Row row) {
         if (INVITED.contains(row.id()) || full(s)) return;
-        if (!ClientPlayNetworking.canSend(SvRaidLobby.Invite.TYPE)) return;
-        ClientPlayNetworking.send(new SvRaidLobby.Invite(s.lobby(), row.name()));
+        if (!PacketsClient.canSend(SvRaidLobby.Invite.TYPE)) return;
+        PacketDistributor.sendToServer(new SvRaidLobby.Invite(s.lobby(), row.name()));
         INVITED.add(row.id());
         RaidDenPlus.LOGGER.debug("Invited {} to the raid lobby", row.name());
     }

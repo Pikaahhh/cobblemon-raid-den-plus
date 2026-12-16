@@ -21,16 +21,11 @@ import com.necro.raid.dens.common.raids.helpers.RaidHelper;
 import com.necro.raid.dens.common.raids.helpers.RaidJoinHelper;
 import com.necro.raid.dens.common.raids.helpers.RaidRegionHelper;
 import com.necro.raid.dens.common.util.RaidUtils;
-import dev.raiddenplus.battleheal.BattleHeal;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.battleheal.BattleHeal;
 import dev.raiddenplus.compat.mixin.RaidCrystalBlockInvoker;
 import dev.raiddenplus.dev.DevBuild;
-import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.UuidArgument;
@@ -47,6 +42,12 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -290,17 +291,17 @@ public final class SvRaidLobby {
     private static final int GOING_TICKS = 60 * 20;
 
     public static void register() {
-        PayloadTypeRegistry.playS2C().register(State.TYPE, State.CODEC);
-        PayloadTypeRegistry.playS2C().register(OpenPc.TYPE, OpenPc.CODEC);
-        PayloadTypeRegistry.playC2S().register(Act.TYPE, Act.CODEC);
-        PayloadTypeRegistry.playC2S().register(Pick.TYPE, Pick.CODEC);
-        PayloadTypeRegistry.playC2S().register(Invite.TYPE, Invite.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(Act.TYPE, (payload, context) -> act(context.player(), payload));
-        ServerPlayNetworking.registerGlobalReceiver(Pick.TYPE, (payload, context) -> pick(context.player(), payload));
-        ServerPlayNetworking.registerGlobalReceiver(Invite.TYPE, (payload, context) -> invite(context.player(), payload.lobby(), payload.player()));
-        ServerTickEvents.END_SERVER_TICK.register(SvRaidLobby::tick);
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> left(handler.getPlayer()));
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+        Packets.toClient(State.TYPE, State.CODEC);
+        Packets.toClient(OpenPc.TYPE, OpenPc.CODEC);
+        Packets.toServer(Act.TYPE, Act.CODEC);
+        Packets.toServer(Pick.TYPE, Pick.CODEC);
+        Packets.toServer(Invite.TYPE, Invite.CODEC);
+        Packets.onServer(Act.TYPE, (payload, player) -> act(player, payload));
+        Packets.onServer(Pick.TYPE, (payload, player) -> pick(player, payload));
+        Packets.onServer(Invite.TYPE, (payload, player) -> invite(player, payload.lobby(), payload.player()));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> SvRaidLobby.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> left((ServerPlayer) event.getEntity()));
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             LOBBIES.clear();
             GOING.clear();
             BY_PLAYER.clear();
@@ -308,7 +309,7 @@ public final class SvRaidLobby {
             INVITED.clear();
         });
         // the invite message's HERE link: anyone can run it, but it only lets in someone invited to that lobby (joinInvite)
-        CommandRegistrationCallback.EVENT.register((dispatcher, registries, env) -> dispatcher.register(Commands.literal("crd")
+        NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, event -> event.getDispatcher().register(Commands.literal("crd")
                 .then(Commands.literal("join").then(Commands.argument("lobby", UuidArgument.uuid()).executes(context -> {
                     if (context.getSource().getEntity() instanceof ServerPlayer player) joinInvite(player, UuidArgument.getUuid(context, "lobby"));
                     return 1;
@@ -425,7 +426,7 @@ public final class SvRaidLobby {
         Lobby lobby = LOBBIES.get(act.lobby());
         Member member = lobby == null ? null : lobby.members.get(player.getUUID());
         if (member == null) {
-            ServerPlayNetworking.send(player, closed(act.lobby(), ""));
+            PacketDistributor.sendToPlayer(player, closed(act.lobby(), ""));
             return;
         }
         boolean host = lobby.host.equals(player.getUUID());
@@ -482,7 +483,7 @@ public final class SvRaidLobby {
                 if (host) close(lobby, "closed_host", "the host cancelled");
                 else {
                     remove(lobby, player.getUUID());
-                    ServerPlayNetworking.send(player, closed(lobby.id, ""));
+                    PacketDistributor.sendToPlayer(player, closed(lobby.id, ""));
                     RaidDenPlus.LOGGER.debug("{} left {}", who, lobby.describe());
                     send(lobby);
                 }
@@ -495,10 +496,10 @@ public final class SvRaidLobby {
     /** Change Pokémon: Cobblemon's own PC screen, view only. The server links the PC as Cobblemon's /pc command does (through
      *  LobbyPcLink) and the client opens it in pick mode (SvRaidLobbyClient.openPc). */
     private static void openPc(ServerPlayer player, Lobby lobby, Member member) {
-        if (PlayerExtensionsKt.isInBattle(player) || !ServerPlayNetworking.canSend(player, OpenPc.TYPE)) return;
+        if (PlayerExtensionsKt.isInBattle(player) || !Packets.canSend(player, OpenPc.TYPE)) return;
         PCStore pc = PlayerExtensionsKt.pc(player);
         PCLinkManager.INSTANCE.addLink(new LobbyPcLink(pc, player.getUUID()));
-        ServerPlayNetworking.send(player, new OpenPc(lobby.id, pc.getUuid(), member.pokemon));
+        PacketDistributor.sendToPlayer(player, new OpenPc(lobby.id, pc.getUuid(), member.pokemon));
         RaidDenPlus.LOGGER.debug("{}: the PC opens to change their Pokémon for {}", player.getName().getString(), lobby.describe());
     }
 
@@ -681,7 +682,7 @@ public final class SvRaidLobby {
             closePc(server, id);
             ServerPlayer player = server.getPlayerList().getPlayer(id);
             boolean own = id.equals(lobby.host) && reason.equals("closed_host");
-            if (player != null) ServerPlayNetworking.send(player, closed(lobby.id, reason.isEmpty() || own ? "" : KEY + reason));
+            if (player != null) PacketDistributor.sendToPlayer(player, closed(lobby.id, reason.isEmpty() || own ? "" : KEY + reason));
         }
         RaidDenPlus.LOGGER.debug("{} closed: {}", lobby.describe(), why);
     }
@@ -917,7 +918,7 @@ public final class SvRaidLobby {
     }
 
     private static void send(Lobby lobby, ServerPlayer player) {
-        if (!ServerPlayNetworking.canSend(player, State.TYPE)) return;
+        if (!Packets.canSend(player, State.TYPE)) return;
         MinecraftServer server = lobby.level.getServer();
         List<Seat> seats = new ArrayList<>();
         for (Member member : lobby.members.values()) {
@@ -934,7 +935,7 @@ public final class SvRaidLobby {
                     pokemon != null && pokemon.getShiny()));
         }
         // players only: helper trainers are never shown in the lobby
-        ServerPlayNetworking.send(player, new State(lobby.id, lobby.phase, lobby.host.equals(player.getUUID()), lobby.group, lobby.boss, lobby.bossAspects,
+        PacketDistributor.sendToPlayer(player, new State(lobby.id, lobby.phase, lobby.host.equals(player.getUUID()), lobby.group, lobby.boss, lobby.bossAspects,
                 lobby.stars, lobby.tera, seats, ""));
     }
 

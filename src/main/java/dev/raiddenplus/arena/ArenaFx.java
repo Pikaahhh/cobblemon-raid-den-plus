@@ -4,13 +4,11 @@ import com.cobblemon.mod.common.api.pokeball.PokeBalls;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.RenderStages;
 import dev.raiddenplus.battleanim.BattleAnims;
 import dev.raiddenplus.battleanim.BattleBall;
 import dev.raiddenplus.battleanim.GiantBall;
 import dev.raiddenplus.compat.MaxCatchClient;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
-import net.fabricmc.fabric.api.event.Event;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -19,14 +17,15 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import static dev.raiddenplus.battleanim.Motion.smooth;
 
 import java.util.ArrayList;
 import java.util.List;
-
-import static dev.raiddenplus.battleanim.Motion.smooth;
 
 /**
  * The small effects added before Mega Showdown's own transformation effect, drawn on each client while an ArenaShow sequence plays.
@@ -48,30 +47,26 @@ public final class ArenaFx {
     private static final int GLOW = TransformStreaks.GLOW, CORE = TransformStreaks.CORE;
     private static final int FULL_BRIGHT = 0xF000F0;
 
-    /** The phase of WorldRenderEvents.AFTER_ENTITIES after the default one, where the main buffers' batch is ended once for everything
-     *  this mod drew after the entities this frame. */
-    private static final ResourceLocation FLUSH = RaidDenPlus.id("flush");
-    /** The phase after FLUSH, where the Dynamax ball's energy layers are drawn over the balls (battleanim.GiantBall). */
-    private static final ResourceLocation GIANT_BALL = RaidDenPlus.id("giant_ball");
+    /** After the entities, the main buffers' batch is ended once for everything this mod drew there this frame (FLUSH, after the normal
+     *  draws), then the Dynamax ball's energy layers are drawn over the balls (GIANT_BALL, battleanim.GiantBall). */
+    private static final EventPriority FLUSH = EventPriority.LOW, GIANT_BALL = EventPriority.LOWEST;
 
     private static boolean made, failed, drawn;
 
     private ArenaFx() {
     }
 
-    /** Registers the flush phase and the Dynamax ball's layer phase after it (ArenaClient). */
+    /** Registers the flush and the Dynamax ball's layers after it (ArenaClient). */
     static void registerFlush() {
-        WorldRenderEvents.AFTER_ENTITIES.addPhaseOrdering(Event.DEFAULT_PHASE, FLUSH);
-        WorldRenderEvents.AFTER_ENTITIES.addPhaseOrdering(FLUSH, GIANT_BALL);
-        WorldRenderEvents.AFTER_ENTITIES.register(FLUSH, context -> {
+        RenderStages.afterEntities(FLUSH, context -> {
             if (!drawn) return;
             drawn = false;
             Minecraft.getInstance().renderBuffers().bufferSource().endBatch();
         });
-        WorldRenderEvents.AFTER_ENTITIES.register(GIANT_BALL, context -> GiantBall.drawQueued());
+        RenderStages.afterEntities(GIANT_BALL, context -> GiantBall.drawQueued());
     }
 
-    /** Notes that something was drawn into the main buffers after the entities this frame, so the flush phase ends their batch. */
+    /** Notes that something was drawn into the main buffers after the entities this frame, so the flush ends their batch. */
     public static void drew() {
         drawn = true;
     }
@@ -120,7 +115,7 @@ public final class ArenaFx {
     // ---------------------------------------------------------------- drawing
 
     /** Draws this frame's light and streaks for the playing sequence, and the Dynamax effects. */
-    static void submit(WorldRenderContext context) {
+    static void submit(RenderLevelStageEvent context) {
         if (!failed) dynamax(context);
         ArenaShow.Show s = ArenaShow.current();
         if (s == null || failed || s.kind == ArenaNet.DYNAMAX) return;
@@ -129,7 +124,7 @@ public final class ArenaFx {
         try {
             if (!make()) return;
             double t = ArenaShow.now();
-            Draw d = new Draw(context.camera().getPosition(), context.camera().rotation());
+            Draw d = new Draw(context.getCamera().getPosition(), context.getCamera().rotation());
             Vec3 item = hand(s, st);
             double rel = s.released();
             if (s.kind != ArenaNet.MEGA) light(d, s, item, t, rel);
@@ -143,15 +138,15 @@ public final class ArenaFx {
 
     /** The Dynamax sequence's beam, ball in flight, burst and pulses (DynamaxShow), any Dynamax end's burst and shine
      *  (DynamaxShrinkClient), and the Pokémon's drawn size this frame. */
-    private static void dynamax(WorldRenderContext context) {
+    private static void dynamax(RenderLevelStageEvent context) {
         DynamaxShow.frame();
         DynamaxShrinkClient.frame();
         boolean grow = DynamaxShow.active(), shrink = DynamaxShrinkClient.active();
         if (!grow && !shrink) return;
         try {
             if (!make()) return;
-            Draw d = new Draw(context.camera().getPosition(), context.camera().rotation());
-            float partial = context.tickCounter().getGameTimeDeltaPartialTick(false);
+            Draw d = new Draw(context.getCamera().getPosition(), context.getCamera().rotation());
+            float partial = context.getPartialTick().getGameTimeDeltaPartialTick(false);
             MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
             if (grow) DynamaxShow.draw(d::raw, d.cam, d.plane(1, 0), d.plane(0, 1), (at, roll, yaw, size) ->
                     BattleBall.world(buffers, d.cam,
@@ -168,12 +163,12 @@ public final class ArenaFx {
 
     /** The Max raid capture (compat.MaxCatchClient): its ball (the Dynamax ball in battleanim.GiantBall's look) and its effects this
      *  frame. MaxCatchClient registers it after the entities; it draws nothing when no capture plays. */
-    public static void submitMaxCatch(WorldRenderContext context) {
+    public static void submitMaxCatch(RenderLevelStageEvent context) {
         if (maxFailed || !MaxCatchClient.drawing()) return;
         try {
             if (!make()) return;
-            Draw d = new Draw(context.camera().getPosition(), context.camera().rotation());
-            float partial = context.tickCounter().getGameTimeDeltaPartialTick(false);
+            Draw d = new Draw(context.getCamera().getPosition(), context.getCamera().rotation());
+            float partial = context.getPartialTick().getGameTimeDeltaPartialTick(false);
             MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
             MaxCatchClient.draw(d::raw, d.cam, d.plane(1, 0), d.plane(0, 1), (ball, giant, at, yaw, pitch, roll, scale, open) ->
                     BattleBall.world(buffers, d.cam, ball, at.x, at.y, at.z, yaw, pitch, roll, scale, partial, open, giant));
@@ -279,9 +274,9 @@ public final class ArenaFx {
                     new float[] {c[0], c[3], c[2], c[3], c[2], c[1], c[0], c[1]}, new int[] {colour, colour, colour, colour});
         }
 
-        /** Draws this frame's quads camera-relative into the main buffers, ended once for the frame by the flush phase. The view rotation
+        /** Draws this frame's quads camera-relative into the main buffers, ended once for the frame by the flush. The view rotation
          *  is already in the shader's model-view matrix at this point. */
-        void submit(WorldRenderContext context) {
+        void submit(RenderLevelStageEvent context) {
             MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
             if (!quads.isEmpty()) {
                 quads.sort((a, b) -> Float.compare(b.dist, a.dist));

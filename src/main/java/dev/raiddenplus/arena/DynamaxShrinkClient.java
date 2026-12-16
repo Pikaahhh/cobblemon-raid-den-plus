@@ -3,10 +3,9 @@ package dev.raiddenplus.arena;
 import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.client.entity.PokemonClientDelegate;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.SvRaidDensClient;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
@@ -15,6 +14,8 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -63,8 +64,8 @@ public final class DynamaxShrinkClient {
     }
 
     static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(DynamaxShrink.Go.TYPE, (payload, context) -> context.client().execute(() -> start(payload)));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(RUNS::clear));
+        Packets.onClient(DynamaxShrink.Go.TYPE, payload -> Minecraft.getInstance().execute(() -> start(payload)));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> Minecraft.getInstance().execute(RUNS::clear));
     }
 
     static double now() {

@@ -16,9 +16,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(value = PokemonRenderer.class, remap = false)
 public abstract class RaidWhiteGlowMixin {
-    // getTextureLocation is overloaded by the bridge from Entity and the mixin isn't remapped: the dev and the production descriptor
-    @Inject(method = {"getTextureLocation(Lcom/cobblemon/mod/common/entity/pokemon/PokemonEntity;)Lnet/minecraft/resources/ResourceLocation;",
-            "getTextureLocation(Lcom/cobblemon/mod/common/entity/pokemon/PokemonEntity;)Lnet/minecraft/class_2960;"},
+    // getTextureLocation is overloaded by the bridge from Entity, so the selector gives the full descriptor
+    @Inject(method = "getTextureLocation(Lcom/cobblemon/mod/common/entity/pokemon/PokemonEntity;)Lnet/minecraft/resources/ResourceLocation;",
             at = @At("RETURN"), cancellable = true)
     private void raid_den_plus$raidWhite(PokemonEntity entity, CallbackInfoReturnable<ResourceLocation> cir) {
         SvRaidIntroClient.sawTexture(entity, cir.getReturnValue());

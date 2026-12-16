@@ -13,7 +13,7 @@ import com.cobblemon.mod.common.client.gui.battle.subscreen.BattleMoveSelection;
 import com.github.yajatkaul.mega_showdown.client.battle.hud.BattleHUD;
 import com.github.yajatkaul.mega_showdown.client.battle.storage.BattlePokemonMemory;
 import com.github.yajatkaul.mega_showdown.utils.TypeEffectivenessUtils;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import dev.raiddenplus.Packets;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import org.jetbrains.annotations.Nullable;
@@ -46,7 +46,7 @@ public final class BattleTeraClient {
     private static @Nullable String attack, user;
 
     public static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(BattleTera.State.TYPE, (packet, context) -> state = packet);
+        Packets.onClient(BattleTera.State.TYPE, packet -> state = packet);
     }
 
     /** This Pokémon's Tera type in the client's battle (a Showdown id), null if it isn't Terastallized. */

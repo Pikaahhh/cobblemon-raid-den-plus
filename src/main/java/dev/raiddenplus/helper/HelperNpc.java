@@ -2,9 +2,7 @@ package dev.raiddenplus.helper;
 
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.solo.SoloEntities;
-import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
-import net.minecraft.core.Registry;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -25,6 +23,10 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredRegister;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -46,8 +48,9 @@ public class HelperNpc extends PathfinderMob {
     private static final EntityDataAccessor<String> KIND = SynchedEntityData.defineId(HelperNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> LOOK = SynchedEntityData.defineId(HelperNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> NAME = SynchedEntityData.defineId(HelperNpc.class, EntityDataSerializers.STRING);
-    public static final EntityType<HelperNpc> TYPE = Registry.register(BuiltInRegistries.ENTITY_TYPE, RaidDenPlus.id("raid_helper"),
-            EntityType.Builder.<HelperNpc>of(HelperNpc::new, MobCategory.MISC).sized(0.6f, 1.8f).clientTrackingRange(10)
+    private static final DeferredRegister<EntityType<?>> ENTITY_TYPES = DeferredRegister.create(Registries.ENTITY_TYPE, RaidDenPlus.NAMESPACE);
+    public static final DeferredHolder<EntityType<?>, EntityType<HelperNpc>> TYPE = ENTITY_TYPES.register("raid_helper",
+            () -> EntityType.Builder.<HelperNpc>of(HelperNpc::new, MobCategory.MISC).sized(0.6f, 1.8f).clientTrackingRange(10)
                     .build(RaidDenPlus.id("raid_helper").toString()));
 
     /** Cobblemon's standard trainer NPC's skin (its 64x128 sheet: the player model's layout in the top half). */
@@ -76,9 +79,10 @@ public class HelperNpc extends PathfinderMob {
         setInvulnerable(true);
     }
 
-    /** Registers the attributes. The entity type itself registers when this class loads. */
-    public static void register() {
-        FabricDefaultAttributeRegistry.register(TYPE, attributes());
+    /** Registers the entity type and its attributes. */
+    public static void register(IEventBus modBus) {
+        ENTITY_TYPES.register(modBus);
+        modBus.addListener(EntityAttributeCreationEvent.class, event -> event.put(TYPE.get(), attributes().build()));
     }
 
     private static AttributeSupplier.Builder attributes() {
@@ -95,7 +99,7 @@ public class HelperNpc extends PathfinderMob {
 
     /** Creates someone at a spot facing yaw. The caller adds them to the world. */
     public static @Nullable HelperNpc posted(ServerLevel level, String kind, Look worn, String name, Vec3 at, float yaw) {
-        HelperNpc person = TYPE.create(level);
+        HelperNpc person = TYPE.get().create(level);
         if (person == null) return null;
         person.entityData.set(KIND, kind);
         person.entityData.set(LOOK, lookText(worn));

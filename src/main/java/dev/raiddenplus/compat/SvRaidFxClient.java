@@ -3,12 +3,10 @@ package dev.raiddenplus.compat;
 import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.client.sound.BattleMusicController;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battle.RaidMusic;
 import dev.raiddenplus.look.CutsceneFov;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -20,6 +18,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
@@ -101,9 +102,9 @@ public final class SvRaidFxClient {
     private static final Set<Integer> SOUNDS = new HashSet<>();
 
     public static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidFx.Play.TYPE, (payload, context) -> play(payload));
-        ClientTickEvents.END_CLIENT_TICK.register(SvRaidFxClient::tick);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+        Packets.onClient(SvRaidFx.Play.TYPE, payload -> play(payload));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> SvRaidFxClient.tick(Minecraft.getInstance()));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             clearAll();
             ending = false;
             HELD_TOASTS.clear();

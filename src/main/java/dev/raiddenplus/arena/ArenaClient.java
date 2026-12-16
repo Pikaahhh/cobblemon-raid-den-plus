@@ -1,10 +1,12 @@
 package dev.raiddenplus.arena;
 
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import dev.raiddenplus.RenderStages;
+import net.minecraft.client.Minecraft;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 
 /**
  * Client side of the transformation sequences. When the server announces a transformation (ArenaNet.Transform) this client plays its
@@ -18,12 +20,12 @@ public final class ArenaClient {
     public static void register() {
         ArenaCamera.register();
         DynamaxShrinkClient.register();
-        ClientPlayNetworking.registerGlobalReceiver(ArenaNet.Transform.TYPE, (payload, context) -> context.client().execute(() -> transform(payload)));
-        ClientPlayNetworking.registerGlobalReceiver(ArenaNet.TransformPlan.TYPE, (payload, context) -> context.client().execute(() -> ArenaShow.plan(payload)));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(ArenaShow::clear));
-        ClientTickEvents.END_CLIENT_TICK.register(mc -> ArenaShow.update());
+        Packets.onClient(ArenaNet.Transform.TYPE, payload -> Minecraft.getInstance().execute(() -> transform(payload)));
+        Packets.onClient(ArenaNet.TransformPlan.TYPE, payload -> Minecraft.getInstance().execute(() -> ArenaShow.plan(payload)));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> Minecraft.getInstance().execute(ArenaShow::clear));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> ArenaShow.update());
         // a transformation's effects in the world while its sequence plays
-        WorldRenderEvents.AFTER_ENTITIES.register(ArenaFx::submit);
+        RenderStages.afterEntities(ArenaFx::submit);
         ArenaFx.registerFlush();
     }
 

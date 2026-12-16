@@ -2,13 +2,14 @@ package dev.raiddenplus.arena;
 
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -65,7 +66,7 @@ public final class DynamaxBehind {
     }
 
     static void register() {
-        ServerTickEvents.END_SERVER_TICK.register(server -> tick());
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick());
     }
 
     /** Where a Dynamaxing Pokémon goes behind its trainer (from, to: its scale before and after), or null if there's no room. */

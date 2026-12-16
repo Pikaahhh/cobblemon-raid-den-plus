@@ -1,10 +1,11 @@
 package dev.raiddenplus.arena;
 
+import dev.raiddenplus.PacketsClient;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battleanim.BattleAnims;
 import dev.raiddenplus.battleanim.gestures.Gesture;
 import dev.raiddenplus.battleanim.gestures.Gestures;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Locale;
@@ -148,7 +149,7 @@ public final class ArenaShow {
         show = s;
         if (s.kind == ArenaNet.DYNAMAX) DynamaxShow.start(s);
         double delay = s.held ? s.effect - now : s.end - now;
-        if (ClientPlayNetworking.canSend(ArenaNet.TransformGo.TYPE)) ClientPlayNetworking.send(new ArenaNet.TransformGo(s.token, (float) delay));
+        if (PacketsClient.canSend(ArenaNet.TransformGo.TYPE)) PacketDistributor.sendToServer(new ArenaNet.TransformGo(s.token, (float) delay));
         if (RaidDenPlus.LOGGER.isDebugEnabled()) RaidDenPlus.LOGGER.debug("{} sequence (token {}): {}", ArenaTransform.name(s.kind), s.token, times(s));
         update();
     }

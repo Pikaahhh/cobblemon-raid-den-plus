@@ -5,15 +5,13 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.raiddenplus.Packets;
+import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.arena.ArenaCamera;
 import dev.raiddenplus.battleanim.BattleAnims;
 import dev.raiddenplus.battleanim.gestures.Gestures;
 import dev.raiddenplus.look.CutsceneFov;
 import dev.raiddenplus.look.CutsceneHud;
-import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -24,6 +22,9 @@ import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
@@ -102,9 +103,9 @@ public final class MaxSignalShow {
     }
 
     static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(MaxChance.Signal.TYPE, (payload, context) -> arrived(context.client(), payload.entity()));
-        ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-            pending(mc);
+        Packets.onClient(MaxChance.Signal.TYPE, payload -> arrived(Minecraft.getInstance(), payload.entity()));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> {
+            pending(Minecraft.getInstance());
             update();
         });
         RaidRender.init();
@@ -112,7 +113,7 @@ public final class MaxSignalShow {
             update();
             Minecraft mc = Minecraft.getInstance();
             if (mc.level == null || SHOWS.isEmpty()) return;
-            float partial = context.tickCounter().getGameTimeDeltaPartialTick(false);
+            float partial = context.getPartialTick().getGameTimeDeltaPartialTick(false);
             for (Show s : SHOWS) {
                 if (!(mc.level.getEntity(s.entity) instanceof LivingEntity who) || who.isRemoved()) continue;
                 Vec3 feet = who.getPosition(partial);
@@ -120,8 +121,8 @@ public final class MaxSignalShow {
                 SvRaidStageFx.signal(context, feet, hand(who, feet, yaw), yaw, who.getScale(), (now() - s.began) * FPS);
             }
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
-            for (Show s : SHOWS) back(client, s, "disconnected");
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> Minecraft.getInstance().execute(() -> {
+            for (Show s : SHOWS) back(Minecraft.getInstance(), s, "disconnected");
             SHOWS.clear();
         }));
         CutsceneFov.register("max raid signal", CutsceneFov.ORDER_OTHER - 6, game -> {

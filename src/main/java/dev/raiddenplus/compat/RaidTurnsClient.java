@@ -2,11 +2,12 @@ package dev.raiddenplus.compat;
 
 import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.client.battle.ClientBattle;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -21,11 +22,11 @@ public final class RaidTurnsClient {
     }
 
     static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(RaidTurns.Wait.TYPE, (payload, context) -> {
+        Packets.onClient(RaidTurns.Wait.TYPE, payload -> {
             waiting = payload.state();
             RaidDenPlus.LOGGER.debug("Raid battle menu: {}", payload.state() == RaidTurns.Wait.PICKS ? "waiting for the others" : "not waiting");
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> waiting = RaidTurns.Wait.NONE);
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> waiting = RaidTurns.Wait.NONE);
     }
 
     public static @Nullable MutableComponent waitHint() {

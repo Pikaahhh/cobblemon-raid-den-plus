@@ -15,8 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  *  one line under Cobblemon's "Press ` to move around." hint, in its place, size and opacity. */
 @Mixin(value = BattleGUI.class, remap = false)
 public abstract class RaidWaitHintMixin {
-    // BattleGUI.render is Screen's, "method_25394" in the shipped jar, so both names are listed
-    @Inject(method = {"render", "method_25394"}, at = @At("TAIL"))
+    @Inject(method = "render", at = @At("TAIL"))
     private void raid_den_plus$raidWaitHint(GuiGraphics context, int mouseX, int mouseY, float delta, CallbackInfo info) {
         MutableComponent hint = RaidTurnsClient.waitHint();
         if (hint == null) return;

@@ -29,14 +29,11 @@ import com.necro.raid.dens.common.raids.helpers.RaidRegionHelper;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.mixin.RaidDamageAccessor;
 import dev.raiddenplus.dev.DevCommands;
+import dev.raiddenplus.helper.HelperNpc;
+import dev.raiddenplus.helper.HelperRoster;
 import dev.raiddenplus.maxmove.MaxMoveList;
 import dev.raiddenplus.maxmove.MaxMoves;
-import dev.raiddenplus.helper.HelperRoster;
-import dev.raiddenplus.helper.HelperNpc;
 import kotlin.Unit;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
@@ -50,6 +47,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -220,11 +221,12 @@ public final class SvRaidHelpers {
     private static long tick;
 
     public static void register() {
-        ServerTickEvents.END_SERVER_TICK.register(SvRaidHelpers::tick);
-        ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
-            if (entity.getTags().contains(TAG) && !LIVE.contains(entity.getUUID())) STALE.add(entity);
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> SvRaidHelpers.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, event -> {
+            Entity entity = event.getEntity();
+            if (!event.getLevel().isClientSide() && entity.getTags().contains(TAG) && !LIVE.contains(entity.getUUID())) STALE.add(entity);
         });
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+        NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, event -> {
             for (Raid r : new ArrayList<>(RAIDS.values())) clear(r, "the server is stopping");
             RAIDS.clear();
             PENDING.clear();

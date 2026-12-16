@@ -1,10 +1,9 @@
 package dev.raiddenplus.dialogue;
 
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.dialogue.DialogueStyle;
 import io.netty.buffer.ByteBuf;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
@@ -12,6 +11,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.List;
 
@@ -70,18 +70,18 @@ public final class Talks {
 
     /** Main init (both sides): the payloads and the answers' receiver. */
     public static void register() {
-        PayloadTypeRegistry.playS2C().register(Talk.TYPE, Talk.CODEC);
-        PayloadTypeRegistry.playC2S().register(Answer.TYPE, Answer.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(Answer.TYPE, (payload, context) -> answer(context.player(), payload));
+        Packets.toClient(Talk.TYPE, Talk.CODEC);
+        Packets.toServer(Answer.TYPE, Answer.CODEC);
+        Packets.onServer(Answer.TYPE, (payload, player) -> answer(player, payload));
     }
 
     /** A line to this player (dialogue.Dialogue sends every one). */
     public static void line(ServerPlayer player, int entity, Component name, Component line, List<Option> options, DialogueStyle style) {
-        if (!ServerPlayNetworking.canSend(player, Talk.TYPE)) {
+        if (!Packets.canSend(player, Talk.TYPE)) {
             RaidDenPlus.LOGGER.warn("Can't send a talk box to {}: the mod isn't on their client", player.getName().getString());
             return;
         }
-        ServerPlayNetworking.send(player, new Talk(entity, name, line, List.copyOf(options), style));
+        PacketDistributor.sendToPlayer(player, new Talk(entity, name, line, List.copyOf(options), style));
     }
 
     private static void answer(ServerPlayer player, Answer payload) {

@@ -5,7 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.loader.api.FabricLoader;
+import net.neoforged.fml.loading.FMLPaths;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -24,7 +24,7 @@ import java.nio.file.Path;
  * Which star levels are open is set with gamerules instead (RaidRules).
  */
 public final class RaidsConfig {
-    private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("raid_den_plus.json");
+    private static final Path FILE = FMLPaths.CONFIGDIR.get().resolve("raid_den_plus.json");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static volatile boolean otherPackLegendaries = true;
     private static volatile boolean loaded;

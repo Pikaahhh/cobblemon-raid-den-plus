@@ -4,25 +4,20 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.necro.raid.dens.common.blocks.block.RaidCrystalBlock;
 import com.necro.raid.dens.common.data.raid.RaidType;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.MaxRaids;
 import dev.raiddenplus.compat.SvRaidAccess;
 import dev.raiddenplus.compat.SvRaidBossTypes;
 import dev.raiddenplus.compat.SvRaidCycle;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerBlockEntityEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -30,6 +25,11 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -41,7 +41,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * Raid dens on the maps. Cobblemon Raid Dens keeps no list of its dens: a den is its raid crystal block, placed by a worldgen feature
- * in about 1 in 256 chunks. So Fabric's block entity load event, which fires once per block entity as its chunk loads, queues any
+ * in about 1 in 256 chunks. So each block entity, as it joins a loaded chunk (compat.mixin.RaidCrystalLoadMixin), queues any
  * crystal it meets, and once a second the queue goes into DenRecords (saved per dimension). The same pass re-reads every recorded
  * den whose chunk is in memory from its block state alone (getChunkNow, which never loads one), picks up a new tier, type or active
  * flag and drops a den whose crystal has gone. Dens in unloaded chunks keep what was last read.
@@ -125,20 +125,20 @@ public final class MapDens {
     private MapDens() {}
 
     public static void register() {
-        PayloadTypeRegistry.playS2C().register(Dens.TYPE, Dens.CODEC);
-        ServerBlockEntityEvents.BLOCK_ENTITY_LOAD.register(MapDens::loaded);
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> SENT.remove(handler.getPlayer().getUUID()));
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+        Packets.toClient(Dens.TYPE, Dens.CODEC);
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> SENT.remove(event.getEntity().getUUID()));
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             FOUND.clear();
             SENT.clear();
             changed = false;
         });
-        ServerTickEvents.END_SERVER_TICK.register(server -> {
-            if (server.getTickCount() % SYNC_EVERY == 0) sync(server);
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> {
+            if (event.getServer().getTickCount() % SYNC_EVERY == 0) sync(event.getServer());
         });
     }
 
-    private static void loaded(BlockEntity entity, ServerLevel level) {
+    /** compat.mixin.RaidCrystalLoadMixin: a block entity joined a chunk of this server world. */
+    public static void loaded(BlockEntity entity, ServerLevel level) {
         if (crystal(entity.getBlockState())) FOUND.add(new Found(level, entity.getBlockPos().immutable(), entity.getBlockState(), entity));
     }
 
@@ -160,12 +160,12 @@ public final class MapDens {
         changed = false;
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             UUID id = player.getUUID();
-            if (!ServerPlayNetworking.canSend(player, Dens.TYPE) || (!rebuild && SENT.containsKey(id))) continue;
+            if (!Packets.canSend(player, Dens.TYPE) || (!rebuild && SENT.containsKey(id))) continue;
             List<Den> dens = new ArrayList<>();
             for (ServerLevel level : server.getAllLevels()) DenRecords.get(level).collect(id, dens);
             if (dens.equals(SENT.get(id))) continue;
             SENT.put(id, dens);
-            ServerPlayNetworking.send(player, new Dens(dens));
+            PacketDistributor.sendToPlayer(player, new Dens(dens));
         }
     }
 

@@ -1,19 +1,20 @@
 package dev.raiddenplus.compat;
 
 import com.cobblemon.mod.common.client.CobblemonClient;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.arena.ArenaCamera;
 import dev.raiddenplus.battleanim.BattleAnims;
 import dev.raiddenplus.battleanim.gestures.Gestures;
 import dev.raiddenplus.look.CutsceneFov;
 import dev.raiddenplus.look.CutsceneHud;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -68,8 +69,8 @@ public final class SvRaidCheerShow {
     }
 
     static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidCheerAnim.Cheer.TYPE, (payload, context) -> start(context.client(), payload));
-        ClientTickEvents.END_CLIENT_TICK.register(mc -> update());
+        Packets.onClient(SvRaidCheerAnim.Cheer.TYPE, payload -> start(Minecraft.getInstance(), payload));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> update());
         RaidRender.collect(false, context -> {
             update();
             Show s = own();
@@ -77,8 +78,8 @@ public final class SvRaidCheerShow {
             if (s != null && mc.player != null) SvRaidStageFx.cheer(context, mc.player.getPosition(mc.getTimer().getGameTimeDeltaPartialTick(false)),
                     (now() - s.began) * FPS, Math.max(0, Math.min(2, s.kind)), LENS);
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
-            for (Show s : SHOWS) back(client, s, "disconnected");
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> Minecraft.getInstance().execute(() -> {
+            for (Show s : SHOWS) back(Minecraft.getInstance(), s, "disconnected");
             SHOWS.clear();
         }));
         CutsceneFov.register("sv raid cheer", CutsceneFov.ORDER_OTHER - 7, game -> own() != null ? LENS : CutsceneFov.OFF);

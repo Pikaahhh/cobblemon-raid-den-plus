@@ -8,7 +8,9 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.RenderStages;
 import dev.raiddenplus.arena.ArenaFx;
 import dev.raiddenplus.arena.MaxCatchFx;
 import dev.raiddenplus.arena.ShowSounds;
@@ -18,10 +20,6 @@ import dev.raiddenplus.battleanim.BattleBall;
 import dev.raiddenplus.battleanim.Motion;
 import dev.raiddenplus.battleanim.SendOutFx;
 import dev.raiddenplus.battleanim.gestures.DynamaxGesture;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -35,6 +33,9 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
@@ -207,16 +208,16 @@ public final class MaxCatchClient {
 
     /** Called from SvRaidWinClient.register. */
     static void init() {
-        ClientPlayNetworking.registerGlobalReceiver(MaxCatch.Play.TYPE, (payload, context) -> start(payload));
-        ClientTickEvents.END_CLIENT_TICK.register(MaxCatchClient::tick);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+        Packets.onClient(MaxCatch.Play.TYPE, payload -> start(payload));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> MaxCatchClient.tick(Minecraft.getInstance()));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             finish("disconnected");
             MaxCatchRocks.clear("disconnected");
         });
-        WorldRenderEvents.AFTER_ENTITIES.register(ArenaFx::submitMaxCatch);
+        RenderStages.afterEntities(ArenaFx::submitMaxCatch);
         // the rocks outlive the capture, so they have their own tick and drawing
-        ClientTickEvents.END_CLIENT_TICK.register(MaxCatchRocks::tick);
-        WorldRenderEvents.AFTER_ENTITIES.register(MaxCatchRocks::submit);
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> MaxCatchRocks.tick(Minecraft.getInstance()));
+        RenderStages.afterEntities(MaxCatchRocks::submit);
     }
 
     private static void load() {

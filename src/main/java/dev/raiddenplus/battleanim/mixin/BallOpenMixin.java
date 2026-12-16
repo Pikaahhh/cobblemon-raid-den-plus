@@ -14,8 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * Hooks RecallArmAnimationTracker.renderBall for the balls BattleBall draws: once Cobblemon has posed the model and before it draws it,
  * BattleBall.posed opens it (the Max raid capture) and places the Dynamax ball's energy layers; the texture handed to its render type
- * becomes the Dynamax ball's own for a ball drawn in GiantBall's look. renderBall is targeted by name only, since its descriptor's
- * Minecraft types are intermediary at runtime; the Minecraft methods it calls are remapped.
+ * becomes the Dynamax ball's own for a ball drawn in GiantBall's look. renderBall is targeted by name only.
  */
 @Mixin(value = RecallArmAnimationTracker.class, remap = false)
 public abstract class BallOpenMixin {

@@ -18,7 +18,7 @@ import java.util.Map;
 /** Places Mega Showdown's Dynamax clouds at mega.DynamaxCloud's locator, so models with no "clouds_loc" or "head" locator get
  *  clouds too, and lifts them just over the Pokémon's head (compat.MaxGlow.clouds).
  *  DynamaxCloudsLayer.render looks up "clouds_loc" then "head" in the locator map, then poses the clouds model with
- *  applyAnimations. Cobblemon ships intermediary names, so applyAnimations is matched by owner and name only. */
+ *  applyAnimations, matched by owner and name only. */
 @Mixin(value = DynamaxCloudsLayer.class, remap = false)
 public abstract class MaxCloudsMixin {
     /** Answers both lookups with DynamaxCloud's locator when there is one. */

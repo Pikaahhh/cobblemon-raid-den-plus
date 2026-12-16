@@ -1,15 +1,16 @@
 package dev.raiddenplus.look;
 
 import dev.raiddenplus.RaidDenPlus;
-import dev.raiddenplus.compat.SvRaidIntroClient;
 import dev.raiddenplus.battle.BattleTransition;
+import dev.raiddenplus.compat.SvRaidIntroClient;
 import dev.raiddenplus.dialogue.TalkScreen;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.Toast;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -68,8 +69,8 @@ public final class CutsceneHud {
 
     /** The client's init. */
     public static void register() {
-        ClientTickEvents.END_CLIENT_TICK.register(client -> tick());
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> tick());
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             TOASTS.clear();
             LINES.clear();
             HOLD.lastScene = HOLD.ticks - 1000;

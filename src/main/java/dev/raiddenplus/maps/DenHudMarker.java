@@ -4,9 +4,8 @@ import com.cobblemon.mod.common.client.CobblemonClient;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import dev.raiddenplus.RenderStages;
 import dev.raiddenplus.battle.BattleTransition;
-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.minecraft.Util;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -14,6 +13,8 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
@@ -24,7 +25,7 @@ import org.joml.Vector4f;
  * <p>
  * It is a HUD element drawn where the spot lands on the screen, so nothing in the world hides it. The spot goes through the frame's
  * own camera: its position, view rotation and projection matrix (field of view, hurt shake and walking bob included), kept from
- * WorldRenderEvents.END each frame. It draws from HudRenderCallback, after the vanilla HUD; the faded pulse and icon go through
+ * the end of the level's render each frame. It draws after the whole HUD (RenderGuiEvent.Post); the faded pulse and icon go through
  * GuiGraphics' colour.
  * <p>
  * The icon's texels are whole screen pixels (n each, n = the GUI scale times BIG near to SMALL far, rounded), drawn with nearest
@@ -62,7 +63,7 @@ public final class DenHudMarker {
     /** GUI pixels kept clear of the screen edges, and more at the bottom for the hotbar. */
     private static final int EDGE = 4, HOTBAR = 26;
     private static final long PULSE_EVERY = 1600, PULSE_FOR = 1000;
-    /** This frame's camera, kept from the level's render (WorldRenderEvents.END): position, view rotation, projection. */
+    /** This frame's camera, kept from the level's render (the end of its render): position, view rotation, projection. */
     private static Vec3 cameraPos;
     private static final Matrix4f VIEW = new Matrix4f(), PROJECTION = new Matrix4f();
     /** 0 looking away to 1 looking at it, eased over LOOK_FADE; whether it's counted as looked at now; the last frame's time. */
@@ -76,11 +77,16 @@ public final class DenHudMarker {
     private DenHudMarker() {}
 
     public static void register() {
-        HudRenderCallback.EVENT.register(DenHudMarker::render);
-        WorldRenderEvents.END.register(context -> {
-            cameraPos = context.camera().getPosition();
-            VIEW.set(context.positionMatrix());
-            PROJECTION.set(context.projectionMatrix());
+        // after the whole HUD, with depth testing off as the HUD leaves it
+        NeoForge.EVENT_BUS.addListener(RenderGuiEvent.Post.class, event -> {
+            RenderSystem.disableDepthTest();
+            DenHudMarker.render(event.getGuiGraphics(), event.getPartialTick());
+            RenderSystem.enableDepthTest();
+        });
+        RenderStages.end(context -> {
+            cameraPos = context.getCamera().getPosition();
+            VIEW.set(context.getModelViewMatrix());
+            PROJECTION.set(context.getProjectionMatrix());
         });
     }
 

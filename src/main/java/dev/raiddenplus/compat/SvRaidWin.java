@@ -25,18 +25,14 @@ import com.necro.raid.dens.common.registry.CustomRaidRegistries;
 import com.necro.raid.dens.common.util.IRaidAccessor;
 import com.necro.raid.dens.common.util.IRaidTeleporter;
 import com.necro.raid.dens.common.util.RaidUtils;
+import dev.raiddenplus.Packets;
+import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.battle.BattleHold;
 import dev.raiddenplus.compat.svwin.RaidCatchInvoker;
 import dev.raiddenplus.dev.DevCommands;
-import dev.raiddenplus.battle.BattleHold;
-import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.solo.SoloEntities;
 import io.netty.buffer.ByteBuf;
 import kotlin.Unit;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -45,8 +41,8 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.chat.ComponentSerialization;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -64,6 +60,11 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -279,10 +280,10 @@ public final class SvRaidWin {
     private static long tick;
 
     public static void register() {
-        PayloadTypeRegistry.playS2C().register(Catch.TYPE, Catch.CODEC);
-        PayloadTypeRegistry.playS2C().register(Rewards.TYPE, Rewards.CODEC);
-        PayloadTypeRegistry.playC2S().register(Next.TYPE, Next.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(Next.TYPE, (payload, context) -> next(context.player()));
+        Packets.toClient(Catch.TYPE, Catch.CODEC);
+        Packets.toClient(Rewards.TYPE, Rewards.CODEC);
+        Packets.toServer(Next.TYPE, Next.CODEC);
+        Packets.onServer(Next.TYPE, (payload, player) -> next(player));
         SvRaidReturn.register();
         SvRaidFx.register();
         MaxCatch.register();
@@ -290,9 +291,9 @@ public final class SvRaidWin {
         SvRaidExp.init();
         SvRaidStars.init();
         SvRaidCleanup.init();
-        ServerTickEvents.END_SERVER_TICK.register(SvRaidWin::tick);
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> left(handler.getPlayer(), "logged out"));
-        ServerLifecycleEvents.SERVER_STOPPED.register(stopped -> {
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> SvRaidWin.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> left((ServerPlayer) event.getEntity(), "logged out"));
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             WINS.clear();
             HIDDEN.clear();
             PREVIEW.clear();
@@ -693,7 +694,7 @@ public final class SvRaidWin {
             String moved = holdsBall(player) ? " (a ball already in hand)" : ballToHand(player);
             win.stage = Stage.CATCH;
             win.catchAt = tick;
-            ServerPlayNetworking.send(player, new Catch(true));
+            PacketDistributor.sendToPlayer(player, new Catch(true));
             player.displayClientMessage(Component.translatable("cobblemon.battle.throw_pokeball_prompt"), true);
             RaidDenPlus.LOGGER.debug("{} chose Catch: to throw the ball{}", player.getName().getString(), moved);
         } else if (option.equals(NO)) {
@@ -737,7 +738,7 @@ public final class SvRaidWin {
         win.stage = Stage.BALL;
         win.ball = ball;
         win.at = tick;
-        ServerPlayNetworking.send(player, new Catch(false));
+        PacketDistributor.sendToPlayer(player, new Catch(false));
         try {
             ball.setCapturingPokemon(copy);
             ball.getEntityData().set(EmptyPokeBallEntity.Companion.getHIT_VELOCITY(), ball.getDeltaMovement().normalize());
@@ -779,7 +780,7 @@ public final class SvRaidWin {
         spares(player, win);
         if (ball.isRemoved()) {
             RaidDenPlus.LOGGER.debug("{}'s ball went on its way to their {}: caught now", player.getName().getString(), win.name.getString());
-            ServerPlayNetworking.send(player, new Catch(false));
+            PacketDistributor.sendToPlayer(player, new Catch(false));
             caught(player, win);
             return;
         }
@@ -802,7 +803,7 @@ public final class SvRaidWin {
         win.stage = Stage.BALL;
         win.ball = ball;
         win.at = tick;
-        ServerPlayNetworking.send(player, new Catch(false));
+        PacketDistributor.sendToPlayer(player, new Catch(false));
         Vec3 from = ball.position();
         String id = MaxCatch.ballId(ball);
         CaptureContext result;
@@ -938,7 +939,7 @@ public final class SvRaidWin {
     private static void reask(ServerPlayer player, Win win, String why, int after) {
         win.stage = Stage.ASK;
         win.reaskAt = tick + after;
-        ServerPlayNetworking.send(player, new Catch(false));
+        PacketDistributor.sendToPlayer(player, new Catch(false));
         RaidDenPlus.LOGGER.debug("{}: back to the capture question ({})", player.getName().getString(), why);
     }
 
@@ -1033,7 +1034,7 @@ public final class SvRaidWin {
         win.stage = Stage.REWARDS;
         SoloEntities.remove(player.getUUID(), KEY);
         BattleHold.unlock(player);
-        ServerPlayNetworking.send(player, new Rewards(win.name, win.stars, win.tera, got.items(), false, caught, shown.getSpecies().getResourceIdentifier().toString(),
+        PacketDistributor.sendToPlayer(player, new Rewards(win.name, win.stars, win.tera, got.items(), false, caught, shown.getSpecies().getResourceIdentifier().toString(),
                 List.copyOf(shown.getAspects())));
         RaidDenPlus.LOGGER.debug("{}'s rewards ({} star(s)): {}", player.getName().getString(), win.stars, got);
     }
@@ -1243,7 +1244,7 @@ public final class SvRaidWin {
         if (player == null) return 0;
         SvRaidRewards.Got got = SvRaidRewards.roll(player, stars, type, null, true, type.equalsIgnoreCase(MaxRaids.STELLAR));
         PREVIEW.add(player.getUUID());
-        ServerPlayNetworking.send(player, new Rewards(Component.translatable("cobblemon.species.magnezone.name"), stars, type, got.items(), true, false,
+        PacketDistributor.sendToPlayer(player, new Rewards(Component.translatable("cobblemon.species.magnezone.name"), stars, type, got.items(), true, false,
                 "cobblemon:magnezone", List.of()));
         RaidDenPlus.LOGGER.debug("a {} star card for {} to look at: {}", stars, player.getName().getString(), got);
         return 1;

@@ -1,9 +1,8 @@
 package dev.raiddenplus.compat;
 
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.dev.DevCommands;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -12,6 +11,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * The raid cheer animation on the cheering trainer (CheerGesture, retargeted from the game's p0_00_01348_cheer01), sent to every
@@ -37,7 +37,7 @@ public final class SvRaidCheerAnim {
     }
 
     static void register() {
-        PayloadTypeRegistry.playS2C().register(Cheer.TYPE, Cheer.CODEC);
+        Packets.toClient(Cheer.TYPE, Cheer.CODEC);
         SvRaidCheer.listen((player, kind) -> play(player, "raid menu cheer " + kind, kind));
         DevCommands.register(dev -> dev
                         .then(Commands.literal("svfx").then(Commands.literal("cheer").executes(c -> {
@@ -51,8 +51,8 @@ public final class SvRaidCheerAnim {
         if (!(trainer.level() instanceof ServerLevel level)) return;
         int sent = 0;
         for (ServerPlayer p : level.players()) {
-            if (p.distanceToSqr(trainer) > CHEER_RANGE * CHEER_RANGE || !ServerPlayNetworking.canSend(p, Cheer.TYPE)) continue;
-            ServerPlayNetworking.send(p, new Cheer(trainer.getId(), kind));
+            if (p.distanceToSqr(trainer) > CHEER_RANGE * CHEER_RANGE || !Packets.canSend(p, Cheer.TYPE)) continue;
+            PacketDistributor.sendToPlayer(p, new Cheer(trainer.getId(), kind));
             sent++;
         }
         RaidDenPlus.LOGGER.debug("{} cheers ({}), sent to {} players", trainer.getName().getString(), why, sent);

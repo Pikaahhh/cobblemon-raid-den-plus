@@ -1,12 +1,11 @@
 package dev.raiddenplus.compat;
 
 import com.cobblemon.mod.common.client.sound.BattleMusicController;
+import dev.raiddenplus.Packets;
+import dev.raiddenplus.PacketsClient;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battle.RaidMusic;
 import dev.raiddenplus.screen.RaidRewardsScreen;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
@@ -17,6 +16,10 @@ import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Locale;
@@ -48,7 +51,7 @@ public final class SvRaidWinClient {
     private static SvRaidWin.@Nullable Rewards shown;
 
     public static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidWin.Catch.TYPE, (payload, context) -> {
+        Packets.onClient(SvRaidWin.Catch.TYPE, payload -> {
             RaidDenPlus.LOGGER.debug("Raid capture {}", payload.on() ? "started" : "over");
             if (payload.on()) {
                 throwing = true;
@@ -56,7 +59,7 @@ public final class SvRaidWinClient {
                 SvRaidFxClient.faceForThrow();   // otherwise the player can face away from their copy of the boss and miss
             }
         });
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidWin.Rewards.TYPE, (payload, context) -> {
+        Packets.onClient(SvRaidWin.Rewards.TYPE, payload -> {
             throwing = false;
             MaxCatchClient.rewards();   // a Max den's capture scene has played: drop its last shot
             SvRaidFxClient.release();
@@ -65,8 +68,8 @@ public final class SvRaidWinClient {
             Minecraft.getInstance().setScreen(screen(payload));
             RaidDenPlus.LOGGER.debug("Raid rewards screen: {} item row(s){}", payload.items().size(), payload.preview() ? " (preview)" : "");
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> clear());
-        ClientTickEvents.END_CLIENT_TICK.register(SvRaidWinClient::tick);
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> clear());
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> SvRaidWinClient.tick(Minecraft.getInstance()));
         MaxCatchClient.init();
     }
 
@@ -127,7 +130,7 @@ public final class SvRaidWinClient {
             posAtNext = mc.player == null ? null : mc.player.position();
             if (mc.screen instanceof RaidRewardsScreen) mc.setScreen(null);
             if (!preview) SvRaidFxClient.clearAll();   // the win's sky and held shots end under the white
-            if (ClientPlayNetworking.canSend(SvRaidWin.Next.TYPE)) ClientPlayNetworking.send(new SvRaidWin.Next());   // for a preview the server only clears it
+            if (PacketsClient.canSend(SvRaidWin.Next.TYPE)) PacketDistributor.sendToServer(new SvRaidWin.Next());   // for a preview the server only clears it
             if (preview) arrivedAt = System.nanoTime();
             return;
         }

@@ -24,7 +24,7 @@ public abstract class RaidGreyTileMixin {
     private static final int[] SHAPE_LEFT = {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 4, 5};
     private static final int[] SHAPE_RIGHT = {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
 
-    @Inject(method = {"render", "method_25394"}, at = @At("TAIL"))
+    @Inject(method = "render", at = @At("TAIL"))
     private void raid_den_plus$greyed(GuiGraphics graphics, int mouseX, int mouseY, float delta, CallbackInfo info) {
         BattleOptionTile tile = (BattleOptionTile) (Object) this;
         String reason = SvRaidCheerClient.greyedReason(tile);

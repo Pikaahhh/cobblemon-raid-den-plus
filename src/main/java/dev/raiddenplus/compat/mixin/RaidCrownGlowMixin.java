@@ -30,8 +30,7 @@ import org.spongepowered.asm.mixin.injection.At;
  */
 @Mixin(value = TeraHatsLayer.class, remap = false)
 public abstract class RaidCrownGlowMixin {
-    /** Selectors are by name only: the call descriptors hold Minecraft types, which are intermediary names in the production jars,
-     *  and none of these methods is overloaded. */
+    /** Selectors are by name only: none of these methods is overloaded. */
     @Unique
     private static final String RENDER = "render";
     @Unique

@@ -15,9 +15,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(value = BattleMusicHandler.class, remap = false)
 public class RaidMusicPacketMixin {
-    // handle is overloaded by the bridge from NetworkPacket and the mixin isn't remapped: the dev and the production descriptor
-    @Inject(method = {"handle(Lcom/cobblemon/mod/common/net/messages/client/battle/BattleMusicPacket;Lnet/minecraft/client/Minecraft;)V",
-            "handle(Lcom/cobblemon/mod/common/net/messages/client/battle/BattleMusicPacket;Lnet/minecraft/class_310;)V"}, at = @At("HEAD"), cancellable = true)
+    // handle is overloaded by the bridge from NetworkPacket, so the selector gives the full descriptor
+    @Inject(method = "handle(Lcom/cobblemon/mod/common/net/messages/client/battle/BattleMusicPacket;Lnet/minecraft/client/Minecraft;)V", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$raidTheme(BattleMusicPacket packet, Minecraft client, CallbackInfo info) {
         if (SvRaidFxClient.raidMusicPacket(packet.getMusic())) info.cancel();
     }

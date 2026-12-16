@@ -1,14 +1,15 @@
 package dev.raiddenplus.compat;
 
 import com.mojang.blaze3d.vertex.BufferBuilder;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -40,13 +41,13 @@ public final class SvRaidShieldClient {
     private static float shown, vis;
 
     public static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidShield.State.TYPE, (payload, context) -> {
+        Packets.onClient(SvRaidShield.State.TYPE, payload -> {
             SvRaidShield.State last = state;
             if (last != null && payload.shield() > 0 && payload.shield() < last.shield() - 1e-5f) hitAt = System.nanoTime();
             state = payload.full() > 0 ? payload : null;
         });
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidShield.Fx.TYPE, (payload, context) -> fx(payload));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+        Packets.onClient(SvRaidShield.Fx.TYPE, payload -> fx(payload));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             state = null;
             live = null;
             vis = 0;

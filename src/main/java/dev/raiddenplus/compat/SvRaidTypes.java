@@ -5,14 +5,15 @@ import com.necro.raid.dens.common.blocks.block.RaidCrystalBlock;
 import com.necro.raid.dens.common.blocks.entity.RaidCrystalBlockEntity;
 import com.necro.raid.dens.common.data.raid.RaidType;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -64,8 +65,8 @@ public final class SvRaidTypes {
             "WATER", "GRASS", "ELECTRIC", "PSYCHIC", "ICE", "DRAGON", "DARK", "FAIRY"};
 
     public static void register() {
-        ServerTickEvents.END_SERVER_TICK.register(SvRaidTypes::tick);
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> STARTED.clear());
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> SvRaidTypes.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> STARTED.clear());
     }
 
     /** The type RaidBoss.getType should report right now (RaidBossTypeMixin), or null for the boss's own. */

@@ -2,13 +2,13 @@ package dev.raiddenplus.compat;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 
@@ -81,8 +81,8 @@ public final class MaxDenRenderer {
     }
 
     /** Called each frame in a Max den (SvRaidDensClient) with the boss's spot on the den floor. */
-    static void submit(WorldRenderContext context, double x, double y, double z) {
-        Vec3 camera = context.camera().getPosition();
+    static void submit(RenderLevelStageEvent context, double x, double y, double z) {
+        Vec3 camera = context.getCamera().getPosition();
         final float ox = (float) (x - camera.x), oy = (float) (y - camera.y), oz = (float) (z - camera.z);
         final float time = (Util.getMillis() % 3_600_000L) / 1000f, storm = SvRaidHudClient.storm();
         long at = System.nanoTime();
@@ -129,7 +129,7 @@ public final class MaxDenRenderer {
         });
         RaidRender.submit(-2, caveType("max_den_mist", true, "white"), MIST_MESH, ox, oy, oz);
         // sparks rising off the ground around the boss
-        Camera cam = context.camera();
+        Camera cam = context.getCamera();
         Vector3f up = new Vector3f(cam.getUpVector()), right = new Vector3f(cam.getLookVector()).cross(up).normalize();
         RaidRender.submit(6, fxType("max_den_sparks", false, "white"), out -> {
             for (int i = 0; i < MOTES; i++) {

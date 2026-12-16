@@ -9,8 +9,9 @@ import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.arena.DynamaxShrink;
 import dev.raiddenplus.compat.mixin.CobbleEventsInvoker;
 import kotlin.Unit;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -97,8 +98,8 @@ public final class MaxPace {
     }
 
     static void register() {
-        ServerTickEvents.END_SERVER_TICK.register(server -> tick());
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick());
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             for (Wait w : WAITS) w.done().complete(Unit.INSTANCE);
             for (End e : ENDS.values()) e.done.complete(Unit.INSTANCE);
             WAITS.clear();

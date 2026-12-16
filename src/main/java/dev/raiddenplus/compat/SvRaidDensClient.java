@@ -1,12 +1,13 @@
 package dev.raiddenplus.compat;
 
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.List;
 import java.util.Map;
@@ -40,7 +41,7 @@ public final class SvRaidDensClient {
 
     public static void register() {
         SvDenRenderer.registerDev();
-        ClientTickEvents.END_CLIENT_TICK.register(SvRaidDensClient::tick);
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> SvRaidDensClient.tick(Minecraft.getInstance()));
         RaidRender.init();
         // early, so the den's walls are drawn before the entities
         RaidRender.collect(true, context -> {

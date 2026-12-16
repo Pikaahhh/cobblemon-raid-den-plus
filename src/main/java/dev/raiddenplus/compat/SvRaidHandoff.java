@@ -1,10 +1,12 @@
 package dev.raiddenplus.compat;
 
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
+
 import java.util.Locale;
 
 /**
@@ -30,11 +32,11 @@ public final class SvRaidHandoff {
     private static long whiteFrom = -1, cancelAt = -1;
 
     public static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidIntro.Handoff.TYPE, (payload, context) -> {
+        Packets.onClient(SvRaidIntro.Handoff.TYPE, payload -> {
             if (payload.on()) start("the server's word");
             else cancel("the raid didn't start");
         });
-        ClientTickEvents.END_CLIENT_TICK.register(SvRaidHandoff::tick);
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> SvRaidHandoff.tick(Minecraft.getInstance()));
     }
 
     private static double since(long at) {

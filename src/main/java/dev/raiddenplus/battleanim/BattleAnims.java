@@ -6,7 +6,9 @@ import com.cobblemon.mod.common.client.render.player.RecallArmAnimationTracker;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.pokeball.PokeBall;
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.RenderStages;
 import dev.raiddenplus.arena.ArenaClient;
 import dev.raiddenplus.arena.ArenaFx;
 import dev.raiddenplus.arena.ArenaNet;
@@ -21,12 +23,6 @@ import dev.raiddenplus.helper.HelperNpcRenderer;
 import it.unimi.dsi.fastutil.ints.Int2DoubleOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityFeatureRendererRegistrationCallback;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.HumanoidModel;
@@ -35,6 +31,7 @@ import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -48,6 +45,12 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 
@@ -221,23 +224,27 @@ public final class BattleAnims {
         }
     }
 
-    public static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(BattleTrainers.Trainers.TYPE, (payload, context) -> receive(payload));
-        ClientTickEvents.END_CLIENT_TICK.register(BattleAnims::update);
-        ClientTickEvents.END_CLIENT_TICK.register(BattleAnims::tickHolds);
+    public static void register(IEventBus modBus) {
+        Packets.onClient(BattleTrainers.Trainers.TYPE, payload -> receive(payload));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> BattleAnims.update(Minecraft.getInstance()));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> BattleAnims.tickHolds(Minecraft.getInstance()));
         // the ball, a gesture's item and the Dynamax ball's grid in a posed player's or helper's hands
-        LivingEntityFeatureRendererRegistrationCallback.EVENT.register((type, renderer, helper, context) -> {
-            if (renderer instanceof PlayerRenderer player) helper.register(new BattleBall<>(player));
-            else if (renderer instanceof HelperNpcRenderer person) helper.register(new BattleBall<>(person));
+        modBus.addListener(EntityRenderersEvent.AddLayers.class, event -> {
+            for (PlayerSkin.Model skin : event.getSkins()) {
+                EntityRenderer<? extends Player> renderer = event.getSkin(skin);
+                if (renderer instanceof PlayerRenderer player) player.addLayer(new BattleBall<>(player));
+            }
+            EntityRenderer<HelperNpc> renderer = event.getRenderer(HelperNpc.TYPE.get());
+            if (renderer instanceof HelperNpcRenderer person) person.addLayer(new BattleBall<>(person));
         });
         HelperNpcRenderer.pose = BattleAnims::poseNpc;
-        WorldRenderEvents.START.register(context -> update(Minecraft.getInstance()));
-        WorldRenderEvents.AFTER_ENTITIES.register(BattleAnims::drawBalls);
+        RenderStages.start(context -> update(Minecraft.getInstance()));
+        RenderStages.afterEntities(BattleAnims::drawBalls);
         // recall beams while the Pokémon is out of view
-        WorldRenderEvents.START.register(context -> RecallBeams.frameStarted());
-        WorldRenderEvents.AFTER_ENTITIES.register(RecallBeams::draw);
-        ClientTickEvents.END_CLIENT_TICK.register(RecallBeams::tick);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> mc.execute(BattleAnims::clear));
+        RenderStages.start(context -> RecallBeams.frameStarted());
+        RenderStages.afterEntities(RecallBeams::draw);
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> RecallBeams.tick(Minecraft.getInstance()));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> Minecraft.getInstance().execute(BattleAnims::clear));
         // the transformation sequences and effects
         ArenaClient.register();
     }
@@ -1082,13 +1089,13 @@ public final class BattleAnims {
     }
 
     /** Draws this frame's thrown balls, each on its path from the hand at in-hand size, until Cobblemon opens it at the path's end. */
-    private static void drawBalls(WorldRenderContext context) {
+    private static void drawBalls(RenderLevelStageEvent context) {
         if (HOLDS.isEmpty()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
         double now = now();
-        Vec3 camera = context.camera().getPosition();
-        float partial = context.tickCounter().getGameTimeDeltaPartialTick(false);
+        Vec3 camera = context.getCamera().getPosition();
+        float partial = context.getPartialTick().getGameTimeDeltaPartialTick(false);
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
         for (Map.Entry<PokemonEntity, Hold> e : HOLDS.entrySet()) {
             Hold hold = e.getValue();

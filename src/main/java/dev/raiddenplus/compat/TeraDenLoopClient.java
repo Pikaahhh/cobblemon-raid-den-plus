@@ -1,9 +1,7 @@
 package dev.raiddenplus.compat;
 
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
@@ -12,6 +10,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -37,16 +38,16 @@ public final class TeraDenLoopClient {
     }
 
     public static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(TeraDenLoop.Dens.TYPE, (payload, context) -> {
+        Packets.onClient(TeraDenLoop.Dens.TYPE, payload -> {
             DENS.clear();
             DENS.addAll(payload.dens());
             dimension = payload.dimension();
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             DENS.clear();
             dimension = null;
         });
-        ClientTickEvents.END_CLIENT_TICK.register(TeraDenLoopClient::tick);
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> TeraDenLoopClient.tick(Minecraft.getInstance()));
     }
 
     /** Each looping den near this player playing its loop, once. */

@@ -9,9 +9,6 @@ import com.necro.raid.dens.common.util.RaidUtils;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.solo.SoloEntities;
 import kotlin.Unit;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.MinecraftServer;
@@ -21,6 +18,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -93,11 +94,13 @@ public final class SvRaidCleanup {
 
     /** Called from SvRaidWin.register. */
     static void init() {
-        ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
-            if (entity instanceof PokemonEntity pokemon && RaidUtils.isRaidDimension(level)) LOADED.add(new Loaded(pokemon, tick + LOAD_CHECK));
+        NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, event -> {
+            if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof PokemonEntity pokemon && RaidUtils.isRaidDimension(level)) {
+                LOADED.add(new Loaded(pokemon, tick + LOAD_CHECK));
+            }
         });
-        ServerTickEvents.END_SERVER_TICK.register(SvRaidCleanup::tick);
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> SvRaidCleanup.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             LOADED.clear();
             KEPT.clear();
             WATCHES.clear();

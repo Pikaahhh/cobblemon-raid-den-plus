@@ -16,8 +16,7 @@ import java.util.UUID;
  * Drops the arm swing Cobblemon's Pokemon.sendOutWithAnimation sends for a battle send-out in a raid den, since BattleAnims plays the
  * trainer's throw there. Send-outs outside a battle (battleId null) or outside a raid den keep the swing.
  * <p>The target is a Kotlin lambda, so its name changes whenever Cobblemon adds or reorders a lambda in sendOutWithAnimation: check it
- * on every Cobblemon update (a wrong name fails at start-up). It is targeted by name only, since its descriptor's Minecraft types are
- * intermediary at runtime; the swing call is a Minecraft method and is remapped.
+ * on every Cobblemon update (a wrong name fails at start-up). It is targeted by name only.
  */
 @Mixin(value = Pokemon.class, remap = false)
 public abstract class SendOutSwingMixin {

@@ -3,7 +3,6 @@ package dev.raiddenplus.compat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.RaidRender.Blend;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -11,6 +10,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Vector3f;
 
 import java.util.HashMap;
@@ -51,12 +51,12 @@ public final class SvRaidFxRenderer {
 
     private static int order;
 
-    private static void draw(WorldRenderContext ctx, String texture, Blend pipeline, Consumer<VertexConsumer> body) {
+    private static void draw(RenderLevelStageEvent ctx, String texture, Blend pipeline, Consumer<VertexConsumer> body) {
         RaidRender.submit(10 + order++, type(texture, pipeline), body);
     }
 
     /** Each frame, after the entities (RaidRender.collect). */
-    static void submit(WorldRenderContext ctx) {
+    static void submit(RenderLevelStageEvent ctx) {
         SvRaidFxClient.Scene s = SvRaidFxClient.scene();
         if (s == null) return;
         Minecraft mc = Minecraft.getInstance();
@@ -98,7 +98,7 @@ public final class SvRaidFxRenderer {
      *  (ATK_CROWN_DOWN 34 to 83), the first flash at the middle (45), the white rays round it (always_cam, scale 30 to 32, 88 to 151), the
      *  sparks and the jewel glints (spark_poke and bg_jewel_cam, 83 to 182), the win's floor ring (raid_win_field at the feet, 153) and
      *  the last glint at the head (raid_win_last, 243). */
-    private static void beaten(WorldRenderContext ctx, Cam cam, SvRaidFxClient.Scene s, double f, Vec3 feet, double kb, int tera, float time) {
+    private static void beaten(RenderLevelStageEvent ctx, Cam cam, SvRaidFxClient.Scene s, double f, Vec3 feet, double kb, int tera, float time) {
         Vec3 centre = feet.add(0, s.height * 0.5 + 0.2 * kb, 0), head = feet.add(0, s.height * 0.85, 0), crown = feet.add(0, s.height * 1.05, 0);
         int shardRgb = mix(tera, 0xFFFFFF, 0.45f);
         // the soft light round the white silhouette: two smooth halos at its middle, which its body hides so they show round its
@@ -201,7 +201,7 @@ public final class SvRaidFxRenderer {
 
     /** ej_raid_no_hokaku01: blue white motes rising off the boss as it glows (c1, frames 19 to 76, scale 1.7), and as it goes the burst
      *  where it stood (c2, 102 to 155). */
-    private static void noCatch(WorldRenderContext ctx, Cam cam, SvRaidFxClient.Scene s, double f, Vec3 feet, double kb) {
+    private static void noCatch(RenderLevelStageEvent ctx, Cam cam, SvRaidFxClient.Scene s, double f, Vec3 feet, double kb) {
         Vec3 centre = feet.add(0, s.height * 0.5, 0);
         if (f >= 19 && f < 100) {
             draw(ctx, "star4", ADD, out -> {
@@ -231,7 +231,7 @@ public final class SvRaidFxRenderer {
      *  the white Pokémon from a ring on the ground (c03_crystal_ground, 323, scale 1.5; c03_crystal02 / max, 358), its flash
      *  (c03_crystal_flash, 376), the crystal bursting in eighteen flashes and glitter (c04_flash01_00..17, c04_bg_kira, 444), and the
      *  crown's last shock (c07_last_shock, 784). */
-    private static void tera(WorldRenderContext ctx, Cam cam, SvRaidFxClient.Scene s, double f, int tera, float time) {
+    private static void tera(RenderLevelStageEvent ctx, Cam cam, SvRaidFxClient.Scene s, double f, int tera, float time) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return;
         Vec3 front = s.fwd.scale(-1), x = s.side.scale(-1);
@@ -325,7 +325,7 @@ public final class SvRaidFxRenderer {
 
     /** ej_raid_gameover: energy gathering into the boss (charge and start at eff_center01, scale 3, frame 12), a ring on the ground
      *  (ground, 12), its burst (last, 104) and the gathered energy pulsing on (raid_gameover_loop, scale 3, from 129). */
-    private static void gameOver(WorldRenderContext ctx, Cam cam, SvRaidFxClient.Scene s, double f, Vec3 feet, double kb, float time) {
+    private static void gameOver(RenderLevelStageEvent ctx, Cam cam, SvRaidFxClient.Scene s, double f, Vec3 feet, double kb, float time) {
         Vec3 centre = feet.add(0, s.height * 0.5, 0);
         int light = 0xDCE8FF;
         if (f >= 12 && f < 160) {
@@ -365,7 +365,7 @@ public final class SvRaidFxRenderer {
 
     /** ej_raid_lose01: the charge at the mouth (eff_rangeattack02, 10 to 80), its flash, muzzle ring and the beam's swell (pika,
      *  muzzlering, beampow, beam_c1, 80 to 86), the beam to the players (140) and the explosion on them (140 to 330). */
-    private static void lose(WorldRenderContext ctx, Cam cam, SvRaidFxClient.Scene s, double f, Vec3 feet, double kb, int tera, float time) {
+    private static void lose(RenderLevelStageEvent ctx, Cam cam, SvRaidFxClient.Scene s, double f, Vec3 feet, double kb, int tera, float time) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
         Vec3 head = feet.add(0, s.height * 0.85, 0), mouth = head.add(s.fwd.scale(s.width * 0.35));

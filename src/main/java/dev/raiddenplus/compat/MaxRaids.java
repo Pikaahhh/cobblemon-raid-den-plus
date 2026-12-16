@@ -11,7 +11,6 @@ import com.google.gson.JsonParser;
 import com.necro.raid.dens.common.raids.RaidInstance;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.maps.DenRecords;
-import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -31,6 +30,8 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
@@ -82,12 +83,14 @@ public final class MaxRaids {
         RaidTurns.register();
         MaxPace.register();
         RaidCam.register();
-        UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
-            BlockPos pos = hit.getBlockPos();
-            if (hand != InteractionHand.MAIN_HAND || player.isShiftKeyDown()
-                    || !BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).equals(POWER_SPOT)) return InteractionResult.PASS;
+        NeoForge.EVENT_BUS.addListener(PlayerInteractEvent.RightClickBlock.class, event -> {
+            Level level = event.getLevel();
+            BlockPos pos = event.getPos();
+            if (event.getHand() != InteractionHand.MAIN_HAND || event.getEntity().isShiftKeyDown()
+                    || !BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).equals(POWER_SPOT)) return;
             if (level instanceof ServerLevel server) turn(server, pos);
-            return InteractionResult.SUCCESS;
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            event.setCanceled(true);
         });
     }
 

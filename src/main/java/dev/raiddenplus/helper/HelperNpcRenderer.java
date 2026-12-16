@@ -2,8 +2,6 @@ package dev.raiddenplus.helper;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry;
-import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelPart;
@@ -13,6 +11,8 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
 import net.minecraft.resources.ResourceLocation;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -50,11 +50,13 @@ public class HelperNpcRenderer extends HumanoidMobRenderer<HelperNpc, PlayerMode
     }
 
     /** The client's init: the model layers and the renderer. */
-    public static void register() {
-        EntityModelLayerRegistry.registerModelLayer(WIDE, () -> LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, false), 64, 64));
-        EntityModelLayerRegistry.registerModelLayer(SLIM, () -> LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, true), 64, 64));
-        EntityModelLayerRegistry.registerModelLayer(TALL, () -> LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, false), 64, 128));
-        EntityRendererRegistry.register(HelperNpc.TYPE, HelperNpcRenderer::new);
+    public static void register(IEventBus modBus) {
+        modBus.addListener(EntityRenderersEvent.RegisterLayerDefinitions.class, event -> {
+            event.registerLayerDefinition(WIDE, () -> LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, false), 64, 64));
+            event.registerLayerDefinition(SLIM, () -> LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, true), 64, 64));
+            event.registerLayerDefinition(TALL, () -> LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, false), 64, 128));
+        });
+        modBus.addListener(EntityRenderersEvent.RegisterRenderers.class, event -> event.registerEntityRenderer(HelperNpc.TYPE.get(), HelperNpcRenderer::new));
     }
 
     @Override

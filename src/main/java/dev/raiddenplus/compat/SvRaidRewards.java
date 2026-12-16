@@ -13,9 +13,8 @@ import com.necro.raid.dens.common.components.ModComponents;
 import com.necro.raid.dens.common.data.raid.RaidBoss;
 import com.necro.raid.dens.common.data.raid.RaidType;
 import com.necro.raid.dens.common.items.ModItems;
-import dev.raiddenplus.dev.DevCommands;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import dev.raiddenplus.dev.DevCommands;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -27,6 +26,9 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.OnDatapackSyncEvent;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
@@ -68,8 +70,11 @@ public final class SvRaidRewards {
 
     /** Called from SvRaidWin.register. */
     static void init() {
-        ServerLifecycleEvents.SERVER_STARTING.register(server -> load(server.getResourceManager()));
-        ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resources, ok) -> load(server.getResourceManager()));
+        // before the worlds load, and again after each /reload
+        NeoForge.EVENT_BUS.addListener(ServerAboutToStartEvent.class, event -> load(event.getServer().getResourceManager()));
+        NeoForge.EVENT_BUS.addListener(OnDatapackSyncEvent.class, event -> {
+            if (event.getPlayer() == null) load(event.getPlayerList().getServer().getResourceManager());
+        });
         DevCommands.register(dev -> dev.then(Commands.literal("svraid")
                         .then(Commands.literal("rewards").then(Commands.argument("stars", IntegerArgumentType.integer(1, 7))
                                 .executes(ctx -> SvRaidWin.preview(ctx, IntegerArgumentType.getInteger(ctx, "stars"), "electric"))

@@ -23,13 +23,10 @@ import com.cobblemon.mod.common.net.messages.client.battle.BattleQueueRequestPac
 import com.necro.raid.dens.common.raids.RaidInstance;
 import com.necro.raid.dens.common.raids.RaidSession;
 import com.necro.raid.dens.common.util.IRaidBattle;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.dev.DevCommands;
 import io.netty.buffer.ByteBuf;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -38,6 +35,10 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -216,12 +217,12 @@ public final class RaidTurns {
     }
 
     public static void register() {
-        PayloadTypeRegistry.playS2C().register(Wait.TYPE, Wait.CODEC);
+        Packets.toClient(Wait.TYPE, Wait.CODEC);
         String names = System.getProperty("raid_den_plus.raid.autobattle", "");
         for (String n : names.split(",")) if (!n.isBlank()) AUTOBATTLE.add(n.trim().toLowerCase(Locale.ROOT));
         if (!AUTOBATTLE.isEmpty()) RaidDenPlus.LOGGER.debug("The server picks for {} in raids", AUTOBATTLE);
-        ServerTickEvents.END_SERVER_TICK.register(RaidTurns::tick);
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> RaidTurns.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             RAIDS.clear();
             SOLO.clear();
             CLOSED.clear();
@@ -640,7 +641,7 @@ public final class RaidTurns {
         }
         s.waitShown.remove(t.side.getUuid());
         for (ServerPlayer player : t.battle.getPlayers()) {
-            if (ServerPlayNetworking.canSend(player, Wait.TYPE)) ServerPlayNetworking.send(player, new Wait(Wait.NONE));
+            if (Packets.canSend(player, Wait.TYPE)) PacketDistributor.sendToPlayer(player, new Wait(Wait.NONE));
         }
         s.stall = 0;
         RaidDenPlus.LOGGER.warn("Raid {}: round {}: {}'s battle dropped from the shared battle ({}); {} battle(s) left in it, it runs its own turns from now",
@@ -685,8 +686,8 @@ public final class RaidTurns {
             int state = !playing && picked(t) && seats.stream().anyMatch(o -> o != t && !picked(o)) ? Wait.PICKS : Wait.NONE;
             if (s.waitShown.getOrDefault(t.side.getUuid(), Wait.NONE) == state) continue;
             ServerPlayer player = t.battle.getPlayers().isEmpty() ? null : t.battle.getPlayers().getFirst();
-            if (player == null || !ServerPlayNetworking.canSend(player, Wait.TYPE)) continue;
-            ServerPlayNetworking.send(player, new Wait(state));
+            if (player == null || !Packets.canSend(player, Wait.TYPE)) continue;
+            PacketDistributor.sendToPlayer(player, new Wait(state));
             s.waitShown.put(t.side.getUuid(), state);
             RaidDenPlus.LOGGER.debug("{}: {}'s menu: {}", s.bossName, t.name, state == Wait.PICKS ? "waiting for the others to pick" : "no waiting line");
         }
@@ -875,7 +876,7 @@ public final class RaidTurns {
                 }
             }
             for (ServerPlayer player : battle.getPlayers()) {
-                if (ServerPlayNetworking.canSend(player, Wait.TYPE)) ServerPlayNetworking.send(player, new Wait(Wait.NONE));
+                if (Packets.canSend(player, Wait.TYPE)) PacketDistributor.sendToPlayer(player, new Wait(Wait.NONE));
             }
         }
         s.attached.clear();

@@ -4,13 +4,11 @@ import com.cobblemon.mod.common.client.render.models.blockbench.PosableState;
 import com.cobblemon.mod.common.entity.PosableEntity;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.pokemon.Pokemon;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.MaxDenSpot;
 import dev.raiddenplus.compat.RaidRender;
 import dev.raiddenplus.look.CutsceneFov;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -21,10 +19,13 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -93,11 +94,11 @@ public final class MaxMovesClient {
     private static @Nullable View last;
 
     public static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(MaxMoves.Play.TYPE, (payload, context) -> context.client().execute(() -> start(payload)));
-        ClientTickEvents.END_CLIENT_TICK.register(client -> tick());
+        Packets.onClient(MaxMoves.Play.TYPE, payload -> Minecraft.getInstance().execute(() -> start(payload)));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> tick());
         RaidRender.init();
         RaidRender.collect(false, MaxMoveRenderer::submit);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             RUNS.clear();
             HELD.clear();
             MaxMoveReach.clear();

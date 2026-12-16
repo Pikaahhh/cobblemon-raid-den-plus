@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  *  mega.TeraLayers' layers) with mega.TeraCrystal's, which still reads as crystal on the near-grey types. */
 @Mixin(value = MSDRenderTypes.class, remap = false)
 public abstract class TeraCrystalMixin {
-    // targeted by name: one overload, and its descriptor holds Minecraft types (intermediary in production)
+    // targeted by name: one overload
     @Inject(method = "pokemonShader",
             at = @At("HEAD"), cancellable = true, remap = false)
     private static void raid_den_plus$crystal(ResourceLocation texture, String aspect, CallbackInfoReturnable<RenderType> info) {

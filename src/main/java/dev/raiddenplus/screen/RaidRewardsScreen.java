@@ -1,17 +1,18 @@
 package dev.raiddenplus.screen;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.raiddenplus.PacketsClient;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.battle.RaidMusic;
 import dev.raiddenplus.compat.RewardItem;
 import dev.raiddenplus.compat.SvRaidIntroClient;
 import dev.raiddenplus.compat.SvRaidWin;
 import dev.raiddenplus.compat.SvRaidWinClient;
-import dev.raiddenplus.battle.RaidMusic;
 import dev.raiddenplus.ui.ScrollDrag;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -130,7 +131,7 @@ public class RaidRewardsScreen extends RaidCardScreen {
         if (!done || (System.nanoTime() - nextAt) / 1e9 < LEAVE_AFTER || minecraft.screen != this) return;
         RaidDenPlus.LOGGER.warn("The raid rewards screen was still up after Next; closing it");
         minecraft.setScreen(null);
-        if (ClientPlayNetworking.canSend(SvRaidWin.Next.TYPE)) ClientPlayNetworking.send(new SvRaidWin.Next());
+        if (PacketsClient.canSend(SvRaidWin.Next.TYPE)) PacketDistributor.sendToServer(new SvRaidWin.Next());
     }
 
     @Override

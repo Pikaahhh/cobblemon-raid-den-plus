@@ -10,10 +10,9 @@ import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.item.PokeBallItem;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battleanim.gestures.DynamaxGesture;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -26,6 +25,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.Locale;
 
@@ -87,7 +87,7 @@ public final class MaxCatch {
     }
 
     static void register() {
-        PayloadTypeRegistry.playS2C().register(Play.TYPE, Play.CODEC);
+        Packets.toClient(Play.TYPE, Play.CODEC);
     }
 
     /** The scene's length in frames from START: the throw, each shake and the result. */
@@ -126,7 +126,7 @@ public final class MaxCatch {
     /** Starts the scene on this player's client. */
     static void send(ServerPlayer player, PokemonEntity target, String ball, Vec3 from, CaptureContext result, boolean preview) {
         int shakes = shakes(result);
-        ServerPlayNetworking.send(player, new Play(target.getId(), ball, from, shakes, result.isSuccessfulCapture(), result.isCriticalCapture(), preview));
+        PacketDistributor.sendToPlayer(player, new Play(target.getId(), ball, from, shakes, result.isSuccessfulCapture(), result.isCriticalCapture(), preview));
         RaidDenPlus.LOGGER.debug("Max catch for {} on {} ({}): {} shake(s), {}{}, {} frames ({} s){}", player.getName().getString(),
                 target.getPokemon().getSpecies().getName(), ball, shakes, result.isSuccessfulCapture() ? "caught" : "breaks free",
                 result.isCriticalCapture() ? " (critical)" : "", frames(shakes, result.isSuccessfulCapture()),

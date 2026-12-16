@@ -4,7 +4,8 @@ import com.cobblemon.mod.common.api.moves.MoveTemplate;
 import com.cobblemon.mod.common.api.moves.Moves;
 import com.cobblemon.mod.common.api.moves.categories.DamageCategories;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.loader.api.FabricLoader;
+import net.neoforged.fml.ModList;
+import net.neoforged.neoforgespi.language.IModFileInfo;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.BufferedReader;
@@ -98,20 +99,28 @@ public final class MaxPower {
         return name == null ? "" : name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
     }
 
+    /** A file inside a loaded mod's jar, if both are there. */
+    private static Optional<Path> modFile(String mod, String path) {
+        IModFileInfo file = ModList.get().getModFileById(mod);
+        if (file == null) return Optional.empty();
+        Path found = file.getFile().findResource(path);
+        return Files.exists(found) ? Optional.of(found) : Optional.empty();
+    }
+
     /** The maxMove powers listed in Showdown's moves data, by move id. */
     private static synchronized Map<String, Integer> written() {
         if (written != null) return written;
         Map<String, Integer> out = new HashMap<>();
         String from = "nowhere";
         try {
-            Optional<Path> mega = FabricLoader.getInstance().getModContainer("mega_showdown").flatMap(mod -> mod.findPath(MEGA_SHOWDOWN_MOVES));
+            Optional<Path> mega = modFile("mega_showdown", MEGA_SHOWDOWN_MOVES);
             if (mega.isPresent() && Files.isRegularFile(mega.get())) {
                 try (InputStream in = Files.newInputStream(mega.get())) {
                     read(in, out);
                 }
                 from = "Mega Showdown's moves.js";
             } else {
-                Optional<Path> zip = FabricLoader.getInstance().getModContainer("cobblemon").flatMap(mod -> mod.findPath(COBBLEMON_SHOWDOWN));
+                Optional<Path> zip = modFile("cobblemon", COBBLEMON_SHOWDOWN);
                 if (zip.isPresent()) {
                     try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip.get()))) {
                         for (ZipEntry entry; (entry = in.getNextEntry()) != null; ) {

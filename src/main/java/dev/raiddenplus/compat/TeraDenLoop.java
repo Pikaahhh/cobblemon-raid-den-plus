@@ -2,14 +2,10 @@ package dev.raiddenplus.compat;
 
 import com.necro.raid.dens.common.blocks.block.RaidCrystalBlock;
 import com.necro.raid.dens.common.blocks.entity.RaidCrystalBlockEntity;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.maps.DenRecords;
 import dev.raiddenplus.maps.MapDens;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -21,6 +17,11 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -58,16 +59,16 @@ public final class TeraDenLoop {
     }
 
     public static void register() {
-        PayloadTypeRegistry.playS2C().register(Dens.TYPE, Dens.CODEC);
-        ServerTickEvents.END_SERVER_TICK.register(server -> {
-            if (server.getTickCount() % 20 == 7) for (ServerPlayer player : server.getPlayerList().getPlayers()) sync(player);
+        Packets.toClient(Dens.TYPE, Dens.CODEC);
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> {
+            if (event.getServer().getTickCount() % 20 == 7) for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) sync(player);
         });
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> SENT.remove(handler.getPlayer().getUUID()));
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> SENT.clear());
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> SENT.remove(event.getEntity().getUUID()));
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> SENT.clear());
     }
 
     private static void sync(ServerPlayer player) {
-        if (!ServerPlayNetworking.canSend(player, Dens.TYPE)) return;
+        if (!Packets.canSend(player, Dens.TYPE)) return;
         ServerLevel level = player.serverLevel();
         List<BlockPos> dens = new ArrayList<>();
         for (MapDens.Den each : List.copyOf(DenRecords.get(level).dens())) {
@@ -82,7 +83,7 @@ public final class TeraDenLoop {
         Dens sent = new Dens(level.dimension().location(), dens);
         if (sent.equals(SENT.get(player.getUUID()))) return;
         SENT.put(player.getUUID(), sent);
-        ServerPlayNetworking.send(player, sent);
+        PacketDistributor.sendToPlayer(player, sent);
     }
 
     private static boolean active(BlockState state) {

@@ -9,21 +9,24 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.client.rendering.v1.CoreShaderRegistrationCallback;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import dev.raiddenplus.RenderStages;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderStateShard;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceProvider;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.RegisterShadersEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4fStack;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -37,7 +40,7 @@ import java.util.function.Consumer;
  * raid_tex_color, only drops fully clear pixels, where vanilla's drops everything under alpha 0.1.
  * <p>
  * Geometry is queued with {@link #submit} and drawn sorted by order (ties in the order submitted): orders below 0 before the
- * entities (WorldRenderEvents.BEFORE_ENTITIES, so the den's walls don't cover a Tera Pokémon's halo), the rest after them.
+ * entities (once the solid and cutout terrain is down, so the den's walls don't cover a Tera Pokémon's halo), the rest after them.
  * Collectors added with {@link #collect} run once a frame at the same two points. Vertices are camera-relative; the model-view
  * matrix holds the camera's rotation. Static den geometry can go in a {@link BakedMesh} instead, kept between frames in the den's
  * frame and drawn in the same queue moved by the den's offset from the camera.
@@ -46,7 +49,7 @@ public final class RaidRender {
     /** NONE, TRANSLUCENT (painted), ADDITIVE (one plus one), LIGHTNING (source alpha plus one). */
     public enum Blend { NONE, TRANSLUCENT, ADDITIVE, LIGHTNING }
 
-    private static final List<Consumer<WorldRenderContext>> EARLY = new ArrayList<>(), LATE = new ArrayList<>();
+    private static final List<Consumer<RenderLevelStageEvent>> EARLY = new ArrayList<>(), LATE = new ArrayList<>();
     private record Job(int order, int seq, RenderType type, @Nullable Consumer<VertexConsumer> body, @Nullable BakedMesh mesh, float x, float y, float z) {}
     private static final List<Job> JOBS = new ArrayList<>(), NOW = new ArrayList<>();
     private static final Comparator<Job> BY_ORDER = (a, b) -> a.order != b.order ? Integer.compare(a.order, b.order) : Integer.compare(a.seq, b.seq);
@@ -69,17 +72,22 @@ public final class RaidRender {
     public static synchronized void init() {
         if (registered) return;
         registered = true;
-        CoreShaderRegistrationCallback.EVENT.register(context -> {
-            context.register(RaidDenPlus.id("raid_tex_color"), DefaultVertexFormat.POSITION_TEX_COLOR, s -> texColor = s);
-            context.register(RaidDenPlus.id("max_den"), DefaultVertexFormat.POSITION_TEX_COLOR, s -> maxDen = s);
-            context.register(RaidDenPlus.id("tera_crystal"), DefaultVertexFormat.NEW_ENTITY, s -> teraCrystal = s);
+        RaidDenPlus.modBus().addListener(RegisterShadersEvent.class, event -> {
+            try {
+                ResourceProvider resources = event.getResourceProvider();
+                event.registerShader(new ShaderInstance(resources, RaidDenPlus.id("raid_tex_color"), DefaultVertexFormat.POSITION_TEX_COLOR), s -> texColor = s);
+                event.registerShader(new ShaderInstance(resources, RaidDenPlus.id("max_den"), DefaultVertexFormat.POSITION_TEX_COLOR), s -> maxDen = s);
+                event.registerShader(new ShaderInstance(resources, RaidDenPlus.id("tera_crystal"), DefaultVertexFormat.NEW_ENTITY), s -> teraCrystal = s);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
         });
-        WorldRenderEvents.BEFORE_ENTITIES.register(RaidRender::beforeEntities);
-        WorldRenderEvents.AFTER_ENTITIES.register(RaidRender::afterEntities);
+        RenderStages.beforeEntities(RaidRender::beforeEntities);
+        RenderStages.afterEntities(RaidRender::afterEntities);
     }
 
     /** A frame's collector, run before the entities (early) or after them. */
-    public static void collect(boolean early, Consumer<WorldRenderContext> collector) {
+    public static void collect(boolean early, Consumer<RenderLevelStageEvent> collector) {
         (early ? EARLY : LATE).add(collector);
     }
 
@@ -113,14 +121,14 @@ public final class RaidRender {
         return HALO;
     }
 
-    private static void beforeEntities(WorldRenderContext context) {
+    private static void beforeEntities(RenderLevelStageEvent context) {
         JOBS.clear();
         seq = 0;
-        for (Consumer<WorldRenderContext> c : EARLY) run(c, context);
+        for (Consumer<RenderLevelStageEvent> c : EARLY) run(c, context);
         // this event comes before Minecraft puts the camera's turn on the model-view stack (it does so just before the entities)
         Matrix4fStack view = RenderSystem.getModelViewStack();
         view.pushMatrix();
-        view.mul(context.positionMatrix());
+        view.mul(context.getModelViewMatrix());
         RenderSystem.applyModelViewMatrix();
         try {
             drawJobs(true);
@@ -130,18 +138,18 @@ public final class RaidRender {
         }
     }
 
-    private static void afterEntities(WorldRenderContext context) {
+    private static void afterEntities(RenderLevelStageEvent context) {
         RIM.endBatch();
         HALO.endBatch();
         GLOW.endBatch();
         FX_GLOW.endBatch();
-        for (Consumer<WorldRenderContext> c : LATE) run(c, context);
+        for (Consumer<RenderLevelStageEvent> c : LATE) run(c, context);
         drawJobs(false);
         JOBS.clear();
         BakedMesh.sweep();
     }
 
-    private static void run(Consumer<WorldRenderContext> c, WorldRenderContext context) {
+    private static void run(Consumer<RenderLevelStageEvent> c, RenderLevelStageEvent context) {
         try {
             c.accept(context);
         } catch (RuntimeException e) {
@@ -175,8 +183,8 @@ public final class RaidRender {
     }
 
     /** The camera's place this frame. */
-    public static Vec3 camera(WorldRenderContext context) {
-        return context.camera().getPosition();
+    public static Vec3 camera(RenderLevelStageEvent context) {
+        return context.getCamera().getPosition();
     }
 
     private static final RenderStateShard.ShaderStateShard TEX_COLOR_SHADER = new RenderStateShard.ShaderStateShard(() -> texColor);

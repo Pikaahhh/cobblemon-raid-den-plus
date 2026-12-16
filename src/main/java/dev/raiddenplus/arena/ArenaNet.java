@@ -1,8 +1,8 @@
 package dev.raiddenplus.arena;
 
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import io.netty.buffer.ByteBuf;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -90,8 +90,8 @@ public final class ArenaNet {
     }
 
     static void register() {
-        PayloadTypeRegistry.playS2C().register(Transform.TYPE, Transform.CODEC);
-        PayloadTypeRegistry.playC2S().register(TransformGo.TYPE, TransformGo.CODEC);
-        PayloadTypeRegistry.playS2C().register(TransformPlan.TYPE, TransformPlan.CODEC);
+        Packets.toClient(Transform.TYPE, Transform.CODEC);
+        Packets.toServer(TransformGo.TYPE, TransformGo.CODEC);
+        Packets.toClient(TransformPlan.TYPE, TransformPlan.CODEC);
     }
 }

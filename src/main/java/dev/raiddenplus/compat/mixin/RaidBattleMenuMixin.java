@@ -27,8 +27,7 @@ import java.util.List;
  * each tile is drawn and hit-tested shifted from its own grid place, whatever tile it is. Only this class's own methods are
  * touched; Mega Showdown's overwrite is on BattleMoveSelection.
  * <p>
- * The tiles and Back are drawn in renderWidget ("method_48579" in the shipped jar, so both names are listed) through
- * BattleOptionTile.render and BattleBackButton.render, matched by owner and name because their descriptors hold GuiGraphics.
+ * The tiles and Back are drawn in renderWidget through BattleOptionTile.render and BattleBackButton.render.
  */
 @Mixin(value = BattleGeneralActionSelection.class, remap = false)
 public class RaidBattleMenuMixin {
@@ -63,8 +62,7 @@ public class RaidBattleMenuMixin {
         return new float[]{SvRaidBattleLayout.tileX() - tile.getX(), SvRaidBattleLayout.tileY(i, tiles.size()) - tile.getY()};
     }
 
-    @WrapOperation(method = {"renderWidget", "method_48579"}, at = {@At(value = "INVOKE", target = TILE + "render(Lnet/minecraft/client/gui/GuiGraphics;IIF)V"),
-            @At(value = "INVOKE", target = TILE + "method_25394(Lnet/minecraft/class_332;IIF)V")})
+    @WrapOperation(method = "renderWidget", at = @At(value = "INVOKE", target = TILE + "render(Lnet/minecraft/client/gui/GuiGraphics;IIF)V"))
     private void raid_den_plus$drawTile(BattleOptionTile tile, GuiGraphics context, int mx, int my, float delta, Operation<Void> original) {
         if (!SvRaidBattleLayout.active()) {
             original.call(tile, context, mx, my, delta);
@@ -87,8 +85,7 @@ public class RaidBattleMenuMixin {
         return original.call(tile, mx - d[0], my - d[1]);
     }
 
-    @WrapOperation(method = {"renderWidget", "method_48579"}, at = {@At(value = "INVOKE", target = BACK + "render(Lnet/minecraft/client/gui/GuiGraphics;IIF)V"),
-            @At(value = "INVOKE", target = BACK + "method_25394(Lnet/minecraft/class_332;IIF)V")})
+    @WrapOperation(method = "renderWidget", at = @At(value = "INVOKE", target = BACK + "render(Lnet/minecraft/client/gui/GuiGraphics;IIF)V"))
     private void raid_den_plus$drawBack(BattleBackButton back, GuiGraphics context, int mx, int my, float delta, Operation<Void> original) {
         if (!SvRaidBattleLayout.active()) {
             original.call(back, context, mx, my, delta);

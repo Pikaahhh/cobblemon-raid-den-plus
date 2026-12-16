@@ -4,15 +4,16 @@ import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.client.sound.BattleMusicController;
 import com.cobblemon.mod.common.client.sound.instances.BattleMusicInstance;
 import dev.raiddenplus.RaidDenPlus;
-import dev.raiddenplus.battle.mixin.SoundVolumeAccessor;
-import dev.raiddenplus.look.LoopStream;
 import dev.raiddenplus.battle.mixin.SoundEngineAccessor;
 import dev.raiddenplus.battle.mixin.SoundManagerAccessor;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import dev.raiddenplus.battle.mixin.SoundVolumeAccessor;
+import dev.raiddenplus.look.LoopStream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.sounds.ChannelAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Locale;
@@ -71,7 +72,7 @@ public final class RaidMusic {
 
     /** The client's init. */
     public static void register() {
-        ClientTickEvents.END_CLIENT_TICK.register(client -> tick());
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> tick());
     }
 
     /** The loop for a theme's sound file, or null (LoopStreamMixin). */

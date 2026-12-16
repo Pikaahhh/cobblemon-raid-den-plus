@@ -1,11 +1,12 @@
 package dev.raiddenplus.maps;
 
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.world.level.storage.LevelResource;
+import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.common.NeoForge;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -25,7 +26,7 @@ import java.util.Properties;
  * prefix are dropped on the next save. Client only: nothing goes to the server.
  */
 public final class DenTracking {
-    private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("raid_den_plus_objective_tracking.properties");
+    private static final Path FILE = FMLPaths.CONFIGDIR.get().resolve("raid_den_plus_objective_tracking.properties");
     private static final String PREFIX = "tracked|";
     private static final Properties saved = new Properties();
     private static boolean loaded;
@@ -34,8 +35,8 @@ public final class DenTracking {
     private DenTracking() {}
 
     public static void register() {
-        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> place = place(client));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> place = null);
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingIn.class, event -> place = place(Minecraft.getInstance()));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> place = null);
     }
 
     private static String place(Minecraft minecraft) {

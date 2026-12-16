@@ -2,8 +2,6 @@ package dev.raiddenplus.compat;
 
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.dev.DevBuild;
-import net.minecraft.core.Registry;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.block.Block;
@@ -11,6 +9,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.registries.RegisterEvent;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -27,7 +27,12 @@ import java.nio.charset.StandardCharsets;
  */
 public final class SvDenShapes {
 
-    public static void register() {
+    public static void register(IEventBus modBus) {
+        modBus.addListener(RegisterEvent.class, event -> event.register(Registries.BLOCK, SvDenShapes::blocks));
+        if (DevBuild.on()) SvDenDev.register();
+    }
+
+    private static void blocks(RegisterEvent.RegisterHelper<Block> blocks) {
         int n = 0;
         try (InputStream in = SvDenShapes.class.getResourceAsStream("/data/raid_den_plus/sv_den_shapes.txt")) {
             if (in == null) {
@@ -42,13 +47,12 @@ public final class SvDenShapes {
                 ResourceKey<Block> key = ResourceKey.create(Registries.BLOCK, RaidDenPlus.id(w[1]));
                 BlockBehaviour.Properties props = BlockBehaviour.Properties.ofFullCopy(Blocks.STONE);
                 Block block = w[0].equals("slab") ? new SlabBlock(props) : new StairBlock(Blocks.STONE.defaultBlockState(), props);
-                Registry.register(BuiltInRegistries.BLOCK, key, block);
+                blocks.register(key, block);
                 n++;
             }
         } catch (IOException | RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't read sv_den_shapes.txt", e);
         }
         RaidDenPlus.LOGGER.info("Registered {} raid den slabs and stairs", n);
-        if (DevBuild.on()) SvDenDev.register();
     }
 }

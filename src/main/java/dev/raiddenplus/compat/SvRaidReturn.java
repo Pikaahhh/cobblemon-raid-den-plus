@@ -6,14 +6,11 @@ import com.necro.raid.dens.common.raids.helpers.RaidJoinHelper;
 import com.necro.raid.dens.common.util.IRaidTeleporter;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.mixin.RaidHomeAccessor;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -28,6 +25,10 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
@@ -117,17 +118,17 @@ public final class SvRaidReturn {
     }
 
     static void register() {
-        ServerTickEvents.END_SERVER_TICK.register(SvRaidReturn::tick);
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> SvRaidReturn.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedInEvent.class, event -> {
             synchronized (JOINED) {
-                JOINED.add(new Joined(handler.getPlayer(), tick + JOIN_DELAY));
+                JOINED.add(new Joined((ServerPlayer) event.getEntity(), tick + JOIN_DELAY));
             }
         });
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-            STRAY.remove(handler.getPlayer().getUUID());
-            PENDING.remove(handler.getPlayer().getUUID());
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> {
+            STRAY.remove(event.getEntity().getUUID());
+            PENDING.remove(event.getEntity().getUUID());
         });
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             PENDING.clear();
             DEN.clear();
             LATER.clear();

@@ -16,18 +16,19 @@ import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.cobblemon.mod.common.pokemon.status.PersistentStatus;
 import com.cobblemon.mod.common.pokemon.status.PersistentStatusContainer;
 import dev.raiddenplus.RaidDenPlus;
-import dev.raiddenplus.compat.SvRaidAccess;
 import dev.raiddenplus.battle.mixin.PokemonHealthAccessor;
+import dev.raiddenplus.compat.SvRaidAccess;
 import kotlin.Unit;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -96,18 +97,18 @@ public final class BattleHeal {
             }
             return Unit.INSTANCE;
         });
-        ServerTickEvents.END_SERVER_TICK.register(BattleHeal::tick);
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> JOINED.put(handler.getPlayer().getUUID(), tick + JOIN_TICKS));
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-            UUID id = handler.getPlayer().getUUID();
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> BattleHeal.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedInEvent.class, event -> JOINED.put(event.getEntity().getUUID(), tick + JOIN_TICKS));
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> {
+            UUID id = event.getEntity().getUUID();
             JOINED.remove(id);
             Session s = SESSIONS.remove(id);
             if (s != null) RaidDenPlus.LOGGER.debug("{} logged out mid-raid, their party is put back when they next join",
-                    handler.getPlayer().getName().getString());
+                    event.getEntity().getName().getString());
         });
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+        NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, event -> {
             for (UUID id : List.copyOf(SESSIONS.keySet())) {
-                ServerPlayer player = server.getPlayerList().getPlayer(id);
+                ServerPlayer player = event.getServer().getPlayerList().getPlayer(id);
                 if (player == null) continue;
                 try {
                     restore(player, "the server is stopping");

@@ -6,10 +6,9 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.necro.raid.dens.common.raids.RaidInstance;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.dev.DevCommands;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -21,6 +20,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -75,7 +75,7 @@ public final class SvRaidFx {
     }
 
     static void register() {
-        PayloadTypeRegistry.playS2C().register(Play.TYPE, Play.CODEC);
+        Packets.toClient(Play.TYPE, Play.CODEC);
         DevCommands.register(dev -> dev
                         .then(Commands.literal("svfx")
                                 .then(Commands.argument("kind", StringArgumentType.word())
@@ -86,8 +86,8 @@ public final class SvRaidFx {
 
     /** Plays a scene for this player alone, if their client can receive it. */
     public static void play(ServerPlayer player, String kind, @Nullable Entity entity, Vec3 at, String tera, Component name, int number) {
-        if (!ServerPlayNetworking.canSend(player, Play.TYPE)) return;
-        ServerPlayNetworking.send(player, new Play(kind, entity == null ? -1 : entity.getId(), at, tera, name, number));
+        if (!Packets.canSend(player, Play.TYPE)) return;
+        PacketDistributor.sendToPlayer(player, new Play(kind, entity == null ? -1 : entity.getId(), at, tera, name, number));
     }
 
     /** Overload for SvRaidTimer's two calls; the extra string is ignored. */

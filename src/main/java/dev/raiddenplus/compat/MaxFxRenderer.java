@@ -1,13 +1,13 @@
 package dev.raiddenplus.compat;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Vector3f;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -64,7 +64,7 @@ final class MaxFxRenderer {
     private MaxFxRenderer() {
     }
 
-    private static void draw(WorldRenderContext ctx, String texture, boolean blend, Consumer<VertexConsumer> body) {
+    private static void draw(RenderLevelStageEvent ctx, String texture, boolean blend, Consumer<VertexConsumer> body) {
         RaidRender.submit(order++, MaxDenRenderer.fxType("max_fx_" + (blend ? "blend_" : "add_") + texture, blend, texture), body);
     }
 
@@ -96,7 +96,7 @@ final class MaxFxRenderer {
     }
 
     /** The barrier round the boss: standing, going up (kind FX_RAISE) or breaking (FX_BREAK), t seconds in. */
-    static void barrier(WorldRenderContext ctx, Entity boss, int kind, double t) {
+    static void barrier(RenderLevelStageEvent ctx, Entity boss, int kind, double t) {
         Cam cam = cam();
         order = 40;
         double time = now(), r = SvRaidShieldSize.radius(boss);
@@ -139,7 +139,7 @@ final class MaxFxRenderer {
     }
 
     /** Where a hit lands: a flash and sparks off the skin. */
-    private static void hit(WorldRenderContext ctx, Cam cam, Vec3 c, double r) {
+    private static void hit(RenderLevelStageEvent ctx, Cam cam, Vec3 c, double r) {
         long at = SvRaidShieldClient.hitTime();
         double u = at == 0 ? 1 : (System.nanoTime() - at) / 1e9 / RIPPLE;
         if (u >= 1 || u < 0) return;
@@ -156,7 +156,7 @@ final class MaxFxRenderer {
 
     /** The bubble: its see-through skin, then its glowing net. up is how far it has risen (1 or more when fully up), k its brightness.
      *  With a null boss only the net is drawn, with no ripple. */
-    private static void bubble(WorldRenderContext ctx, Cam cam, @Nullable Entity boss, Vec3 c, double r, double time, double up, String net, double k) {
+    private static void bubble(RenderLevelStageEvent ctx, Cam cam, @Nullable Entity boss, Vec3 c, double r, double time, double up, String net, double k) {
         double u = boss == null ? 1 : ripple(boss, c), flash = Math.max(0, 1 - u * 2.5) * 0.35;
         Vec3 from = hitFrom;
         double ringAt = 2.6 * ease(u * 0.9);
@@ -205,7 +205,7 @@ final class MaxFxRenderer {
         }
     }
 
-    private static void broken(WorldRenderContext ctx, Cam cam, Entity boss, Vec3 c, double r, double t, double time) {
+    private static void broken(RenderLevelStageEvent ctx, Cam cam, Entity boss, Vec3 c, double r, double t, double time) {
         if (t < BURST) {
             // cracks spread over it, flickering brighter up to the burst
             double k = t < 0.25 ? 1.2 : 1.6 + 1.6 * (t - 0.25) / (BURST - 0.25) + (((int) (t * 20) & 1) == 0 ? 0.7 : 0);
@@ -258,7 +258,7 @@ final class MaxFxRenderer {
 
     /** The boss beaten: explosions over its body as it whitens (frames 0 to 80), the great explosion (from 78; the giant is swapped for
      *  its normal-size copy at 85), then the light drawn in as it shrinks (96 to 152). Frames are SvRaidFxClient's BEATEN scene. */
-    static void beaten(WorldRenderContext ctx, SvRaidFxClient.Scene s, double f, Vec3 feet, @Nullable Entity boss) {
+    static void beaten(RenderLevelStageEvent ctx, SvRaidFxClient.Scene s, double f, Vec3 feet, @Nullable Entity boss) {
         Cam cam = cam();
         order = 10;
         double h = Math.max(1, s.height), w = Math.max(0.6, Math.min(s.width, h * 1.2));
@@ -325,7 +325,7 @@ final class MaxFxRenderer {
     }
 
     /** The great explosion, from frame 78; adds its puffs to the list. */
-    private static void explosion(WorldRenderContext ctx, Cam cam, double f, Vec3 feet, Vec3 c, double h, double w, List<Puff> puffs) {
+    private static void explosion(RenderLevelStageEvent ctx, Cam cam, double f, Vec3 feet, Vec3 c, double h, double w, List<Puff> puffs) {
         double t = (f - 78) / 60;
         for (int i = 0; i < 12; i++) {   // its heart, over the boss
             double age = (f - 78 - i % 3) / (34 + 14 * rnd(i, 1));
@@ -377,7 +377,7 @@ final class MaxFxRenderer {
     }
 
     /** Draws the puffs far to near, since they hide one another. */
-    private static void puffs(WorldRenderContext ctx, Cam cam, List<Puff> all) {
+    private static void puffs(RenderLevelStageEvent ctx, Cam cam, List<Puff> all) {
         all.sort((a, b) -> Double.compare(b.at.distanceToSqr(cam.pos), a.at.distanceToSqr(cam.pos)));
         draw(ctx, "max_puff", true, out -> {
             for (Puff p : all) {
@@ -393,7 +393,7 @@ final class MaxFxRenderer {
 
     /** The storm over the den at the raid's end, f frames into the scene. blast is the final blast (SvRaidFx.LOSE), which the HUD's
      *  white takes over at frame 260. */
-    static void storm(WorldRenderContext ctx, SvRaidFxClient.Scene s, double f, Vec3 feet, boolean blast) {
+    static void storm(RenderLevelStageEvent ctx, SvRaidFxClient.Scene s, double f, Vec3 feet, boolean blast) {
         Cam cam = cam();
         order = 10;
         double g = blast ? 1 : ease(f / 100), go = blast ? ease((f - 130) / 125) : 0, time = now();

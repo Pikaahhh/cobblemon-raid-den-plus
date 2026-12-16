@@ -5,17 +5,15 @@ import com.cobblemon.mod.common.client.CobblemonResources;
 import com.cobblemon.mod.common.client.gui.battle.BattleGUI;
 import com.cobblemon.mod.common.client.sound.BattleMusicController;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.necro.raid.dens.common.util.IRaidAccessor;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
-import dev.raiddenplus.compat.mixin.StatBoxInvoker;
 import dev.raiddenplus.battle.BattleTransition;
 import dev.raiddenplus.battle.RaidMusic;
+import dev.raiddenplus.compat.mixin.StatBoxInvoker;
 import dev.raiddenplus.dialogue.TalkScreen;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -32,6 +30,11 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -116,7 +119,7 @@ public final class SvRaidHudClient {
     private static long settleAt;
 
     public static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidHud.Timer.TYPE, (payload, context) -> {
+        Packets.onClient(SvRaidHud.Timer.TYPE, payload -> {
             if (payload.max() <= 0) {
                 if (timer != null) RaidDenPlus.LOGGER.debug("Raid timer gone");
                 // the raid's over (won or left): stop its theme, as the game cuts it for the win and capture scenes
@@ -132,7 +135,7 @@ public final class SvRaidHudClient {
             timerAt = System.nanoTime();
             ranTicks = 0;
         });
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidHud.Boss.TYPE, (payload, context) -> {
+        Packets.onClient(SvRaidHud.Boss.TYPE, payload -> {
             SvRaidHud.Boss last = bossBar;
             if (!payload.shown()) {
                 if (last != null) bossBar = new SvRaidHud.Boss(last.name(), last.level(), last.hp(), last.status(), false);
@@ -147,12 +150,12 @@ public final class SvRaidHudClient {
             }
             bossBar = payload;
         });
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidHud.Cleared.TYPE, (payload, context) -> {
+        Packets.onClient(SvRaidHud.Cleared.TYPE, payload -> {
             clearedIn = payload.dimension();
             CLEARED.clear();
             CLEARED.addAll(payload.crystals());
         });
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidTimer.OutOfTime.TYPE, (payload, context) -> {
+        Packets.onClient(SvRaidTimer.OutOfTime.TYPE, payload -> {
             line = SvRaidDensClient.max() && Minecraft.getInstance().player != null   // Sword's line
                     ? Component.translatable("raid_den_plus.max_raid.blown_out", Minecraft.getInstance().player.getName())
                     : Component.translatable(SvRaidTimer.LINE, payload.boss());
@@ -166,13 +169,13 @@ public final class SvRaidHudClient {
             timer = null;
             RaidDenPlus.LOGGER.debug("Raid out of time, waiting for the battle screen to close");
         });
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidTimer.RunAnswer.TYPE, (payload, context) -> {
+        Packets.onClient(SvRaidTimer.RunAnswer.TYPE, payload -> {
             if (payload.go()) giveUp();
             else runRefused();
         });
         SvRaidAlliesClient.register();
-        ClientTickEvents.END_CLIENT_TICK.register(SvRaidHudClient::tick);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> SvRaidHudClient.tick(Minecraft.getInstance()));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             timer = null;
             bossBar = null;
             visibility = 0;
@@ -183,7 +186,12 @@ public final class SvRaidHudClient {
             gaveUp = false;
             talk = null;
         });
-        HudRenderCallback.EVENT.register(SvRaidHudClient::render);
+        // after the whole HUD, with depth testing off as the HUD leaves it
+        NeoForge.EVENT_BUS.addListener(RenderGuiEvent.Post.class, event -> {
+            RenderSystem.disableDepthTest();
+            SvRaidHudClient.render(event.getGuiGraphics(), event.getPartialTick());
+            RenderSystem.enableDepthTest();
+        });
     }
 
     private static double seconds(long since) {
@@ -315,7 +323,7 @@ public final class SvRaidHudClient {
                 double white = SvRaidFxClient.loseWhite();
                 if (white >= 0 && white < 1 && seconds(phaseAt) < 8) return;
                 sentFrom = mc.level;
-                ClientPlayNetworking.send(new SvRaidTimer.Home());
+                PacketDistributor.sendToServer(new SvRaidTimer.Home());
                 phase = Phase.WHITE;
                 phaseAt = System.nanoTime();
                 settleAt = 0;
@@ -333,7 +341,7 @@ public final class SvRaidHudClient {
                 RaidMusic.stop();
                 BattleMusicController.INSTANCE.endMusic();
                 sentFrom = mc.level;
-                ClientPlayNetworking.send(new SvRaidTimer.Run());
+                PacketDistributor.sendToServer(new SvRaidTimer.Run());
                 timer = null;
                 phase = Phase.WHITE;
                 phaseAt = System.nanoTime();

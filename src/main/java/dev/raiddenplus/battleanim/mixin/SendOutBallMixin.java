@@ -13,8 +13,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Stops Cobblemon drawing the thrown ball of a held send-out in beam mode 1, since BattleAnims.drawBalls draws our own on its own path
- *  (BattleAnims.ownsFlight). Targeted by name only, since the descriptor's Minecraft types are intermediary at runtime; there is one
- *  renderTransition. */
+ *  (BattleAnims.ownsFlight). Targeted by name only: there is one renderTransition. */
 @Mixin(value = PokemonRenderer.class, remap = false)
 public abstract class SendOutBallMixin {
     @Inject(method = "renderTransition", at = @At("HEAD"), cancellable = true, remap = false)

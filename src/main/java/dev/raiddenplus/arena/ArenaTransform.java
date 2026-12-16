@@ -12,12 +12,11 @@ import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.github.yajatkaul.mega_showdown.api.event.DynamaxStartCallback;
 import com.github.yajatkaul.mega_showdown.config.MegaShowdownConfig;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battleanim.BattleTrainers;
 import dev.raiddenplus.compat.MaxRaids;
 import dev.raiddenplus.compat.RaidCam;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
@@ -25,6 +24,9 @@ import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -133,11 +135,11 @@ public final class ArenaTransform {
     static void register() {
         DynamaxBehind.register();
         DynamaxShrink.register();
-        ServerPlayNetworking.registerGlobalReceiver(ArenaNet.TransformGo.TYPE, (payload, context) -> {
-            ServerPlayer from = context.player();
-            context.server().execute(() -> answer(payload, from));
+        Packets.onServer(ArenaNet.TransformGo.TYPE, (payload, player) -> {
+            ServerPlayer from = player;
+            player.server.execute(() -> answer(payload, from));
         });
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> clear());
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> clear());
     }
 
     /** Forgets every hold, for the next world. */
@@ -281,7 +283,7 @@ public final class ArenaTransform {
         h.planSent = true;
         ArenaNet.TransformPlan payload = new ArenaNet.TransformPlan(h.token, (float) delay);
         for (ServerPlayer p : audience(h.battle))
-            if (ServerPlayNetworking.canSend(p, ArenaNet.TransformPlan.TYPE)) ServerPlayNetworking.send(p, payload);
+            if (Packets.canSend(p, ArenaNet.TransformPlan.TYPE)) PacketDistributor.sendToPlayer(p, payload);
         RaidDenPlus.LOGGER.debug("{}: effect {} s after Transform ({})", h.what, String.format(Locale.ROOT, "%.2f", delay), why);
     }
 
@@ -338,8 +340,8 @@ public final class ArenaTransform {
                 fromScale, toScale, gmax, behind);
         int sent = 0;
         for (ServerPlayer p : audience(battle)) {
-            if (!ServerPlayNetworking.canSend(p, ArenaNet.Transform.TYPE)) continue;
-            ServerPlayNetworking.send(p, payload);
+            if (!Packets.canSend(p, ArenaNet.Transform.TYPE)) continue;
+            PacketDistributor.sendToPlayer(p, payload);
             sent++;
         }
         return sent;

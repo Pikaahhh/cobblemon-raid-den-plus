@@ -2,12 +2,12 @@ package dev.raiddenplus.compat;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
@@ -61,12 +61,12 @@ public final class SvRaidShieldRenderer {
                 RaidRender.Blend.ADDITIVE, false));
     }
 
-    private static void draw(WorldRenderContext ctx, String texture, Consumer<VertexConsumer> body) {
+    private static void draw(RenderLevelStageEvent ctx, String texture, Consumer<VertexConsumer> body) {
         RaidRender.submit(40 + order++, type(texture), out -> body.accept(out));
     }
 
     /** Each frame, after the entities (RaidRender.collect). */
-    static void submit(WorldRenderContext ctx) {
+    static void submit(RenderLevelStageEvent ctx) {
         SvRaidShieldClient.Live live = SvRaidShieldClient.live();
         Entity shielded = SvRaidShieldClient.shielded();
         if (live == null && shielded == null) return;
@@ -124,7 +124,7 @@ public final class SvRaidShieldRenderer {
     // ------------------------------------------------------------------ the shield
 
     /** The deep blue light behind the shielded boss and the stars round it. */
-    private static void glow(WorldRenderContext ctx, Cam cam, Entity boss, double k, double time) {
+    private static void glow(RenderLevelStageEvent ctx, Cam cam, Entity boss, double k, double time) {
         Vec3 c = middle(boss);
         double r = radius(boss);
         Vec3 away = c.subtract(cam.pos).normalize();
@@ -140,7 +140,7 @@ public final class SvRaidShieldRenderer {
     }
 
     /** The crystal plates. k: brightness; in: seconds since they began flying in (99 when all are in place). */
-    private static void shell(WorldRenderContext ctx, Cam cam, Entity boss, double time, int tint, String texture, double k, double in) {
+    private static void shell(RenderLevelStageEvent ctx, Cam cam, Entity boss, double time, int tint, String texture, double k, double in) {
         Vec3 c = middle(boss);
         double r = radius(boss);
         draw(ctx, texture(texture, r), out -> {
@@ -162,7 +162,7 @@ public final class SvRaidShieldRenderer {
         });
     }
 
-    private static void raised(WorldRenderContext ctx, Cam cam, Entity boss, double t, double time, int tint) {
+    private static void raised(RenderLevelStageEvent ctx, Cam cam, Entity boss, double t, double time, int tint) {
         Vec3 c = middle(boss);
         double r = radius(boss), f = Math.min(r, NEAR);
         glow(ctx, cam, boss, SvRaidFxRenderer.ease((t - 0.3) / 1.2), time);
@@ -184,7 +184,7 @@ public final class SvRaidShieldRenderer {
         }
     }
 
-    private static void broken(WorldRenderContext ctx, Cam cam, Entity boss, double t, double time, int tint) {
+    private static void broken(RenderLevelStageEvent ctx, Cam cam, Entity boss, double t, double time, int tint) {
         Vec3 c = middle(boss);
         double r = radius(boss), f = Math.min(r, NEAR);
         if (t < BURST) {
@@ -231,7 +231,7 @@ public final class SvRaidShieldRenderer {
     }
 
     /** Stars thrown off the sphere, twinkling out over length seconds. */
-    private static void sparkles(WorldRenderContext ctx, Cam cam, Vec3 c, double r, double t, double length, int n, int salt) {
+    private static void sparkles(RenderLevelStageEvent ctx, Cam cam, Vec3 c, double r, double t, double length, int n, int salt) {
         draw(ctx, "sv_fx/star4", out -> {
             for (int i = 0; i < n; i++) {
                 double life = length * (0.55 + 0.45 * SvRaidFxRenderer.rnd(i, 21 + salt)), u = t / life;
@@ -252,7 +252,7 @@ public final class SvRaidShieldRenderer {
     // ------------------------------------------------------------------ the boss's actions
 
     /** The boss clearing its own negative effects (the game's ej_raid_special01): blue light gathering, then thrown off. */
-    private static void bossReset(WorldRenderContext ctx, Cam cam, Entity boss, double t) {
+    private static void bossReset(RenderLevelStageEvent ctx, Cam cam, Entity boss, double t) {
         Vec3 c = middle(boss), feet = boss.position().add(0, 0.08, 0);
         double r = Math.min(radius(boss), NEAR), go = 0.8;
         if (t < go + 0.3) {
@@ -285,7 +285,7 @@ public final class SvRaidShieldRenderer {
     }
 
     /** A wave of light across the den from the boss out over the players (out), or drawn in from them to the boss. u: 0 to 1. */
-    private static void wave(WorldRenderContext ctx, Cam cam, Entity boss, double u, int rgb, boolean out) {
+    private static void wave(RenderLevelStageEvent ctx, Cam cam, Entity boss, double u, int rgb, boolean out) {
         Vec3 c = middle(boss), feet = boss.position().add(0, 0.1, 0);
         double r = Math.min(radius(boss), NEAR), most = 15, w = SvRaidFxRenderer.ease(u), far = r + (most - r) * (out ? w : 1 - w), bright = Math.min(1, (1 - u) * 1.6);
         draw(ctx, "sv_fx/ring_soft", q -> {

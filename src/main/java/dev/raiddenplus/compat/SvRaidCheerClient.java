@@ -5,15 +5,18 @@ import com.cobblemon.mod.common.client.battle.SingleActionRequest;
 import com.cobblemon.mod.common.client.gui.battle.BattleGUI;
 import com.cobblemon.mod.common.client.gui.battle.subscreen.BattleGeneralActionSelection;
 import com.cobblemon.mod.common.client.gui.battle.widgets.BattleOptionTile;
+import dev.raiddenplus.Packets;
+import dev.raiddenplus.PacketsClient;
 import dev.raiddenplus.RaidDenPlus;
 import kotlin.Unit;
 import kotlin.jvm.functions.Function0;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * Client side of the raid battle menu's Battle, Cheer and Run (SvRaidCheer; RaidBattleMenuMixin builds the tiles). Battle is
@@ -40,8 +43,8 @@ public final class SvRaidCheerClient {
     }
 
     static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidCheer.State.TYPE, (payload, context) -> state(payload));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+        Packets.onClient(SvRaidCheer.State.TYPE, payload -> state(payload));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             left = -1;
             others = false;
         });
@@ -60,12 +63,12 @@ public final class SvRaidCheerClient {
 
     /** Asks the server for the cheers left. */
     public static void ask() {
-        if (ClientPlayNetworking.canSend(SvRaidCheer.Use.TYPE)) ClientPlayNetworking.send(new SvRaidCheer.Use(-1));
+        if (PacketsClient.canSend(SvRaidCheer.Use.TYPE)) PacketDistributor.sendToServer(new SvRaidCheer.Use(-1));
     }
 
     /** Uses a cheer (SvRaidCheer.ATTACK / DEFENCE / HEAL). */
     static void use(int kind) {
-        if (ClientPlayNetworking.canSend(SvRaidCheer.Use.TYPE)) ClientPlayNetworking.send(new SvRaidCheer.Use(kind));
+        if (PacketsClient.canSend(SvRaidCheer.Use.TYPE)) PacketDistributor.sendToServer(new SvRaidCheer.Use(kind));
         RaidDenPlus.LOGGER.debug("Sent cheer {}", kind);
     }
 

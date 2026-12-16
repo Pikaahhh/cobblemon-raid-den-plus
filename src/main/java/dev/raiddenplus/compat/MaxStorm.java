@@ -3,13 +3,15 @@ package dev.raiddenplus.compat;
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.necro.raid.dens.common.raids.RaidInstance;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -54,9 +56,9 @@ final class MaxStorm {
     }
 
     static void register() {
-        ServerTickEvents.END_SERVER_TICK.register(MaxStorm::tick);
-        ServerTickEvents.END_SERVER_TICK.register(server -> MaxRaids.tickDenSizes());
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> MaxStorm.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> MaxRaids.tickDenSizes());
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             RAIDS.clear();
             SENT.clear();
         });
@@ -181,6 +183,6 @@ final class MaxStorm {
     }
 
     private static void send(ServerPlayer player, SvRaidShield.State state) {
-        if (ServerPlayNetworking.canSend(player, SvRaidShield.State.TYPE)) ServerPlayNetworking.send(player, state);
+        if (Packets.canSend(player, SvRaidShield.State.TYPE)) PacketDistributor.sendToPlayer(player, state);
     }
 }

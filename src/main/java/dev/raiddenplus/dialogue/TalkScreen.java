@@ -5,6 +5,8 @@ import com.cobblemon.mod.common.client.battle.ClientBattle;
 import com.cobblemon.mod.common.client.gui.battle.BattleGUI;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
+import dev.raiddenplus.Packets;
+import dev.raiddenplus.PacketsClient;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.helper.HelperNpc;
 import dev.raiddenplus.look.CutsceneHud;
@@ -13,7 +15,6 @@ import dev.raiddenplus.screen.RaidLobbyScreen;
 import dev.raiddenplus.ui.CardShape;
 import dev.raiddenplus.ui.ScrollDrag;
 import dev.raiddenplus.ui.UiColours;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -28,6 +29,7 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.apache.commons.lang3.mutable.MutableInt;
 import org.jetbrains.annotations.Nullable;
 
@@ -136,9 +138,9 @@ public class TalkScreen extends Screen {
 
     /** The client's init: a line from the server goes in the open box (from the same speaker) or opens one. */
     public static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(Talks.Talk.TYPE, (payload, context) -> {
+        Packets.onClient(Talks.Talk.TYPE, payload -> {
             if (reply(payload)) return;
-            context.client().setScreen(new TalkScreen(payload));
+            Minecraft.getInstance().setScreen(new TalkScreen(payload));
         });
     }
 
@@ -193,7 +195,7 @@ public class TalkScreen extends Screen {
             local.accept(-1);
             return;
         }
-        if (ClientPlayNetworking.canSend(Talks.Answer.TYPE)) ClientPlayNetworking.send(new Talks.Answer(talk.entity(), closeAs));
+        if (PacketsClient.canSend(Talks.Answer.TYPE)) PacketDistributor.sendToServer(new Talks.Answer(talk.entity(), closeAs));
         super.onClose();
         // back to the battle screen after a line said during a battle, since the battle can't open it while the box is up
         ClientBattle fight = CobblemonClient.INSTANCE.getBattle();
@@ -528,7 +530,7 @@ public class TalkScreen extends Screen {
             onClose();
             return;
         }
-        if (ClientPlayNetworking.canSend(Talks.Answer.TYPE)) ClientPlayNetworking.send(new Talks.Answer(talk.entity(), talk.options().get(row).id()));
+        if (PacketsClient.canSend(Talks.Answer.TYPE)) PacketDistributor.sendToServer(new Talks.Answer(talk.entity(), talk.options().get(row).id()));
         if (talk.options().get(row).id().equals(Talks.CLOSE)) onClose();
         else waiting = REPLY_WAIT;
     }

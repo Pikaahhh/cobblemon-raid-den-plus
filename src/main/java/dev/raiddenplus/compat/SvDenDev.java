@@ -51,6 +51,7 @@ final class SvDenDev {
                         .then(Commands.argument("type", StringArgumentType.word())
                                 .suggests((ctx, b) -> { KINDS.forEach(b::suggest); return b.buildFuture(); })
                                 .executes(SvDenDev::den))));
+        DevCommands.register(dev -> dev.then(Commands.literal("wearheld").executes(ctx -> CarriedBalls.devWearHeld(ctx.getSource().getPlayerOrException()))));
     }
 
     private static int den(CommandContext<CommandSourceStack> ctx) {

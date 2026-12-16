@@ -23,15 +23,10 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.necro.raid.dens.common.data.raid.RaidBoss;
 import com.necro.raid.dens.common.raids.RaidInstance;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.dev.DevBuild;
 import dev.raiddenplus.dev.DevCommands;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -42,6 +37,12 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
@@ -176,11 +177,11 @@ public final class SvRaidShield {
     private static long now;
 
     public static void register() {
-        PayloadTypeRegistry.playS2C().register(State.TYPE, State.CODEC);
-        PayloadTypeRegistry.playS2C().register(Fx.TYPE, Fx.CODEC);
-        ServerTickEvents.END_SERVER_TICK.register(SvRaidShield::tick);
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> SENT.remove(handler.getPlayer().getUUID()));
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+        Packets.toClient(State.TYPE, State.CODEC);
+        Packets.toClient(Fx.TYPE, Fx.CODEC);
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> SvRaidShield.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> SENT.remove(event.getEntity().getUUID()));
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             RAIDS.clear();
             SENT.clear();
             LATER.clear();
@@ -193,7 +194,7 @@ public final class SvRaidShield {
             r.used.add(player.getUUID());
             RaidDenPlus.LOGGER.debug("{} Terastallized: their Tera Orb is spent for this raid", player.getName().getString());
             // Mega Showdown takes the charge off the orb in its own listener, so refund it a tick later
-            if (FabricLoader.getInstance().isModLoaded("mega_showdown")) LATER.add(new Later(now + 1, () -> SvRaidOrb.refund(player)));
+            if (ModList.get().isLoaded("mega_showdown")) LATER.add(new Later(now + 1, () -> SvRaidOrb.refund(player)));
         });
         if (DevBuild.on()) commands();
     }
@@ -520,7 +521,7 @@ public final class SvRaidShield {
     }
 
     private static void send(ServerPlayer player, CustomPacketPayload payload) {
-        if (ServerPlayNetworking.canSend(player, payload.type())) ServerPlayNetworking.send(player, payload);
+        if (Packets.canSend(player, payload.type())) PacketDistributor.sendToPlayer(player, payload);
     }
 
     static void fx(RaidInstance raid, int kind) {

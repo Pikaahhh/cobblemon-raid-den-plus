@@ -3,16 +3,16 @@ package dev.raiddenplus.arena;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.necro.raid.dens.common.dimensions.ModDimensions;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.MaxRaids;
 import io.netty.buffer.ByteBuf;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.Locale;
 
@@ -49,7 +49,7 @@ public final class DynamaxShrink {
     }
 
     static void register() {
-        PayloadTypeRegistry.playS2C().register(Go.TYPE, Go.CODEC);
+        Packets.toClient(Go.TYPE, Go.CODEC);
     }
 
     /** Called by compat.mixin.MsdShrinkMixin at the start of Mega Showdown's startGradualScalingDown: in a Max den, everyone near is
@@ -66,8 +66,8 @@ public final class DynamaxShrink {
             Go go = new Go(mon.getId(), from, to);
             int told = 0;
             for (ServerPlayer p : level.players()) {
-                if (p.distanceToSqr(mon) > NEAR * NEAR || !ServerPlayNetworking.canSend(p, Go.TYPE)) continue;
-                ServerPlayNetworking.send(p, go);
+                if (p.distanceToSqr(mon) > NEAR * NEAR || !Packets.canSend(p, Go.TYPE)) continue;
+                PacketDistributor.sendToPlayer(p, go);
                 told++;
             }
             RaidDenPlus.LOGGER.debug("{} shrinks back: scale {} -> {} over {} s, sent to {} player(s)", pokemon.getSpecies().getName(),

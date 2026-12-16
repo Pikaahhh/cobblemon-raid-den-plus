@@ -9,17 +9,20 @@ import com.cobblemon.mod.common.client.storage.ClientPC;
 import com.cobblemon.mod.common.client.storage.ClientParty;
 import com.cobblemon.mod.common.net.messages.server.storage.pc.UnlinkPlayerFromPCPacket;
 import com.cobblemon.mod.common.pokemon.Pokemon;
+import dev.raiddenplus.Packets;
+import dev.raiddenplus.PacketsClient;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.screen.RaidInviteScreen;
 import dev.raiddenplus.screen.RaidLobbyScreen;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import kotlin.Unit;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashSet;
@@ -46,10 +49,10 @@ public final class SvRaidLobbyClient {
     private static long lastClickAt;
 
     public static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidLobby.State.TYPE, (payload, context) -> received(payload));
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidLobby.OpenPc.TYPE, (payload, context) -> openPc(payload));
-        ClientTickEvents.END_CLIENT_TICK.register(SvRaidLobbyClient::tick);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> state = null);
+        Packets.onClient(SvRaidLobby.State.TYPE, payload -> received(payload));
+        Packets.onClient(SvRaidLobby.OpenPc.TYPE, payload -> openPc(payload));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> SvRaidLobbyClient.tick(Minecraft.getInstance()));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> state = null);
         SvRaidCheerClient.register();
     }
 
@@ -61,8 +64,8 @@ public final class SvRaidLobbyClient {
     /** An option picked on the lobby's screen. */
     public static void act(int action) {
         SvRaidLobby.State s = state;
-        if (s == null || !ClientPlayNetworking.canSend(SvRaidLobby.Act.TYPE)) return;
-        ClientPlayNetworking.send(new SvRaidLobby.Act(s.lobby(), action));
+        if (s == null || !PacketsClient.canSend(SvRaidLobby.Act.TYPE)) return;
+        PacketDistributor.sendToServer(new SvRaidLobby.Act(s.lobby(), action));
     }
 
     /** Cancel (or Back, Escape): the server closes it for everyone (host) or lets this player go; the screen goes at once. */
@@ -153,7 +156,7 @@ public final class SvRaidLobbyClient {
         lastClicked = null;
         // a fainted Pokémon is fine (raiders are healed for the raid); one out in a pasture can't come
         if (pokemon.getTetheringId() != null) return;
-        if (ClientPlayNetworking.canSend(SvRaidLobby.Pick.TYPE)) ClientPlayNetworking.send(new SvRaidLobby.Pick(lobby, pokemon.getUuid()));
+        if (PacketsClient.canSend(SvRaidLobby.Pick.TYPE)) PacketDistributor.sendToServer(new SvRaidLobby.Pick(lobby, pokemon.getUuid()));
         RaidDenPlus.LOGGER.debug("Picked {} in the raid lobby's PC", pokemon.getSpecies().getName());
         gui.closeNormally(true);
     }

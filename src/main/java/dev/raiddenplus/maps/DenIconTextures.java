@@ -3,15 +3,15 @@ package dev.raiddenplus.maps;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
-import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.util.FastColor;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
@@ -29,7 +29,7 @@ import java.util.Optional;
  * star Tera den's, Tera Stellar, in the Stellar crystal texture); an inactive den's is the plain crystal in grey. A Max den's is Mega
  * Showdown's Dynamax Candy with its edge darkened, grey when inactive. Marked dens get a gold outline. They're registered under the textures/map names DenIcons uses.
  */
-public final class DenIconTextures implements SimpleSynchronousResourceReloadListener {
+public final class DenIconTextures implements ResourceManagerReloadListener {
     private static final String RAID_DENS = "cobblemonraiddens";
     private static final ResourceLocation GEOMETRY = ResourceLocation.fromNamespaceAndPath(RAID_DENS, "geo/raid_crystal_block.geo.json");
     private static final ResourceLocation CANDY = ResourceLocation.fromNamespaceAndPath("mega_showdown", "textures/item/dynamax_candy.png");
@@ -39,18 +39,13 @@ public final class DenIconTextures implements SimpleSynchronousResourceReloadLis
     private static final int FIT = 14;
     private static final Map<ResourceLocation, NativeImage> IMAGES = new HashMap<>();
 
-    public static void register() {
-        ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(new DenIconTextures());
+    public static void register(IEventBus modBus) {
+        modBus.addListener(RegisterClientReloadListenersEvent.class, event -> event.registerReloadListener(new DenIconTextures()));
     }
 
     /** The image behind one of the den icons, or null for any other texture (JourneyMap takes images directly). */
     public static @Nullable NativeImage image(ResourceLocation texture) {
         return IMAGES.get(texture);
-    }
-
-    @Override
-    public ResourceLocation getFabricId() {
-        return RaidDenPlus.id("den_icons");
     }
 
     @Override

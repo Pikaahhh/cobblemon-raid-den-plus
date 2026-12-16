@@ -3,7 +3,6 @@ package dev.raiddenplus.compat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.arena.ArenaFx;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -24,6 +23,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
@@ -195,7 +195,7 @@ public final class MaxCatchRocks {
     private static boolean failed;
 
     /** This frame's rocks, after the entities (registered by MaxCatchClient.init on their own, as they outlive the capture). */
-    static void submit(WorldRenderContext context) {
+    static void submit(RenderLevelStageEvent context) {
         if (failed || set == null) return;
         try {
             draw(context);
@@ -205,7 +205,7 @@ public final class MaxCatchRocks {
         }
     }
 
-    private static void draw(WorldRenderContext context) {
+    private static void draw(RenderLevelStageEvent context) {
         Burst s = set;
         Minecraft mc = Minecraft.getInstance();
         if (s == null || mc.level != s.level) return;
@@ -222,7 +222,7 @@ public final class MaxCatchRocks {
         BlockPos at = BlockPos.containing(s.ball);
         int a = LevelRenderer.getLightColor(mc.level, at), b = LevelRenderer.getLightColor(mc.level, at.above());
         int light = LightTexture.pack(Math.max(LightTexture.block(a), LightTexture.block(b)), Math.max(LightTexture.sky(a), LightTexture.sky(b)));
-        Vec3 cam = context.camera().getPosition();
+        Vec3 cam = context.getCamera().getPosition();
         VertexConsumer out = mc.renderBuffers().bufferSource().getBuffer(RenderType.entitySolid(TextureAtlas.LOCATION_BLOCKS));
         for (int i = 0; i < ROCKS.length; i++) {
             if (poses[i] == null) continue;

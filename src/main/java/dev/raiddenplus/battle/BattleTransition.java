@@ -9,12 +9,13 @@ import com.cobblemon.mod.common.client.gui.battle.BattleGUI;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.SvRaidFxClient;
 import dev.raiddenplus.compat.SvRaidIntroClient;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.BooleanSupplier;
@@ -80,9 +81,9 @@ public final class BattleTransition {
 
     /** The client's init. */
     public static void register() {
-        ClientTickEvents.END_CLIENT_TICK.register(BattleTransition::tick);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> clear("disconnect"));
-        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> clear("join"));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> BattleTransition.tick(Minecraft.getInstance()));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> clear("disconnect"));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingIn.class, event -> clear("join"));
     }
 
     /** Whether a transition is on the screen or coming. */

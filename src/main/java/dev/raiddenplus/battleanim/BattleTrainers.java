@@ -6,16 +6,12 @@ import com.cobblemon.mod.common.api.battles.model.actor.BattleActor;
 import com.cobblemon.mod.common.api.battles.model.actor.EntityBackedBattleActor;
 import com.cobblemon.mod.common.api.events.CobblemonEvents;
 import com.cobblemon.mod.common.battles.BattleRegistry;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.arena.ArenaTransform;
-import dev.raiddenplus.compat.SvRaidHelpers;
 import dev.raiddenplus.battle.BattleHold;
+import dev.raiddenplus.compat.SvRaidHelpers;
 import kotlin.Unit;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -25,6 +21,11 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.Arrays;
 import java.util.HashMap;
@@ -66,16 +67,16 @@ public final class BattleTrainers {
     }
 
     public static void register() {
-        PayloadTypeRegistry.playS2C().register(Trainers.TYPE, Trainers.CODEC);
+        Packets.toClient(Trainers.TYPE, Trainers.CODEC);
         // the transformation holds and sequences
         ArenaTransform.init();
-        ServerTickEvents.END_SERVER_TICK.register(BattleTrainers::tick);
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> BattleTrainers.tick(event.getServer()));
         CobblemonEvents.BATTLE_STARTED_POST.subscribe(Priority.NORMAL, event -> {
             if (server != null && server.isSameThread()) send(server);
             return Unit.INSTANCE;
         });
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> SENT.remove(handler.getPlayer().getUUID()));
-        ServerLifecycleEvents.SERVER_STOPPED.register(stopped -> {
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> SENT.remove(event.getEntity().getUUID()));
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             SENT.clear();
             server = null;
         });
@@ -107,7 +108,7 @@ public final class BattleTrainers {
             Trainers now = new Trainers(trainers.stream().filter(e -> e.level() == player.level()).mapToInt(LivingEntity::getId).toArray());
             if (now.same(SENT.get(player.getUUID()))) continue;
             SENT.put(player.getUUID(), now);
-            if (ServerPlayNetworking.canSend(player, Trainers.TYPE)) ServerPlayNetworking.send(player, now);
+            if (Packets.canSend(player, Trainers.TYPE)) PacketDistributor.sendToPlayer(player, now);
         }
     }
 

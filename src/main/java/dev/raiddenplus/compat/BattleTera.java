@@ -3,16 +3,16 @@ package dev.raiddenplus.compat;
 import com.cobblemon.mod.common.api.Priority;
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
 import com.cobblemon.mod.common.api.events.CobblemonEvents;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import kotlin.Unit;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
@@ -46,7 +46,7 @@ public final class BattleTera {
     private static final Map<PokemonBattle, Map<UUID, String>> BATTLES = new WeakHashMap<>();
 
     public static void register() {
-        PayloadTypeRegistry.playS2C().register(State.TYPE, State.CODEC);
+        Packets.toClient(State.TYPE, State.CODEC);
         // Runs before Mega Showdown's listeners and ours, which pause the battle for the animation.
         CobblemonEvents.TERASTALLIZATION.subscribe(Priority.HIGHEST, event -> {
             mark(event.getBattle(), event.getPokemon().getUuid(), event.getTeraType().showdownId());
@@ -74,7 +74,7 @@ public final class BattleTera {
         RaidDenPlus.LOGGER.debug("battle {}: {} is {}", battle.getBattleId(), pokemon, type == null ? "no longer Terastallized" : "Tera " + type);
         State state = new State(battle.getBattleId(), Map.copyOf(types));
         for (ServerPlayer player : battle.getPlayers()) {
-            if (ServerPlayNetworking.canSend(player, State.TYPE)) ServerPlayNetworking.send(player, state);
+            if (Packets.canSend(player, State.TYPE)) PacketDistributor.sendToPlayer(player, state);
         }
     }
 }

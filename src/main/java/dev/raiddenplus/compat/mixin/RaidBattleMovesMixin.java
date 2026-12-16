@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
  *  injection there breaks the class. */
 @Mixin(value = BattleMoveSelection.class, remap = false)
 public class RaidBattleMovesMixin {
-    // matched by owner and name: the descriptor holds MutableComponent, an intermediary name in the shipped jar
+    // matched by owner and name only
     @ModifyArg(method = "<init>", at = @At(value = "INVOKE", target = "Lcom/cobblemon/mod/common/client/gui/battle/subscreen/BattleActionSelection;<init>"),
             index = 2)
     private static int raid_den_plus$movesRight(int x) {

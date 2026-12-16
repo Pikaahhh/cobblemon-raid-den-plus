@@ -10,12 +10,10 @@ import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.necro.raid.dens.common.raids.RaidInstance;
-import dev.raiddenplus.dev.DevCommands;
-import dev.raiddenplus.battle.BattleHold;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import dev.raiddenplus.battle.BattleHold;
+import dev.raiddenplus.dev.DevCommands;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -27,6 +25,9 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -212,16 +213,16 @@ public final class SvRaidTimer {
     }
 
     static void register() {
-        ServerLifecycleEvents.SERVER_STOPPED.register(stopped -> clear());
-        PayloadTypeRegistry.playS2C().register(OutOfTime.TYPE, OutOfTime.CODEC);
-        PayloadTypeRegistry.playC2S().register(Home.TYPE, Home.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(Home.TYPE, (payload, context) -> home(context.player()));
-        PayloadTypeRegistry.playC2S().register(Run.TYPE, Run.CODEC);
-        PayloadTypeRegistry.playS2C().register(RunAnswer.TYPE, RunAnswer.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(Run.TYPE, (payload, context) -> giveUp(context.player()));
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> clear());
+        Packets.toClient(OutOfTime.TYPE, OutOfTime.CODEC);
+        Packets.toServer(Home.TYPE, Home.CODEC);
+        Packets.onServer(Home.TYPE, (payload, player) -> home(player));
+        Packets.toServer(Run.TYPE, Run.CODEC);
+        Packets.toClient(RunAnswer.TYPE, RunAnswer.CODEC);
+        Packets.onServer(Run.TYPE, (payload, player) -> giveUp(player));
         DevCommands.register(dev -> dev
                 .then(Commands.literal("raidrun").executes(c -> {
-                    ServerPlayNetworking.send(c.getSource().getPlayerOrException(), new RunAnswer(true));
+                    PacketDistributor.sendToPlayer(c.getSource().getPlayerOrException(), new RunAnswer(true));
                     return 1;
                 }))
                 .then(Commands.literal("raidtimer")
@@ -399,7 +400,7 @@ public final class SvRaidTimer {
             MAX_WAIT.remove(player.getUUID());
             if (waiting != null) heal(player, waiting.pokemon());
             out.waiting.add(player.getUUID());
-            ServerPlayNetworking.send(player, new OutOfTime(name, boss.getId(), boss.getX(), boss.getY(), boss.getZ()));
+            PacketDistributor.sendToPlayer(player, new OutOfTime(name, boss.getId(), boss.getX(), boss.getY(), boss.getZ()));
         }
         RaidDenPlus.LOGGER.debug("out of time against {}: battles stopped, {} player(s) told: {}", name.getString(), out.waiting.size(),
                 everyone.stream().map(p -> p.getName().getString()).toList());
@@ -428,7 +429,7 @@ public final class SvRaidTimer {
         else if (SvRaidAccess.players(raid).stream().anyMatch(p -> !p.getUUID().equals(player.getUUID()))) no = "other players are in it";
         if (no != null) {
             RaidDenPlus.LOGGER.debug("{} can't give up: {}", who, no);
-            ServerPlayNetworking.send(player, new RunAnswer(false));
+            PacketDistributor.sendToPlayer(player, new RunAnswer(false));
             return;
         }
         // Mark the raid as out while the battles stop, so Raid Dens doesn't fail it at the first one (holdStop) and a faint now
@@ -467,7 +468,7 @@ public final class SvRaidTimer {
         RaidInstance raid = SvRaidAccess.raidOf(player);
         boolean alone = raid != null && SvRaidAccess.players(raid).stream().noneMatch(p -> !p.getUUID().equals(player.getUUID()));
         RaidDenPlus.LOGGER.debug("{}'s battle couldn't start: sent home ({})", player.getName().getString(), alone ? "the raid given up" : "the others stay");
-        if (alone) ServerPlayNetworking.send(player, new RunAnswer(true));
+        if (alone) PacketDistributor.sendToPlayer(player, new RunAnswer(true));
         else {
             MinecraftServer s = player.level().getServer();
             s.tell(new TickTask(s.getTickCount(), () -> sendBack(player)));

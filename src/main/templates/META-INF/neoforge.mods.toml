@@ -1,0 +1,112 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "All-Rights-Reserved"
+issueTrackerURL = "https://github.com/Pikaahhh/cobblemon-raid-den-plus/issues"
+
+[[mods]]
+modId = "raid_den_plus"
+version = "${version}"
+displayName = "Cobblemon: Raid Den Plus"
+authors = "Pikaahhh"
+description = '''
+Tera Raids and Max Raids for Cobblemon Raid Dens.
+'''
+
+[modproperties.raid_den_plus]
+dev_build = ${dev_build}
+
+[[mixins]]
+config = "raid_den_plus.battleanim.mixins.json"
+[[mixins]]
+config = "raid_den_plus.compat.mixins.json"
+[[mixins]]
+config = "raid_den_plus.look.mixins.json"
+[[mixins]]
+config = "raid_den_plus.maps.mixins.json"
+[[mixins]]
+config = "raid_den_plus.maxmove.mixins.json"
+[[mixins]]
+config = "raid_den_plus.mega.mixins.json"
+[[mixins]]
+config = "raid_den_plus.svraidwin.mixins.json"
+[[mixins]]
+config = "raid_den_plus.battle.mixins.json"
+[[mixins]]
+config = "raid_den_plus.solo.mixins.json"
+
+[[dependencies.raid_den_plus]]
+modId = "neoforge"
+type = "required"
+versionRange = "[21.1.214,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.raid_den_plus]]
+modId = "minecraft"
+type = "required"
+versionRange = "[${minecraft_version}]"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.raid_den_plus]]
+modId = "kotlinforforge"
+type = "required"
+versionRange = "*"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.raid_den_plus]]
+modId = "cobblemon"
+type = "required"
+versionRange = "[1.8.4,)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.raid_den_plus]]
+modId = "cobblemonraiddens"
+type = "required"
+versionRange = "[0.14.6,)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.raid_den_plus]]
+modId = "asymmetricbattles"
+type = "required"
+versionRange = "*"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.raid_den_plus]]
+modId = "mega_showdown"
+type = "required"
+versionRange = "*"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.raid_den_plus]]
+modId = "cobbledollars"
+type = "optional"
+versionRange = "*"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.raid_den_plus]]
+modId = "xaerominimap"
+type = "optional"
+versionRange = "*"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.raid_den_plus]]
+modId = "xaeroworldmap"
+type = "optional"
+versionRange = "*"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.raid_den_plus]]
+modId = "journeymap"
+type = "optional"
+versionRange = "*"
+ordering = "AFTER"
+side = "BOTH"

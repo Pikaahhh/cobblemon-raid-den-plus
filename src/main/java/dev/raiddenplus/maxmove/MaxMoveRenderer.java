@@ -2,11 +2,11 @@ package dev.raiddenplus.maxmove;
 
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.RaidRender;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
@@ -32,15 +32,15 @@ final class MaxMoveRenderer {
     private record Quad(float[] p, float[] uv, int argb, float dist) {
     }
 
-    static void submit(WorldRenderContext ctx) {
+    static void submit(RenderLevelStageEvent ctx) {
         if (MaxMovesClient.RUNS.isEmpty()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
-        Camera camera = ctx.camera();
+        Camera camera = ctx.getCamera();
         Vec3 cam = camera.getPosition();
         Vector3f fwd = new Vector3f(camera.getLookVector()), up = new Vector3f(camera.getUpVector());
         Vector3f right = new Vector3f(fwd).cross(up).normalize();
-        float partial = ctx.tickCounter().getGameTimeDeltaPartialTick(false);
+        float partial = ctx.getPartialTick().getGameTimeDeltaPartialTick(false);
         List<Quad> blend = new ArrayList<>(), add = new ArrayList<>();
         MaxMoveFx.Sink sink = (p, uv, argb, glow) -> {
             float[] q = new float[12];
@@ -70,7 +70,7 @@ final class MaxMoveRenderer {
         draw(ctx, add, true, 31);
     }
 
-    private static void draw(WorldRenderContext ctx, List<Quad> quads, boolean add, int order) {
+    private static void draw(RenderLevelStageEvent ctx, List<Quad> quads, boolean add, int order) {
         if (quads.isEmpty()) return;
         RaidRender.submit(order, type(add), out -> {
             for (Quad q : quads)

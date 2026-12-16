@@ -7,16 +7,14 @@ import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.necro.raid.dens.common.client.gui.screens.ClickHandler;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.arena.ArenaCamera;
-import dev.raiddenplus.battleanim.BattleAnims;
 import dev.raiddenplus.battle.RaidMusic;
+import dev.raiddenplus.battleanim.BattleAnims;
+import dev.raiddenplus.helper.HelperNpc;
 import dev.raiddenplus.look.CutsceneFov;
 import dev.raiddenplus.look.CutsceneHud;
-import dev.raiddenplus.helper.HelperNpc;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
@@ -41,6 +39,10 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
@@ -164,7 +166,7 @@ public final class SvRaidIntroClient {
     private static float roll;
 
     public static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidIntro.Intro.TYPE, (payload, context) -> {
+        Packets.onClient(SvRaidIntro.Intro.TYPE, payload -> {
             intro = payload;
             asked = System.nanoTime();
             began = -1;
@@ -179,7 +181,7 @@ public final class SvRaidIntroClient {
             RaidDenPlus.LOGGER.debug("Raid intro requested: boss {}, music {}, frames {} to {}{}", payload.boss(), payload.music(), payload.from(), payload.to(),
                     payload.preview() ? " (dev preview)" : "");
         });
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidIntro.Line.TYPE, (payload, context) -> {
+        Packets.onClient(SvRaidIntro.Line.TYPE, payload -> {
             SvRaidIntro.Intro in = intro;
             if (in != null && openFrame() >= 0) {
                 MaxRaidOpening.line(payload.ids(), firstTrainer(in));
@@ -192,9 +194,9 @@ public final class SvRaidIntroClient {
         MaxSignalShow.register();
         RaidTurnsClient.register();
         RaidCamClient.register();
-        ClientTickEvents.END_CLIENT_TICK.register(SvRaidIntroClient::tick);
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> SvRaidIntroClient.tick(Minecraft.getInstance()));
         RaidRender.collect(false, context -> SvRaidStageFx.submit(context, scene()));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> forgetTextures(client));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> forgetTextures(Minecraft.getInstance()));
         CutsceneFov.register("sv raid intro", CutsceneFov.ORDER_OTHER - 5,
                 game -> active() && lens > 0 ? lens : CutsceneFov.OFF);
         CutsceneFov.register("sv raid battle", CutsceneFov.ORDER_OTHER - 6,
@@ -591,7 +593,7 @@ public final class SvRaidIntroClient {
             if (settled < SETTLE_TICKS || !whiteReady) {
                 if ((System.nanoTime() - asked) / 1e9 > LOAD_WAIT) {
                     RaidDenPlus.LOGGER.warn("Raid den or boss didn't load within {} s, starting the battle without the intro", LOAD_WAIT);
-                    if (!in.preview()) ClientPlayNetworking.send(new SvRaidIntro.Step(SvRaidIntro.GO));
+                    if (!in.preview()) PacketDistributor.sendToServer(new SvRaidIntro.Step(SvRaidIntro.GO));
                     stop("not loaded");
                 }
                 return;
@@ -610,7 +612,7 @@ public final class SvRaidIntroClient {
             SvRaidDensClient.now(mc);
             opening = in.from() < DOLLY && SvRaidDensClient.max() && MaxRaidOpening.ready();
             MaxRaidOpening.begin();
-            if (!in.preview()) ClientPlayNetworking.send(new SvRaidIntro.Step(SvRaidIntro.BEGAN));
+            if (!in.preview()) PacketDistributor.sendToServer(new SvRaidIntro.Step(SvRaidIntro.BEGAN));
             if (in.from() == 0) {
                 // Scarlet and Violet's raid theme in place of Raid Dens' music, and the scene's sounds (ee326's, on the same frames)
                 RaidMusic.playScene(music());
@@ -626,7 +628,7 @@ public final class SvRaidIntroClient {
             if (!sentReady) {
                 // who stands in the line (answered with Line), and again at the line shot for anyone not there yet
                 sentReady = true;
-                ClientPlayNetworking.send(new SvRaidIntro.Step(SvRaidIntro.LINE));
+                PacketDistributor.sendToServer(new SvRaidIntro.Step(SvRaidIntro.LINE));
             }
             MaxRaidOpening.tick(o, in.boss());
         }
@@ -634,23 +636,23 @@ public final class SvRaidIntroClient {
             // the boss has its crown from the start, under the eye shot, long before the reveal
             if (!sentBreak) {
                 sentBreak = true;
-                ClientPlayNetworking.send(new SvRaidIntro.Step(SvRaidIntro.BREAK));
+                PacketDistributor.sendToServer(new SvRaidIntro.Step(SvRaidIntro.BREAK));
                 if (SvRaidDensClient.max() && !opening) mc.getSoundManager().play(SimpleSoundInstance.forUI(
                         SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("mega_showdown", "dynamaxing")), 1f));
             }
             if (!sentGo && fr >= GO_FRAME) {
                 sentGo = true;
-                ClientPlayNetworking.send(new SvRaidIntro.Step(SvRaidIntro.GO));
+                PacketDistributor.sendToServer(new SvRaidIntro.Step(SvRaidIntro.GO));
                 RaidDenPlus.LOGGER.debug("Raid intro: battle requested at frame {}", (int) fr);
             }
             if (!sentPokes && fr >= POKES) {
                 sentPokes = true;
-                ClientPlayNetworking.send(new SvRaidIntro.Step(SvRaidIntro.POKES));
+                PacketDistributor.sendToServer(new SvRaidIntro.Step(SvRaidIntro.POKES));
             }
         }
         if (!sentLine && fr >= DOLLY) {
             sentLine = true;
-            ClientPlayNetworking.send(new SvRaidIntro.Step(SvRaidIntro.LINE));
+            PacketDistributor.sendToServer(new SvRaidIntro.Step(SvRaidIntro.LINE));
             RaidDenPlus.LOGGER.debug("Raid intro: line shot at frame {}", (int) fr);
             if (opening) RaidDenPlus.LOGGER.debug("Max raid opening over, into the line shot and the throws");
         }

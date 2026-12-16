@@ -2,20 +2,22 @@ package dev.raiddenplus.maps;
 
 import com.cobblemon.mod.common.api.types.ElementalType;
 import com.cobblemon.mod.common.api.types.ElementalTypes;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.MaxRaids;
 import dev.raiddenplus.compat.SvRaidStars;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -58,7 +60,7 @@ public final class DenIcons {
     private DenIcons() {}
 
     public static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(MapDens.Dens.TYPE, (payload, context) -> {
+        Packets.onClient(MapDens.Dens.TYPE, payload -> {
             List<MapDens.Den> now = List.copyOf(payload.dens());
             DenMark.changed(dens, now);
             Map<ResourceLocation, Map<BlockPos, MapDens.Den>> by = new HashMap<>();
@@ -66,8 +68,8 @@ public final class DenIcons {
             places = by;
             dens = now;
         });
-        ClientTickEvents.END_CLIENT_TICK.register(DenMark::tick);
-        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> DenMark.tick(Minecraft.getInstance()));
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingIn.class, event -> {
             dens = List.of();
             places = Map.of();
         });

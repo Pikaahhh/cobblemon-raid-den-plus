@@ -11,12 +11,12 @@ import com.github.yajatkaul.mega_showdown.api.event.DynamaxStartCallback;
 import com.necro.raid.dens.common.raids.RaidInstance;
 import dev.raiddenplus.RaidDenPlus;
 import kotlin.Unit;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -95,8 +95,8 @@ public final class RaidGimmicks {
         DynamaxStartCallback.EVENT.register((battle, pokemon, gigantamax) -> {
             if (pokemon != null) used(pokemon, Gimmick.DYNAMAX, Boolean.TRUE.equals(gigantamax) ? "Gigantamax" : null);
         });
-        ServerTickEvents.END_SERVER_TICK.register(RaidGimmicks::tick);
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> RAIDS.clear());
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> RaidGimmicks.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> RAIDS.clear());
     }
 
     /** Records a gimmick used on this Pokémon against its player's raid, if they are in one. */
