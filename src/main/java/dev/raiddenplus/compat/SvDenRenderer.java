@@ -61,6 +61,7 @@ public final class SvDenRenderer {
                 net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("denfog")
                         .then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("on").executes(c -> { fogOff = false; return 1; }))
                         .then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("off").executes(c -> { fogOff = true; return 1; }))));
+        dev.raiddenplus.mega.TeraCrystal.registerDev();
     }
     private static final float FOG_SHADE = 0.09f;
     private static final float REFLECT_BASE = 0.01f, REFLECT_GRAZE = 0.12f, FLOOR_Y = 0.015f;

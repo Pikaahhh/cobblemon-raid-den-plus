@@ -300,10 +300,14 @@ public final class SvRaidHelpers {
         }
     }
 
+    /** Moves that cost their user a faint or half its HP. A helper's moves are worked out outside the battle, where that cost isn't
+     *  paid, so helpers don't use them. */
+    private static final Set<String> COSTLY = Set.of("explosion", "selfdestruct", "mistyexplosion", "mindblown", "steelbeam", "chloroblast");
+
     private static List<Move> damaging(Pokemon pokemon) {
         List<Move> out = new ArrayList<>();
         for (Move move : pokemon.getMoveSet().getMoves()) {
-            if (move == null) continue;
+            if (move == null || COSTLY.contains(move.getTemplate().getName())) continue;
             String category = move.getTemplate().getDamageCategory().getName();
             if (!"status".equals(category) && move.getTemplate().getPower() > 0) out.add(move);
         }

@@ -17,6 +17,7 @@ uniform vec3 Tint;
 uniform vec3 Glow;
 uniform int Mode;
 uniform int Stellar;
+uniform float TypeMix;
 
 uniform sampler2D Sampler0;
 
@@ -109,6 +110,14 @@ void main() {
     own *= 1.0 - 0.6 * mark;
     vec3 c = base * 0.80 + 0.10 + 0.07 * base / max(max(base.r, max(base.g, base.b)), 0.05);
     c = mix(c, pale * (0.25 + 0.75 * sqrt(dot(base, vec3(0.299, 0.587, 0.114)))) * 1.12, own);
+
+    // the type's colour through the whole body (TypeMix, 0 to 1): its own light and dark kept, the hue pulled to the type's light;
+    // faces and markings keep more of their own, and the crown keeps its colours
+    if (Mode != 2) {
+        vec3 hue = pow(glow / max(max(glow.r, max(glow.g, glow.b)), 0.05), vec3(1.8));   // more saturated than the edge light
+        vec3 typed = hue * (0.22 + 0.92 * dot(c, vec3(0.299, 0.587, 0.114)));
+        c = mix(c, typed, TypeMix * (1.0 - 0.6 * mark));
+    }
 
     // a facet's shade, one of five
     float lit = floor(clamp((id * 0.55 + (dot(facetN, normalize(vec3(0.4, 0.85, 0.45))) * 0.5 + 0.5) * 0.55) * 5.0, 0.0, 4.0));

@@ -49,6 +49,8 @@ public final class TeraCrystal {
             Map.entry("dark", new float[] {14, 4, 4}), Map.entry("fairy", new float[] {16, 6, 16}),
             Map.entry("stellar", new float[] {12, 12, 12}));
     private static final float EXPOSURE = 0.15f;
+    /** How far the body's colours are pulled to the type's light, 0 to 1 (the shader's TypeMix). Dev builds change it with /teramix. */
+    static volatile float typeMix = 0.5f;
     /** The variants, by index: the index is also the shader's Mode uniform. */
     private static final int SOLID = 0, LAYER = 1, CROWN = 2, RIM = 3, HALO = 4, LAYER_RIM = 5, LAYER_HALO = 6;
     private static final String[] KINDS = {"", "_layer", "_crown", "_rim", "_halo", "_layer_rim", "_layer_halo"};
@@ -96,6 +98,18 @@ public final class TeraCrystal {
         return texture == null ? null : make(texture, aspect, HALO);
     }
 
+    /** Dev builds: /teramix &lt;0-100&gt; sets typeMix, to compare strengths. */
+    public static void registerDev() {
+        dev.raiddenplus.dev.DevClientCommands.register((dispatcher, context) -> dispatcher.register(
+                net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("teramix").then(
+                        net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.argument("percent",
+                                        com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 100))
+                                .executes(c -> {
+                                    typeMix = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "percent") / 100f;
+                                    return 1;
+                                }))));
+    }
+
     /** Whether this class's crystal is in use (else Mega Showdown's own). */
     public static boolean on() {
         return !OFF && !broken;
@@ -121,9 +135,10 @@ public final class TeraCrystal {
         }
     }
 
-    /** An entity render type (NEW_ENTITY vertices, depth tested): translucent, culled and writing depth for the body, a layer and the
-     *  crown (with crumbling and the outline, like the body's own); opaque and two-sided for the rim; translucent, two-sided and
-     *  writing no depth for the halo. */
+    /** An entity render type (NEW_ENTITY vertices, depth tested): translucent, culled and writing depth for the body and a layer, the
+     *  same but two-sided for the crown (with crumbling and the outline, like the body's own); opaque and two-sided for the rim;
+     *  translucent, two-sided and writing no depth for the halo. The crown is two-sided because some crowns (Psychic's most of all) are
+     *  built from flat plates with one face: culled, a plate seen from its back was gone and its edge line showed as a solid sheet. */
     private static RenderType create(ResourceLocation texture, String type, int kind) {
         float[] tint = TINTS.get(type), light = EMISSION.get(type);
         float[] glow = {glow(light[0]), glow(light[1]), glow(light[2])};
@@ -138,13 +153,14 @@ public final class TeraCrystal {
             shader.safeGetUniform("Glow").set(glow[0], glow[1], glow[2]);
             shader.safeGetUniform("Mode").set(mode);
             shader.safeGetUniform("Stellar").set(stellar);
+            shader.safeGetUniform("TypeMix").set(typeMix);
         }, () -> {});
         RenderType.CompositeState state = RenderType.CompositeState.builder()
                 .setShaderState(RaidRender.teraCrystalShaderState())
                 .setTextureState(new RenderStateShard.TextureStateShard(texture, false, false))
                 .setTexturingState(uniforms)
                 .setTransparencyState(rim ? RenderStateShard.NO_TRANSPARENCY : RenderStateShard.TRANSLUCENT_TRANSPARENCY)
-                .setCullState(rim || halo ? RenderStateShard.NO_CULL : RenderStateShard.CULL)
+                .setCullState(rim || halo || kind == CROWN ? RenderStateShard.NO_CULL : RenderStateShard.CULL)
                 .setDepthTestState(RenderStateShard.LEQUAL_DEPTH_TEST)
                 .setWriteMaskState(halo ? RenderStateShard.COLOR_WRITE : RenderStateShard.COLOR_DEPTH_WRITE)
                 .setLightmapState(RenderStateShard.LIGHTMAP)

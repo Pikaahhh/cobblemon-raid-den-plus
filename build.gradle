@@ -17,6 +17,7 @@ repositories {
         forRepository { maven { url = 'https://api.modrinth.com/maven' } }
         filter { includeGroup 'maven.modrinth' }
     }
+    maven { url = 'https://maven.ladysnake.org/releases' }
 }
 
 dependencies {
@@ -29,6 +30,9 @@ dependencies {
     modCompileOnly("com.cobblemon:fabric:${project.cobblemon_version}") { transitive = false }
     modCompileOnly("maven.modrinth:GebWh45l:UGFLiA31") { transitive = false }  // Cobblemon Raid Dens 0.14.6+1.21.1
     modCompileOnly("maven.modrinth:sI88vVWl:oYaau824") { transitive = false }  // Asymmetric Battles API 1.5.5
+    modCompileOnly("maven.modrinth:rlloIFEV:q2nboqiM") { transitive = false }  // Traveler's Backpack 1.21.1-10.1.40 (optional)
+    modCompileOnly("org.ladysnake.cardinal-components-api:cardinal-components-base:6.1.3") { transitive = false }
+    modCompileOnly("org.ladysnake.cardinal-components-api:cardinal-components-entity:6.1.3") { transitive = false }
     modCompileOnly("maven.modrinth:SszvX85I:pToIDLtC") { transitive = false }  // Cobblemon: Mega Showdown 1.3.3
     modCompileOnly("maven.modrinth:8BmcQJ2H:tmxM7U4W") { transitive = false }  // GeckoLib 4.9.3
     modCompileOnly("maven.modrinth:s7N7AsqL:NQdxKsW7") { transitive = false }  // CobbleDollars 2.0.0 Beta-6.1

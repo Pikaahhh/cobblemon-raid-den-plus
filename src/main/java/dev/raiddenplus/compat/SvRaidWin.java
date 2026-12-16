@@ -948,7 +948,8 @@ public final class SvRaidWin {
 
 
     /** Puts the first Poké Ball in the inventory in the player's hand for the throw: its hotbar slot is selected, or it swaps places
-     *  with what's in the selected slot. Returns a note for the log. */
+     *  with what's in the selected slot. With none loose in the inventory, one comes out of a storage item they carry, except with a worn
+     *  Pokébelt holding one, which they throw from. Returns a note for the log. */
     private static String ballToHand(ServerPlayer player) {
         Inventory inv = player.getInventory();
         for (int i = 0; i < inv.items.size(); i++) {
@@ -964,13 +965,20 @@ public final class SvRaidWin {
             player.inventoryMenu.broadcastChanges();
             return " (a ball moved from slot " + i + " to the hand)";
         }
-        return "";
+        if (CarriedBalls.beltReady(player)) return " (they throw from their worn Pokébelt)";
+        ItemStack ball = CarriedBalls.takeFromStorage(player);
+        if (ball.isEmpty()) return "";
+        ItemStack held = inv.items.get(inv.selected);
+        inv.items.set(inv.selected, ball);
+        // what they were holding goes back into the inventory, or drops at their feet when it's full
+        if (!held.isEmpty()) inv.placeItemBackInInventory(held);
+        player.inventoryMenu.broadcastChanges();
+        return " (a ball taken out of a storage item they carry)";
     }
 
-    /** Whether there is any Poké Ball in the inventory, which is what the capture's ball pick offers. */
+    /** Whether the player carries any Poké Ball the capture can use (CarriedBalls). */
     private static boolean hasBalls(ServerPlayer player) {
-        for (int i = 0; i < player.getInventory().getContainerSize(); i++) if (player.getInventory().getItem(i).getItem() instanceof PokeBallItem) return true;
-        return false;
+        return CarriedBalls.any(player);
     }
 
     /** A puff of smoke where a Pokémon of this size stood, seen and heard only by this player. */
