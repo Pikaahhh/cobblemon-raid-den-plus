@@ -99,7 +99,7 @@ public final class SvRaidCleanup {
                 LOADED.add(new Loaded(pokemon, tick + LOAD_CHECK));
             }
         });
-        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> SvRaidCleanup.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick(event.getServer()));
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             LOADED.clear();
             KEPT.clear();

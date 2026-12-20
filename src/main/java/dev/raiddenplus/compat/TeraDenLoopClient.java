@@ -47,7 +47,7 @@ public final class TeraDenLoopClient {
             DENS.clear();
             dimension = null;
         });
-        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> TeraDenLoopClient.tick(Minecraft.getInstance()));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> tick(Minecraft.getInstance()));
     }
 
     /** Each looping den near this player playing its loop, once. */

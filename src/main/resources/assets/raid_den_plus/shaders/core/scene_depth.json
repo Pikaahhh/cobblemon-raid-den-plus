@@ -1,0 +1,10 @@
+{
+    "vertex": "raid_den_plus:den_haze",
+    "fragment": "raid_den_plus:scene_depth",
+    "samplers": [
+        { "name": "Sampler0" }
+    ],
+    "uniforms": [
+        { "name": "Scale", "type": "float", "count": 1, "values": [ 1.0 ] }
+    ]
+}

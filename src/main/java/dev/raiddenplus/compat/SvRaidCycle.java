@@ -74,7 +74,7 @@ public final class SvRaidCycle {
         if (broken) return false;
         try {
             crystal.generateRaid(level, pos, state);
-            RaidDenPlus.LOGGER.debug("the den at {} was {} stars, which aren't on: a new boss picked", pos.toShortString(), value(state, "raid_tier"));
+            RaidDenPlus.LOGGER.debug("The den at {} was {} stars, which are turned off: picked a new boss", pos.toShortString(), value(state, "raid_tier"));
             return true;
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't re-roll the den at {}", pos.toShortString(), e);
@@ -129,7 +129,7 @@ public final class SvRaidCycle {
             int stars = SvRaidTiers.stars(value(state, "raid_tier").toUpperCase(Locale.ROOT));
             if (boss == null || !bosses().exists(boss) || resets && left == 0 || !SvRaidStars.offered(stars) || !SvRaidStars.keeps(stars, boss)) {
                 raidCrystal.generateRaid(level, pos, state);
-                RaidDenPlus.LOGGER.debug("the den at {} is due a new boss (had {})", pos.toShortString(), boss);
+                RaidDenPlus.LOGGER.debug("The den at {} is due a new boss (had {})", pos.toShortString(), boss);
                 return;
             }
             String mode = value(state, "cycle_mode");
@@ -198,7 +198,7 @@ public final class SvRaidCycle {
             bosses().requestRaidBoss(boss);   // loaded ahead, so a boss not named for its species can be looked up for the map
             records.due(pos, when + cycle);   // set first, so the den shown from now on counts down to it (DenRecords.next)
             records.next(pos, new DenRecords.Next(pos, boss, tier.name().toLowerCase(Locale.ROOT), tier.ordinal() + 1, type, when));
-            RaidDenPlus.LOGGER.debug("the den at {} will be {} ({}, {} Tera)", pos.toShortString(), boss, tier, type);
+            RaidDenPlus.LOGGER.debug("The den at {} will be {} ({}, {} Tera)", pos.toShortString(), boss, tier, type);
             return true;
         } catch (RuntimeException e) {
             return fail(e);
@@ -253,7 +253,7 @@ public final class SvRaidCycle {
         SvRaidTypes.keep(crystal);   // its type is already picked
         bosses().requestRaidBoss(next.boss());
         level.setBlock(pos, to, 2);
-        RaidDenPlus.LOGGER.debug("the den at {} is now what the map showed: {}, {} stars, {} Tera", pos.toShortString(), next.boss(), next.stars(), next.type());
+        RaidDenPlus.LOGGER.debug("The den at {} now has the boss the map showed: {}, {} stars, {} Tera", pos.toShortString(), next.boss(), next.stars(), next.type());
         if (max) MaxRaids.turnedMax(level, pos);
         fitDen(level, pos, crystal, to, max);
         return true;
@@ -279,7 +279,7 @@ public final class SvRaidCycle {
                 return false;
             }
             swap(level, raidCrystal, to);
-            RaidDenPlus.LOGGER.debug("the 6 star {} den at {}: {} swapped for {}", max ? "Max" : "Tera", pos.toShortString(), boss, to);
+            RaidDenPlus.LOGGER.debug("The 6 star {} den at {}: {} swapped for {}", max ? "Max" : "Tera", pos.toShortString(), boss, to);
             return true;
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't fit the 6 star den at {}", pos.toShortString(), e);
@@ -304,11 +304,11 @@ public final class SvRaidCycle {
             if (SvRaidTiers.denFits(boss, max)) return !max && retype(level, pos, state, boss, tier);
             ResourceLocation to = fitting(boss, tier, max, level, level.getRandom());
             if (to.equals(boss)) {
-                RaidDenPlus.LOGGER.debug("the {} den at {} has {}, which can't be its boss, and nothing else fits", max ? "Max" : "Tera", pos.toShortString(), boss);
+                RaidDenPlus.LOGGER.debug("The {} den at {} has {}, which can't be its boss, and nothing else fits", max ? "Max" : "Tera", pos.toShortString(), boss);
                 return false;
             }
             swap(level, raidCrystal, to);
-            RaidDenPlus.LOGGER.debug("the {} star {} den at {}: {} swapped for {}", tier.ordinal() + 1, max ? "Max" : "Tera", pos.toShortString(), boss, to);
+            RaidDenPlus.LOGGER.debug("The {} star {} den at {}: {} swapped for {}", tier.ordinal() + 1, max ? "Max" : "Tera", pos.toShortString(), boss, to);
             if (!max) retype(level, pos, level.getBlockState(pos), to, tier);
             return true;
         } catch (RuntimeException e) {
@@ -324,7 +324,7 @@ public final class SvRaidCycle {
         BlockState to = with(state, "raid_type", own);
         if (to == null) return false;
         level.setBlock(pos, to, 2);
-        RaidDenPlus.LOGGER.debug("the 7 star den at {} now shows {}'s Tera type, {}", pos.toShortString(), boss, own);
+        RaidDenPlus.LOGGER.debug("The 7 star den at {} now shows {}'s Tera type, {}", pos.toShortString(), boss, own);
         return true;
     }
 
@@ -365,7 +365,7 @@ public final class SvRaidCycle {
         for (ResourceLocation id : List.copyOf(bosses().getAll())) if (six(id) && sixFits(id, max)) fits.add(id);
         if (max) return weighted(fits, random);
         for (int tries = 0; tries < 60 && !fits.isEmpty(); tries++) {
-            ResourceLocation id = fits.get(random.nextInt(fits.size()));
+            ResourceLocation id = SvRaidTiers.pickBySpecies(fits, random);
             if (bosses().exists(id) && SvRaidTiers.fits(6, id)) return id;
         }
         return null;

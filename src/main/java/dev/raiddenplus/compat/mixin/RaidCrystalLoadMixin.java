@@ -14,8 +14,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import java.util.Map;
 
 /**
- * Tells maps.MapDens about each block entity that joins a server world's chunk (loaded with its chunk, placed or generated), so it
- * can record the raid crystals among them. A block entity that only replaces itself isn't passed again.
+ * Tells maps.MapDens about each block entity added to a server chunk, whether loaded, placed or generated, so it can record the raid
+ * crystals.
  */
 @Mixin(LevelChunk.class)
 public abstract class RaidCrystalLoadMixin {

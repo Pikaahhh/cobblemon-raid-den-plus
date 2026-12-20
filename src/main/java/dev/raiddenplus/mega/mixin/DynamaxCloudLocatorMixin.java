@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  *  stack. */
 @Mixin(value = PosableModel.class, remap = false)
 public abstract class DynamaxCloudLocatorMixin {
-    @Inject(method = "updateLocators",   // by name only: there is one overload
+    @Inject(method = "updateLocators",
             at = @At("RETURN"), remap = false)
     private void raid_den_plus$dynamaxCloud(Entity entity, PosableState state, CallbackInfo info, @Local PoseStack matrixStack) {
         DynamaxCloud.updated((PosableModel) (Object) this, entity, state, matrixStack);

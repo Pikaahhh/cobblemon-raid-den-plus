@@ -1,1 +1,1 @@
-{"pokemon": {"species": "cobblemon:shellos"}, "raid_tier": "TIER_SIX", "raid_type": "NORMAL", "weight": 1.0}
+{"pokemon": {"species": "cobblemon:shellos", "aspects": ["west-sea"], "custom_properties": [{"name": "sea", "value": "west"}]}, "raid_tier": "TIER_SIX", "raid_type": "NORMAL", "weight": 0.5}

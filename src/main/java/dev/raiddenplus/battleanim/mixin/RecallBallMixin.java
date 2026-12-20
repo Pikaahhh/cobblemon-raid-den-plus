@@ -14,8 +14,7 @@ import org.spongepowered.asm.mixin.injection.At;
 
 /**
  * Skips Cobblemon's recall ball layer (PlayerRecallBallRenderer) while our own ball is in the player's hand for a recall
- * (BattleAnims.ownsBall). The layer is skipped where LivingEntityRenderer.render calls it, so every name here is a remapped Minecraft
- * one rather than a Cobblemon override.
+ * (BattleAnims.ownsBall). The layer is skipped where LivingEntityRenderer.render calls it.
  */
 @Mixin(LivingEntityRenderer.class)
 public abstract class RecallBallMixin {

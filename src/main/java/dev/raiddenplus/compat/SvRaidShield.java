@@ -90,12 +90,6 @@ public final class SvRaidShield {
     static final int CHECK = 4, GAP = 70, AFTER_UP = 110, AFTER_BREAK = 80;
     /** Moves or cheers needed to charge the Tera Orb, and how much a boss steals. No published figures, so both are estimates. */
     static final int ORB_FULL = 3, ORB_STEAL = 1;
-    /**
-     * The share of a hit a raised shield lets through from an attacker that hasn't Terastallized. Used for helper trainers;
-     * Showdown handles the players' hits.
-     */
-    static final float CUT = 0.20f;
-
     static final String CONDITION = "raiddenplussvshield";
     /** The client's one-off effects (Fx). */
     static final int FX_RAISE = 0, FX_HIT = 1, FX_HIT_LAST = 2, FX_BREAK = 3, FX_BOSS = 4, FX_PLAYERS = 5, FX_ORB = 6, FX_ORB_FULL = 7, FX_STOP = 8;
@@ -179,7 +173,7 @@ public final class SvRaidShield {
     public static void register() {
         Packets.toClient(State.TYPE, State.CODEC);
         Packets.toClient(Fx.TYPE, Fx.CODEC);
-        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> SvRaidShield.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick(event.getServer()));
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> SENT.remove(event.getEntity().getUUID()));
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             RAIDS.clear();
@@ -343,7 +337,7 @@ public final class SvRaidShield {
         LATER.add(new Later(now + 55, () -> {
             if (r.up && SvRaidAccess.active(raid)) say(raid, Component.translatable("raid_den_plus.sv_raid.shield_stop", boss));
         }));
-        RaidDenPlus.LOGGER.debug("the shield is up ({}): {}% of the boss's HP to break it", why, r.script.shieldBreak);
+        RaidDenPlus.LOGGER.debug("The shield is up ({}): {}% of the boss's HP to break it", why, r.script.shieldBreak);
     }
 
     private static void breakShield(RaidInstance raid, Raid r) {
@@ -356,7 +350,7 @@ public final class SvRaidShield {
         r.shielded.clear();
         fx(raid, FX_BREAK);
         say(raid, Component.translatable("raid_den_plus.sv_raid.shield_broke", name(raid)));
-        RaidDenPlus.LOGGER.debug("the shield broke at {}% HP", Math.round(SvRaidAccess.hp(raid) * 100));
+        RaidDenPlus.LOGGER.debug("The shield broke at {}% HP", Math.round(SvRaidAccess.hp(raid) * 100));
     }
 
     /**
@@ -383,13 +377,6 @@ public final class SvRaidShield {
 
     private static int third(float value, float full) {
         return (int) Math.ceil(value / full * 3);
-    }
-
-    /** A helper trainer's hit (SvRaidHelpers), cut by a raised shield like any attacker that hasn't Terastallized. */
-    public static float helperDamage(RaidInstance raid, float amount) {
-        if (MaxRaids.isMax(raid)) return amount;
-        Raid r = RAIDS.get(raid);
-        return r != null && r.up ? Math.max(1, amount * CUT) : amount;
     }
 
     // ------------------------------------------------------------------ the boss's actions
@@ -421,13 +408,13 @@ public final class SvRaidShield {
             case "move" -> {
                 MoveTemplate template = move > 0 ? Moves.getByNumericalId(move) : ownStatusMove(raid);
                 if (template == null || template.getDamageCategory() != DamageCategories.INSTANCE.getSTATUS()) {
-                    RaidDenPlus.LOGGER.debug("extra move {} left out: {}", move, template == null ? "none to use" : template.getName() + " is an attack");
+                    RaidDenPlus.LOGGER.debug("Extra move {} left out: {}", move, template == null ? "none to use" : template.getName() + " is an attack");
                     return;
                 }
                 for (PokemonBattle battle : SvRaidAccess.battles(raid)) {
                     eval(battle, "let b = battle.sides[1].active[0]; if (b && b.hp) battle.actions.runMove('" + template.getName() + "', b, 0, null, null, true);");
                 }
-                RaidDenPlus.LOGGER.debug("extra move: {}", template.getName());
+                RaidDenPlus.LOGGER.debug("Extra move: {}", template.getName());
                 return;
             }
             default -> {
@@ -435,7 +422,7 @@ public final class SvRaidShield {
                 return;
             }
         }
-        RaidDenPlus.LOGGER.debug("the boss's action: {} at {}% HP", what, Math.round(SvRaidAccess.hp(raid) * 100));
+        RaidDenPlus.LOGGER.debug("The boss's action: {} at {}% HP", what, Math.round(SvRaidAccess.hp(raid) * 100));
     }
 
     private static @Nullable MoveTemplate ownStatusMove(RaidInstance raid) {
@@ -464,12 +451,15 @@ public final class SvRaidShield {
 
     // ------------------------------------------------------------------ the Tera Orb
 
-    /** Called from RaidMoveUsedMixin when a move is used. A raider's own move is passed on to the raid's other battles (RaidTurns.allyMoved). */
+    /**
+     * Called from RaidMoveUsedMixin when a move is used. A raider's or helper's move is also passed on to the raid's other
+     * battles (RaidTurns.allyMoved).
+     */
     public static void moved(MoveInstruction move, PokemonBattle battle) {
         try {
             BattlePokemon user = move.getMessage().battlePokemon(0, battle);
-            ServerPlayer player = user == null ? null : user.getEffectedPokemon().getOwnerPlayer();
-            if (player != null) RaidTurns.allyMoved(battle, user, move);
+            if (user == null) return;
+            if (user.getEffectedPokemon().getOwnerPlayer() != null || user.getActor() instanceof SvRaidHelperActor) RaidTurns.allyMoved(battle, user, move);
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't read a raid move's user", e);
         }

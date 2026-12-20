@@ -194,7 +194,7 @@ public final class SvRaidIntroClient {
         MaxSignalShow.register();
         RaidTurnsClient.register();
         RaidCamClient.register();
-        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> SvRaidIntroClient.tick(Minecraft.getInstance()));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> tick(Minecraft.getInstance()));
         RaidRender.collect(false, context -> SvRaidStageFx.submit(context, scene()));
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> forgetTextures(Minecraft.getInstance()));
         CutsceneFov.register("sv raid intro", CutsceneFov.ORDER_OTHER - 5,
@@ -436,6 +436,7 @@ public final class SvRaidIntroClient {
     /** mixin.RaidHideTrainersMixin: what the game doesn't draw. The other trainers till the line shot (its TR_2 to TR_4 are hidden from
      *  frame 2 to 402); the line's Pokémon till their own cut; the boss from 712 to 882. */
     public static boolean hides(Entity entity) {
+        if (RaidClearView.hides(entity)) return true;
         SvRaidIntro.Intro in = intro;
         if (in == null || !active()) return false;
         double fr = frame();
@@ -1570,6 +1571,12 @@ public final class SvRaidIntroClient {
     private static String rowKey = "", changeKey = "";
     private static @Nullable Rig easeFrom;
 
+    /** An ally's Pokémon as last seen: its position, height and width. */
+    private record Ally(Vec3 at, double h, double w) {
+    }
+
+    private static final Ally[] ALLIES = new Ally[SvRaidIntro.ARC_DEG.length];
+
     private static @Nullable Rig battleRig(Minecraft mc, float partial) {
         Vec3 spot = SvRaidDensClient.bossSpot();
         if (spot == null) return null;
@@ -1582,10 +1589,14 @@ public final class SvRaidIntroClient {
             ownSpot = null;
             row = null;
             easeFrom = null;
+            Arrays.fill(ALLIES, null);
             MaxWaitCams.reset();
         }
         PokemonEntity own = ownPokemon(mc);
-        if (own == null) return lastRig;   // fainted or getting back up: the camera stays where it was
+        if (own == null) {   // fainted or getting back up: leave the camera where it was
+            RaidClearView.stay();
+            return lastRig;
+        }
         double t = (clock / 1e9) % 10_000;
         Vec3 p = own.getPosition(partial);
         boolean again = false;
@@ -1647,6 +1658,13 @@ public final class SvRaidIntroClient {
                     at = e.position();
                 }
             }
+            // a fainted one keeps its place until it is back, so the camera doesn't swing about
+            if (near < Double.MAX_VALUE) ALLIES[o] = new Ally(at, ah, aw);
+            else if (ALLIES[o] != null) {
+                at = ALLIES[o].at;
+                ah = ALLIES[o].h;
+                aw = ALLIES[o].w;
+            }
             Vec3 d = at.subtract(p);
             others.add(new double[]{Math.round((d.x * r.x + d.z * r.z) * 2) / 2.0, Math.round(-(d.x * f.x + d.z * f.z) * 2) / 2.0, ah, 0, aw});
         }
@@ -1696,6 +1714,8 @@ public final class SvRaidIntroClient {
             RaidDenPlus.LOGGER.debug("Raid battle camera at {} (wanted {}), looking at {}, lens {}, in a block: {}", fmt(cam), fmt(wanted), fmt(look),
                     SvRaidDensClient.max() ? MAX_LENS : BATTLE_LENS, inside == null ? "no" : "YES (" + inside + ")");
         }
+        boolean max = SvRaidDensClient.max();
+        RaidClearView.look(mc, List.of(new RaidClearView.Spot(cam, look.subtract(cam).normalize(), max ? MAX_LENS : BATTLE_LENS, !max)), false, spot, bossH, boss, own);
         lastRig = new Rig(cam, look);
         return lastRig;
     }
@@ -1795,7 +1815,7 @@ public final class SvRaidIntroClient {
         }
         if (shown) faceCamera(mc);   // the cut back: its Pokémon turned for the battle camera at once
         // whoever is acting in a Max raid, on every raider's client, as in Sword (RaidCamClient), until this player's move menu is up
-        View act = RaidCamClient.view(mc, partial, battleBoss(mc));
+        View act = RaidCamClient.view(mc, battleBoss(mc));
         if (act != null) {
             battleLens = true;
             if (before == null && mc.options.getCameraType().isFirstPerson()) {

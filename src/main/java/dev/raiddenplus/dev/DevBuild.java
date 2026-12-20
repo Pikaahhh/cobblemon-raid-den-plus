@@ -4,9 +4,8 @@ import dev.raiddenplus.RaidDenPlus;
 import net.neoforged.fml.ModList;
 
 /**
- * The check for dev-only commands: the jar is a dev build, marked by the mod property dev_build in neoforge.mods.toml (the build sets
- * it true for a plain build and false with -Pshare). Every test and debug command root registers only when on() is true, server and
- * client alike, so a shared build doesn't even suggest them.
+ * Whether this jar is a dev build, from the dev_build property in neoforge.mods.toml. The build sets it to false with -Pshare. Test and
+ * debug commands only register in a dev build.
  */
 public final class DevBuild {
     private static final String KEY = "dev_build";

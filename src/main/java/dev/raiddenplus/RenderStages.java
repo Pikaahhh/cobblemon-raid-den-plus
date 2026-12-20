@@ -1,5 +1,6 @@
 package dev.raiddenplus;
 
+import dev.raiddenplus.compat.ShaderPacks;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -7,14 +8,15 @@ import net.neoforged.neoforge.common.NeoForge;
 import java.util.function.Consumer;
 
 /**
- * The points of a level frame the mod draws at.
+ * The points in a level frame where the mod draws.
  * <ul>
- * <li>start: before the terrain and entities (just after the sky).</li>
- * <li>beforeEntities: once the solid and cutout terrain is down. The camera's rotation isn't on RenderSystem's model-view stack yet
- *     here; it is the event's model-view matrix.</li>
+ * <li>start: just after the sky, before terrain and entities.</li>
+ * <li>beforeEntities: after the solid and cutout terrain. The camera's rotation is only in the event's model-view matrix here,
+ *     not on RenderSystem's model-view stack.</li>
  * <li>afterEntities: right after the entities, with the camera's rotation on the model-view stack.</li>
- * <li>end: once the whole level is drawn, before the hand.</li>
+ * <li>end: after the whole level, before the hand.</li>
  * </ul>
+ * Shader packs also send their shadow map's terrain through these stages. Nothing is drawn for those.
  */
 public final class RenderStages {
     private RenderStages() {
@@ -32,7 +34,7 @@ public final class RenderStages {
         afterEntities(EventPriority.NORMAL, draw);
     }
 
-    /** afterEntities, before or after the normal draws there. */
+    /** The afterEntities point with a priority, to draw before or after the normal draws there. */
     public static void afterEntities(EventPriority priority, Consumer<RenderLevelStageEvent> draw) {
         at(RenderLevelStageEvent.Stage.AFTER_ENTITIES, priority, draw);
     }
@@ -43,7 +45,7 @@ public final class RenderStages {
 
     private static void at(RenderLevelStageEvent.Stage stage, EventPriority priority, Consumer<RenderLevelStageEvent> draw) {
         NeoForge.EVENT_BUS.addListener(priority, false, RenderLevelStageEvent.class, event -> {
-            if (event.getStage() == stage) draw.accept(event);
+            if (event.getStage() == stage && !ShaderPacks.shadowPass()) draw.accept(event);
         });
     }
 }

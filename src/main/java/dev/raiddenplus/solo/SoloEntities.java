@@ -39,7 +39,7 @@ public final class SoloEntities {
     private static final Map<UUID, Set<Entity>> OWNED = new ConcurrentHashMap<>();
 
     public static void register() {
-        NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, event -> SoloEntities.stopping(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, event -> stopping(event.getServer()));
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> clear());
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> cleanup(event.getEntity().getUUID()));
         NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, event -> {

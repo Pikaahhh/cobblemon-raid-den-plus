@@ -24,6 +24,7 @@ import dev.raiddenplus.maps.MapDens;
 import dev.raiddenplus.maxmove.MaxMoves;
 import dev.raiddenplus.mega.TeraShow;
 import dev.raiddenplus.solo.SoloEntities;
+import dev.raiddenplus.solo.TrackingHold;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -55,6 +56,7 @@ public final class RaidDenPlus {
         HelperNpc.register(modBus);
         Dialogue.register();
         SoloEntities.register();
+        TrackingHold.register();
         MapDens.register();
         if (DevBuild.on()) TeraShow.register();
         SvDenShapes.register(modBus);
@@ -75,7 +77,7 @@ public final class RaidDenPlus {
         BattleTrainers.register();
     }
 
-    /** The mod's own event bus, for registration events. */
+    /** The mod's event bus, where registration events are posted. */
     public static IEventBus modBus() {
         return modBus;
     }

@@ -72,7 +72,7 @@ side = "BOTH"
 [[dependencies.raid_den_plus]]
 modId = "asymmetricbattles"
 type = "required"
-versionRange = "*"
+versionRange = "[1.5.5,)"
 ordering = "AFTER"
 side = "BOTH"
 
@@ -110,3 +110,10 @@ type = "optional"
 versionRange = "*"
 ordering = "AFTER"
 side = "BOTH"
+
+[[dependencies.raid_den_plus]]
+modId = "iris"
+type = "optional"
+versionRange = "*"
+ordering = "AFTER"
+side = "CLIENT"

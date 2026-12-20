@@ -24,11 +24,10 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Looks up a raid boss's own types and species for its den on the maps (maps.MapDens, maps.DenIcons). Our own bosses carry the
- * species in the id (t&lt;star&gt;/&lt;species&gt;, where a 7 star one can add a form after an underscore), read the same way as
- * SvRaidTiers, because Raid Dens only loads a boss once it is asked for. Other bosses are read from Raid Dens' RaidBoss once it has loaded, species and aspects included so regional
- * forms count. Types are Cobblemon's names in order ("fire", "flying") and are cached per id. When the types can't be found the
- * list is empty and the den shows "Dynamax".
+ * Looks up a raid boss's own types and species for its den on the maps (maps.MapDens, maps.DenIcons). Our own bosses carry
+ * the species in their id, read the same way as SvRaidTiers, because Raid Dens only loads a boss once it is asked for.
+ * Other bosses are read once Raid Dens has loaded them. Types are Cobblemon's names in order and cached per id. When they
+ * can't be found the list is empty and the den shows "Dynamax".
  */
 public final class SvRaidBossTypes {
     private static final Pattern OURS = Pattern.compile("t([1-7])/(?:" + SvRaidStars.GMAX + ")?(.+)");
@@ -75,9 +74,11 @@ public final class SvRaidBossTypes {
         Shape shape = Shape.NONE;
         Matcher ours = OURS.matcher(boss.getPath());
         if (boss.getNamespace().equals(RaidDenPlus.NAMESPACE) && ours.matches()) {
-            Species species = species(ourSpecies(ours.group(2)));
+            FormData form = SvRaidTiers.formOf(ourSpecies(ours.group(2)));
             // a G-Max boss (SvRaidStars.gmax) in its Gigantamax look on the den's card
-            if (species != null) shape = new Shape(species.getResourceIdentifier().toString(), SvRaidStars.gmax(boss) ? List.of(MaxRaids.GMAX_LOOK) : List.of());
+            if (form != null) {
+                shape = new Shape(form.getSpecies().getResourceIdentifier().toString(), SvRaidStars.gmax(boss) ? List.of(MaxRaids.GMAX_LOOK) : form.getAspects());
+            }
         }
         if (shape == Shape.NONE) shape = shape(CustomRaidRegistries.RAID_REGISTRY.getRaidBoss(boss));
         if (shape != Shape.NONE) SHAPES.put(boss, shape);
@@ -114,7 +115,8 @@ public final class SvRaidBossTypes {
         List<String> types = List.of();
         Matcher ours = OURS.matcher(boss.getPath());
         if (boss.getNamespace().equals(RaidDenPlus.NAMESPACE) && ours.matches()) {
-            types = types(species(ourSpecies(ours.group(2))), Set.of());
+            FormData form = SvRaidTiers.formOf(ourSpecies(ours.group(2)));
+            types = form == null ? List.of() : types(form.getSpecies(), Set.copyOf(form.getAspects()));
         }
         if (types.isEmpty()) types = types(CustomRaidRegistries.RAID_REGISTRY.getRaidBoss(boss));
         if (!types.isEmpty()) KNOWN.put(boss, types);

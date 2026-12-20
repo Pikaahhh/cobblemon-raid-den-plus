@@ -10,18 +10,14 @@ import net.neoforged.neoforge.common.NeoForge;
 import java.util.Locale;
 
 /**
- * Client side of the hand-off from the raid lobby into the den, as in Scarlet and Violet. On "All ready to go!" the screen fades
- * to white over FADE_IN (0.9 s, as in the game) and stays white while the server moves everyone into the den. The
- * intro then clears the white itself over the game's own fade-in timing (SvRaidIntroClient.introWhite). Minecraft's
- * "Loading terrain..." screen is skipped meanwhile (seamless, used by mixin.RaidHandoffScreenMixin), so the level loads behind the
- * white.
- * <ul>
- * <li>The server starts it with SvRaidIntro.Handoff from SvRaidLobby, which waits HANDOFF_TICKS before Raid Dens moves anyone so
- *     the white is up first. If the raid doesn't start the server cancels it and the white fades away.</li>
- * <li>An intro that arrives without a hand-off (a raid started some other way) covers the screen straight away.</li>
- * <li>After GIVE_UP seconds of white with no intro, the white fades away.</li>
- * </ul>
- * The white is drawn over everything but toasts (RaidHandoffMixin, at the battle transition's spot in Gui).
+ * Client side of the hand-off from the raid lobby into the den. As in Scarlet and Violet, the screen fades to white over
+ * FADE_IN when the raid starts and stays white while the server moves everyone into the den. The intro then fades it out
+ * (SvRaidIntroClient.introWhite). Minecraft's "Loading terrain..." screen is skipped meanwhile
+ * (mixin.RaidHandoffScreenMixin).
+ * <p>The server starts it with SvRaidIntro.Handoff and waits HANDOFF_TICKS before moving anyone, so the white is up first.
+ * The raid start sound plays with it. If the raid doesn't start, or no intro arrives within GIVE_UP seconds, the white
+ * fades away. An intro without a hand-off covers the screen straight away.
+ * <p>The white is drawn over everything but toasts (RaidHandoffMixin).
  */
 public final class SvRaidHandoff {
     /**
@@ -33,21 +29,23 @@ public final class SvRaidHandoff {
 
     public static void register() {
         Packets.onClient(SvRaidIntro.Handoff.TYPE, payload -> {
-            if (payload.on()) start("the server's word");
+            if (payload.on()) start("the server's word", payload.max());
             else cancel("the raid didn't start");
         });
-        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> SvRaidHandoff.tick(Minecraft.getInstance()));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> tick(Minecraft.getInstance()));
     }
 
     private static double since(long at) {
         return (System.nanoTime() - at) / 1e9;
     }
 
-    static void start(String why) {
+    private static void start(String why, boolean max) {
         if (whiteFrom >= 0 && cancelAt < 0) return;
         whiteFrom = System.nanoTime();
         cancelAt = -1;
-        RaidDenPlus.LOGGER.debug("hand-off: fading to white ({})", why);
+        if (max) SvRaidIntroClient.maxSfx("start");
+        else SvRaidIntroClient.sfx("lobby_all_ready_start");
+        RaidDenPlus.LOGGER.debug("Raid hand-off: fading to white ({})", why);
     }
 
     /** An intro arrived with no white up: cover the screen straight away. */
@@ -55,13 +53,13 @@ public final class SvRaidHandoff {
         if (whiteFrom >= 0 && cancelAt < 0) return;
         whiteFrom = System.nanoTime() - (long) (FADE_IN * 1e9);
         cancelAt = -1;
-        RaidDenPlus.LOGGER.debug("hand-off: the intro came without the white; covered at once");
+        RaidDenPlus.LOGGER.debug("Raid hand-off: the intro came without a hand-off, covering at once");
     }
 
     static void cancel(String why) {
         if (whiteFrom < 0 || cancelAt >= 0) return;
         cancelAt = System.nanoTime();
-        RaidDenPlus.LOGGER.debug("hand-off: white fading away ({})", why);
+        RaidDenPlus.LOGGER.debug("Raid hand-off: white fading away ({})", why);
     }
 
     /** Called by SvRaidIntroClient once the intro has begun; it clears the white itself from here on. */

@@ -2,11 +2,13 @@ package dev.raiddenplus.compat;
 
 import com.cobblemon.mod.common.api.pokedex.PokedexEntryProgress;
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
+import com.cobblemon.mod.common.api.pokemon.status.Statuses;
 import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.client.gui.battle.BattleOverlay;
 import com.cobblemon.mod.common.client.render.models.blockbench.FloatingState;
 import com.cobblemon.mod.common.pokemon.Gender;
 import com.cobblemon.mod.common.pokemon.Species;
+import com.cobblemon.mod.common.pokemon.status.PersistentStatus;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import net.minecraft.client.Minecraft;
@@ -18,15 +20,15 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 
 /**
- * The raid's ally list (SvRaidAllies), drawn by SvRaidHudClient with its bars and hidden with them. Each ally gets Cobblemon's
- * compact battle tile at SCALE, stacked straight above the player's own with the first ally nearest, and its
- * trainer's name over the tile where Cobblemon's group battles put it. A fainted Pokémon's bar is empty.
+ * The raid's ally list (SvRaidAllies), drawn by SvRaidHudClient with its bars. Each ally gets Cobblemon's compact battle
+ * tile at SCALE, stacked above the player's own with the first ally nearest and the trainer's name over it.
  */
 public final class SvRaidAlliesClient {
     /** Tile size and the gap between tiles; the trainer name's scale, line height and indent. The tiles sit at Cobblemon's own inset
@@ -53,7 +55,7 @@ public final class SvRaidAlliesClient {
     }
 
     static void register() {
-        Packets.onClient(SvRaidAllies.Show.TYPE, payload -> show(payload));
+        Packets.onClient(SvRaidAllies.Show.TYPE, SvRaidAlliesClient::show);
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             rows = List.of();
             sample = false;
@@ -109,7 +111,7 @@ public final class SvRaidAlliesClient {
         g.pose().translate(BattleOverlay.HORIZONTAL_INSET, y, 0);
         g.pose().scale(SCALE, SCALE, 1);
         try {
-            CobblemonClient.INSTANCE.getBattleOverlay().drawBattleTile(g, 0f, 0f, partial, false, species, ally.level(), mon, gender(ally.gender()), null, row.state, null, alpha,
+            CobblemonClient.INSTANCE.getBattleOverlay().drawBattleTile(g, 0f, 0f, partial, false, species, ally.level(), mon, gender(ally.gender()), status(ally.status()), row.state, null, alpha,
                     null, 1, row.hp, false, false, true, null, false, PokedexEntryProgress.UNREGISTERED);
         } catch (RuntimeException failure) {
             if (!failed) RaidDenPlus.LOGGER.warn("Couldn't draw a raid ally's battle tile", failure);
@@ -125,6 +127,10 @@ public final class SvRaidAlliesClient {
         g.pose().scale(NAME_SCALE, NAME_SCALE, 1);
         g.drawString(font, name, 0, 0, Mth.clamp(Math.round(alpha * 255f), 5, 255) << 24 | 0xFFFFFF, true);
         g.pose().popPose();
+    }
+
+    private static @Nullable PersistentStatus status(String id) {
+        return !id.isEmpty() && Statuses.getStatus(id) instanceof PersistentStatus status ? status : null;
     }
 
     private static Gender gender(String name) {

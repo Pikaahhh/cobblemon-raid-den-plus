@@ -40,16 +40,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Client side of a Max den (MaxRaids): draws its crystal as a Power Spot (mixin.MaxDenSpotMixin) and colours its beam the red the den's
- *  pit glows with, at every star level.
- *  <p>The den models (max_raid/den_model/max_den.json and max_den_off.json) use block model features this version's loader rejects:
- *  elements turned 30 degrees or on two axes (only one axis in 22.5 degree steps is allowed, otherwise the whole model fails) and
- *  per-element light_emission. They live outside models/ so the game doesn't try to load them, and are built here instead: corners
- *  and UVs as FaceBakery lays them out, rotations about each element's origin (two axes as rotationZYX), textures from the block
- *  atlas. The result is drawn into the crystal's buffers with Sheets.cutoutBlockSheet, each face lit at least as bright as its
- *  light_emission, and faces with shade false left unshaded. Vanilla's FaceBakery can't do this: BlockElementRotation turns about
- *  one axis only, 1.21.1's quads carry no light emission, and its quads are lit by their face direction rather than the turned
- *  normal. */
+/**
+ * Draws a Max den's crystal as the Max den model (mixin.MaxDenSpotMixin) and colours its beam red.
+ * <p>The models (max_raid/den_model) use features 1.21.1's loader rejects: elements turned 30 degrees or on two axes, and
+ * per-element light_emission. They are kept outside models/ so the game doesn't try to load them, and are built here with
+ * the same corner and UV layout as FaceBakery.
+ */
 public final class MaxDenSpot {
     /** Crystals seen as Max dens this session, by dimension and position. */
     private static final Set<GlobalPos> SEEN = ConcurrentHashMap.newKeySet();

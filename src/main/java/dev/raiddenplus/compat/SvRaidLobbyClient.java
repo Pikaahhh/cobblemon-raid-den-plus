@@ -49,9 +49,9 @@ public final class SvRaidLobbyClient {
     private static long lastClickAt;
 
     public static void register() {
-        Packets.onClient(SvRaidLobby.State.TYPE, payload -> received(payload));
-        Packets.onClient(SvRaidLobby.OpenPc.TYPE, payload -> openPc(payload));
-        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> SvRaidLobbyClient.tick(Minecraft.getInstance()));
+        Packets.onClient(SvRaidLobby.State.TYPE, SvRaidLobbyClient::received);
+        Packets.onClient(SvRaidLobby.OpenPc.TYPE, SvRaidLobbyClient::openPc);
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> tick(Minecraft.getInstance()));
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> state = null);
         SvRaidCheerClient.register();
     }

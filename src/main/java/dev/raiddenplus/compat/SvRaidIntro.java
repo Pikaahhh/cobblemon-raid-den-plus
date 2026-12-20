@@ -165,6 +165,26 @@ public final class SvRaidIntro {
     static final double ARC_R = 8.57;
     static final double[] ARC_DEG = {12, -12, 38, -38};
     /**
+     * The place on the right, which is in the raiders' view of the boss once the intro has cut to the battle camera. A
+     * helper there moves round to 75 degrees, where they cover nothing and are still seen to its right.
+     */
+    static final int RIGHT = 2;
+    private static final double RIGHT_OUT = 75;
+    /** The raids, by their boss's block, whose right place has moved out. */
+    private static final Set<Long> WIDE = new HashSet<>();
+
+    /** Moves the right place out for this boss's raid, or back to the game's own angle. */
+    static void rightOut(Vec3 boss, boolean out) {
+        long key = BlockPos.containing(boss).asLong();
+        if (out) WIDE.add(key);
+        else WIDE.remove(key);
+    }
+
+    private static double placeDeg(Vec3 boss, double[] halves, double r, int order) {
+        double deg = spread(halves, r, order);
+        return order == RIGHT && WIDE.contains(BlockPos.containing(boss).asLong()) ? Math.max(deg, RIGHT_OUT) : deg;
+    }
+    /**
      * A trainer's battle place relative to their Pokémon, in metres: back along the arc's ray and out to the side. The game's
      * trainers stand about 6 m behind their Pokémon, in a line behind the arc; standing beside them instead puts helpers between
      * the camera and the boss. TRAINER_MIN is the least distance back when a wall is closer.
@@ -204,7 +224,7 @@ public final class SvRaidIntro {
         double big = 0;
         for (double h : halves) big = Math.max(big, h);
         double r = Math.max(ARC_R * k + apart(flat(spot, boss)), bossHalf + big + CLEAR);
-        return arcAt(spot, forward, boss, spread(halves, r, order), r, 0);
+        return arcAt(spot, forward, boss, placeDeg(boss, halves, r, order), r, 0);
     }
 
     /** Per raid (keyed by the boss's block), the half widths of the raiders' Pokémon by order: set as each is placed, DEFAULT_HALF until then. */
@@ -271,7 +291,7 @@ public final class SvRaidIntro {
         if (halves == null) return arcDeg(order);
         double big = 0;
         for (double h : halves) big = Math.max(big, h);
-        return spread(halves, Math.max(r, big + 1), order);
+        return placeDeg(boss, halves, Math.max(r, big + 1), order);
     }
 
     /** Like the above, but moved closer to the Pokémon (down to TRAINER_MIN) while a wall or rock blocks the spot. */
@@ -292,12 +312,7 @@ public final class SvRaidIntro {
         return true;
     }
 
-    /** A point on the arc: radius r from the boss along the order's angle, then out blocks to its outer side. */
-    private static Vec3 arc(Vec3 spot, Vec3 forward, Vec3 boss, int order, double r, double out) {
-        return arcAt(spot, forward, boss, arcDeg(order), r, out);
-    }
-
-    /** The same at deg degrees (positive to the players' right). */
+    /** A point on the arc: radius r from the boss at deg degrees (positive to the players' right), then out blocks to its outer side. */
     private static Vec3 arcAt(Vec3 spot, Vec3 forward, Vec3 boss, double deg, double r, double out) {
         double a = Math.toRadians(deg);
         Vec3 right = new Vec3(-forward.z, 0, forward.x);
@@ -356,10 +371,14 @@ public final class SvRaidIntro {
         }
     }
 
-    /** Server to client: turn the hand-off's white on (the raid is starting) or off (it didn't start). */
-    public record Handoff(boolean on) implements CustomPacketPayload {
+    /**
+     * Server to client: turns the hand-off's white on, with the raid's start sound, or off if the raid didn't start. max
+     * picks the Max raid's sound.
+     */
+    public record Handoff(boolean on, boolean max) implements CustomPacketPayload {
         public static final Type<Handoff> TYPE = new Type<>(RaidDenPlus.id("sv_raid_handoff"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Handoff> CODEC = StreamCodec.composite(ByteBufCodecs.BOOL, Handoff::on, Handoff::new);
+        public static final StreamCodec<RegistryFriendlyByteBuf, Handoff> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BOOL, Handoff::on, ByteBufCodecs.BOOL, Handoff::max, Handoff::new);
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -399,7 +418,9 @@ public final class SvRaidIntro {
 
     private static final Map<UUID, Place> PLACES = new HashMap<>();
     /** Players already at their battle places, and raids whose trainers have moved there (SvRaidHelpers moves its helpers too). */
-    private static final Set<UUID> MOVED = new HashSet<>(), RAIDS_MOVED = new HashSet<>();
+    private static final Set<UUID> MOVED = new HashSet<>();
+    /** The raids whose trainers have moved to their battle places, and the tick the last one did. */
+    private static final Map<UUID, Long> RAIDS_MOVED = new HashMap<>();
     /** When each held player's battle began (ticks), for MOVE_LATE. */
     private static final Map<UUID, Long> BATTLE_FROM = new HashMap<>();
     /**
@@ -415,6 +436,8 @@ public final class SvRaidIntro {
     private record TeamCry(long at, int boss) {
     }
 
+    /** How far from the boss its raiders' Pokémon are looked for, in blocks. */
+    private static final double TEAM_REACH = 64;
     private static final Map<UUID, TeamCry> TEAM_CRIES = new HashMap<>();
     /** The boss's Tera state for each player's intro: {tick BEGAN arrived, boss entity id, done (1), client's BREAK received (1)}. */
     private static final Map<UUID, long[]> TERA = new HashMap<>();
@@ -543,7 +566,7 @@ public final class SvRaidIntro {
     private static void moveToBattle(ServerPlayer player, String why) {
         Place place = PLACES.get(player.getUUID());
         if (place == null || !MOVED.add(player.getUUID())) return;
-        RAIDS_MOVED.add(place.raid());
+        RAIDS_MOVED.put(place.raid(), tick);
         Vec3 at = battleTrainerSpot(player.level(), place.spot(), place.forward(), place.boss(), place.order());
         float yaw = faceYaw(at, place.boss());
         player.teleportTo((ServerLevel) player.level(), at.x, at.y, at.z, yaw, 0f);
@@ -552,7 +575,16 @@ public final class SvRaidIntro {
 
     /** Whether this raid's trainers are at their battle places yet (for SvRaidHelpers). */
     public static boolean inBattlePlaces(UUID raid) {
-        return RAIDS_MOVED.contains(raid);
+        return RAIDS_MOVED.containsKey(raid);
+    }
+
+    /** Ticks from the trainers' step (frame 612) to the intro's end (frame 912), and a few for a late client. */
+    private static final int INTRO_LEFT = 104;
+
+    /** Whether the raid's intro has cut to the battle camera for everyone in it. */
+    static boolean introOver(UUID raid) {
+        Long moved = RAIDS_MOVED.get(raid);
+        return moved != null && tick >= moved + INTRO_LEFT;
     }
 
     /**
@@ -579,7 +611,7 @@ public final class SvRaidIntro {
         Packets.toServer(Step.TYPE, Step.CODEC);
         SvRaidCheerAnim.register();
         Packets.onServer(Step.TYPE, (payload, player) -> step(player, payload.step()));
-        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> SvRaidIntro.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick(event.getServer()));
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> clear());
         DevCommands.register(dev -> dev
                 .then(Commands.literal("svstage")
@@ -592,6 +624,7 @@ public final class SvRaidIntro {
     private static void clear() {
         TIDIED.clear();
         HALVES.clear();
+        WIDE.clear();
         PENDING.clear();
         PLACES.clear();
         MOVED.clear();
@@ -611,16 +644,19 @@ public final class SvRaidIntro {
 
     // ------------------------------------------------------------------------------------------------ the hand-off
 
-    /** Called by SvRaidLobby: puts the white up on each of these players' screens, then runs job (Raid Dens moving them) HANDOFF_TICKS later. */
-    public static void handoff(List<ServerPlayer> people, Runnable job) {
-        for (ServerPlayer p : people) if (Packets.canSend(p, Handoff.TYPE)) PacketDistributor.sendToPlayer(p, new Handoff(true));
+    /**
+     * Turns these players' screens white with the raid's start sound, then runs job (Raid Dens moving them) HANDOFF_TICKS
+     * later.
+     */
+    public static void handoff(List<ServerPlayer> people, boolean max, Runnable job) {
+        for (ServerPlayer p : people) if (Packets.canSend(p, Handoff.TYPE)) PacketDistributor.sendToPlayer(p, new Handoff(true, max));
         LATER.add(new Later(tick + HANDOFF_TICKS, job));
         RaidDenPlus.LOGGER.debug("Scarlet/Violet raid hand-off: white for {}; the raid starts in {} ticks", people.stream().map(p -> p.getName().getString()).toList(), HANDOFF_TICKS);
     }
 
     /** The raid didn't start after all, so the white fades again. */
     public static void handoffOff(List<ServerPlayer> people) {
-        for (ServerPlayer p : people) if (Packets.canSend(p, Handoff.TYPE)) PacketDistributor.sendToPlayer(p, new Handoff(false));
+        for (ServerPlayer p : people) if (Packets.canSend(p, Handoff.TYPE)) PacketDistributor.sendToPlayer(p, new Handoff(false, false));
     }
 
     /** Called by SvRaidLobby once everyone has moved: removes the white straight away for anyone without an intro about to take it over. */
@@ -810,8 +846,11 @@ public final class SvRaidIntro {
                 ServerPlayer player = server.getPlayerList().getPlayer(e.getKey());
                 if (player == null) return true;
                 if (tick < e.getValue().at()) return false;
-                // frame 761: the team's Pokémon cry at the boss as the battle begins
-                for (PokemonEntity mon : player.level().getEntitiesOfClass(PokemonEntity.class, player.getBoundingBox().inflate(20, 6, 20))) {
+                // frame 761: the team's Pokémon cry at the boss as the battle begins. Searched for from the boss so players at
+                // the end of a Max den's arc hear the whole team
+                Entity boss = player.level().getEntity(e.getValue().boss());
+                AABB den = (boss == null ? player : boss).getBoundingBox().inflate(TEAM_REACH, 16, TEAM_REACH);
+                for (PokemonEntity mon : player.level().getEntitiesOfClass(PokemonEntity.class, den)) {
                     if (mon.getId() == e.getValue().boss() || mon.isRemoved()) continue;
                     new PlayPosableAnimationPacket(mon.getId(), Set.of("cry"), List.of()).sendToPlayer(player);
                 }
@@ -1009,7 +1048,6 @@ public final class SvRaidIntro {
         return found.isEmpty() ? "every check passes: Raid Dens' battle builder refused (its errors go to the player's chat)" : String.join("; ", found);
     }
 
-
     // ------------------------------------------------------------------------------------------------ dev: one beat on its own
 
     /** The parts a dev preview can play, as (from, to) frames. */
@@ -1050,7 +1088,7 @@ public final class SvRaidIntro {
         Intro intro = new Intro(boss.getId(), "", spot.x, spot.y, spot.z, boss.getX(), boss.getY(), boss.getZ(), range[0], range[1], true);
         if (beat.equals("handoff")) {
             // the white, held for 4 s as the den loading would, then the eye shot clearing it
-            handoff(List.of(player), () -> {});
+            handoff(List.of(player), MaxRaids.isMaxDen(player.level(), player.position()), () -> {});
             LATER.add(new Later(tick + 80, () -> PacketDistributor.sendToPlayer(player, intro)));
         } else {
             PacketDistributor.sendToPlayer(player, intro);

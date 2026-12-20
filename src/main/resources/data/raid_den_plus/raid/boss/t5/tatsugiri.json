@@ -1,1 +1,1 @@
-{"pokemon": {"species": "cobblemon:tatsugiri"}, "raid_tier": "TIER_FIVE", "raid_type": "NORMAL", "weight": 1.0}
+{"pokemon": {"species": "cobblemon:tatsugiri", "aspects": ["tatsugiri-texture-curly"], "custom_properties": [{"name": "tatsugiri_texture", "value": "curly"}]}, "raid_tier": "TIER_FIVE", "raid_type": "NORMAL", "weight": 0.333333}

@@ -15,9 +15,11 @@ public final class Gestures {
     public static final int READY = 5;
     /** Dynamax Energy gathering round the Max raid trainer whose turn it is to Dynamax (SignalGesture, compat.MaxSignalShow). */
     public static final int SIGNAL = 6;
+    /** The throw of the Tera raid catch (TeraCatchGesture). */
+    public static final int CATCH = 7;
     // every transformation but Dynamax uses the same raise; Dynamax has its own recall, growing ball and heavy throw
     private static final List<Gesture> ALL = List.of(new RaiseGesture(MEGA, "mega"), new RaiseGesture(TERA, "tera"), new DynamaxGesture(),
-            new RaiseGesture(FORM, "form"), new CheerGesture(), new ReadyGesture(), new SignalGesture());
+            new RaiseGesture(FORM, "form"), new CheerGesture(), new ReadyGesture(), new SignalGesture(), new TeraCatchGesture());
 
     /** The Dynamax thrown behind the trainer, turned round for it (arena.DynamaxBehind). */
     public static final Gesture DYNAMAX_BEHIND = new DynamaxGesture(true);

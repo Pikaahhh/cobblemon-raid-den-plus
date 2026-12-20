@@ -59,6 +59,8 @@ public final class RaidDenPlusClient {
         DenIconTextures.register(modBus);
         DenIcons.register();
         DenHudMarker.register();
-        if (ModList.get().isLoaded("journeymap")) NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> JourneyMapDens.tick(Minecraft.getInstance()));
+        if (ModList.get().isLoaded("journeymap")) {
+            NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> JourneyMapDens.tick(Minecraft.getInstance()));
+        }
     }
 }

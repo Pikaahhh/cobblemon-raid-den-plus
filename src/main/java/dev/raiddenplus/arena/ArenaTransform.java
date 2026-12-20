@@ -135,10 +135,7 @@ public final class ArenaTransform {
     static void register() {
         DynamaxBehind.register();
         DynamaxShrink.register();
-        Packets.onServer(ArenaNet.TransformGo.TYPE, (payload, player) -> {
-            ServerPlayer from = player;
-            player.server.execute(() -> answer(payload, from));
-        });
+        Packets.onServer(ArenaNet.TransformGo.TYPE, (payload, player) -> player.server.execute(() -> answer(payload, player)));
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> clear());
     }
 

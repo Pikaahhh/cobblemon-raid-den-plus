@@ -26,7 +26,6 @@ import java.util.Map;
 /** Moves Mega Showdown's Tera crown (TeraHatsLayer.render) to mega.TeraCrown's centred, sized stand-in wherever TeraCrown made one:
  *  a model with no "head" locator, where the crown would not be drawn at all, or one whose locator sits off the head. Otherwise the
  *  crown stays on "head". */
-// TeraHatsLayer.render and PosableModel.render are each a single overload, so both are targeted by name
 @Mixin(value = TeraHatsLayer.class, remap = false)
 public abstract class TeraCrownMixin {
     @WrapOperation(method = "render",

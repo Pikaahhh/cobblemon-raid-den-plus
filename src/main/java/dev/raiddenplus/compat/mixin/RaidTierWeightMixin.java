@@ -16,7 +16,7 @@ import java.util.List;
  */
 @Mixin(value = RaidTier.class, remap = false)
 public abstract class RaidTierWeightMixin {
-    // Every other overload ends up here.
+    // every other overload ends up here
     @Inject(method = "getWeightedRandom(Lnet/minecraft/util/RandomSource;Ljava/lang/String;Ljava/util/List;)Lcom/necro/raid/dens/common/data/raid/RaidTier;",
             at = @At("RETURN"), cancellable = true)
     private static void raid_den_plus$offered(RandomSource random, String dimension, List<RaidTier> tiers, CallbackInfoReturnable<RaidTier> info) {

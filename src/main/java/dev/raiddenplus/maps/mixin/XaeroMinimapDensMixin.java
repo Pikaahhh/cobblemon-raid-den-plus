@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Lets XaeroMinimapDens draw the raid dens on Xaero's Minimap at the end of each of its element passes (it only draws in the pass
- * over the map), in the same place on screen as the minimap's own icons. Without Xaero's Minimap nothing applies.
+ * over the map), in the same place on screen as the minimap's own icons.
  */
 @Pseudo
 @Mixin(targets = "xaero.hud.minimap.element.render.MinimapElementRendererHandler", remap = false)

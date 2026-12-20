@@ -70,7 +70,7 @@ public final class BattleTrainers {
         Packets.toClient(Trainers.TYPE, Trainers.CODEC);
         // the transformation holds and sequences
         ArenaTransform.init();
-        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> BattleTrainers.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick(event.getServer()));
         CobblemonEvents.BATTLE_STARTED_POST.subscribe(Priority.NORMAL, event -> {
             if (server != null && server.isSameThread()) send(server);
             return Unit.INSTANCE;
@@ -101,8 +101,7 @@ public final class BattleTrainers {
                 trainers.add(entity);
             }
         }
-        // the Tera raid helper trainers (compat.SvRaidHelpers, Townspeople) aren't in a Cobblemon battle but stand in the raid's line,
-        // and clients pose them like players
+        // helper trainers (compat.SvRaidHelpers) battle without a player, so the loop above misses them
         trainers.addAll(SvRaidHelpers.trainers());
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             Trainers now = new Trainers(trainers.stream().filter(e -> e.level() == player.level()).mapToInt(LivingEntity::getId).toArray());

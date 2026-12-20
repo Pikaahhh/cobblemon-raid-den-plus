@@ -1,6 +1,7 @@
 package dev.raiddenplus.compat;
 
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import dev.raiddenplus.mega.DynamaxPalette;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
@@ -15,13 +16,14 @@ import org.joml.Vector3f;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.LightTexture;
 
 /**
- * A Dynamaxed Pokémon's glow and clouds in a Max den. Mega Showdown's outline is a thin line drawn through anything in front of it;
- * this replaces it with a hot pink halo in four steps round every part of the body, drawn in the world: each model box is grown a
- * little and only its far sides are drawn, so the halo only shows past the body's edges. Mega Showdown's red clouds are kept but
- * brought down from high over the head to just above it (clouds()).
- * Drawn by mixin.RaidGlowDrawMixin; mixin.MaxGlowMixin turns the outline off and mixin.MaxCloudsMixin moves the clouds.
+ * A Dynamaxed Pokémon's glow and clouds in a Max den. Mega Showdown's outline shows through anything in front of it, so
+ * this draws a four-step halo in the world instead: each model box is grown a little and only its far sides are drawn. Mega
+ * Showdown's clouds are kept but moved down to just above the head (clouds()).
+ * <p>Drawn by mixin.RaidGlowDrawMixin. mixin.MaxGlowMixin turns the outline off and mixin.MaxCloudsMixin moves the clouds.
  */
 public final class MaxGlow extends RaidGlowConsumer {
     private static final int RGB = 0xFF2A78;
@@ -97,6 +99,14 @@ public final class MaxGlow extends RaidGlowConsumer {
         return texture == null ? null : SvRaidIntroClient.lightTexture(texture);
     }
 
+    /** A Pokémon is lit by the light at its eyes, and a giant's are above the reach of a Max den's floor, which shader packs show as black.
+     *  With a pack on, one in a Max den gets the light at its feet if that is brighter. */
+    public static int light(Entity entity, int light) {
+        if (!SvRaidDensClient.max() || !ShaderPacks.on()) return light;
+        int floor = LevelRenderer.getLightColor(entity.level(), entity.blockPosition());
+        return LightTexture.pack(Math.max(LightTexture.block(light), LightTexture.block(floor)), Math.max(LightTexture.sky(light), LightTexture.sky(floor)));
+    }
+
     public static VertexConsumer of(Entity entity, PoseStack pose, VertexConsumer base, VertexConsumer glow) {
         Vec3 feet = feet(entity);
         boolean camera = cameraRoot(pose, feet);
@@ -112,8 +122,10 @@ public final class MaxGlow extends RaidGlowConsumer {
         t.seen = -1;
         if (t.reach <= 0) t.reach = (float) (SvRaidIntroClient.drawnHeight(entity) * 0.3);
         float[] halo = MaxCatchClient.halo(entity);
+        // red, or the species' own Dynamax colour (blue for Calyrex)
+        DynamaxPalette palette = DynamaxPalette.of(entity);
         return new MaxGlow(base, glow, (float) Math.max(0.02, SvRaidIntroClient.drawnHeight(entity) * 0.007),
-                camera ? new Vector3f() : feet.toVector3f(), t, feet, halo == null ? RGB : (int) halo[0], halo == null ? 1f : halo[1]);
+                camera ? new Vector3f() : feet.toVector3f(), t, feet, palette.map(halo == null ? RGB : (int) halo[0]), halo == null ? 1f : halo[1]);
     }
 
     private static Vec3 feet(Entity entity) {

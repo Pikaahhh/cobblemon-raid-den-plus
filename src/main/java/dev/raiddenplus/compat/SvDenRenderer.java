@@ -3,11 +3,13 @@ package dev.raiddenplus.compat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.RaidRender.Blend;
+import dev.raiddenplus.dev.DevClientCommands;
+import dev.raiddenplus.mega.TeraCrystal;
 import net.minecraft.Util;
+import net.minecraft.commands.Commands;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -57,10 +59,11 @@ public final class SvDenRenderer {
     public static boolean fogOff;
 
     static void registerDev() {
-        dev.raiddenplus.dev.DevClientCommands.register(dispatcher -> dispatcher.register(
-                net.minecraft.commands.Commands.literal("denfog")
-                        .then(net.minecraft.commands.Commands.literal("on").executes(c -> { fogOff = false; return 1; }))
-                        .then(net.minecraft.commands.Commands.literal("off").executes(c -> { fogOff = true; return 1; }))));
+        DevClientCommands.register(dispatcher -> dispatcher.register(
+                Commands.literal("denfog")
+                        .then(Commands.literal("on").executes(c -> { fogOff = false; return 1; }))
+                        .then(Commands.literal("off").executes(c -> { fogOff = true; return 1; }))));
+        TeraCrystal.registerDev();
     }
     private static final float FOG_SHADE = 0.09f;
     private static final float REFLECT_BASE = 0.01f, REFLECT_GRAZE = 0.12f, FLOOR_Y = 0.015f;
@@ -107,12 +110,6 @@ public final class SvDenRenderer {
     static final int MAX_FOG = 0x8A6B8F;
     public static final float MAX_FOG_START = 22, MAX_FOG_END = 112;
 
-    /** A Pokémon's glow (RaidGlowConsumer): its light texture added, unlit, writing no depth. Additive rather than vanilla's eyes type,
-     *  which blends by alpha and drew the fainter halo shells dark over the body. */
-    public static RenderType glowType(ResourceLocation texture) {
-        return TYPES.computeIfAbsent("raid_glow " + texture, k -> RaidRender.texColor("raid_glow", texture, GLOW, false));
-    }
-
     /** Draws the den round origin (x, y, z) for a Tera type ("normal" for Stellar and unknowns). */
     static void submit(RenderLevelStageEvent context, double x, double y, double z, String teraType) {
         if (!load()) return;
@@ -158,6 +155,7 @@ public final class SvDenRenderer {
             out.addVertex(GLAZE_R + ox, h, GLAZE_R + oz).setUv(0.5f, 0.5f).setColor(c);
             out.addVertex(GLAZE_R + ox, h, -GLAZE_R + oz).setUv(0.5f, 0.5f).setColor(c);
         });
+        if (TeraCatchClient.hidesLights(AfterPack.recording())) return;
         if (-oy > 0.05f) {
             float cy = -oy;
             RaidRender.submit(2, REFLECT_TYPES.computeIfAbsent(t, k -> type("sv_den_reflect_" + k, GLOW, "dome_" + k)), out -> {

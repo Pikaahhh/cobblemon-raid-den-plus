@@ -126,7 +126,7 @@ public final class SvRaidHud {
         Packets.toClient(Cleared.TYPE, Cleared.CODEC);
         SvRaidTimer.register();
         SvRaidAllies.register();
-        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> SvRaidHud.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick(event.getServer()));
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> {
             for (ServerPlayer player; (player = BACK.poll()) != null; ) if (!player.hasDisconnected()) SvRaidAccess.rejoined(player);   // after Raid Dens' own join handling
             if (leftAt == 0 || event.getServer().getTickCount() < leftAt) return;

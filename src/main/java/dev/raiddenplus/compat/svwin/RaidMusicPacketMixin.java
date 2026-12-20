@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(value = BattleMusicHandler.class, remap = false)
 public class RaidMusicPacketMixin {
-    // handle is overloaded by the bridge from NetworkPacket, so the selector gives the full descriptor
+    // the full descriptor leaves out the bridge method
     @Inject(method = "handle(Lcom/cobblemon/mod/common/net/messages/client/battle/BattleMusicPacket;Lnet/minecraft/client/Minecraft;)V", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$raidTheme(BattleMusicPacket packet, Minecraft client, CallbackInfo info) {
         if (SvRaidFxClient.raidMusicPacket(packet.getMusic())) info.cancel();

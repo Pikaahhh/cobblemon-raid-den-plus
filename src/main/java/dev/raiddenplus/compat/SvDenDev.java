@@ -37,6 +37,8 @@ import java.util.Set;
 final class SvDenDev {
     private static final ResourceKey<Level> RAID = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse("cobblemonraiddens:raid_dimension"));
     private static final BlockPos DEV_GRID = new BlockPos(-2000 * 300, 0, 2000 * 300);
+    /** A second grid point ("/crd dev svden &lt;type&gt; second"), so two dens can stand at once. */
+    private static final BlockPos SECOND_GRID = DEV_GRID.offset(2000, 0, 0);
     private static final List<String> KINDS = List.of("normal", "fighting", "flying", "poison", "ground", "rock", "bug", "ghost", "steel",
             "fire", "water", "grass", "electric", "psychic", "ice", "dragon", "dark", "fairy", "stellar", "none");
 
@@ -50,11 +52,12 @@ final class SvDenDev {
                                 .executes(SvDenDev::spot)))
                         .then(Commands.argument("type", StringArgumentType.word())
                                 .suggests((ctx, b) -> { KINDS.forEach(b::suggest); return b.buildFuture(); })
-                                .executes(SvDenDev::den))));
+                                .executes(ctx -> den(ctx, DEV_GRID))
+                                .then(Commands.literal("second").executes(ctx -> den(ctx, SECOND_GRID))))));
         DevCommands.register(dev -> dev.then(Commands.literal("wearheld").executes(ctx -> CarriedBalls.devWearHeld(ctx.getSource().getPlayerOrException()))));
     }
 
-    private static int den(CommandContext<CommandSourceStack> ctx) {
+    private static int den(CommandContext<CommandSourceStack> ctx, BlockPos grid) {
         ServerPlayer player = ctx.getSource().getPlayer();
         String type = StringArgumentType.getString(ctx, "type");
         if (player == null) return 0;
@@ -74,9 +77,9 @@ final class SvDenDev {
             ctx.getSource().sendFailure(Component.literal("Den structure " + id + " missing."));
             return 0;
         }
-        BlockPos at = DEV_GRID.offset((int) Math.round(offset[0]), (int) Math.round(offset[1]), (int) Math.round(offset[2]));
+        BlockPos at = grid.offset((int) Math.round(offset[0]), (int) Math.round(offset[1]), (int) Math.round(offset[2]));
         template.placeInWorld(level, at, at, new StructurePlaceSettings().setIgnoreEntities(true), RandomSource.create(0L), Block.UPDATE_CLIENTS);
-        player.teleportTo(level, DEV_GRID.getX() + 0.5, DEV_GRID.getY(), DEV_GRID.getZ() - 0.5, Set.<RelativeMovement>of(), 180f, 0f);
+        player.teleportTo(level, grid.getX() + 0.5, grid.getY(), grid.getZ() - 0.5, Set.<RelativeMovement>of(), 180f, 0f);
         ctx.getSource().sendSuccess(() -> Component.literal("Scarlet/Violet den: " + type + " (look round; /crd dev svden spot boss|line|side|final)"), false);
         return 1;
     }

@@ -1,5 +1,6 @@
 package dev.raiddenplus.arena;
 
+import dev.raiddenplus.mega.DynamaxPalette;
 import com.cobblemon.mod.common.client.entity.PokemonClientDelegate;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import dev.raiddenplus.RaidDenPlus;
@@ -251,12 +252,28 @@ public final class DynamaxShow {
         void draw(Vec3 at, double roll, double yaw, double size);
     }
 
-    /** Draws the recall beam, the ball's flight, its burst and the growth pulses. */
+    /** Draws the recall beam, the ball's flight, its burst and the growth pulses, in the Pokémon's Dynamax colours. */
     static void draw(TransformStreaks.Sink out, Vec3 cam, Vec3 eyeRight, Vec3 eyeUp, Ball ball) {
         Run r = run;
         if (r == null) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
+        DynamaxPalette before = DynamaxPalette.use(palette(r));
+        try {
+            draw(r, mc, out, cam, eyeRight, eyeUp, ball);
+        } finally {
+            DynamaxPalette.use(before);
+        }
+    }
+
+    /** The Dynamax colours of the Pokémon in this sequence. */
+    private static DynamaxPalette palette(Run r) {
+        Minecraft mc = Minecraft.getInstance();
+        Entity e = mc.level == null || r.s.pokemon < 0 ? null : mc.level.getEntity(r.s.pokemon);
+        return e != null ? DynamaxPalette.of(e) : DynamaxPalette.of(r.name);
+    }
+
+    private static void draw(Run r, Minecraft mc, TransformStreaks.Sink out, Vec3 cam, Vec3 eyeRight, Vec3 eyeUp, Ball ball) {
         double t = now(), g = r.g(), b = r.burstAt();
         Entity e = r.s.pokemon < 0 ? null : mc.level.getEntity(r.s.pokemon);
         double[] eye = xyz(cam), er = xyz(eyeRight), eu = xyz(eyeUp);

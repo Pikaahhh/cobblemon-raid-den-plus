@@ -18,8 +18,10 @@ import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
-/** Raid themes with loop points (RaidMusic.loop) stream through LoopStream when they're played looping (Cobblemon's battle music), so
- *  the intro plays once and then only the loop, sample-exact, instead of starting over from the top. */
+/**
+ * Plays raid themes that have loop points (RaidMusic.loop) through LoopStream, so the intro plays once and then only the loop. A
+ * resumed theme opens where its clock is (RaidMusic.opening).
+ */
 @Mixin(SoundBufferLibrary.class)
 public abstract class LoopStreamMixin {
     @Shadow
@@ -31,9 +33,12 @@ public abstract class LoopStreamMixin {
         if (!looping) return;
         LoopStream.Loop loop = RaidMusic.loop(location);
         if (loop == null) return;
+        RaidMusic.Opening opening = RaidMusic.opening(location);
         cir.setReturnValue(CompletableFuture.supplyAsync(() -> {
             try {
-                return new LoopStream(resourceManager.open(location), loop);
+                LoopStream stream = new LoopStream(resourceManager.open(location), loop);
+                if (opening != null) stream.startAt(opening.frame(), opening.asked());
+                return stream;
             } catch (IOException e) {
                 throw new CompletionException(e);
             }

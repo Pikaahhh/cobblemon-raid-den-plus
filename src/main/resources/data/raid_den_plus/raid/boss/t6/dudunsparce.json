@@ -1,1 +1,1 @@
-{"pokemon": {"species": "cobblemon:dudunsparce"}, "raid_tier": "TIER_SIX", "raid_type": "NORMAL", "weight": 1.0}
+{"pokemon": {"species": "cobblemon:dudunsparce", "aspects": ["two-segment-form"], "custom_properties": [{"name": "landsnake_form", "value": "two-segment"}]}, "raid_tier": "TIER_SIX", "raid_type": "NORMAL", "weight": 0.99}

@@ -1,1 +1,1 @@
-{"pokemon": {"species": "cobblemon:squawkabilly"}, "raid_tier": "TIER_FOUR", "raid_type": "NORMAL", "weight": 1.0}
+{"pokemon": {"species": "cobblemon:squawkabilly", "aspects": ["squawkabilly-color-green"], "custom_properties": [{"name": "squawkabilly_color", "value": "green"}]}, "raid_tier": "TIER_FOUR", "raid_type": "NORMAL", "weight": 0.25}

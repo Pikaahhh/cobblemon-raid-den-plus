@@ -12,8 +12,6 @@ import org.spongepowered.asm.mixin.injection.At;
 /**
  * Blanks Cobblemon's "Press ` to move around." line at the top of the battle screen in our raid dens, where the camera is held
  * anyway and the games show no such line.
- * <p>
- * battleLang is matched by owner and name only.
  */
 @Mixin(value = BattleGUI.class, remap = false)
 public class RaidBattleLabelMixin {

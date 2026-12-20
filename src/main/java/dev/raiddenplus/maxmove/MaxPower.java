@@ -99,7 +99,7 @@ public final class MaxPower {
         return name == null ? "" : name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
     }
 
-    /** A file inside a loaded mod's jar, if both are there. */
+    /** A file in a mod's jar, or empty if the mod or the file is missing. */
     private static Optional<Path> modFile(String mod, String path) {
         IModFileInfo file = ModList.get().getModFileById(mod);
         if (file == null) return Optional.empty();

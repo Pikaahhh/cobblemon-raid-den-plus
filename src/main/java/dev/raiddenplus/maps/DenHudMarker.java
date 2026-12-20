@@ -63,7 +63,7 @@ public final class DenHudMarker {
     /** GUI pixels kept clear of the screen edges, and more at the bottom for the hotbar. */
     private static final int EDGE = 4, HOTBAR = 26;
     private static final long PULSE_EVERY = 1600, PULSE_FOR = 1000;
-    /** This frame's camera, kept from the level's render (the end of its render): position, view rotation, projection. */
+    /** The camera's position, view rotation and projection, kept from the end of this frame's level render. */
     private static Vec3 cameraPos;
     private static final Matrix4f VIEW = new Matrix4f(), PROJECTION = new Matrix4f();
     /** 0 looking away to 1 looking at it, eased over LOOK_FADE; whether it's counted as looked at now; the last frame's time. */
@@ -77,7 +77,7 @@ public final class DenHudMarker {
     private DenHudMarker() {}
 
     public static void register() {
-        // after the whole HUD, with depth testing off as the HUD leaves it
+        // drawn over the whole HUD, without depth testing
         NeoForge.EVENT_BUS.addListener(RenderGuiEvent.Post.class, event -> {
             RenderSystem.disableDepthTest();
             DenHudMarker.render(event.getGuiGraphics(), event.getPartialTick());

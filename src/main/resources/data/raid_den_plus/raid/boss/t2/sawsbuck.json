@@ -1,1 +1,1 @@
-{"pokemon": {"species": "cobblemon:sawsbuck"}, "raid_tier": "TIER_TWO", "raid_type": "NORMAL", "weight": 1.0}
+{"pokemon": {"species": "cobblemon:sawsbuck", "aspects": ["spring"], "custom_properties": [{"name": "season", "value": "spring"}]}, "raid_tier": "TIER_TWO", "raid_type": "NORMAL", "weight": 0.25}

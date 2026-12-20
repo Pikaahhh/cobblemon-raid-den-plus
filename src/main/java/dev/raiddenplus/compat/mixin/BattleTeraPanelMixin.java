@@ -22,8 +22,6 @@ import java.util.List;
  * The panel's renderWidget starts from Component.empty and appends an "x" multiplier for each of BattleHUD.getActiveOpponents;
  * here it starts from our line instead and gets no foes to add. setSTAB runs for the tile under the mouse as it draws, which is
  * where the panel learns the tile's type.
- * <p>
- * Component.empty is a Minecraft method inside a remap = false mixin, so its @At sets remap = true.
  */
 @Mixin(value = MovePreviewWidget.class, remap = false)
 public abstract class BattleTeraPanelMixin {

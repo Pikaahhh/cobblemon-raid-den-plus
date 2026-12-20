@@ -97,7 +97,7 @@ public final class BattleHeal {
             }
             return Unit.INSTANCE;
         });
-        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> BattleHeal.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick(event.getServer()));
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedInEvent.class, event -> JOINED.put(event.getEntity().getUUID(), tick + JOIN_TICKS));
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> {
             UUID id = event.getEntity().getUUID();

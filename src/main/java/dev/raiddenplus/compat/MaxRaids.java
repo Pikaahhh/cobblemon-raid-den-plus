@@ -14,12 +14,9 @@ import dev.raiddenplus.maps.DenRecords;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -30,8 +27,6 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
@@ -46,24 +41,13 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
- * Max Raid dens. A Max den is a Cobblemon Raid Dens crystal whose raid_type is Stellar, which no Tera den ever uses, so the lobby,
- * helpers, battle, capture question and rewards all reuse the Tera raid code, and {@link #isMax} tells the two apart where they
- * differ.
- * <ul>
- * <li>Where: one natural den in {@link #ONE_IN} is a Max den, decided by its position (spot()) so it works in existing worlds; such a
- *     den turns Max when it gets its next boss. It only does so where the 3 x 3 round the crystal is free (room()); a cramped den
- *     stays a Tera den. A Mega Showdown Power Spot clicked in the world also becomes a Max den wherever it is (marked with cycle_mode
- *     "all" and remembered by DenRecords.power).</li>
- * <li>Looks: the crystal is drawn as a Power Spot with this mod's textures (MaxDenSpot on the client) under a red beam, purple at 5
- *     stars and up. Inside is the raid_den/sv_stellar.nbt structure under MaxDenRenderer's storm.</li>
- * <li>The boss: Dynamaxed in Showdown for the whole raid, without the HP doubling since Raid Dens sets the raid's HP, and shown in
- *     Mega Showdown's Dynamax look (msd:dmax) instead of Terastallized. As in Sword, every damaging move it uses becomes its Max Move
- *     while status moves stay as they are (Showdown would turn them into Max Guard).</li>
- * <li>A 6 star den's boss is Gigantamax (SvRaidStars): the Gigantamax Factor from its boss file, Cobblemon's Gmax form (the gmax aspect,
- *     GMAX_LOOK, as Mega Showdown's own Gigantamax gives it) in place of msd:dmax, and Gigantamaxed in Showdown, so its move of its G-Max
- *     Move's type becomes that G-Max Move (Mega Showdown's gmaxMap by species).</li>
- * <li>The battle: MaxStorm's storm and barrier replace the Tera raid's timer and shield.</li>
- * </ul>
+ * Max Raid dens. A Max den is a Cobblemon Raid Dens crystal whose raid_type is Stellar, which Tera dens never use. The
+ * lobby, helpers, battle, capture question and rewards are shared with Tera raids, and {@link #isMax} tells the two apart.
+ * <p>One natural den in {@link #ONE_IN} is a Max den, decided by position so it works in existing worlds, as long as the 3
+ * x 3 round the crystal is free. Dens saved as always Max (DenRecords.alwaysMax) skip both checks.
+ * <p>The boss is Dynamaxed in Showdown for the whole raid, without the HP doubling since Raid Dens sets the raid's HP. As
+ * in Sword, its damaging moves become Max Moves and its status moves stay as they are. A 6 star boss is Gigantamax
+ * (SvRaidStars) and uses its G-Max Move. MaxStorm's storm and barrier replace the Tera raid's timer and shield.
  */
 public final class MaxRaids {
     public static final String STELLAR = "stellar";
@@ -73,8 +57,6 @@ public final class MaxRaids {
     private static final int ONE_IN = 2;
     /** The raid's HP relative to a Tera raid of the same stars, since a Max raid lasts ten turns instead of five minutes. */
     static final float HP = 0.55f;
-    private static final ResourceLocation CRYSTAL = ResourceLocation.fromNamespaceAndPath("cobblemonraiddens", "raid_crystal_block");
-    private static final ResourceLocation POWER_SPOT = ResourceLocation.fromNamespaceAndPath("mega_showdown", "power_spot");
     private static final Map<RaidInstance, Boolean> RAIDS = new WeakHashMap<>();
 
     public static void register() {
@@ -83,28 +65,6 @@ public final class MaxRaids {
         RaidTurns.register();
         MaxPace.register();
         RaidCam.register();
-        NeoForge.EVENT_BUS.addListener(PlayerInteractEvent.RightClickBlock.class, event -> {
-            Level level = event.getLevel();
-            BlockPos pos = event.getPos();
-            if (event.getHand() != InteractionHand.MAIN_HAND || event.getEntity().isShiftKeyDown()
-                    || !BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).equals(POWER_SPOT)) return;
-            if (level instanceof ServerLevel server) turn(server, pos);
-            event.setCancellationResult(InteractionResult.SUCCESS);
-            event.setCanceled(true);
-        });
-    }
-
-    /** Turns a Power Spot into a Max den where it stands; its boss appears shortly after. */
-    private static void turn(ServerLevel level, BlockPos pos) {
-        Block crystal = BuiltInRegistries.BLOCK.get(CRYSTAL);
-        if (crystal == null || crystal == Blocks.AIR) return;
-        BlockState state = with(with(with(crystal.defaultBlockState(), "raid_type", STELLAR), "cycle_mode", "all"), "is_active", "true");
-        if (state == null) return;
-        level.setBlock(pos, state, 3);
-        DenRecords.get(level).power(pos, true);
-        // the player chose this spot, so no free room is required, but plants round it are still cleared
-        int cleared = clear(level, pos);
-        RaidDenPlus.LOGGER.debug("Power Spot at {} turned into a Max den (cleared {} plants)", at(pos), cleared);
     }
 
     /** Whether a crystal's state is a Max den's. */
@@ -121,28 +81,20 @@ public final class MaxRaids {
         return Math.floorMod(h, ONE_IN) == 0;
     }
 
-    /** For SvRaidTypes when a crystal gets its boss: whether its previous state marks a Power Spot den (cycle_mode "all", set by
-     *  turn()). */
-    static boolean powerMarked(BlockState state) {
-        return isMax(state) && value(state, "cycle_mode").equals("all");
-    }
-
-    /** Whether the den here will be a Max den at its next boss (MapDens shows an inactive den as what it will become): a Power Spot
-     *  den, or a natural Max position (spot()) with room round it (room()). False while the room isn't known yet. MapDens asks every
-     *  second for each loaded den, so the room is decided as soon as the area is loaded. */
+    /**
+     * Whether the den here will be a Max den at its next boss, used by MapDens to show inactive dens. False while the room
+     * round it isn't known yet.
+     */
     public static boolean planned(ServerLevel level, BlockPos pos, BlockState state) {
         DenRecords records = DenRecords.get(level);
-        if (powerMarked(state)) records.power(pos, true);
-        if (records.power(pos)) return true;
+        if (records.alwaysMax(pos)) return true;
         return spot(pos) && Boolean.TRUE.equals(room(level, records, pos, state));
     }
 
-    /** For SvRaidTypes when a loaded crystal gets its boss: whether it is now a Max den. powerMarked is true when its previous state
-     *  was a Power Spot den. Returns null while the room round a natural Max position isn't known yet. */
-    static @Nullable Boolean nextBoss(ServerLevel level, BlockPos pos, BlockState state, boolean powerMarked) {
+    /** Whether a loaded crystal getting its boss is a Max den, or null while the room round it isn't known yet. */
+    static @Nullable Boolean nextBoss(ServerLevel level, BlockPos pos, BlockState state) {
         DenRecords records = DenRecords.get(level);
-        if (powerMarked) records.power(pos, true);
-        if (records.power(pos)) return true;
+        if (records.alwaysMax(pos)) return true;
         if (!spot(pos)) return false;
         boolean decided = records.room(pos) != null;   // room() logs the result itself when it decides it now
         Boolean room = room(level, records, pos, state);
@@ -152,11 +104,12 @@ public final class MaxRaids {
         return room;
     }
 
-    /** For SvRaidCycle when a boss is picked for an unloaded den (was is its last seen raid type): whether it is a Max raid, judged
-     *  without the chunk. True for a recorded Power Spot den, a Stellar crystal at a non-Max position (an older Power Spot den), or a
-     *  Max position whose room is known to be free. Anything not yet known is treated as a Tera den. */
+    /**
+     * Whether a boss picked for an unloaded den is a Max raid, judged without the chunk. was is the den's last seen raid
+     * type. Anything not yet known counts as a Tera den.
+     */
     public static boolean nextBossUnloaded(DenRecords records, BlockPos pos, String was) {
-        if (records.power(pos) || was.equals(STELLAR) && !spot(pos)) return true;
+        if (records.alwaysMax(pos) || was.equals(STELLAR) && !spot(pos)) return true;
         return spot(pos) && Boolean.TRUE.equals(records.room(pos));
     }
 
@@ -164,26 +117,27 @@ public final class MaxRaids {
      *  position without known free room may not. */
     static boolean mayStayMax(ServerLevel level, BlockPos pos, BlockState state) {
         DenRecords records = DenRecords.get(level);
-        if (records.power(pos) || !spot(pos)) return true;
+        if (records.alwaysMax(pos) || !spot(pos)) return true;
         Boolean room = room(level, records, pos, state);
         if (Boolean.TRUE.equals(room)) return true;
         RaidDenPlus.LOGGER.debug("Den at {} stays Tera: {}", at(pos), room == null ? "room not known yet" : "cramped");
         return false;
     }
 
-    /** For SvRaidCycle.loaded: an active Max crystal at a natural Max position whose room is known to be cramped (one made Max before
-     *  its room was checked). It is given a new boss, which comes out Tera. Never a Power Spot den. */
+    /**
+     * Whether an active Max crystal turns out to have no room round it. SvRaidCycle then gives it a new boss, which comes
+     * out Tera.
+     */
     static boolean crampedMax(ServerLevel level, DenRecords records, BlockPos pos, BlockState state) {
-        if (!isMax(state) || !value(state, "is_active").equals("true") || powerMarked(state) || records.power(pos) || !spot(pos)) return false;
+        if (!isMax(state) || !value(state, "is_active").equals("true") || records.alwaysMax(pos) || !spot(pos)) return false;
         return Boolean.FALSE.equals(room(level, records, pos, state));
     }
 
     /** Called by SvRaidTypes and SvRaidCycle when the crystal has just turned Max for its new boss. Clears the plants and snow round
      *  it, since they can grow back between bosses. */
     static void turnedMax(ServerLevel level, BlockPos pos) {
-        boolean power = DenRecords.get(level).power(pos);
         int cleared = clear(level, pos);
-        RaidDenPlus.LOGGER.debug("Den at {} turned Max: {} (cleared {} plants)", at(pos), power ? "Power Spot" : "3x3 free", cleared);
+        RaidDenPlus.LOGGER.debug("Den at {} turned Max (cleared {} plants)", at(pos), cleared);
     }
 
     /**
@@ -428,12 +382,7 @@ public final class MaxRaids {
         });
     }
 
-    /** The scale for a player's own Dynamax in a Max den: the boss's rule, times PLAYER_GIANT. */
-    public static float playerGiantScale(Pokemon mon) {
-        return giantScale(mon) * PLAYER_GIANT;
-    }
-
-    private static final float VARY_LEAST = 0.7f, VARY_MOST = 1.3f, SPREAD_MOST = 1.6f, SPREAD_LEAST = 0.5f, PLAYER_GIANT = 1.2f;
+    private static final float VARY_LEAST = 0.7f, VARY_MOST = 1.3f, SPREAD_MOST = 1.6f, SPREAD_LEAST = 0.5f;
     private static Map<String, Float> spread;
 
     private static Map<String, Float> spread() {
@@ -571,15 +520,6 @@ public final class MaxRaids {
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't give the Max raid boss the Dynamax look: {}", e.toString());
         }
-    }
-
-    static @Nullable BlockState with(@Nullable BlockState state, String property, String value) {
-        Property<?> p = state == null ? null : state.getBlock().getStateDefinition().getProperty(property);
-        return p == null ? state : set(state, p, value);
-    }
-
-    private static <T extends Comparable<T>> BlockState set(BlockState state, Property<T> p, String value) {
-        return p.getValue(value).map(v -> state.setValue(p, v)).orElse(state);
     }
 
     static String value(BlockState state, String property) {

@@ -16,7 +16,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /**
  * Draws the raid dens on Xaero's World Map (XaeroWorldMapDens) at the end of GuiMap's render, with its camera, zoom, screen scale and
  * shown dimension, so a den's hover card goes over everything as a tooltip would. A left click on a den marks it (DenMark).
- * Without Xaero's World Map the target is missing and nothing applies.
  */
 @Pseudo
 @Mixin(targets = "xaero.map.gui.GuiMap", remap = false)

@@ -1,5 +1,6 @@
 package dev.raiddenplus.arena;
 
+import dev.raiddenplus.mega.DynamaxPalette;
 import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.client.entity.PokemonClientDelegate;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
@@ -136,7 +137,12 @@ public final class DynamaxShrinkClient {
         double t0 = now();
         double[] eye = {cam.x, cam.y, cam.z}, er = {eyeRight.x, eyeRight.y, eyeRight.z}, eu = {eyeUp.x, eyeUp.y, eyeUp.z};
         for (Run r : RUNS) {
-            DynamaxFx.shrink(out, new double[]{r.feet.x, r.feet.y, r.feet.z}, r.giant, r.own, t0 - r.start, DynamaxShrink.SECONDS, r.seed, eye, er, eu);
+            DynamaxPalette before = DynamaxPalette.use(DynamaxPalette.of(r.name));
+            try {
+                DynamaxFx.shrink(out, new double[]{r.feet.x, r.feet.y, r.feet.z}, r.giant, r.own, t0 - r.start, DynamaxShrink.SECONDS, r.seed, eye, er, eu);
+            } finally {
+                DynamaxPalette.use(before);
+            }
         }
     }
 

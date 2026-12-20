@@ -13,9 +13,10 @@ import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Raid Dens' Catch button (and its accept key) checks for a Poké Ball in the main hand. Any Poké Ball the player carries counts instead
- *  (CarriedBalls; the server puts it in the hand for the throw), and with none at all the player is told so on the action bar. With a
- *  Traveler's Backpack carried or worn the Catch always goes through, since the client's copy of its contents can be out of date. */
+/**
+ * Raid Dens' Catch button only checks for a Poké Ball in the main hand. This counts any the player carries (CarriedBalls),
+ * and the server puts one in their hand for the throw. With none at all the player is told so on the action bar.
+ */
 @Mixin(value = ClientHud.class, remap = false)
 public abstract class RaidCatchNoBallsMixin {
     @WrapOperation(method = "lambda$init$3", at = @At(value = "INVOKE",
@@ -25,7 +26,7 @@ public abstract class RaidCatchNoBallsMixin {
         if (held.getItem() instanceof PokeBallItem) return held;
         ItemStack carried = CarriedBalls.find(player);
         if (carried != null) return carried;
-        // the client's copy of a backpack can miss a ball the server knows about; the server checks again and says when there's none
+        // the client's copy of a backpack can be out of date, so the server decides
         return CarriedBalls.carriesBackpack(player) ? new ItemStack(CobblemonItems.POKE_BALL) : held;
     }
 

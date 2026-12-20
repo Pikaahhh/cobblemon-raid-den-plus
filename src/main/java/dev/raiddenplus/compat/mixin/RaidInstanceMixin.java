@@ -55,12 +55,6 @@ public abstract class RaidInstanceMixin {
         SvRaidTera.battleAdded(raid, battle);
     }
 
-    @Inject(method = "removePlayer(Lnet/minecraft/server/level/ServerPlayer;Lcom/cobblemon/mod/common/api/battles/model/PokemonBattle;Z)V",
-            at = @At("HEAD"))
-    private void raid_den_plus$svLeaving(ServerPlayer player, PokemonBattle battle, boolean ignoreLives, CallbackInfo info) {
-        SvRaidTimer.leaving(raid_den_plus$self(), player, battle, ignoreLives);
-    }
-
     @Inject(method = "stopInstance", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$svStop(boolean success, CallbackInfo info) {
         if (SvRaidTimer.holdStop(raid_den_plus$self(), success)) info.cancel();

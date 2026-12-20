@@ -1,15 +1,17 @@
 package dev.raiddenplus.maxmove;
 
+import dev.raiddenplus.compat.RaidCamFrame;
+
+import java.util.List;
+
 /**
- * A Max Move's camera, cut shot by shot like Sword's. Each shot is anchored on the user or a target and eases (smootherstep) from one
- * pose to another over its time, then cuts to the next. A pose places the camera round its anchor: its turn from the line between
- * user and target (yaw in degrees; 0 is the side facing the other one, positive to the right as the user sees it), its distance and
- * height and the height it looks at (all in the anchor's size: the user's ku or a target's kt), and its field of view. A target's
- * shot never stands further back than the middle towards the user, where the user would block it; it swings out to the side at the
- * same distance instead. The look-at point moves towards the other Pokémon by at most TOWARD_MOST anchor sizes, so a small user's
- * shot of a giant boss 30 blocks away still shows the user. Plain Java with no Minecraft types.
- * <p>The camera is never inside, or closer than {@link #room} to, any Pokémon's box: the user, its targets and every other Pokémon
- * nearby ({@link MaxMoveFx.Scene#others}) ({@link #clear}). MaxMovesClient also keeps it out of blocks.
+ * A Max Move's camera, cut shot by shot like Sword's. Each shot is anchored on the user or a target and eases from one {@link Pose}
+ * to another. A pose's yaw is in degrees from the line between user and target, 0 on the side facing the other one. Its distance
+ * and heights are in the anchor's size (ku or kt).
+ * <p>A target's shot never stands further back than the middle towards the user, where the user would block it. The look-at point
+ * moves towards the other Pokémon by at most TOWARD_MOST anchor sizes, so a small user still shows in a shot of a giant far away.
+ * <p>The camera stays at least {@link #room} away from every Pokémon's box ({@link #clear}), and a giant that nearly fits the shot
+ * is kept whole in it ({@link #fitGiant}). MaxMovesClient also keeps it out of blocks.
  */
 public final class MaxMoveCam {
     public static final int USER = 0, TARGET = 1;
@@ -48,6 +50,11 @@ public final class MaxMoveCam {
         return new Pose(yaw, dist, height, look, fov, toward);
     }
 
+    /** The shot for the ending every move finishes on (MaxMoveKit.ending), from t0 to t1: back from the target and above it. */
+    public static Shot ending(double t0, double t1) {
+        return new Shot(t0, t1, TARGET, pose(14, 4.6, 1.75, 0.35, 64), pose(6, 5.4, 2.15, 0.2, 64));
+    }
+
     /** The shot playing at t (the last one that has started), or null before the first. */
     public static Shot at(Shot[] shots, double t) {
         Shot on = null;
@@ -55,10 +62,53 @@ public final class MaxMoveCam {
         return on;
     }
 
-    /** The camera at t, kept out of every Pokémon ({@link #clear}). */
+    /** The camera at t, after {@link #fitGiant} and {@link #clear}. */
     public static View view(Shot[] shots, MaxMoveFx.Scene s, double t) {
         View v = raw(shots, s, t);
-        return v == null ? null : clear(v, s);
+        return v == null ? null : clear(fitGiant(shots, s, t, v), s);
+    }
+
+    /**
+     * An anchor at least GIANT blocks tall is kept whole. The camera moves back at most FIT_MOST times its distance, and a shot
+     * showing less than FIT_FROM of the giant's height is a close-up and left alone.
+     */
+    public static final double GIANT = 4, FIT_MOST = 1.8, FIT_FROM = 0.7;
+    /** The screen's aspect ratio, set by MaxMovesClient each frame. */
+    public static double aspect = 16.0 / 9.0;
+
+    /**
+     * Pulls the camera straight back until the giant it is anchored on is whole in the picture. Returns the same view when the
+     * anchor is under GIANT or already whole, when the shot is a close-up, or when FIT_MOST isn't far enough.
+     */
+    public static View fitGiant(Shot[] shots, MaxMoveFx.Scene s, double t, View v) {
+        Shot shot = at(shots, t);
+        if (shot == null || v == null) return v;
+        MaxMoveFx.Body b = shot.anchor == USER ? s.user : s.target();
+        if (b.h() < GIANT) return v;
+        RaidCamFrame.Body body = new RaidCamFrame.Body(new RaidCamFrame.V(b.x(), b.y(), b.z()), b.h(), b.half() * 2);
+        List<RaidCamFrame.Body> of = List.of(body);
+        RaidCamFrame.V look = new RaidCamFrame.V(v.look()[0], v.look()[1], v.look()[2]), eye = new RaidCamFrame.V(v.eye()[0], v.eye()[1], v.eye()[2]);
+        if (RaidCamFrame.fits(eye, look, v.fov(), of, aspect) || seen(eye, look, v.fov(), body) < FIT_FROM) return v;
+        double floor = Double.MAX_VALUE;
+        for (MaxMoveFx.Body o : bodies(s)) floor = Math.min(floor, o.y());
+        floor += FLOOR;
+        RaidCamFrame.V out = eye.sub(look);
+        for (double k = 1.04; k <= FIT_MOST + 1e-9; k *= 1.04) {
+            RaidCamFrame.V at = look.add(out.scale(k));
+            if (at.y() < floor) at = at.withY(floor);
+            if (RaidCamFrame.fits(at, look, v.fov(), of, aspect)) return new View(new double[]{at.x(), at.y(), at.z()}, v.look(), v.fov());
+        }
+        return v;
+    }
+
+    /** The share of a body's height in the picture, sampled up its middle. */
+    private static double seen(RaidCamFrame.V eye, RaidCamFrame.V look, double fov, RaidCamFrame.Body b) {
+        int in = 0;
+        for (int i = 0; i <= 20; i++) {
+            double[] p = RaidCamFrame.onScreen(eye, look, fov, aspect, b.at(i / 20.0));
+            if (p[0] >= 0 && p[0] <= 1 && p[1] >= 0 && p[1] <= 1) in++;
+        }
+        return in / 21.0;
     }
 
     /** The camera at t exactly as the shot places it, without keeping clear of anything. */

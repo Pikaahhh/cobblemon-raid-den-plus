@@ -62,16 +62,15 @@ public final class MapDens {
 
     private record Found(ServerLevel level, BlockPos pos, BlockState state, BlockEntity crystal) {}
 
-    /** A den as the maps show it. bossTypes: its boss's own types, Cobblemon's names in order (compat.SvRaidBossTypes), shown for a
-     *  Max den (DenIcons.tooltip); empty when not known. max: whether it shows as a Max den, decided by the server so the client never
-     *  works it out: an active den by its crystal (stellar), one that's out by what it will be at its next boss
-     *  (compat.MaxRaids.planned: a Power Spot's den, or a Max place with the 3 x 3 round it free). The map icon and the den's look in
-     *  the world both go by it (DenIcons.isMax, compat.MaxDenSpot).
-     *  <p>
-     *  For the den's hover card (DenCard): boss and bossAspects, its boss's species id and aspects for the silhouette ("" and none
-     *  when not known, compat.SvRaidBossTypes.Shape); changes, the game time its boss next changes, or it comes back if it's out, so
-     *  the client counts "New Boss In" / "Back In" down without a resend (0 when not known; compat.SvRaidCycle.changesAt,
-     *  DenRecords.due). Every field after active is optional in the save, with those defaults. */
+    /**
+     * A den as the maps show it. Every field after active is optional in the save.
+     * @param bossTypes the boss's own types, for a Max den's tooltip (DenIcons.tooltip), empty when not known
+     * @param max whether it shows as a Max den: an active den by its crystal, one that's out by its next boss
+     *     (compat.MaxRaids.planned)
+     * @param boss the boss's species id for the hover card's silhouette (DenCard), "" when not known
+     * @param bossAspects the boss's aspects, for the same silhouette
+     * @param changes the game time its boss next changes or it comes back, for the card's countdown, 0 when not known
+     */
     public record Den(ResourceLocation dimension, BlockPos pos, int stars, String type, boolean active, List<String> bossTypes, boolean max,
                       String boss, List<String> bossAspects, long changes) {
         public static final Codec<Den> CODEC = RecordCodecBuilder.create(den -> den.group(
@@ -137,7 +136,7 @@ public final class MapDens {
         });
     }
 
-    /** compat.mixin.RaidCrystalLoadMixin: a block entity joined a chunk of this server world. */
+    /** Called when a block entity is added to a chunk of this level (compat.mixin.RaidCrystalLoadMixin). */
     public static void loaded(BlockEntity entity, ServerLevel level) {
         if (crystal(entity.getBlockState())) FOUND.add(new Found(level, entity.getBlockPos().immutable(), entity.getBlockState(), entity));
     }

@@ -15,7 +15,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  *  the same pose stack so any offset already applied to it carries over. */
 @Mixin(value = PosableModel.class, remap = false)
 public abstract class TeraCrownLocatorMixin {
-    // targeted by name: there is one overload
     @Inject(method = "updateLocators",
             at = @At("RETURN"), remap = false)
     private void raid_den_plus$teraCrown(Entity entity, PosableState state, CallbackInfo info, @Local PoseStack matrixStack) {

@@ -2,8 +2,12 @@ package dev.raiddenplus.mega;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.compat.AfterPack;
 import dev.raiddenplus.compat.RaidRender;
+import dev.raiddenplus.dev.DevClientCommands;
+import net.minecraft.commands.Commands;
 import net.minecraft.client.renderer.RenderStateShard;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
@@ -50,10 +54,10 @@ public final class TeraCrystal {
             Map.entry("stellar", new float[] {12, 12, 12}));
     private static final float EXPOSURE = 0.15f;
     /** How far the body's colours are pulled to the type's light, 0 to 1 (the shader's TypeMix). */
-    static final float TYPE_MIX = 0.5f;
+    static volatile float typeMix = 0.5f;
     /** The variants, by index: the index is also the shader's Mode uniform. */
-    private static final int SOLID = 0, LAYER = 1, CROWN = 2, RIM = 3, HALO = 4, LAYER_RIM = 5, LAYER_HALO = 6;
-    private static final String[] KINDS = {"", "_layer", "_crown", "_rim", "_halo", "_layer_rim", "_layer_halo"};
+    private static final int SOLID = 0, LAYER = 1, CROWN = 2, RIM = 3, HALO = 4, LAYER_RIM = 5, LAYER_HALO = 6, BALL = 7;
+    private static final String[] KINDS = {"", "_layer", "_crown", "_rim", "_halo", "_layer_rim", "_layer_halo", "_ball"};
     /** Render types made so far, by texture, then aspect, then variant. Looked up for every body, layer and crown drawn, so the key
      *  is never built as a string. */
     private static final Map<ResourceLocation, Map<String, RenderType[]>> TYPES = new ConcurrentHashMap<>();
@@ -73,6 +77,14 @@ public final class TeraCrystal {
     /** The see-through crystal for a model layer (mega.TeraLayers), keeping each texel's alpha; null leaves it to Mega Showdown. */
     public static @Nullable RenderType layerType(ResourceLocation texture, String aspect) {
         return make(texture, aspect, LAYER);
+    }
+
+    /**
+     * The crystal on a Poké Ball (compat.CatchBall): the ball's own texture is faded so the type's colour fills it. Its vertex
+     * colours say which facets it is cut into (CatchCrystal.Quad.place). Null leaves it to Mega Showdown.
+     */
+    public static @Nullable RenderType ballType(ResourceLocation texture, String aspect) {
+        return make(texture, aspect, BALL);
     }
 
     /** The bright line round the body or crown whose render type was just asked for (mega.TeraRim), or null. */
@@ -96,6 +108,15 @@ public final class TeraCrystal {
     static @Nullable RenderType haloType(String aspect) {
         ResourceLocation texture = last;
         return texture == null ? null : make(texture, aspect, HALO);
+    }
+
+    /** Dev builds: /teramix &lt;0-100&gt; sets typeMix, to compare strengths. */
+    public static void registerDev() {
+        DevClientCommands.register(dispatcher -> dispatcher.register(Commands.literal("teramix")
+                .then(Commands.argument("percent", IntegerArgumentType.integer(0, 100)).executes(c -> {
+                    typeMix = IntegerArgumentType.getInteger(c, "percent") / 100f;
+                    return 1;
+                }))));
     }
 
     /** Whether this class's crystal is in use (else Mega Showdown's own). */
@@ -141,7 +162,7 @@ public final class TeraCrystal {
             shader.safeGetUniform("Glow").set(glow[0], glow[1], glow[2]);
             shader.safeGetUniform("Mode").set(mode);
             shader.safeGetUniform("Stellar").set(stellar);
-            shader.safeGetUniform("TypeMix").set(TYPE_MIX);
+            shader.safeGetUniform("TypeMix").set(typeMix);
         }, () -> {});
         RenderType.CompositeState state = RenderType.CompositeState.builder()
                 .setShaderState(RaidRender.teraCrystalShaderState())
@@ -154,8 +175,11 @@ public final class TeraCrystal {
                 .setLightmapState(RenderStateShard.LIGHTMAP)
                 .setOverlayState(RenderStateShard.OVERLAY)
                 .createCompositeState(!rim && !halo);
-        return RenderType.create("raid_den_plus_tera_crystal_" + name, DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 1536,
+        RenderType made = RenderType.create("raid_den_plus_tera_crystal_" + name, DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 1536,
                 !rim && !halo, !rim, state);
+        // with a shader pack the body casts a plain shadow, its line and light none
+        return AfterPack.type(made, !rim, rim ? AfterPack.RIM : halo ? AfterPack.HALO : AfterPack.BODY, false,
+                rim || halo ? null : RenderType.entityCutoutNoCull(texture));
     }
 
     private static float glow(float emission) {

@@ -37,6 +37,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -113,7 +114,8 @@ public final class SvRaidHudClient {
     private static long phaseAt;
     private static @Nullable Component line;
     private static @Nullable TalkScreen talk;
-    private static @Nullable ClientLevel sentFrom, outIn;
+    /** Weak, so a level the player has left isn't kept in memory. */
+    private static WeakReference<ClientLevel> sentFrom = new WeakReference<>(null), outIn = new WeakReference<>(null);
     /** Run was picked (giveUp): true until its white has faded. */
     private static boolean gaveUp;
     private static long settleAt;
@@ -162,7 +164,7 @@ public final class SvRaidHudClient {
             // out of time: cut the theme and play the boss gathering its energy (the game's gameover scene, SvRaidFxClient)
             RaidMusic.stop();
             SvRaidFxClient.gameOver(payload.bossId(), new Vec3(payload.x(), payload.y(), payload.z()), payload.boss());
-            outIn = Minecraft.getInstance().level;
+            outIn = new WeakReference<>(Minecraft.getInstance().level);
             gaveUp = false;   // time ran out during a Run's white: the out of time line takes over
             phase = Phase.WAIT;
             phaseAt = System.nanoTime();
@@ -174,7 +176,7 @@ public final class SvRaidHudClient {
             else runRefused();
         });
         SvRaidAlliesClient.register();
-        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> SvRaidHudClient.tick(Minecraft.getInstance()));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> tick(Minecraft.getInstance()));
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             timer = null;
             bossBar = null;
@@ -186,7 +188,7 @@ public final class SvRaidHudClient {
             gaveUp = false;
             talk = null;
         });
-        // after the whole HUD, with depth testing off as the HUD leaves it
+        // drawn over the whole HUD, without depth testing
         NeoForge.EVENT_BUS.addListener(RenderGuiEvent.Post.class, event -> {
             RenderSystem.disableDepthTest();
             SvRaidHudClient.render(event.getGuiGraphics(), event.getPartialTick());
@@ -268,7 +270,7 @@ public final class SvRaidHudClient {
         Minecraft mc = Minecraft.getInstance();
         if (phase != Phase.IDLE || mc.level == null || SvRaidDensClient.type() == null) return;
         gaveUp = true;
-        outIn = mc.level;
+        outIn = new WeakReference<>(mc.level);
         phase = Phase.RUN;
         phaseAt = System.nanoTime();
         RaidDenPlus.LOGGER.debug("Leaving the raid: fading to white");
@@ -295,7 +297,7 @@ public final class SvRaidHudClient {
     }
 
     private static void outOfTime(Minecraft mc) {
-        if ((phase == Phase.WAIT || phase == Phase.TALK || phase == Phase.FLASH) && mc.level != outIn) {
+        if ((phase == Phase.WAIT || phase == Phase.TALK || phase == Phase.FLASH) && mc.level != outIn.get()) {
             // already sent back (the den's wait ran out, or it closed): no white for a world that has already changed
             if (talk != null && mc.screen == talk) mc.setScreen(null);
             talk = null;
@@ -322,7 +324,7 @@ public final class SvRaidHudClient {
                 // the blast (SvRaidFxClient.lose, ej_raid_lose01) ends on its own white (frames 260 to 310)
                 double white = SvRaidFxClient.loseWhite();
                 if (white >= 0 && white < 1 && seconds(phaseAt) < 8) return;
-                sentFrom = mc.level;
+                sentFrom = new WeakReference<>(mc.level);
                 PacketDistributor.sendToServer(new SvRaidTimer.Home());
                 phase = Phase.WHITE;
                 phaseAt = System.nanoTime();
@@ -330,7 +332,7 @@ public final class SvRaidHudClient {
                 RaidDenPlus.LOGGER.debug("Raid out of time: full white, asked the server to send the player back");
             }
             case RUN -> {
-                if (mc.level != outIn) {
+                if (mc.level != outIn.get()) {
                     // out of the den already (it closed in that moment): nothing to ask for
                     phase = Phase.FADE;
                     phaseAt = System.nanoTime();
@@ -340,7 +342,7 @@ public final class SvRaidHudClient {
                 // full white: stop the theme (RaidMusic only tracks it for the battle's first seconds, so end Cobblemon's too)
                 RaidMusic.stop();
                 BattleMusicController.INSTANCE.endMusic();
-                sentFrom = mc.level;
+                sentFrom = new WeakReference<>(mc.level);
                 PacketDistributor.sendToServer(new SvRaidTimer.Run());
                 timer = null;
                 phase = Phase.WHITE;
@@ -349,7 +351,7 @@ public final class SvRaidHudClient {
                 RaidDenPlus.LOGGER.debug("Leaving the raid: full white, asked the server");
             }
             case WHITE -> {
-                boolean home = mc.level != sentFrom && !(mc.screen instanceof LevelLoadingScreen) && !(mc.screen instanceof ReceivingLevelScreen);
+                boolean home = mc.level != sentFrom.get() && !(mc.screen instanceof LevelLoadingScreen) && !(mc.screen instanceof ReceivingLevelScreen);
                 if (home && settleAt == 0) settleAt = System.nanoTime();
                 boolean done = home && seconds(settleAt) >= SETTLE;
                 if (!done && seconds(phaseAt) < WHITE_WAIT) return;
@@ -425,11 +427,6 @@ public final class SvRaidHudClient {
         int g = Math.round((a >> 8 & 255) + ((b >> 8 & 255) - (a >> 8 & 255)) * t);
         int bl = Math.round((a & 255) + ((b & 255) - (a & 255)) * t);
         return r << 16 | g << 8 | bl;
-    }
-
-    private static int shade(int rgb, float k) {
-        return Math.min(255, Math.round((rgb >> 16 & 255) * k)) << 16 | Math.min(255, Math.round((rgb >> 8 & 255) * k)) << 8
-                | Math.min(255, Math.round((rgb & 255) * k));
     }
 
     private static int withAlpha(float a, int rgb) {

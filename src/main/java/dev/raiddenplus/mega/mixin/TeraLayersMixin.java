@@ -18,8 +18,6 @@ import org.spongepowered.asm.mixin.injection.At;
 
 /** Draws a Terastallized Pokémon's model layers in Tera crystal like its body (mega.TeraLayers), by swapping the render type each
  *  layer asks for in PosableModel.render's layer loop. */
-// PosableModel.render is targeted by name (one overload, Minecraft types in its descriptor); getBuffer is Minecraft's own
-// MultiBufferSource method, so the @At is remapped
 @Mixin(value = PosableModel.class, remap = false)
 public abstract class TeraLayersMixin {
     @WrapOperation(method = "render",

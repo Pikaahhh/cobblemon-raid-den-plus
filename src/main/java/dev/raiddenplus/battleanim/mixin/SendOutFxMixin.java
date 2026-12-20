@@ -16,8 +16,8 @@ import org.spongepowered.asm.mixin.injection.At;
  */
 @Mixin(value = PokemonClientDelegate.class, remap = false)
 public abstract class SendOutFxMixin {
-    /** Targeted by name only. A Kotlin lambda's name changes when
-     *  Cobblemon adds or reorders a lambda in onSyncedDataUpdated: check it on every Cobblemon update (a wrong name fails at start-up). */
+    /** A Kotlin lambda, whose name can change when Cobblemon edits onSyncedDataUpdated. A wrong name fails at start-up, so check it on
+     *  every Cobblemon update. */
     private static final String OPEN = "onSyncedDataUpdated$lambda$5";
 
     @WrapOperation(method = OPEN, remap = false, at = @At(value = "FIELD", opcode = Opcodes.GETFIELD, remap = false,

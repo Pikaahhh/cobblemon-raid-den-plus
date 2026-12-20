@@ -34,25 +34,20 @@ import java.util.TreeSet;
 import java.util.UUID;
 
 /**
- * Server side of the raid ally list, which SvRaidAlliesClient draws in the top right as in Scarlet and Violet. Each raider in one
- * of our dens is sent the others in their raid, other players first and then helper trainers, up to MOST. It is resent whenever
- * anything changes (checked with SvRaidHud) and cleared once they leave.
- * <ul>
- * <li>A player's Pokémon and HP come from their own battle, since each raider fights the boss separately and Raid Dens only shares
- *     the boss's HP. Between battles the last Pokémon stays listed, at 0 HP while they wait to revive (SvRaidTimer.reviving).</li>
- * <li>A helper's Pokémon is the one they sent out, with its own HP, which the boss's hits wear down (SvRaidHelpers.bossHit).</li>
- * </ul>
- * Dev builds add a command that shows 1 to 3 sample allies (the last one fainted), in a raid or not; 0 clears them.
+ * Server side of the raid ally list (SvRaidAlliesClient). Each raider in our dens is sent the others in their raid, players
+ * first and then helpers, up to MOST. It is resent when anything changes and cleared once they leave.
+ * <p>Pokémon and HP come from each ally's own battle. Between battles the last Pokémon stays listed, at 0 HP while they
+ * wait to revive.
  */
 public final class SvRaidAllies {
     /** The most allies shown; raids in the games are four players. */
     static final int MOST = 3;
 
     /**
-     * One ally. look is a helper's HelperNpc.lookText, empty for a player. species is empty before they have a Pokémon out, and
-     * nickname is empty when there isn't one. hp runs from 0 to 1.
+     * One ally. look is a helper's HelperNpc.lookText, empty for a player. species, nickname and status are empty when
+     * there is none. hp runs from 0 to 1 and status is Showdown's id for the condition.
      */
-    public record Ally(UUID id, String name, String look, String species, List<String> aspects, String nickname, int level, String gender, float hp) {
+    public record Ally(UUID id, String name, String look, String species, List<String> aspects, String nickname, int level, String gender, float hp, String status) {
         private static final StreamCodec<ByteBuf, List<String>> STRINGS = ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list());
         // StreamCodec.composite only goes up to 6 fields, so this one is written by hand
         static final StreamCodec<RegistryFriendlyByteBuf, Ally> CODEC = StreamCodec.of((buf, a) -> {
@@ -65,18 +60,19 @@ public final class SvRaidAllies {
             ByteBufCodecs.VAR_INT.encode(buf, a.level());
             ByteBufCodecs.STRING_UTF8.encode(buf, a.gender());
             ByteBufCodecs.FLOAT.encode(buf, a.hp());
+            ByteBufCodecs.STRING_UTF8.encode(buf, a.status());
         }, buf -> new Ally(UUIDUtil.STREAM_CODEC.decode(buf), ByteBufCodecs.STRING_UTF8.decode(buf),
                 ByteBufCodecs.STRING_UTF8.decode(buf), ByteBufCodecs.STRING_UTF8.decode(buf), STRINGS.decode(buf),
                 ByteBufCodecs.STRING_UTF8.decode(buf), ByteBufCodecs.VAR_INT.decode(buf), ByteBufCodecs.STRING_UTF8.decode(buf),
-                ByteBufCodecs.FLOAT.decode(buf)));
+                ByteBufCodecs.FLOAT.decode(buf), ByteBufCodecs.STRING_UTF8.decode(buf)));
 
         /** No Pokémon out yet. */
         static Ally waiting(UUID id, String name, String look) {
-            return new Ally(id, name, look, "", List.of(), "", 1, "GENDERLESS", 1f);
+            return new Ally(id, name, look, "", List.of(), "", 1, "GENDERLESS", 1f, "");
         }
 
         Ally at(float left) {
-            return new Ally(id, name, look, species, aspects, nickname, level, gender, left);
+            return new Ally(id, name, look, species, aspects, nickname, level, gender, left, left <= 0 ? "" : status);
         }
     }
 
@@ -155,9 +151,10 @@ public final class SvRaidAllies {
     static Ally ally(UUID id, String name, String look, Pokemon pokemon, float hp) {
         TreeSet<String> aspects = new TreeSet<>(pokemon.getAspects());
         aspects.removeIf(a -> a.startsWith("msd:tera_"));
+        String status = hp <= 0 || pokemon.getStatus() == null ? "" : pokemon.getStatus().getStatus().getShowdownName();
         // rounded to 1/200 so changes the bar can't show don't trigger a packet
         return new Ally(id, name, look, pokemon.getSpecies().getResourceIdentifier().toString(), List.copyOf(aspects),
-                pokemon.getNickname() == null ? "" : pokemon.getNickname().getString(), pokemon.getLevel(), pokemon.getGender().name(), hp <= 0 ? 0f : Math.max(1, Math.round(Math.min(1f, hp) * 200)) / 200f);
+                pokemon.getNickname() == null ? "" : pokemon.getNickname().getString(), pokemon.getLevel(), pokemon.getGender().name(), hp <= 0 ? 0f : Math.max(1, Math.round(Math.min(1f, hp) * 200)) / 200f, status);
     }
 
     private static void sample(ServerPlayer player, int count) {
@@ -168,7 +165,7 @@ public final class SvRaidAllies {
         for (int i = 0; i < count; i++) {
             String[] person = HelperRoster.stranger(1000L + i, names);
             allies.add(new Ally(UUID.nameUUIDFromBytes(("svallies" + i).getBytes(StandardCharsets.UTF_8)), i == 1 ? "SixteenLettersAB" : person != null ? person[0] : "Trainer",
-                    person != null ? person[1] : "", rows[i][0], List.of(rows[i][1].split(",")), "", 75, rows[i][1].startsWith("female") ? "FEMALE" : "MALE", i == count - 1 ? 0f : hp[i]));
+                    person != null ? person[1] : "", rows[i][0], List.of(rows[i][1].split(",")), "", 75, rows[i][1].startsWith("female") ? "FEMALE" : "MALE", i == count - 1 ? 0f : hp[i], i == 0 ? "par" : ""));
         }
         PacketDistributor.sendToPlayer(player, new Show(allies, true));
     }

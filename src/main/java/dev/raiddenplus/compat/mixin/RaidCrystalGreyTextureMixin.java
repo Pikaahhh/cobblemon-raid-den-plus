@@ -10,8 +10,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * A crystal this player has beaten gets Raid Dens' own inactive texture (SvRaidHudClient.grey). getTextureResource is overloaded
- * by GeckoLib's bridge method, so the selector gives the full descriptor.
+ * A crystal this player has beaten gets Raid Dens' own inactive texture (SvRaidHudClient.grey). The full descriptor leaves
+ * out the bridge method.
  */
 @Mixin(value = RaidCrystalBlockModel.class, remap = false)
 public abstract class RaidCrystalGreyTextureMixin {

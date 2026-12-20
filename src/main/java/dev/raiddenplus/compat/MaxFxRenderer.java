@@ -1,5 +1,6 @@
 package dev.raiddenplus.compat;
 
+import dev.raiddenplus.mega.DynamaxPalette;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -65,7 +66,19 @@ final class MaxFxRenderer {
     }
 
     private static void draw(RenderLevelStageEvent ctx, String texture, boolean blend, Consumer<VertexConsumer> body) {
-        RaidRender.submit(order++, MaxDenRenderer.fxType("max_fx_" + (blend ? "blend_" : "add_") + texture, blend, texture), body);
+        // The boss's Dynamax colours. They are read now because light() maps colours later, while the body runs. The barrier
+        // (max_wall_*) always stays red.
+        DynamaxPalette palette = texture.startsWith("max_wall") ? DynamaxPalette.RED : DynamaxPalette.current();
+        if (!palette.red()) texture = palette.texture(texture);
+        Consumer<VertexConsumer> drawn = palette.red() ? body : out -> {
+            DynamaxPalette before = DynamaxPalette.use(palette);
+            try {
+                body.accept(out);
+            } finally {
+                DynamaxPalette.use(before);
+            }
+        };
+        RaidRender.submit(order++, MaxDenRenderer.fxType("max_fx_" + (blend ? "blend_" : "add_") + texture, blend, texture), drawn);
     }
 
     private static Cam cam() {
@@ -559,6 +572,7 @@ final class MaxFxRenderer {
 
     /** This colour at this brightness, rounded to sixteenths so it stays flat like pixel art. */
     private static int light(int rgb, double bright) {
+        rgb = DynamaxPalette.tint(rgb);
         double k = Math.round(Math.max(0, Math.min(1, bright)) * 16) / 16.0;
         return 0xFF000000 | (int) ((rgb >> 16 & 255) * k) << 16 | (int) ((rgb >> 8 & 255) * k) << 8 | (int) ((rgb & 255) * k);
     }

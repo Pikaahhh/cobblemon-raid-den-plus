@@ -12,7 +12,7 @@ import org.jetbrains.annotations.Nullable;
  * <li>sixStarRaids (default true): 6-star dens can appear.</li>
  * <li>sevenStarRaids (default false): 7-star dens, whose bosses are legendary and mythical Pokémon, can appear.</li>
  * </ul>
- * They're added in common setup on the main thread, as Minecraft's list of rules isn't safe to change while mods load in parallel.
+ * They're added on the main thread in common setup, because mods load in parallel and the gamerule list isn't thread-safe.
  */
 public final class RaidRules {
     private static GameRules.Key<GameRules.BooleanValue> SIX_STAR_RAIDS;

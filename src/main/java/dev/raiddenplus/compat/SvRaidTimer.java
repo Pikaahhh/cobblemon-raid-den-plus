@@ -3,6 +3,7 @@ package dev.raiddenplus.compat;
 import com.cobblemon.mod.common.Cobblemon;
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
 import com.cobblemon.mod.common.api.battles.model.actor.BattleActor;
+import com.cobblemon.mod.common.battles.ActiveBattlePokemon;
 import com.cobblemon.mod.common.battles.BattleRegistry;
 import com.cobblemon.mod.common.battles.pokemon.BattlePokemon;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
@@ -10,6 +11,7 @@ import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.necro.raid.dens.common.raids.RaidInstance;
+import com.necro.raid.dens.common.util.IRaidBattle;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battle.BattleHold;
@@ -43,34 +45,22 @@ import java.util.UUID;
 import java.util.WeakHashMap;
 
 /**
- * The Tera raid timer in the Scarlet/Violet dens. Raid Dens' own raid timer is the source of truth (RaidInstance's time and maxTime
- * in ticks, counted down by its TimerRunnable; a boss's own "timer" script still takes priority). Every raid in one of our dens is
- * given seconds(stars) when its first battle starts (RaidInstanceMixin on addBattle), and SvRaidHud sends it to the raiders.
+ * The Tera raid timer. Raid Dens' own raid timer is the source of truth (a boss's "timer" script still takes priority).
+ * Every raid in our dens is given seconds(stars) when its first battle starts, and SvRaidHud sends it to the raiders.
  * <ul>
- * <li>Knockouts work as in Scarlet and Violet. No life is lost (RaidSession.loseLife returns false in our dens while a timer
- *     runs, so Raid Dens' default of one life doesn't remove the player). The fainted Pokémon's level comes off the timer in
- *     seconds, and REVIVE seconds later (longer with each faint) it is healed and sent out at the boss again through Raid Dens' own
- *     challenge. The player is held in place meanwhile (battle.BattleHold.lock). Only a real faint counts, meaning the player's
- *     Pokémon is on 0 HP when their battle ends; a battle stopped any other way, or fled, is left to Raid Dens.</li>
- * <li>Out of time: Raid Dens' plain failure (stopInstance false at 0) is held back (RaidInstanceMixin on stopInstance). Every
- *     battle in the raid is stopped (PokemonBattle.stop: no winner, no EXP, nothing lost), anyone waiting to revive is healed, and
- *     every raider and anyone else in the den is sent OutOfTime with the boss's name. Their client shows the out of time message,
- *     flashes white and replies with Home at full white, which sends them back where they stood. When the last one leaves, or after
- *     LEAVE_WAIT seconds, Raid Dens' failure runs after all with its action bar message suppressed (RaidQuietMixin), so its end
- *     events and clean-up still happen.</li>
- * <li>A boss beaten at the same moment (win queued, HP 0) never counts as out of time.</li>
- * <li>Max raids count turns, not seconds. A fainted Pokémon comes back after MAX_REVIVE_TURNS of the raid's turns, using
- *     MaxStorm's shared count, so at the start of the second turn after the faint. Nothing is shown on screen while they wait.
- *     With no other battle running in the raid the turns can't pass, so each FALLBACK_TURN_TICKS counts as a turn instead, in
- *     which the boss attacks a helper and the helpers then attack the boss (SvRaidHelpers.standInTurn); these don't count towards
- *     the raid's turn limit. The new battle joins the shared round at the boss's first choice, and RaidTurns holds that round for
- *     it (rejoining) for up to REJOIN_HOLD.</li>
+ * <li>Knockouts: no life is lost. The fainted Pokémon's level comes off the timer in seconds, and REVIVE seconds later
+ *     (longer with each faint) it is healed and sent out again. Only a real faint counts. A battle stopped any other way is
+ *     left to Raid Dens.</li>
+ * <li>Out of time: Raid Dens' failure is held back (RaidInstanceMixin) while each client shows the message and flashes
+ *     white, then sends Home to be taken back. It runs, without its own message (RaidQuietMixin), when the last player
+ *     leaves or after LEAVE_WAIT seconds. A boss beaten at the same moment never counts as out of time.</li>
+ * <li>Max raids count turns instead. A fainted Pokémon comes back after MAX_REVIVE_TURNS of the raid's turns
+ *     (MaxStorm.passed). With every raider down, the helpers' rounds count, and with no helper up either, each
+ *     FALLBACK_TURN_TICKS counts as one. RaidTurns holds its round for a returning raider for up to REJOIN_HOLD.</li>
  * </ul>
- * Run in the raid menu gives up the raid. The client turns white first (SvRaidHudClient.giveUp), then sends Run, so everything
- * happens out of sight in one tick (giveUp): the raid's battles stop, the player's and helpers' Pokémon are recalled without a
- * beam, Raid Dens' failure runs quietly (no rewards, and the den can be tried again) and the player goes back where they stood.
- * It is refused (RunAnswer false, the white fades) if another player is in the raid or it is already won, lost or over. Dev builds
- * add commands to trigger Run and to show or set the time left.
+ * Run gives up the raid. The client turns white first, then the battles stop, the Pokémon are recalled, Raid Dens'
+ * failure runs without rewards and the player goes back where they stood. It is refused when another player is in the raid
+ * or the raid is already over. Dev builds add commands to trigger Run and to show or set the time left.
  */
 public final class SvRaidTimer {
     /** The time limit in seconds, as in Scarlet and Violet: 300 s for 1 to 5 stars and 450 s for 6 stars and up. */
@@ -88,6 +78,8 @@ public final class SvRaidTimer {
      * them, and the longest a shared round waits for a revived raider's new battle to join.
      */
     static final int MAX_REVIVE_TURNS = 2, FALLBACK_TURN_TICKS = 50, REJOIN_HOLD = 100;
+    /** Ticks between stopping a battle that can't go on and starting the new one. */
+    private static final int START_OVER = 20;
     public static final String WARN_LINE = "raid_den_plus.raid.time_warning";
     private static final Set<Object> WARNED = Collections.newSetFromMap(new WeakHashMap<>());
     private static final Map<UUID, Integer> FAINTS = new HashMap<>();
@@ -164,13 +156,13 @@ public final class SvRaidTimer {
     private static final int MOST_TRIES = 8;
 
     /**
-     * A Max raid revival counted in raid turns. at is MaxStorm's turn count at the faint, extra the turns counted while no battle
-     * could pass them, stall when that started (-1 when not stalled), and shown the turns left last logged.
+     * A Max raid revival. at is the raid's passed turns at the faint, stall the tick it was left with no battle to pass
+     * them (-1 when it has one) and shown the turns left last logged.
      */
     private static final class MaxWait {
         final RaidInstance raid;
         final int at;
-        int extra, shown = -1;
+        int shown = -1;
         long stall = -1;
 
         MaxWait(RaidInstance raid, int at) {
@@ -199,7 +191,10 @@ public final class SvRaidTimer {
     private static final Map<UUID, Revive> REVIVING = new HashMap<>();
     /** Players held in place while reviving, released once they are neither battling nor waiting, or have left the den. */
     private static final Set<UUID> HELD = new LinkedHashSet<>();
-    /** The Pokémon knocked out in each player's ending battle, noted in removePlayer and read by loseLife straight after. */
+    /**
+     * The Pokémon knocked out in each player's ending battle, noted at the start of RaidSession.removePlayer for the
+     * loseLife it calls.
+     */
     private record Fainted(UUID pokemon, int level) {
     }
 
@@ -271,10 +266,10 @@ public final class SvRaidTimer {
         SvRaidAccess.initTimer(raid, seconds);
         WARNED.remove(raid);
         for (ServerPlayer player : SvRaidAccess.players(raid)) FAINTS.remove(player.getUUID());
-        RaidDenPlus.LOGGER.debug("started: {} s ({} stars)", seconds, stars);
+        RaidDenPlus.LOGGER.debug("Raid timer started: {} s ({} stars)", seconds, stars);
     }
 
-    /** Called from RaidInstanceMixin at the start of removePlayer: notes the Pokémon a real faint took out. */
+    /** Called from RaidSessionMixin at the start of removePlayer. Notes the Pokémon if it really fainted. */
     public static void leaving(RaidInstance raid, ServerPlayer player, @Nullable PokemonBattle battle, boolean ignoreLives) {
         FAINTED.remove(player.getUUID());
         if (ignoreLives || battle == null || !SvRaidAccess.ours(raid)) return;
@@ -305,11 +300,11 @@ public final class SvRaidTimer {
         int before = FAINTS.merge(player, 1, Integer::sum) - 1;
         if (storm) {
             // Max raids count turns instead of seconds; see maxDue
-            int at = MaxStorm.turns(raid);
+            int at = MaxStorm.passed(raid);
             MAX_WAIT.put(player, new MaxWait(raid, at));
             REVIVING.put(player, new Revive(raid, fainted.pokemon(), Long.MAX_VALUE, 0));
             HELD.add(player);
-            RaidDenPlus.LOGGER.debug("a Pokémon of {} fainted (Lv. {}, faint {}) in turn {} of the raid: back after {} turns, at the start of turn {}",
+            RaidDenPlus.LOGGER.debug("A Pokémon of {} fainted (Lv. {}, faint {}) in turn {} of the raid: back after {} turns, at the start of turn {}",
                     name(player), fainted.level(), before + 1, at + 1, MAX_REVIVE_TURNS, at + 1 + MAX_REVIVE_TURNS);
             return true;
         }
@@ -318,8 +313,8 @@ public final class SvRaidTimer {
         HELD.add(player);
         // the game's revival countdown (SvRaidFx.REVIVE, drawn by the player's client)
         ServerPlayer who = server == null ? null : server.getPlayerList().getPlayer(player);
-        if (who != null) SvRaidFx.play(who, SvRaidFx.REVIVE, null, who.position(), "normal", Component.empty(), "", Math.round(back));
-        RaidDenPlus.LOGGER.debug("a Pokémon of {} fainted (Lv. {}, faint {}): {} s off, {} s left; back in {} s", name(player), fainted.level(),
+        if (who != null) SvRaidFx.play(who, SvRaidFx.REVIVE, null, who.position(), "normal", Component.empty(), Math.round(back));
+        RaidDenPlus.LOGGER.debug("A Pokémon of {} fainted (Lv. {}, faint {}): {} s off, {} s left; back in {} s", name(player), fainted.level(),
                 before + 1, off / 20, Math.max(0, left) / 20, back);
         return true;
     }
@@ -402,7 +397,7 @@ public final class SvRaidTimer {
             out.waiting.add(player.getUUID());
             PacketDistributor.sendToPlayer(player, new OutOfTime(name, boss.getId(), boss.getX(), boss.getY(), boss.getZ()));
         }
-        RaidDenPlus.LOGGER.debug("out of time against {}: battles stopped, {} player(s) told: {}", name.getString(), out.waiting.size(),
+        RaidDenPlus.LOGGER.debug("Out of time against {}: battles stopped, {} player(s) told: {}", name.getString(), out.waiting.size(),
                 everyone.stream().map(p -> p.getName().getString()).toList());
         if (out.waiting.isEmpty()) release(out);
         return true;
@@ -556,7 +551,7 @@ public final class SvRaidTimer {
                 BattleHold.lock(player);
                 HELD.add(player.getUUID());
                 // the game's re-send scene (ej_raid_resortie): a close-up of the trainer throwing, then their Pokémon landing
-                if (revive.tries() == 0) SvRaidFx.play(player, SvRaidFx.RESEND, null, boss.position(), "normal", lead.getSpecies().getTranslatedName(), "", 0);
+                if (revive.tries() == 0) SvRaidFx.play(player, SvRaidFx.RESEND, null, boss.position(), "normal", lead.getSpecies().getTranslatedName(), 0);
                 boolean again = SvRaidIntro.resume(player, boss, lead);
                 if (again && MaxRaids.isMax(revive.raid())) REJOINING.put(each.getKey(), new Rejoin(revive.raid(), now + REJOIN_HOLD));
                 // refused: ask again a second later, and stay knocked out until then
@@ -582,52 +577,43 @@ public final class SvRaidTimer {
     }
 
     /**
-     * Whether a Max raid revival is due this tick, after MAX_REVIVE_TURNS of the raid's turns. Turns are MaxStorm's count (the most
-     * turns any raider has had, carried over into a new battle), so other raiders' turns count for the one who is down. With no
-     * other battle running, each FALLBACK_TURN_TICKS counts as a stand-in turn in which the boss attacks a helper
-     * (SvRaidHelpers.standInTurn).
+     * Whether a Max raid revival is due, after MAX_REVIVE_TURNS of the raid's turns. With no battle to pass turns, each
+     * FALLBACK_TURN_TICKS counts as one.
      */
     private static boolean maxDue(ServerPlayer player, MaxWait wait) {
         String who = player.getName().getString();
-        boolean begins = false;
         if (otherBattle(wait.raid, player)) {
             if (wait.stall >= 0) {
                 wait.stall = -1;
-                RaidDenPlus.LOGGER.debug("{}: another raider's battle is on, the raid's turns count again", who);
+                RaidDenPlus.LOGGER.debug("{}: another battle of the raid is on, its turns count again", who);
             }
         } else if (wait.stall < 0) {
             wait.stall = now;
-            begins = true;
             RaidDenPlus.LOGGER.debug("{}: no other battle on in the raid, so its turns can't pass: one turn each {} s instead", who,
                     FALLBACK_TURN_TICKS / 20f);
-        } else if (now - wait.stall >= FALLBACK_TURN_TICKS && !SvRaidHelpers.pending(wait.raid) && !SvRaidHelpers.standInBusy(wait.raid)) {
-            // wait until the previous stand-in turn's hit on a helper has landed and the helpers' attacks have played
-            wait.extra++;
+        } else if (now - wait.stall >= FALLBACK_TURN_TICKS) {
             wait.stall = now;
-            begins = true;
-            RaidDenPlus.LOGGER.debug("{}: {} s with no other battle, counted as a turn ({} so far)", who, FALLBACK_TURN_TICKS / 20f, wait.extra);
+            MaxStorm.standIn(wait.raid, "nobody is up");
         }
-        int raidTurns = MaxStorm.turns(wait.raid), gone = raidTurns + wait.extra;
+        int raidTurns = MaxStorm.turns(wait.raid), gone = MaxStorm.passed(wait.raid);
         int left = Math.max(0, wait.at + MAX_REVIVE_TURNS - gone);
-        // a stand-in turn begins, so the boss attacks a helper
-        if (begins && left > 0) SvRaidHelpers.standInTurn(wait.raid);
         if (left != wait.shown) {
             wait.shown = left;
             if (left > 0) {
-                RaidDenPlus.LOGGER.debug("{}: {} {} until revival (raid turns gone {}, {} counted with no battle on)", who, left,
-                        left == 1 ? "turn" : "turns", raidTurns, wait.extra);
+                RaidDenPlus.LOGGER.debug("{}: {} {} until revival (raid turns gone {}, {} stood in for)", who, left,
+                        left == 1 ? "turn" : "turns", raidTurns, gone - raidTurns);
             } else {
-                RaidDenPlus.LOGGER.debug("{}: {} turns since the faint (raid turns gone {}, {} counted with no battle on): back up for turn {}",
-                        who, MAX_REVIVE_TURNS, raidTurns, wait.extra, raidTurns + 1);
+                RaidDenPlus.LOGGER.debug("{}: {} turns since the faint (raid turns gone {}, {} stood in for): back up for turn {}",
+                        who, MAX_REVIVE_TURNS, raidTurns, gone - raidTurns, raidTurns + 1);
             }
         }
         return left <= 0;
     }
 
-    /** Whether a battle in the raid other than this player's is running, so the raid's turns can pass. */
+    /** Whether another battle in the raid can pass its turns: another raider's, or a helper's in the shared round. */
     private static boolean otherBattle(RaidInstance raid, ServerPlayer player) {
         for (PokemonBattle battle : SvRaidAccess.battles(raid)) {
-            if (!battle.getEnded() && battle.getActor(player) == null) return true;
+            if (!battle.getEnded() && battle.getActor(player) == null && (!SvRaidHelpers.helps(battle) || RaidTurns.shared(battle))) return true;
         }
         return false;
     }
@@ -657,11 +643,45 @@ public final class SvRaidTimer {
             }
             if (!r.told) {
                 r.told = true;
-                RaidDenPlus.LOGGER.debug("the round waits for {}'s new battle to join", name(each.getKey()));
+                RaidDenPlus.LOGGER.debug("The round waits for {}'s new battle to join", name(each.getKey()));
             }
             hold = true;
         }
         return hold;
+    }
+
+    /**
+     * Restarts a raider's battle that can't go on (RaidBattleWatch). It is stopped without counting a faint, time or storm,
+     * and the same Pokémon is sent out into a new one START_OVER ticks later. A shared round waits for it.
+     */
+    static void startOver(ServerPlayer player, RaidInstance raid, PokemonBattle battle, String why) {
+        UUID id = player.getUUID();
+        if (REVIVING.containsKey(id)) return;
+        BattleActor actor = battle.getActor(player);
+        UUID lead = null;
+        if (actor != null) {
+            for (ActiveBattlePokemon each : actor.getActivePokemon()) if (each.getBattlePokemon() != null) lead = each.getBattlePokemon().getOriginalPokemon().getUuid();
+            if (lead == null && !actor.getPokemonList().isEmpty()) lead = actor.getPokemonList().getFirst().getOriginalPokemon().getUuid();
+        }
+        RaidDenPlus.LOGGER.warn("Restarting {}'s raid battle: {}", player.getName().getString(), why);
+        // removed from the raid first, so Raid Dens doesn't count it as a loss
+        raid.getBattles().remove(battle);
+        ((IRaidBattle) battle).crd_setRaidSession(null);
+        try {
+            battle.getDispatches().clear();
+            if (!battle.getEnded()) battle.stop();
+        } catch (RuntimeException e) {
+            RaidDenPlus.LOGGER.warn("Couldn't stop {}'s raid battle cleanly", player.getName().getString(), e);
+        }
+        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
+            PokemonEntity there = pokemon == null ? null : pokemon.getEntity();
+            if (there != null && !there.isRemoved()) pokemon.recall();
+        }
+        FAINTED.remove(id);
+        REVIVING.put(id, new Revive(raid, lead, now + START_OVER, 0));
+        HELD.add(id);
+        BattleHold.lock(player);
+        if (MaxRaids.isMax(raid)) REJOINING.put(id, new Rejoin(raid, now + START_OVER + REJOIN_HOLD));
     }
 
     /** Heals the party Pokémon a faint took out, as the games do; null when it isn't in the party. */

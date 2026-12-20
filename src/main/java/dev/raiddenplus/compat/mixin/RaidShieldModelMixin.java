@@ -13,7 +13,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Hands SvRaidShieldSize the posed model and its pose stack just before PosableModel.render draws it. */
 @Mixin(value = PosableEntityModel.class, remap = false)
 public abstract class RaidShieldModelMixin {
-    // the target is matched by owner and name only
     @Inject(method = "renderToBuffer",
             at = @At(value = "INVOKE", target = "Lcom/cobblemon/mod/common/client/render/models/blockbench/PosableModel;render"),
             remap = false)

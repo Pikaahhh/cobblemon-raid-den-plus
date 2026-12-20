@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(value = PokemonRenderer.class, remap = false)
 public abstract class RaidWhiteGlowMixin {
-    // getTextureLocation is overloaded by the bridge from Entity, so the selector gives the full descriptor
+    // the full descriptor leaves out the bridge method
     @Inject(method = "getTextureLocation(Lcom/cobblemon/mod/common/entity/pokemon/PokemonEntity;)Lnet/minecraft/resources/ResourceLocation;",
             at = @At("RETURN"), cancellable = true)
     private void raid_den_plus$raidWhite(PokemonEntity entity, CallbackInfoReturnable<ResourceLocation> cir) {

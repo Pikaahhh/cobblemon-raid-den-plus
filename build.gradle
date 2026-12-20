@@ -44,14 +44,15 @@ neoForge {
 dependencies {
     // Compiled against only; players install these themselves.
     compileOnly("com.cobblemon:neoforge:${project.cobblemon_version}") { transitive = false }
-    compileOnly("maven.modrinth:GebWh45l:9cI6nT0B") { transitive = false }  // Cobblemon Raid Dens 0.14.6+1.21.1
-    compileOnly("maven.modrinth:sI88vVWl:e6Siqamh") { transitive = false }  // Asymmetric Battles API 1.5.5
+    compileOnly("maven.modrinth:GebWh45l:cnqj4y3V") { transitive = false }  // Cobblemon Raid Dens 0.14.10+1.21.1
+    compileOnly("maven.modrinth:sI88vVWl:yJu4glPq") { transitive = false }  // Asymmetric Battles API 1.5.7
     compileOnly("maven.modrinth:SszvX85I:TrpwiTL5") { transitive = false }  // Cobblemon: Mega Showdown 1.3.3
     compileOnly("maven.modrinth:8BmcQJ2H:Grwn5rUB") { transitive = false }  // GeckoLib 4.9.3
     compileOnly("maven.modrinth:s7N7AsqL:Iqiqjfsi") { transitive = false }  // CobbleDollars 2.0.0 Beta-6.1
     compileOnly("maven.modrinth:lhGA9TYQ:xGfBrBzj") { transitive = false }  // Architectury 13.0.12
     compileOnly("maven.modrinth:jtmvUHXj:dy9BbDEy") { transitive = false }  // Accessories 1.1.0-beta.54 (Mega Showdown's accessory renderer types)
     compileOnly("maven.modrinth:rlloIFEV:5LyI0fiz") { transitive = false }  // Traveler's Backpack 1.21.1-10.1.42 (optional)
+    compileOnly("maven.modrinth:YL57xq9U:bAo1Qhte") { transitive = false }  // Iris 1.8.14-beta.1 (optional)
     compileOnly "org.jetbrains.kotlin:kotlin-stdlib:${project.kotlin_stdlib_version}"
 }
 

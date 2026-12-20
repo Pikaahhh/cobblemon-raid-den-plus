@@ -34,7 +34,7 @@ public abstract class RaidFxParticlesMixin {
         if (SvRaidFxClient.dropsParticle(particle.getBoundingBox().getCenter())) info.cancel();
     }
 
-    // the overload the level renderer calls (once per particle pass); the three-argument one only passes on to it
+    // the overload the level renderer calls, once per particle pass
     @Inject(method = "render(Lnet/minecraft/client/renderer/LightTexture;Lnet/minecraft/client/Camera;FLnet/minecraft/client/renderer/culling/Frustum;Ljava/util/function/Predicate;)V",
             at = @At("HEAD"))
     private void raid_den_plus$raidFxClear(LightTexture lightTexture, Camera camera, float partialTick, Frustum frustum, Predicate<ParticleRenderType> filter,

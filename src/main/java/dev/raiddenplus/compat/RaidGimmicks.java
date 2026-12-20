@@ -95,7 +95,7 @@ public final class RaidGimmicks {
         DynamaxStartCallback.EVENT.register((battle, pokemon, gigantamax) -> {
             if (pokemon != null) used(pokemon, Gimmick.DYNAMAX, Boolean.TRUE.equals(gigantamax) ? "Gigantamax" : null);
         });
-        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> RaidGimmicks.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick(event.getServer()));
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> RAIDS.clear());
     }
 

@@ -13,17 +13,16 @@ import net.neoforged.neoforge.items.ItemStackHandler;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Poké Balls in the Traveler's Backpack worn on the back (opened with its key). Backpacks carried in the inventory offer an item
- *  storage, which CarriedBalls reads. Only loaded when the mod is installed (CarriedBalls). */
+/** Poké Balls in a worn Traveler's Backpack. CarriedBalls reads the ones carried in the inventory itself, and only loads this class
+ *  when the mod is installed. */
 final class TravelersBackpackBalls {
     private TravelersBackpackBalls() {
     }
 
     private static ItemStack worn(Player player) {
-        return AttachmentUtils.isWearingBackpack(player) ? AttachmentUtils.getWearingBackpack(player) : ItemStack.EMPTY;
+        return wearing(player) ? AttachmentUtils.getWearingBackpack(player) : ItemStack.EMPTY;
     }
 
-    /** Whether a Traveler's Backpack is worn on the back. */
     static boolean wearing(Player player) {
         return AttachmentUtils.isWearingBackpack(player);
     }
@@ -38,8 +37,8 @@ final class TravelersBackpackBalls {
         return null;
     }
 
-    /** Takes one ball out of the worn backpack, through the mod's own live storage so it saves and syncs it; the item's contents are
-     *  changed directly when the mod holds no live copy. */
+    /** Takes one ball out of the worn backpack. This goes through the mod's live storage so the change is saved and synced, or through
+     *  the item's contents when there is no live storage. */
     static ItemStack take(Player player) {
         ItemStack backpack = worn(player);
         if (backpack.isEmpty()) return ItemStack.EMPTY;

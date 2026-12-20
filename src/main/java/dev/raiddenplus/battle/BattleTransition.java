@@ -81,7 +81,7 @@ public final class BattleTransition {
 
     /** The client's init. */
     public static void register() {
-        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> BattleTransition.tick(Minecraft.getInstance()));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> tick(Minecraft.getInstance()));
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> clear("disconnect"));
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingIn.class, event -> clear("join"));
     }

@@ -46,7 +46,7 @@ public final class SvRaidShieldClient {
             if (last != null && payload.shield() > 0 && payload.shield() < last.shield() - 1e-5f) hitAt = System.nanoTime();
             state = payload.full() > 0 ? payload : null;
         });
-        Packets.onClient(SvRaidShield.Fx.TYPE, payload -> fx(payload));
+        Packets.onClient(SvRaidShield.Fx.TYPE, SvRaidShieldClient::fx);
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             state = null;
             live = null;

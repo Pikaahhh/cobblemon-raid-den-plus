@@ -3,7 +3,6 @@ package dev.raiddenplus.screen;
 import com.cobblemon.mod.common.client.render.models.blockbench.FloatingState;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.raiddenplus.compat.MaxRaids;
-import dev.raiddenplus.compat.SvRaidIntroClient;
 import dev.raiddenplus.compat.SvRaidLobby;
 import dev.raiddenplus.compat.SvRaidLobbyClient;
 import dev.raiddenplus.compat.SvRaidStars;
@@ -79,13 +78,10 @@ public class RaidLobbyScreen extends RaidCardScreen {
         return Component.translatable((max(s) && name.equals("title") ? "raid_den_plus.max_raid.lobby." : KEY) + name);
     }
 
-    /** The start button's sound: each game's own. */
-    private static void startSound(SvRaidLobby.State s) {
-        if (max(s)) SvRaidIntroClient.maxSfx("start");
-        else SvRaidIntroClient.sfx("lobby_all_ready_start");
-    }
-
-    /** An option; a quiet one plays its own sound instead of the menus' pick (All Ready To Go! plays the start sound). */
+    /**
+     * A menu option. A quiet one skips the menus' pick sound, for those that start the raid and get its start sound
+     * (compat.SvRaidHandoff).
+     */
     private record Option(Component label, boolean on, Runnable action, boolean quiet) {
         Option(Component label, boolean on, Runnable action) {
             this(label, on, action, false);
@@ -185,21 +181,14 @@ public class RaidLobbyScreen extends RaidCardScreen {
                 SvRaidLobbyClient.act(SvRaidLobby.GROUP);
                 invite();
             }));
-            // starts the raid, so it plays the start button's sound
-            out.add(new Option(label(s, "alone"), true, () -> {
-                startSound(s);
-                SvRaidLobbyClient.act(SvRaidLobby.ALONE);
-            }, true));
+            out.add(new Option(label(s, "alone"), true, () -> SvRaidLobbyClient.act(SvRaidLobby.ALONE), true));
             out.add(new Option(label(s, "change"), true, () -> SvRaidLobbyClient.act(SvRaidLobby.CHANGE)));
             return out;
         }
         SvRaidLobby.Seat me = mine(s);
         boolean ready = me != null && me.ready();
         if (s.host() && everyoneReady(s)) {
-            out.add(new Option(label(s, "all_ready"), true, () -> {
-                startSound(s);
-                SvRaidLobbyClient.act(SvRaidLobby.START);
-            }, true));
+            out.add(new Option(label(s, "all_ready"), true, () -> SvRaidLobbyClient.act(SvRaidLobby.START), true));
         } else if (!ready) {
             out.add(new Option(label(s, "ready"), true, () -> SvRaidLobbyClient.act(SvRaidLobby.READY)));
         } else {

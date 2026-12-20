@@ -46,12 +46,6 @@ public final class SvRaidOrb {
         RaidGimmicks.strip(player);
     }
 
-    /** Whether the player has a Tera Orb of their own (or an Omni Ring). */
-    static boolean hasOrb(ServerPlayer player) {
-        return !AccessoriesUtils.findFirstItemWithTag(player, MegaShowdownTags.Items.TERA_ORB).isEmpty()
-                || AccessoriesUtils.checkTagInAccessories(player, MegaShowdownTags.Items.OMNI_RING);
-    }
-
     /** Gives back the durability Mega Showdown took off the player's Tera Orb. */
     static void refund(ServerPlayer player) {
         ItemStack orb = AccessoriesUtils.findFirstItemWithTag(player, MegaShowdownTags.Items.TERA_ORB);

@@ -8,7 +8,9 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.component.TypedDataComponent;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
@@ -24,10 +26,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The Poké Balls a player carries for the raid catch: in their inventory and worn accessories, and inside any storage item they can
- * open without placing it (bundles, belts, backpacks opened with a key). Shulker boxes don't count, since they have to be placed to
- * open, and neither does the ender chest. Items that only keep a placed block's contents (a chest picked up with its items) don't count
- * either. A backpack worn in Traveler's Backpack's own back slot has its own lookup (TravelersBackpackBalls).
+ * Finds the Poké Balls a player can use for the raid catch: in their inventory, their worn accessories and any storage item they can
+ * open without placing it, such as a bundle, belt or backpack. Shulker boxes, the ender chest and items that only keep a placed
+ * block's contents don't count. A backpack in Traveler's Backpack's own back slot is read by TravelersBackpackBalls.
  */
 public final class CarriedBalls {
     private static final boolean TRAVELERS_BACKPACK = ModList.get().isLoaded("travelersbackpack");
@@ -37,7 +38,7 @@ public final class CarriedBalls {
     private CarriedBalls() {
     }
 
-    /** One slot the player can reach: the live container and its index. */
+    /** A slot the player can reach, in its live container. */
     private record Slot(Container container, int index) {
         ItemStack stack() {
             return container.getItem(index);
@@ -67,8 +68,8 @@ public final class CarriedBalls {
         return stack.getItem() instanceof BlockItem block && block.getBlock() instanceof ShulkerBoxBlock;
     }
 
-    /** The item storage inside the item in this slot, or null for an empty slot, a ball, or a shulker box. Mods offer this storage for
-     *  items whose contents can be used from the inventory, including placeable backpacks. */
+    /** The storage inside this slot's item, or null if it has none or is a shulker box. Mods provide it for items whose contents can be
+     *  used from the inventory, including placeable backpacks. */
     private static IItemHandler storageIn(Slot slot) {
         ItemStack stack = slot.stack();
         if (stack.isEmpty() || isBall(stack) || shulker(stack)) return null;
@@ -101,9 +102,8 @@ public final class CarriedBalls {
     }
 
     /**
-     * Whether the player carries or wears a Traveler's Backpack. The client's copy of a backpack's contents can be out of date (a ball
-     * right-clicked onto it in the creative inventory shows up only once the backpack is opened), so the client lets the Catch through
-     * for these and the server, which always has the real contents, decides.
+     * Whether the player carries or wears a Traveler's Backpack. The client's copy of its contents can be out of date, so
+     * the client always allows the Catch with one and the server decides.
      */
     public static boolean carriesBackpack(Player player) {
         if (!TRAVELERS_BACKPACK) return false;
@@ -161,7 +161,7 @@ public final class CarriedBalls {
         return TRAVELERS_BACKPACK ? TravelersBackpackBalls.take(player) : ItemStack.EMPTY;
     }
 
-    /** For items that keep their items in a bundle or an item-container component without offering an item storage. */
+    /** Takes a ball from an item that keeps its contents in a bundle or container component and has no item storage. */
     @SuppressWarnings("unchecked")
     private static ItemStack takeFromContents(ItemStack stack) {
         if (stack.isEmpty() || isBall(stack) || stack.getItem() instanceof BlockItem) return ItemStack.EMPTY;
@@ -191,15 +191,14 @@ public final class CarriedBalls {
         return ItemStack.EMPTY;
     }
 
-    /** Dev command (/crd dev wearheld): puts the held item in the Accessories "back" slot, the way a player wears a Traveler's Backpack
-     *  when its back slot integration is on. */
-    public static int devWearHeld(net.minecraft.server.level.ServerPlayer player) {
+    /** Dev command: moves the held item to the Accessories "back" slot, where Traveler's Backpack can keep a worn backpack. */
+    public static int devWearHeld(ServerPlayer player) {
         AccessoriesCapability accessories = AccessoriesCapability.get(player);
         if (accessories == null) return 0;
         for (var entry : accessories.getContainers().entrySet()) {
             if (!entry.getKey().contains("back")) continue;
             entry.getValue().getAccessories().setItem(0, player.getMainHandItem().copy());
-            player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
             return 1;
         }
         return 0;

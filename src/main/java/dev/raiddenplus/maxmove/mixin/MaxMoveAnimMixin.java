@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  *  itself on its launch and hit beats; Cobblemon's would land off the beat, about 1.2 s into the action and again after it. */
 @Mixin(value = PlayPosableAnimationHandler.class, remap = false)
 public abstract class MaxMoveAnimMixin {
-    // the full descriptor, so not the bridge handle(NetworkPacket, Minecraft)
+    // the full descriptor leaves out the bridge method
     @Inject(method = "handle(Lcom/cobblemon/mod/common/net/messages/client/animation/PlayPosableAnimationPacket;Lnet/minecraft/client/Minecraft;)V",
             at = @At("HEAD"), cancellable = true, remap = false)
     private void raid_den_plus$maxMoveAnims(PlayPosableAnimationPacket packet, Minecraft client, CallbackInfo info) {

@@ -14,7 +14,6 @@ import java.util.List;
 @Pseudo
 @Mixin(targets = "fr.harmex.cobbledollars.common.utils.MiscUtilsKt", remap = false)
 public abstract class RaidBattlePayMixin {
-    // calculateAndAwardCobbleDollars is the only method of that name, so it is matched by name alone
     @Inject(method = "calculateAndAwardCobbleDollars", at = @At("HEAD"), cancellable = true,
             remap = false, require = 0)
     private static void raid_den_plus$raidPay(ServerPlayer player, List<Integer> levels, CallbackInfo info) {

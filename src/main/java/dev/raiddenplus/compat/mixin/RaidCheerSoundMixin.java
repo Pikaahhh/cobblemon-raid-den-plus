@@ -16,7 +16,6 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 public abstract class RaidCheerSoundMixin {
     @Redirect(method = "cheer", at = @At(value = "INVOKE",
             target = "Lcom/cobblemon/mod/common/entity/pokemon/PokemonEntity;playSound(Lnet/minecraft/sounds/SoundEvent;FF)V", remap = true))
-    // Entity.playSound is a Minecraft method, so the target itself is remapped
     private void raid_den_plus$noHerb(PokemonEntity entity, SoundEvent sound, float volume, float pitch) {
         if (!SvRaidCheer.running()) entity.playSound(sound, volume, pitch);
     }

@@ -28,7 +28,6 @@ public abstract class RaidWinInstanceMixin {
         SvRaidWin.stopped((RaidInstance) (Object) this, success);
     }
 
-    // setHealth and isRemoved are Minecraft methods, so these targets are remapped
     @WrapOperation(method = "stopInstance(Z)V", at = @At(value = "INVOKE", target = "Lcom/cobblemon/mod/common/entity/pokemon/PokemonEntity;setHealth(F)V", remap = true))
     private void raid_den_plus$noFaint(PokemonEntity boss, float health, Operation<Void> original) {
         if (!SvRaidWin.keepsStanding((RaidInstance) (Object) this)) original.call(boss, health);

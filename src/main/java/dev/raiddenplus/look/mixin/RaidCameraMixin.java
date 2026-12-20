@@ -2,6 +2,7 @@ package dev.raiddenplus.look.mixin;
 
 import dev.raiddenplus.compat.MaxSignalShow;
 import dev.raiddenplus.compat.SvRaidCheerShow;
+import dev.raiddenplus.compat.RaidClearView;
 import dev.raiddenplus.compat.SvRaidIntroClient;
 import dev.raiddenplus.look.CutsceneHud;
 import dev.raiddenplus.maxmove.MaxMovesClient;
@@ -47,6 +48,7 @@ public abstract class RaidCameraMixin {
     @Inject(method = "setup", at = @At("HEAD"))
     private void raid_den_plus$freshFrame(BlockGetter level, Entity entity, boolean detached, boolean mirrored, float partialTick, CallbackInfo info) {
         CutsceneHud.cameraTaken = false;
+        RaidClearView.frame();
     }
 
     @Inject(method = "setup", at = @At("TAIL"))

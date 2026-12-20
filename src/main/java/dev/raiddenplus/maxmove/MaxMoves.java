@@ -18,7 +18,6 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
-import dev.raiddenplus.compat.MaxRaids;
 import dev.raiddenplus.compat.RaidCam;
 import dev.raiddenplus.dev.DevBuild;
 import dev.raiddenplus.dev.DevCommands;
@@ -50,15 +49,12 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Server side of the Max Move effects. Mega Showdown gives the battle its Max Moves; when one is used (compat.mixin.
- * RaidMoveDispatchMixin, as Cobblemon's MoveInstruction dispatch starts and "X used Max Flare!" is sent), everyone who can see the user
- * is sent Play: the move, the user and target entities, and whether it landed (nothing it caused was a miss or failure). The
- * battle's players and spectators also get the camera; everyone else just sees the effect. The battle is then held, with a dispatch
- * pushed to the front, for the move's length (2.7 to 6.5 s, from MaxMoveFx), so the damage, messages and weather or terrain land
- * after it as in Sword. Only Max raid battles get this; every other battle keeps Cobblemon's own move animations, as do G-Max Moves.
- * <p>In dev builds the maxmove command plays a move outside battle: maxmove &lt;move&gt; [target] uses the Pokémon nearest the player
- * (aimed at the given entity, else the Pokémon nearest the user, else a spot ahead), maxmove &lt;move&gt; boss aims at the biggest
- * Pokémon within BOSS_REACH blocks, and maxmove all [boss] plays every move in turn. Nothing is held.
+ * Server side of the Max Move effects. When a Max Move is used in any battle, raid or not (compat.mixin.RaidMoveDispatchMixin),
+ * everyone who can see the user is sent Play: the move, the user and target entities, and whether it landed. The battle's players
+ * and spectators also get the camera. The battle is then held for the move's length, so the damage, messages and weather or terrain
+ * land after it as in Sword. A G-Max Move shows as its type's Max Move.
+ * <p>In dev builds, /maxmove &lt;move&gt; [target] plays a move outside battle from the Pokémon nearest the player, /maxmove
+ * &lt;move&gt; boss aims at the biggest Pokémon within BOSS_REACH blocks, and /maxmove all [boss] plays every move in turn.
  */
 public final class MaxMoves {
     /** A Max Move to play: a token, the Showdown id, the user's entity id, the targets' ids (if none, the spot x y z), whether it
@@ -111,6 +107,7 @@ public final class MaxMoves {
 
     public static void register() {
         Packets.toClient(Play.TYPE, Play.CODEC);
+        MaxMoveStyle.register();
         if (!DevBuild.on()) return;
         DevCommands.register(dev -> dev
                         .then(Commands.literal("maxmove")
@@ -138,11 +135,12 @@ public final class MaxMoves {
         return out;
     }
 
-    /** Called by compat.mixin.RaidMoveDispatchMixin at the start of a move's dispatch, on the server thread. For a Max Move in a Max
-     *  raid, tells everyone who can see it and holds the battle for its length; other moves and battles are ignored. */
+    /**
+     * Called at the start of a move's dispatch, on the server thread. For a Max Move, tells everyone who can see it and holds the
+     * battle for its length.
+     */
     public static void used(MoveInstruction move, PokemonBattle battle, @Nullable BattlePokemon target) {
         try {
-            if (MaxRaids.raidOf(battle) == null) return;
             String id = move.getEffect().getId().toLowerCase(Locale.ROOT);
             // a G-Max Move (a 6 star Max den's Gigantamax boss, compat.SvRaidStars) has no look of its own: its type's Max Move's
             MaxMoveFx.Move own = MaxMoveList.of(id);
@@ -174,10 +172,15 @@ public final class MaxMoves {
             String anim = category(id, user.getEffectedPokemon());
             // in a Max raid every raider gets the camera, not only the players in this battle (compat.RaidCam.maxWatchers)
             Set<ServerPlayer> cam = watchers(at, battle);
+            // everyone with its camera counts towards the length, including those who have it from the raid's other battles
+            Set<ServerPlayer> watching = new LinkedHashSet<>(cam);
+            watching.addAll(RaidCam.raiders(battle, at));
+            double seconds = MaxMoveStyle.seconds(m, watching);
             RaidCam.maxWatchers(battle, at, id, cam);
+            MaxMoveStyle.wait(m, token, seconds, cam);
             int sent = send(at, cam, new Play(token, id, at.getId(), targets, spot.x, spot.y, spot.z, hit, true, anim, true));
             long start = System.nanoTime();
-            double hold = m.length + SLACK;
+            double hold = seconds + SLACK;
             battle.dispatchToFront((BattleDispatch) b -> new UntilDispatch(() -> {
                 boolean done = (System.nanoTime() - start) / 1e9 >= hold;
                 if (done) {
@@ -191,21 +194,6 @@ public final class MaxMoves {
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't play a Max Move effect", e);
         }
-    }
-
-    /** Plays a Max Move outside a battle, such as a Max raid boss hitting a helper's Pokémon (compat.SvRaidHelpers). Everyone who can
-     *  see the user gets the effect and the players in cam also get the camera; the Pokémon play their own attack and hurt animations
-     *  on its beats. Returns the move's length in seconds, or -1 when there is no such move. */
-    public static double playOn(PokemonEntity user, Entity target, String id, Set<ServerPlayer> cam) {
-        MaxMoveFx.Move m = MaxMoveList.of(id);
-        if (m == null && gmaxFallback(id) != null) m = MaxMoveList.of(gmaxFallback(id));   // a G-Max Move: its type's look
-        if (m == null || user == null || target == null) return -1;
-        Vec3 spot = target.position();
-        String anim = category(m.id, user.getPokemon());
-        int sent = send(user, cam, new Play(++tokens, m.id, user.getId(), new int[]{target.getId()}, spot.x, spot.y, spot.z, true, true, anim, false));
-        RaidDenPlus.LOGGER.debug("{} by {} on {} outside battle: sent to {}, {} with the camera, attack animation {}", m.name,
-                user.getPokemon().getSpecies().getName(), target.getName().getString(), sent, cam.size(), anim);
-        return m.length;
     }
 
     /** Each species' G-Max Move (Mega Showdown's gmaxMap in its battle-actions.js). */
@@ -310,7 +298,7 @@ public final class MaxMoves {
         return sent;
     }
 
-    /** The players whose clients are tracking this entity (not the entity itself). */
+    /** The players tracking this entity, not counting the entity itself. */
     private static List<ServerPlayer> tracking(Entity entity) {
         if (!(entity.level() instanceof ServerLevel level)) return List.of();
         ChunkMap.TrackedEntity tracked = level.getChunkSource().chunkMap.entityMap.get(entity.getId());

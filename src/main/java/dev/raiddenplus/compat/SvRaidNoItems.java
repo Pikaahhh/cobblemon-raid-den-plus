@@ -68,7 +68,7 @@ public final class SvRaidNoItems {
             event.setCancellationResult(InteractionResult.FAIL);
             event.setCanceled(true);
         });
-        // an item used on an entity: at a point on it, then on the entity as a whole
+        // using an item on an entity posts two events, one for the exact spot and one for the entity
         NeoForge.EVENT_BUS.addListener(PlayerInteractEvent.EntityInteractSpecific.class, event -> {
             if (refusedOn(event.getEntity(), event.getItemStack(), event.getTarget())) {
                 event.setCancellationResult(InteractionResult.FAIL);

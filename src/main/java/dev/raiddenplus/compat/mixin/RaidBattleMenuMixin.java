@@ -26,8 +26,6 @@ import java.util.List;
  * gets Battle and Run only. The tiles go in one column at the right with Back beside the bottom one (compat.SvRaidBattleLayout):
  * each tile is drawn and hit-tested shifted from its own grid place, whatever tile it is. Only this class's own methods are
  * touched; Mega Showdown's overwrite is on BattleMoveSelection.
- * <p>
- * The tiles and Back are drawn in renderWidget through BattleOptionTile.render and BattleBackButton.render.
  */
 @Mixin(value = BattleGeneralActionSelection.class, remap = false)
 public class RaidBattleMenuMixin {

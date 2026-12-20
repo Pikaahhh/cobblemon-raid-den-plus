@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 /** No action choice on the battle screen while a theme hasn't reached its battle start yet (RaidMusic.holding, the raid intro's beat).
- *  The choice comes up once it has. render is Screen's method and is remapped; getMustChoose is Cobblemon's own, so it isn't. */
+ *  The choice comes up once it has. */
 @Mixin(BattleGUI.class)
 public class BattleHoldMixin {
     @Redirect(method = "render", at = @At(value = "INVOKE", target = "Lcom/cobblemon/mod/common/client/battle/ClientBattle;getMustChoose()Z", remap = false))

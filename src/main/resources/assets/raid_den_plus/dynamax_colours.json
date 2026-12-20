@@ -1,0 +1,9 @@
+{
+  "_about": "Species that Dynamax in a colour other than red, by id or name, and the palettes they use. A palette shifts the hues from band[0] round to band[1] degrees by hue_shift degrees. Blue matches Mega Showdown's dmax_clouds_blue.png. A new palette also needs its own baked textures.",
+  "palettes": {
+    "blue": {"hue_shift": -100, "band": [280, 30]}
+  },
+  "species": {
+    "calyrex": "blue"
+  }
+}

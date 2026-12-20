@@ -118,7 +118,7 @@ public final class SvRaidReturn {
     }
 
     static void register() {
-        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> SvRaidReturn.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick(event.getServer()));
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedInEvent.class, event -> {
             synchronized (JOINED) {
                 JOINED.add(new Joined((ServerPlayer) event.getEntity(), tick + JOIN_DELAY));

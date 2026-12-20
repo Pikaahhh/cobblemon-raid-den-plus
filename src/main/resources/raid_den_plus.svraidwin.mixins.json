@@ -8,13 +8,12 @@
     "RaidWinBossHealthMixin",
     "RaidWinBossFaintMixin",
     "RaidWinTrackedMixin",
-    "RaidCatchHitMixin",
-    "RaidCatchInvoker"
+    "RaidCatchHitMixin"
   ],
   "client": [
     "RaidWinFlashMixin",
     "RaidCatchNoBallsMixin",
-    "MaxCatchPullMixin",
+    "CatchPullMixin",
     "RaidFxCameraMixin",
     "RaidFxGlowMixin",
     "RaidFxWhiteMixin",

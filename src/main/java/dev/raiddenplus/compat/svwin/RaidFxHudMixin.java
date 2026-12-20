@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * <li>hidesBars: the hotbar with its bars and the experience level, also during battles in our dens.</li>
  * <li>hidesChat: the chat, unless the chat screen is open.</li>
  * </ul>
- * HUDs drawn after the HUD's layers (RenderGuiEvent.Post), the raid's own included, are left alone.
+ * Anything drawn after the HUD's layers (RenderGuiEvent.Post) still shows, including the raid's own HUD.
  */
 @Mixin(Gui.class)
 public abstract class RaidFxHudMixin {
@@ -28,8 +28,7 @@ public abstract class RaidFxHudMixin {
         if (SvRaidFxClient.hidesHud()) info.cancel();
     }
 
-    /** The hotbar and its bars, each a HUD layer of its own: the hotbar, jump meter, experience bar and level, vehicle health, the
-     *  selected item's name and the spectator tooltip here, the health, armour, food and air below. */
+    // NeoForge draws each bar as its own layer, so each one is hidden separately
     @Inject(method = {"renderHotbar", "maybeRenderJumpMeter", "maybeRenderExperienceBar", "maybeRenderVehicleHealth", "maybeRenderSelectedItemName",
             "maybeRenderSpectatorTooltip", "renderExperienceLevel"}, at = @At("HEAD"), cancellable = true, require = 7)
     private void raid_den_plus$raidFxBars(GuiGraphics graphics, DeltaTracker delta, CallbackInfo info) {

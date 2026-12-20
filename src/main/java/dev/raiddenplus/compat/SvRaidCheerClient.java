@@ -43,7 +43,7 @@ public final class SvRaidCheerClient {
     }
 
     static void register() {
-        Packets.onClient(SvRaidCheer.State.TYPE, payload -> state(payload));
+        Packets.onClient(SvRaidCheer.State.TYPE, SvRaidCheerClient::state);
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             left = -1;
             others = false;

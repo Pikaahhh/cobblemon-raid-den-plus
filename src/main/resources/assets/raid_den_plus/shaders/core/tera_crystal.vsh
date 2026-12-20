@@ -18,12 +18,14 @@ out vec2 vUv;
 out vec3 vNormal;
 out vec3 vPos;
 out float vLight;   // how bright the halo is here (its vertex colour)
+out vec3 vSide;     // for a ball: the position on its side in pixels, and which side (CatchCrystal.Quad.place)
 
 void main() {
     vec4 viewPos = ModelViewMat * vec4(Position, 1.0);
     vUv = UV0;
     vNormal = Normal;
     vLight = Color.r;
+    vSide = vec3(Color.rg * 255.0 / 16.0, floor(Color.b * 255.0 / 32.0 + 0.5));
     vPos = transpose(mat3(ModelViewMat)) * viewPos.xyz;
     gl_Position = ProjMat * viewPos;
 }
