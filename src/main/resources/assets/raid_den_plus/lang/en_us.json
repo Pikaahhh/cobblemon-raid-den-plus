@@ -21,6 +21,7 @@
   "raid_den_plus.sv_raid.until_revival": "Until Revival",
   "raid_den_plus.sv_raid.defeated": "You Defeated %s!",
   "raid_den_plus.sv_raid.caught": "You Caught %s!",
+  "raid_den_plus.sv_raid.gotcha": "Gotcha! %s was caught!",
   "raid_den_plus.sv_raid.rewards": "Rewards",
   "raid_den_plus.sv_raid.shield_up": "Energy has begun to gather around %s!",
   "raid_den_plus.sv_raid.shield_stop": "Terastallise your Pokémon to stop %s!",
@@ -116,5 +117,14 @@
   "raid_den_plus.raid_invite.none": "No Other Players Online",
   "raid_den_plus.raid_invite.invite": "Invite",
   "raid_den_plus.raid_invite.invited": "Invited",
-  "raid_den_plus.raid_lobby.invite_others": "Invite Others"
+  "raid_den_plus.raid_lobby.invite_others": "Invite Others",
+  "raid_den_plus.battle.weather.desolateland.start": "The sunlight turned extremely harsh!",
+  "raid_den_plus.battle.weather.desolateland.upkeep": "The sunlight is extremely harsh.",
+  "raid_den_plus.battle.weather.desolateland.end": "The extremely harsh sunlight faded.",
+  "raid_den_plus.battle.weather.primordialsea.start": "A heavy rain began to fall!",
+  "raid_den_plus.battle.weather.primordialsea.upkeep": "The heavy rain continues to fall.",
+  "raid_den_plus.battle.weather.primordialsea.end": "The heavy rain has lifted!",
+  "raid_den_plus.battle.weather.deltastream.start": "Mysterious strong winds are protecting Flying-type Pokémon!",
+  "raid_den_plus.battle.weather.deltastream.upkeep": "The mysterious strong winds blow on.",
+  "raid_den_plus.battle.weather.deltastream.end": "The mysterious strong winds have dissipated!"
 }

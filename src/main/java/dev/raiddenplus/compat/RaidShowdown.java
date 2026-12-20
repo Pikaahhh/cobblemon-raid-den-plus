@@ -6,36 +6,28 @@ import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
- * The Showdown side of a raid played as one shared 4v1 battle (RaidTurns), where raiders wait for each other and moves run in
- * order. Cobblemon Raid Dens already shares the boss's HP across raid battles (its raidboss condition prints -raiddamage and
- * RaidInstance.syncHealth tracks the HP) and its stat stages (its battlesync mixins copy them), so nothing here pools HP or boosts.
- * <p>
- * Cobblemon's battle stream has no command for this, but its default runner (GraalShowdownService) keeps one JavaScript context
- * for every battle. A hook is evaluated into that context once (and again if Showdown reloads) and called by reflection, since
- * GraalVM isn't on the compile classpath. Raid Dens' boss is always alone on p2.
+ * The Showdown side of a raid played as one shared battle (RaidTurns). Cobblemon's battle stream has no command for this,
+ * so a script is evaluated into the default runner's JavaScript context (GraalShowdownService) and called by reflection,
+ * since GraalVM isn't on the compile classpath. Everything runs on the server thread. Raid Dens already shares the boss's
+ * HP and stat stages between battles, and its boss is always alone on p2.
  * <ul>
- * <li>attach adds a running raid battle to a pool (keyed by the boss Pokémon's uuid). From then on, once both sides have chosen,
- *     its go only queues the turn's actions and holds.</li>
- * <li>step runs the next action across all the pool's held battles in Showdown's own order (order, priority, Speed, random ties)
- *     until one produces output. A battle waiting for a mid-turn choice (a forced switch or U-turn) reports wait, and RaidTurns
- *     holds the others until it has chosen.</li>
- * <li>finish ends the turn of every battle whose queue is empty, so everyone's next requests go out together.</li>
- * <li>together runs the boss's next move in every held battle at once, for moves that hit every foe (with Showdown's spread
- *     damage reduction in each, spreadHit) and for every boss move in a Max raid. In the other battles the boss's own stat changes
- *     are skipped, because Raid Dens already copies the first battle's boosts to the rest (BoostInstructionMixin) and they would
- *     otherwise stack.</li>
- * <li>After each action, the boss's own |-damage| and |-heal| lines that Raid Dens' raidboss condition normally strips from a
- *     turn are removed before sending, since the turn now goes out one action at a time.</li>
- * <li>release lets a pool's battles run their own turns again; a held battle finishes its turn straight away. detach does the same
- *     for one battle (an ended one, or one RaidTurns' net takes out). An ended battle is never counted in a pool, so the counts and
- *     steps are the live battles'.</li>
- * <li>target gives a move's target and category, score how much of a battle's foe a move would take (plus 1 for a knockout), and
- *     hit what a move would do outside any battle.</li>
+ * <li>attach adds a battle to a pool, keyed by the boss's uuid. Once both sides have chosen, it queues the turn's actions
+ *     and holds.</li>
+ * <li>step runs the next action across all held battles in Showdown's order, until one produces output. The end of the turn
+ *     runs in every battle at once. A battle waiting for a mid-turn choice reports wait.</li>
+ * <li>finish ends the turn of every battle whose queue is empty.</li>
+ * <li>together runs the boss's next move in every held battle at once. Its own stat changes only count in the first,
+ *     because Raid Dens copies them to the rest (BoostInstructionMixin).</li>
+ * <li>release lets a pool's battles run their own turns again, and detach does the same for one battle.</li>
+ * <li>lost tells when a battle has ended in Showdown or its output has stopped being read (RaidBattleWatch).</li>
+ * <li>target, score, best, rate, types and hits work out what moves would do, for the boss's and the helpers' choices.</li>
  * </ul>
- * Everything runs on the server thread, which is the thread Cobblemon talks to Showdown on.
+ * The boss's own |-damage| and |-heal| lines are removed after each action, as Raid Dens does at the end of a normal
+ * turn.
  */
 public final class RaidShowdown {
     private static final String HOOK = """
@@ -115,6 +107,67 @@ public final class RaidShowdown {
                 return loud || !b.raidDenPlusHeld;
               };
               const describe = (bid, a) => bid.substring(0, 8) + ':' + a.choice + (a.move ? ':' + a.move.id : '') + (a.pokemon && a.pokemon === bossOf(a.pokemon.battle) ? ':boss' : '');
+              const power = function (b, p, boss, id) {
+                const move = b.dex.getActiveMove(id);
+                if (!move || !move.exists || move.category === 'Status' || move.ohko) return 0;
+                let dmg = 0;
+                move.willCrit = false;
+                try {
+                  b.singleEvent('ModifyType', move, null, p, boss, move, move);
+                  b.runEvent('ModifyType', p, boss, move, move);
+                  dmg = b.actions.getDamage(p, boss, move, true);
+                } catch (e) { dmg = 0; }
+                if (typeof dmg !== 'number' || isNaN(dmg)) return 0;
+                dmg *= Array.isArray(move.multihit) ? 3 : move.multihit || 1;
+                if (typeof move.accuracy === 'number') dmg *= move.accuracy / 100;
+                return dmg / Math.max(1, boss.baseMaxhp || boss.maxhp);
+              };
+              const WEATHER = {
+                sunnyday: { type: 'Fire', moves: ['solarbeam', 'solarblade', 'synthesis', 'morningsun', 'moonlight', 'growth'],
+                  abilities: ['chlorophyll', 'solarpower', 'flowergift', 'leafguard', 'harvest', 'protosynthesis', 'orichalcumpulse'] },
+                raindance: { type: 'Water', moves: ['thunder', 'hurricane', 'bleakwindstorm', 'wildboltstorm', 'sandsearstorm', 'electroshot'],
+                  abilities: ['swiftswim', 'raindish', 'hydration', 'dryskin'] },
+                sandstorm: { body: 'Rock', hurts: true, moves: ['shoreup'], abilities: ['sandrush', 'sandforce', 'sandveil'] },
+                hail: { body: 'Ice', hurts: true, moves: ['blizzard', 'auroraveil'], abilities: ['slushrush', 'icebody', 'snowcloak', 'iceface'] },
+                snow: { body: 'Ice', moves: ['blizzard', 'auroraveil'], abilities: ['slushrush', 'icebody', 'snowcloak', 'iceface'] }
+              };
+              const gains = function (b, q, w) {
+                if (w.abilities.includes(q.ability) || w.body && q.hasType(w.body)) return true;
+                return q.moveSlots.some(s => {
+                  const m = b.dex.moves.get(s.id);
+                  return w.moves.includes(m.id) || w.type && m.category !== 'Status' && m.type === w.type;
+                });
+              };
+              const weatherHelps = function (b, boss, name) {
+                let id = b.toID(name);
+                if (id === 'snowscape') id = 'snow';
+                const w = WEATHER[id];
+                if (!w) return true;
+                if (b.field.weather === id || gains(b, boss, w)) return false;
+                let good = w.hurts && boss.runStatusImmunity(id, false) ? 1 : 0, bad = 0;
+                for (const [, stream] of battleMap) {
+                  const o = stream.battle, at = bossOf(o);
+                  const q = at && !o.ended && at.uuid === boss.uuid ? foeOf(o) : null;
+                  if (!q) continue;
+                  if (gains(o, q, w)) good++;
+                  else if (w.hurts && q.runStatusImmunity(id, false)) bad++;
+                }
+                return good > bad;
+              };
+              const works = function (b, p, boss, id) {
+                const move = b.dex.moves.get(id);
+                if (!move || !move.exists) return false;
+                if (move.category === 'Status' && move.weather) {
+                  try { return weatherHelps(b, boss, move.weather); } catch (e) { return true; }
+                }
+                if (move.category !== 'Status' || !['normal', 'any', 'allAdjacentFoes', 'allAdjacent', 'adjacentFoe'].includes(move.target)) return true;
+                try {
+                  if (move.ignoreImmunity === false && !boss.runImmunity(move.type, false)) return false;
+                  if (move.status) return !boss.status && boss.runStatusImmunity(move.status, false);
+                  if (move.volatileStatus) return !boss.volatiles[move.volatileStatus];
+                } catch (e) {}
+                return true;
+              };
               globalThis.raidDenPlusRaid = {
                 attach(battleId, id) {
                   const stream = battleMap.get(battleId);
@@ -154,6 +207,19 @@ public final class RaidShowdown {
                     if (!best) return out;
                     const [bid, b] = best;
                     const action = b.queue.shift();
+                    if (action.choice === 'residual') {
+                      let any = run(b, action, null);
+                      out = describe(bid, action);
+                      for (const [ob, o] of list) {
+                        const x = o !== b && o.raidDenPlusHeld && !o.ended ? o.queue.peek() : null;
+                        if (!x || x.choice !== 'residual') continue;
+                        o.queue.shift();
+                        if (run(o, x, null)) any = true;
+                        out += ',' + describe(ob, x);
+                      }
+                      if (any) return out;
+                      continue;
+                    }
                     const together = pool && pool.together && action.choice === 'move' && action.pokemon && action.pokemon === bossOf(b);
                     const loud = run(b, action, together ? pool : null);
                     out = describe(bid, action);
@@ -224,6 +290,16 @@ public final class RaidShowdown {
                   pools.delete(id);
                   return String(n);
                 },
+                lost(battleId) {
+                  const s = battleMap.get(battleId);
+                  if (!s || !s.battle) return 'gone';
+                  const unread = s.buf.length;
+                  if (unread && globalThis.raidDenPlusListen) {
+                    globalThis.raidDenPlusListen(battleId);
+                    return 'unread ' + unread;
+                  }
+                  return s.battle.ended ? 'ended' : '';
+                },
                 target(moveId) {
                   const m = Dex.moves.get(moveId);
                   return m && m.exists ? m.target + '/' + m.category : '';
@@ -241,15 +317,44 @@ public final class RaidShowdown {
                   if (typeof dmg !== 'number' || isNaN(dmg)) dmg = 0;
                   return String(Math.min(dmg / Math.max(1, foe.hp), 1) + (dmg >= foe.hp ? 1 : 0));
                 },
-                hit(moveId, max, targetTypes, userTypes) {
-                  const m = Dex.moves.get(moveId);
-                  if (!m || !m.exists || m.category === 'Status') return '';
-                  const cap = t => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
-                  const tt = String(targetTypes).split(',').filter(t => t).map(cap);
-                  const ut = String(userTypes).split(',').filter(t => t).map(cap);
-                  const power = max && m.maxMove && m.maxMove.basePower ? m.maxMove.basePower : m.basePower;
-                  const effect = !Dex.getImmunity(m.type, tt) ? 0 : Math.pow(2, Dex.getEffectiveness(m.type, tt));
-                  return power + '/' + m.type + '/' + m.category + '/' + effect + '/' + (ut.includes(m.type) ? 1 : 0);
+                best(battleId, moveIds, plain) {
+                  const s = battleMap.get(battleId);
+                  const b = s && s.battle;
+                  const p = b && foeOf(b), boss = bossOf(b);
+                  if (!p || !boss) return '';
+                  let best = '', most = 0;
+                  const had = [p.boosts, boss.boosts];
+                  if (plain) { p.boosts = Object.fromEntries(Object.keys(p.boosts).map(k => [k, 0])); boss.boosts = Object.fromEntries(Object.keys(boss.boosts).map(k => [k, 0])); }
+                  try {
+                    for (const id of String(moveIds).split(',')) {
+                      const took = power(b, p, boss, id);
+                      if (took > most) { most = took; best = id; }
+                    }
+                  } finally {
+                    if (plain) { p.boosts = had[0]; boss.boosts = had[1]; }
+                  }
+                  return best ? best + '/' + most : '';
+                },
+                rate(battleId, moveIds) {
+                  const s = battleMap.get(battleId);
+                  const b = s && s.battle;
+                  const p = b && foeOf(b), boss = bossOf(b);
+                  if (!p || !boss) return '';
+                  return String(moveIds).split(',').map(id => id + '/' + (works(b, p, boss, id) ? power(b, p, boss, id) : -1)).join(',');
+                },
+                types(battleId) {
+                  const s = battleMap.get(battleId);
+                  const boss = bossOf(s && s.battle);
+                  return boss ? boss.getTypes().join('/') : '';
+                },
+                hits(moveIds, types) {
+                  const foe = String(types).split('/').map(type => Dex.types.get(type).name);
+                  return String(moveIds).split(',').map(id => {
+                    const move = Dex.moves.get(id);
+                    if (!move || !move.exists || move.category === 'Status') return 0;
+                    if (!move.ignoreImmunity && !Dex.getImmunity(move.type, foe)) return 0;
+                    return Math.pow(2, foe.reduce((sum, type) => sum + Dex.getEffectiveness(move.type, type), 0));
+                  }).join(',');
                 }
               };
               return globalThis.raidDenPlusRaid;
@@ -311,6 +416,15 @@ public final class RaidShowdown {
         call("together", pool, spread);
     }
 
+    /**
+     * What is wrong with a battle that is still on here: "gone" (Showdown doesn't have it), "ended" (over there), "unread 3" (its reader had
+     * ended with 3 messages waiting, which are read now), or "" for nothing. To be asked between ticks, when a battle with a reader has
+     * nothing waiting.
+     */
+    static String lost(String battleId) {
+        return text("lost", battleId);
+    }
+
     /** Lets this one battle run its own turns again, out of its pool (an ended battle, or one RaidTurns' net takes out). */
     public static void detach(String battleId) {
         call("detach", battleId);
@@ -326,17 +440,60 @@ public final class RaidShowdown {
         return text("target", moveId);
     }
 
+    /** Which of these moves (ids, comma-separated) of the raider's side of this battle would hurt the boss most on average, and the share of
+     *  the boss's own max HP it would take ("thunderbolt/0.31"), or "" when none would do any. plain: as if no stat had been changed. */
+    static String best(String battleId, String moveIds, boolean plain) {
+        return text("best", battleId, moveIds, plain);
+    }
+
     /**
-     * What a move would do outside any battle, used for the boss hitting a helper's Pokémon (SvRaidHelpers). Returns
-     * "power/Type/Category/effectiveness/stab", using the Max Move's power when max is set and effectiveness 0 for an immunity, or
-     * "" for a status move or one Showdown doesn't know. Types are comma-separated.
+     * What each of these moves would do to the boss now, by its types at this moment: the share of its own max HP an attack would take, 0 for
+     * one it is immune to or any other status move, and -1 for a status move that can't work on it, or a weather that would help it or be no
+     * help to the raiders (counted over all of the raid's battles).
      */
-    public static String hit(String moveId, boolean max, String targetTypes, String userTypes) {
-        return text("hit", moveId, max, targetTypes, userTypes);
+    static Map<String, Double> rate(String battleId, List<String> moveIds) {
+        Map<String, Double> out = new LinkedHashMap<>();
+        if (moveIds.isEmpty()) return out;
+        for (String each : text("rate", battleId, String.join(",", moveIds)).split(",")) {
+            int at = each.indexOf('/');
+            if (at > 0) out.put(each.substring(0, at), decimal(each.substring(at + 1)));
+        }
+        return out;
+    }
+
+    /** The boss's types in this battle now, as Showdown has them ("Fairy", "Fire/Flying"), or "". */
+    static String types(String battleId) {
+        return text("types", battleId);
+    }
+
+    /** How well each of these moves does against a Pokémon of these types: 0 for a status move or no effect, else 0.25 to 4. Null when Showdown
+     *  can't say. */
+    static double @Nullable [] hits(List<String> moveIds, List<String> types) {
+        if (moveIds.isEmpty() || types.isEmpty()) return null;
+        String[] said = text("hits", String.join(",", moveIds), String.join("/", types)).split(",");
+        if (said.length != moveIds.size()) return null;
+        double[] out = new double[said.length];
+        for (int i = 0; i < out.length; i++) out[i] = decimal(said[i]);
+        return out;
+    }
+
+    /** Runs a script in Showdown's own context and gives what it returns as text, or null when it can't (SvRaidHelperSim). */
+    static @Nullable String run(String script) {
+        if (hook() == null) return null;
+        try {
+            Object value = installedFor.getClass().getMethod("eval", String.class, CharSequence.class).invoke(installedFor, "js", script);
+            return (String) asString.invoke(value);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            RaidDenPlus.LOGGER.error("A script failed in Showdown", e);
+            return null;
+        }
     }
 
     public static double score(String battleId, String moveId) {
-        String text = call("score", battleId, moveId);
+        return decimal(call("score", battleId, moveId));
+    }
+
+    private static double decimal(@Nullable String text) {
         try {
             return text == null ? 0 : Double.parseDouble(text);
         } catch (NumberFormatException e) {

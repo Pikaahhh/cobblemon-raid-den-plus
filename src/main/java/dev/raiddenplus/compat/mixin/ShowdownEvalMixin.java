@@ -8,21 +8,34 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Adds Showdown's ">eval" command, which the Showdown files Cobblemon ships leave out, as do the ones Asymmetric Battles puts in
- * their place for Raid Dens (which mark the boss with their own ">raidstart"). Our raid scripts need it (SvRaidTera, SvRaidShield,
- * MaxRaids). Battle script errors, which Showdown's BattleStream otherwise swallows, are printed to the server log. The Graal
- * context is reached by reflection, since GraalVM isn't on the compile classpath.
+ * Patches Showdown for raid battles as it starts. The Graal context is reached by reflection, since GraalVM isn't on the
+ * compile classpath.
+ * <ul>
+ * <li>Adds the ">eval" command our raid scripts use (SvRaidTera, SvRaidShield, MaxRaids). Cobblemon's Showdown files and
+ *     the ones Asymmetric Battles replaces them with both leave it out.</li>
+ * <li>Logs a command's error instead of sending it to the battle's output, where it would end Cobblemon's reader and
+ *     silence the battle.</li>
+ * <li>Adds raidDenPlusListen(battle id), which reads a battle's output again if its reader has ended anyway
+ *     (RaidShowdown.lost).</li>
+ * <li>Fixes the trapping move Raid Dens names in the boss's damage line (Whirlpool), which read "undefined".</li>
+ * </ul>
  */
 @Mixin(value = GraalShowdownService.class, remap = false)
 public abstract class ShowdownEvalMixin {
+    /** Returns a function that takes the service. */
     private static final String SCRIPT = """
-            (function () {
+            (function (service) {
               const P = require('./sim/battle-stream').BattleStream.prototype;
               if (P.raidDenPlusEval) return 'already on';
+              const say = function (what, err) {
+                const text = '[showdown error] ' + what + (err && err.stack ? err.stack : err);
+                try { service.log(text); } catch (e) { console.log(text); }
+              };
               const pushError = P.pushError;
               P.pushError = function (err, recoverable) {
-                try { console.log('[showdown error] ' + (err && err.stack ? err.stack : err)); } catch (e) {}
-                return pushError.call(this, err, recoverable);
+                say('', err);
+                if (!recoverable) return pushError.call(this, err, recoverable);
+                try { if (this.battle) this.battle.sendUpdates(); } catch (e) { say('sending its lines failed: ', e); }
               };
               const writeLine = P._writeLine;
               P._writeLine = function (type, message) {
@@ -33,18 +46,40 @@ public abstract class ShowdownEvalMixin {
                 try {
                   eval(String(message || '').replace(/\\f/g, '\\n'));
                 } catch (e) {
-                  console.log('[showdown error] eval failed: ' + (e && e.stack ? e.stack : e));
+                  say('eval failed: ', e);
                 }
+              };
+              const B = require('./sim/battle').Battle.prototype;
+              const add = B.add;
+              B.add = function (...parts) {
+                if (parts[0] === '-raiddamage' && parts[3] === '[from] undefined') {
+                  const trap = parts[1] && parts[1].volatiles ? parts[1].volatiles.partiallytrapped : null;
+                  const by = trap && trap.sourceEffect;
+                  if (by && (by.fullname || by.name)) parts[3] = '[from] ' + (by.fullname || by.name);
+                }
+                return add.apply(this, parts);
+              };
+              globalThis.raidDenPlusListen = function (id) {
+                const stream = battleMap.get(id);
+                if (!stream) return;
+                (async () => {
+                  try {
+                    for await (const output of stream) service.sendFromShowdown(id, output);
+                  } catch (e) {
+                    say('reading a battle failed: ', e);
+                  }
+                })();
               };
               P.raidDenPlusEval = true;
               return 'on';
-            })()""";
+            })""";
 
     @Inject(method = "boot", at = @At("TAIL"))
     private void raid_den_plus$eval(CallbackInfo info) {
         try {
             Object context = GraalShowdownService.class.getMethod("getContext").invoke(this);
-            Object said = context.getClass().getMethod("eval", String.class, CharSequence.class).invoke(context, "js", SCRIPT);
+            Object install = context.getClass().getMethod("eval", String.class, CharSequence.class).invoke(context, "js", SCRIPT);
+            Object said = install.getClass().getMethod("execute", Object[].class).invoke(install, (Object) new Object[]{this});
             RaidDenPlus.LOGGER.debug("Showdown >eval: {}", said);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Couldn't add >eval to Showdown, which raid battles need", e);

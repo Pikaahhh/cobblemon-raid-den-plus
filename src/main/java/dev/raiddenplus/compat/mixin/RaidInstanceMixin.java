@@ -55,15 +55,6 @@ public abstract class RaidInstanceMixin {
         SvRaidTera.battleAdded(raid, battle);
     }
 
-    // Raid Dens ships with intermediary names (class_3222 is ServerPlayer) but runs on Mojang names in dev. The selector isn't
-    // remapped, so both spellings are listed and only one matches in each environment.
-    @Inject(method = {"removePlayer(Lnet/minecraft/server/level/ServerPlayer;Lcom/cobblemon/mod/common/api/battles/model/PokemonBattle;Z)V",
-            "removePlayer(Lnet/minecraft/class_3222;Lcom/cobblemon/mod/common/api/battles/model/PokemonBattle;Z)V"},
-            at = @At("HEAD"))
-    private void raid_den_plus$svLeaving(ServerPlayer player, PokemonBattle battle, boolean ignoreLives, CallbackInfo info) {
-        SvRaidTimer.leaving(raid_den_plus$self(), player, battle, ignoreLives);
-    }
-
     @Inject(method = "stopInstance", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$svStop(boolean success, CallbackInfo info) {
         if (SvRaidTimer.holdStop(raid_den_plus$self(), success)) info.cancel();

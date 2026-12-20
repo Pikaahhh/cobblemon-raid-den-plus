@@ -13,6 +13,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.raiddenplus.compat.RaidGlowConsumer;
 import dev.raiddenplus.compat.RaidRender;
+import dev.raiddenplus.compat.ShaderPacks;
 import dev.raiddenplus.compat.SvRaidFxClient;
 import dev.raiddenplus.compat.SvRaidIntroClient;
 import dev.raiddenplus.compat.SvRaidStageFx;
@@ -51,7 +52,7 @@ public abstract class RaidCrownGlowMixin {
     private void raid_den_plus$glowCrown(PosableModel model, RenderContext context, PoseStack pose, VertexConsumer consumer, int light, int overlay, int color,
                                              Operation<Void> original, @Local(argsOnly = true) PokemonEntity entity, @Local(argsOnly = true) MultiBufferSource buffer) {
         float white = SvRaidFxClient.crownWhite(entity);
-        if (white <= 0.02f || raid_den_plus$crown == null) {
+        if (white <= 0.02f || raid_den_plus$crown == null || ShaderPacks.shadowPass()) {
             original.call(model, context, pose, consumer, light, overlay, color);
             return;
         }

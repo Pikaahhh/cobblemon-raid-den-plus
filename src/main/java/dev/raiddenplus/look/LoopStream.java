@@ -14,11 +14,11 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 
 /**
- * A looping music stream that plays its file from the start once and then repeats only the part between its loop points, sample-exact.
- * The raid themes in RaidMusic.LOOPS stream through it (LoopStreamMixin); vanilla's looping stream would replay the whole file from the
- * top. At the seam, one pass runs fade frames on past the loop end while the next pass fades in from the loop start, so the slightly
- * different Vorbis coding at the two places never meets as a step. Later passes reopen the file from memory and decode through the
- * intro without playing it. A file whose sample rate doesn't match its loop points is looped whole, with a warning.
+ * A looping music stream that plays its file from the start once and then repeats only the part between its loop points,
+ * sample-exact. Vanilla's looping stream would replay the whole file. The raid themes in RaidMusic.LOOPS use it (LoopStreamMixin).
+ * <p>At the seam, one pass runs fade frames past the loop end while the next fades in from the loop start, so the slightly
+ * different Vorbis coding at the two places never clicks. Later passes reopen the file from memory and decode through the intro
+ * without playing it. A file whose sample rate doesn't match its loop points is looped whole, with a warning.
  */
 public final class LoopStream implements AudioStream {
     public record Loop(long start, long end, int fade, int rate) {}
@@ -32,6 +32,13 @@ public final class LoopStream implements AudioStream {
     private long position;
     private boolean repeating;
     private @Nullable ChunkedSampleByteBuf out;
+    /**
+     * The first frame heard of the first pass, and the nanoTime it was worked out at while it still has to catch up (0 otherwise).
+     */
+    private long first;
+    private long firstAsked;
+    /** The fade in of a stream that opens partway in, so it doesn't start with a click. */
+    private static final double SOFT_SECONDS = 0.03;
 
     public LoopStream(InputStream in, Loop loop) throws IOException {
         this.input = new BufferedInputStream(in);
@@ -45,6 +52,16 @@ public final class LoopStream implements AudioStream {
         }
         this.loop = loop;
         this.tail = new float[loop.fade() * channels];
+    }
+
+    /**
+     * Opens partway in, at the frame a clock had reached at nanoTime asked. Call it before the first read. Decoding up to the frame
+     * takes a moment, which catchUp makes up for.
+     */
+    public void startAt(long frame, long asked) {
+        if (frame <= 0 || frame >= loop.end()) return;
+        first = frame;
+        firstAsked = asked;
     }
 
     @Override
@@ -79,7 +96,14 @@ public final class LoopStream implements AudioStream {
             return;
         }
         if (!repeating) {
-            out.accept(sample);
+            if (frame < first) return;
+            if (firstAsked != 0) {
+                catchUp();
+                if (frame < first) return;
+            }
+            long in = frame - first;
+            int soft = first == 0 ? 0 : (int) (SOFT_SECONDS * loop.rate());
+            out.accept(in < soft ? sample * in / soft : sample);
             return;
         }
         if (frame < loop.start()) return;
@@ -90,6 +114,13 @@ public final class LoopStream implements AudioStream {
         } else {
             out.accept(sample);
         }
+    }
+
+    /** Moves the first frame on by the time since it was worked out, unless that runs past the loop's end. */
+    private void catchUp() {
+        long late = Math.max(0, Math.round((System.nanoTime() - firstAsked) / 1e9 * loop.rate()));
+        firstAsked = 0;
+        if (first + late < loop.end()) first += late;
     }
 
     private void restart() throws IOException {

@@ -25,7 +25,6 @@ import com.necro.raid.dens.common.registry.CustomRaidRegistries;
 import com.necro.raid.dens.common.util.IRaidAccessor;
 import com.necro.raid.dens.common.util.IRaidTeleporter;
 import com.necro.raid.dens.common.util.RaidUtils;
-import dev.raiddenplus.compat.svwin.RaidCatchInvoker;
 import dev.raiddenplus.dev.DevCommands;
 import dev.raiddenplus.battle.BattleHold;
 import dev.raiddenplus.RaidDenPlus;
@@ -61,8 +60,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.phys.EntityHitResult;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -78,44 +75,25 @@ import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Server side of a won Tera raid in the Scarlet/Violet dens: the capture prompt and the rewards. The throw's view, the flash and the
- * rewards screen are SvRaidWinClient's and screen.RaidRewardsScreen's.
+ * Server side of a won raid in our dens: the capture prompt and the rewards. SvRaidWinClient and screen.RaidRewardsScreen
+ * are the client side.
  * <ul>
- * <li>The boss doesn't faint. When the shared HP hits 0, Raid Dens' battle leaves the boss's Pokémon at 0 HP, and three seconds
- *     later RaidInstance.stopInstance(true) sets the boss's health to 0, and closeInstance blows it away a tick after (explosion
- *     particle and discard). In our dens (RaidWinBossHealthMixin, RaidWinInstanceMixin) none of that happens: the boss stays on its
- *     plinth, healed, until nobody of its win is left in the den, and then SvRaidCleanup discards it. It's never saved either
- *     (SvRaidCleanup). Nor does the battle's last hit kill it: Pokemon.setCurrentHealth(0), from Raid Dens' damage and Cobblemon's
- *     faint, would set the entity's own health to 0, so every client would play Cobblemon's faint and the boss would be removed
- *     before the copy stands in; RaidWinBossFaintMixin skips that for our bosses (skipsFaint). The rest
- *     of stopInstance runs as normal (the raid counts as won and cleared, with its stats and advancements), but the reward
- *     (RewardHandler.sendRewardMessage: the catch overlay and raid pouch) is handled here instead (RaidWinRewardMixin), using the
- *     reward Pokémon Raid Dens rolled for each player. The players' raid battles are stopped straight away.</li>
- * <li>Each player separately, once their battle has closed (ASK_AFTER): the boss they see becomes their own copy (the real one is
- *     hidden from them by RaidWinTrackedMixin, and the copy is visible only to them through solo.SoloEntities), and Raid Dens' own
- *     reward pop-up asks whether to catch it (Catch or Pass); its answer comes to respond (RewardResponseMixin).</li>
- * <li>Pass: their copy vanishes in a puff of smoke that only they see and hear, then the rewards appear.</li>
- * <li>Catch needs a Poké Ball in hand (Raid Dens' button checks, and so does respond). Without any ball they're told so each time
- *     it's asked, and can only Pass. A Catch given after their last ball is gone counts as Pass.</li>
- * <li>Catch: Cobblemon's "Throw a Poké Ball" message, and they throw the ball in their hand. The question comes back if they have
- *     no ball in hand and throw nothing for CATCH_IDLE, if nothing is thrown at all for CATCH_MAX_WAIT, or if their last ball is
- *     gone. Their copy is the reward Pokémon itself, dressed as the boss (its size and forced aspects) until caught, with the
- *     raid's Tera type. The catch is Cobblemon's own: the throw, the hit, the suck-in, three
- *     shakes, the stars and the click. Only a few things are ours: the ball flies an arc that ends on their copy whatever is in the
- *     way (guide), its hit can't be refused (ballHit, hit), it always catches (POKE_BALL_CAPTURE_CALCULATED), and if the ball
- *     disappears or never finishes the Pokémon is still given (caught). Extra balls come back to them, nobody else's ball touches
- *     their copy, and other players don't see it. Once caught (POKEMON_CAPTURED) its own size and aspects return and the rewards
+ * <li>The boss doesn't faint. Raid Dens would kill it and blow it away once the shared HP hits 0, but here it stays,
+ *     healed, until everyone has left (RaidWinBossHealthMixin, RaidWinInstanceMixin, RaidWinBossFaintMixin, SvRaidCleanup).
+ *     The raid still counts as won and cleared, and only the reward is handled here instead (RaidWinRewardMixin), with the
+ *     Pokémon Raid Dens rolled for each player.</li>
+ * <li>Once a player's battle has closed, the boss they see becomes their own copy, visible only to them
+ *     (solo.SoloEntities), and Raid Dens' reward pop-up asks whether to catch it. On Pass the copy vanishes and the rewards
  *     appear.</li>
- * <li>In a Max den the catch is Sword's (MaxCatch, MaxCatchClient). As soon as they throw, Cobblemon's ball is removed (maxThrow),
- *     the result is worked out by Cobblemon's catch logic with the sure catch above, and Sword's full sequence plays on their client
- *     with their own model throwing. The Pokémon is given, or lost, when it finishes (maxDone).</li>
- * <li>EXP: every raider's whole party gets EXP at the win (SvRaidExp).</li>
- * <li>Rewards replace Raid Dens' pouch: SvRaidRewards, rolled by star once for each player (or from the boss file's loot_table when
- *     it has one), into the inventory with any overflow dropped at their feet.</li>
- * <li>Next (sent at the peak of the client's white flash) takes them out of the raid and back where they stood before it.</li>
+ * <li>Catch needs a Poké Ball. The player throws the one in their hand, and as it leaves the hand the result is worked out
+ *     by Cobblemon's catch logic, which always succeeds here (sceneThrow). The capture scene then plays on their client:
+ *     TeraCatch in a Tera den, MaxCatch in a Max den. The Pokémon is given once it ends (sceneDone).</li>
+ * <li>If they run out of balls or throw nothing for too long the question comes back (catchWait).</li>
+ * <li>Rewards (SvRaidRewards) go to the inventory, with any overflow dropped at their feet, and every raider's party gets
+ *     EXP (SvRaidExp). Next takes them back where they stood before the raid.</li>
  * </ul>
- * A player who logs out or leaves the den before the rewards gets their roll then without the screen, and the Pokémon too if they
- * had already thrown the ball. Dev builds add commands to win the current raid and to preview the rewards screen.
+ * A player who logs out or leaves before the rewards gets them without the screen, and the Pokémon too if they had
+ * already thrown. Dev builds add commands to win the current raid and to preview the rewards screen.
  */
 public final class SvRaidWin {
     /** The capture answers: Catch and Pass on Raid Dens' reward pop-up (respond). */
@@ -133,14 +111,8 @@ public final class SvRaidWin {
      * (ej_raid_no_hokaku01, 220 frames) and the point the boss vanishes in smoke (frame 100).
      */
     static final int BEATEN_TICKS = 112, BEATEN_SWAP = 28, NO_CATCH_POOF = 33, NO_CATCH_TICKS = 74;
-    /**
-     * The longest wait for Cobblemon's catch (it takes about 200 ticks from the hit), and the fewest and most ticks the guided
-     * ball's flight may take.
-     */
-    private static final int CATCH_MAX = 300, FLIGHT_MIN = 3, FLIGHT_MAX = 40;
     /** Ticks before the question comes back: with no ball in either hand, with nothing thrown at all, and after a Catch with no ball in hand. */
     private static final int CATCH_IDLE = 600, CATCH_MAX_WAIT = 2400, CATCH_REASK = 20;
-    private static final double FLIGHT_SPEED = 1.25, DRAG = 0.99;
 
     /** Server to client: the throw has started (the client lets go of the question's shot and faces the copy) or is over. */
     public record Catch(boolean on) implements CustomPacketPayload {
@@ -194,7 +166,7 @@ public final class SvRaidWin {
         }
     }
 
-    /** CATCH: waiting for the throw or the ball is in flight. BALL: it has hit and Cobblemon's catch is running. */
+    /** CATCH: waiting for the throw. BALL: the capture is playing on their client. */
     private enum Stage { WAIT, ASK, CATCH, BALL, CAUGHT, POOF, REWARDS }
 
     /** One player's win: the raid's real (shared) boss, their reward Pokémon and their copy of the boss. */
@@ -213,16 +185,14 @@ public final class SvRaidWin {
         long at, reaskAt = -1, free = -1, poofAt = -1;
         /** When the throw began (Yes). */
         long catchAt;
-        /** Whether they hosted the raid, and whether the boss stood in a Max den (Sword's capture, MaxCatch). */
+        /** Whether they hosted the raid, and whether it was in a Max den. */
         boolean host, max;
-        /** Sword's capture in Max dens: the tick it finishes on their client (-1 before the throw), and whether it catches. */
-        long maxEnd = -1;
-        boolean maxSuccess;
+        /** The tick the capture finishes on their client. */
+        long sceneEnd;
+        boolean success;
         boolean given, dressed, swapped, pokemonGiven, teraShown, recalled;
-        /** The ball they threw, and its guided flight onto the copy (guide): position, motion and ticks left. */
+        /** The ball they threw. */
         @Nullable EmptyPokeBallEntity ball;
-        Vec3 flightAt = Vec3.ZERO, flightMotion = Vec3.ZERO;
-        int flightLeft;
         float scale;
         Set<String> aspects = Set.of();
 
@@ -286,6 +256,7 @@ public final class SvRaidWin {
         SvRaidReturn.register();
         SvRaidFx.register();
         MaxCatch.register();
+        TeraCatch.register();
         SvRaidRewards.init();
         SvRaidExp.init();
         SvRaidStars.init();
@@ -333,7 +304,7 @@ public final class SvRaidWin {
         });
         // A player's Terastallization in our raid dens plays the normal Tera sequence (arena.ArenaShow), as in any battle; the
         // game's Tera scene (SvRaidFx.TERA) is only used by a dev command.
-        DevCommands.register(dev -> dev.then(command()).then(hpCommand()).then(shinyCommand()).then(previewCommand()).then(MaxCatch.command()));
+        DevCommands.register(dev -> dev.then(command()).then(hpCommand()).then(shinyCommand()).then(previewCommand()).then(MaxCatch.command()).then(TeraCatch.command()));
     }
 
     // ------------------------------------------------------------------ the boss stays up (svwin mixins)
@@ -527,23 +498,12 @@ public final class SvRaidWin {
                         spawnCopy(player, win);   // its chunk unloaded or something removed it: put it back for the throw
                         if (win.copy == null) rewards(player, win);
                     }
-                    if (win.stage == Stage.CATCH && win.copy != null && !win.copy.isRemoved()) guide(player, win, win.copy);
-                    if (win.stage == Stage.CATCH && win.ball == null) catchWait(player, win);
+                    if (win.stage == Stage.CATCH && win.copy != null && !win.copy.isRemoved()) thrown(player, win, win.copy);
+                    if (win.stage == Stage.CATCH) catchWait(player, win);
                 }
                 case BALL -> {
-                    EmptyPokeBallEntity ball = win.ball;
                     spares(player, win);
-                    if (win.maxEnd >= 0) {
-                        // Sword's capture is playing on their client (MaxCatch); apply the result once it finishes
-                        if (tick >= win.maxEnd) maxDone(player, win);
-                        continue;
-                    }
-                    String wrong = ball == null || ball.isRemoved() ? "its ball is gone" : ball.getCaptureState() == EmptyPokeBallEntity.CaptureState.BROKEN_FREE
-                            ? "its ball opened" : tick - win.at >= CATCH_MAX ? "it hasn't ended" : null;
-                    if (wrong != null) {
-                        RaidDenPlus.LOGGER.debug("{}'s catch of {} went wrong ({}): caught now", player.getName().getString(), win.name.getString(), wrong);
-                        caught(player, win);
-                    }
+                    if (tick >= win.sceneEnd) sceneDone(player, win);
                 }
                 case CAUGHT -> {
                     if (tick >= win.at) rewards(player, win);
@@ -709,96 +669,31 @@ public final class SvRaidWin {
     }
 
     /**
-     * Called from RaidCatchHitMixin at the start of EmptyPokeBallEntity.onHit; true means Cobblemon ignores the hit. For a player
-     * who is due to catch, hitting any version of the boss counts as hitting their copy (in a group every copy and the real boss
-     * share one spot), and anything else, such as a wall or a helper's Pokémon, is passed through (guide keeps it on course).
+     * Called from RaidCatchHitMixin at the start of EmptyPokeBallEntity.onHit. Returns true to make Cobblemon ignore the
+     * hit. A ball that hits something before thrown() has seen it starts the capture here.
      */
-    public static boolean ballHit(EmptyPokeBallEntity ball, HitResult what) {
+    public static boolean ballHit(EmptyPokeBallEntity ball) {
         if (WINS.isEmpty() || ball.getCaptureState() != EmptyPokeBallEntity.CaptureState.NOT || !(ball.getOwner() instanceof ServerPlayer player)) return false;
         Win win = WINS.get(player.getUUID());
         if (win == null || win.stage != Stage.CATCH && win.stage != Stage.BALL) return false;
-        PokemonEntity copy = win.copy;
-        if (win.max && win.stage == Stage.CATCH && (win.ball == null || win.ball == ball) && copy != null && !copy.isRemoved()) {
-            maxThrow(player, win, ball, copy);   // Max den: Sword's capture starts from the throw, whatever the ball hit
-            return true;
-        }
-        if (win.stage == Stage.CATCH && (win.ball == null || win.ball == ball) && copy != null && !copy.isRemoved() && what instanceof EntityHitResult at
-                && (at.getEntity() == copy || byCopy(at.getEntity()) != null || HIDDEN.containsKey(at.getEntity()))) {
-            hit(player, win, ball, copy, what.getLocation());
-        }
+        if (win.stage == Stage.CATCH && win.copy != null && !win.copy.isRemoved()) sceneThrow(player, win, ball, win.copy);
         return true;
     }
 
-    /**
-     * Their ball has hit their copy: starts Cobblemon's own catch (EmptyPokeBallEntity.attemptCatch: the knock, suck-in, fall,
-     * shakes and click), skipping the onHitEntity checks that could drop the ball.
-     */
-    private static void hit(ServerPlayer player, Win win, EmptyPokeBallEntity ball, PokemonEntity copy, Vec3 at) {
-        win.stage = Stage.BALL;
-        win.ball = ball;
-        win.at = tick;
-        ServerPlayNetworking.send(player, new Catch(false));
-        try {
-            ball.setCapturingPokemon(copy);
-            ball.getEntityData().set(EmptyPokeBallEntity.Companion.getHIT_VELOCITY(), ball.getDeltaMovement().normalize());
-            ball.getEntityData().set(EmptyPokeBallEntity.Companion.getHIT_TARGET_POSITION(), at);
-            ((RaidCatchInvoker) (Object) ball).raid_den_plus$attemptCatch(copy);
-            RaidDenPlus.LOGGER.debug("{}'s {} hit their {}: Cobblemon's catch", player.getName().getString(), ball.getPokeBall().getName(), win.name.getString());
-        } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't start {}'s catch of {}; giving it to them directly", player.getName().getString(), win.name.getString(), e);
-            caught(player, win);
+    /** Runs each tick while they are due to throw. Their first ball in the world starts the capture. */
+    private static void thrown(ServerPlayer player, Win win, PokemonEntity copy) {
+        for (EmptyPokeBallEntity ball : balls(player)) {
+            if (ball.getCaptureState() != EmptyPokeBallEntity.CaptureState.NOT) continue;
+            sceneThrow(player, win, ball, copy);
+            return;
         }
     }
 
     /**
-     * Runs each tick while they are due to throw. Their first ball in flight is put on an arc ending at the middle of their copy, so
-     * a throw from far away still reaches it, and kept on that arc whatever it meets. When the arc ends, or the ball is inside the
-     * copy, it counts as the hit if Cobblemon's own collision hasn't already caught it; a ball that disappears on the way still
-     * catches.
+     * The ball has just left their hand: works out the result with Cobblemon's catch logic (MaxCatch.result), removes the
+     * ball and plays the capture scene on their client.
      */
-    private static void guide(ServerPlayer player, Win win, PokemonEntity copy) {
-        EmptyPokeBallEntity ball = win.ball;
-        if (ball == null) {
-            for (EmptyPokeBallEntity each : balls(player)) {
-                if (each.getCaptureState() != EmptyPokeBallEntity.CaptureState.NOT) continue;
-                if (win.max) {
-                    // Max den: remove the ball as it leaves the hand and play Sword's full sequence from the start, with their own
-                    // model throwing
-                    maxThrow(player, win, each, copy);
-                    return;
-                }
-                win.ball = each;
-                throwAt(win, each, copy.position().add(0, copy.getBbHeight() * 0.5, 0));
-                RaidDenPlus.LOGGER.debug("{} threw a ball at their {} ({} blocks off): it gets there in {} ticks", player.getName().getString(), win.name.getString(),
-                        Math.round(each.position().distanceTo(copy.position())), win.flightLeft);
-                break;
-            }
-            spares(player, win);
-            return;
-        }
-        spares(player, win);
-        if (ball.isRemoved()) {
-            RaidDenPlus.LOGGER.debug("{}'s ball went on its way to their {}: caught now", player.getName().getString(), win.name.getString());
-            ServerPlayNetworking.send(player, new Catch(false));
-            caught(player, win);
-            return;
-        }
-        win.flightMotion = win.flightMotion.add(0, -ball.getGravity(), 0).scale(DRAG);
-        win.flightAt = win.flightAt.add(win.flightMotion);
-        win.flightLeft--;
-        ball.setPos(win.flightAt);
-        ball.setDeltaMovement(win.flightMotion);
-        ball.hasImpulse = true;   // sync its position and motion to clients now
-        if (win.flightLeft <= 0 || copy.getBoundingBox().contains(win.flightAt)) hit(player, win, ball, copy, copy.position().add(0, copy.getBbHeight() * 0.5, 0));
-    }
-
-    /**
-     * Max den (MaxCatch): the ball has just left their hand. Works out the result now with Cobblemon's own catch logic
-     * (MaxCatch.result: the calculator, then POKE_BALL_CAPTURE_CALCULATED, where the sure catch applies since the stage is set to
-     * BALL first), removes the ball, and plays Sword's full capture on their client with their own model throwing. The Pokémon is
-     * given, or lost, once it has played (maxDone).
-     */
-    private static void maxThrow(ServerPlayer player, Win win, EmptyPokeBallEntity ball, PokemonEntity copy) {
+    private static void sceneThrow(ServerPlayer player, Win win, EmptyPokeBallEntity ball, PokemonEntity copy) {
         win.stage = Stage.BALL;
         win.ball = ball;
         win.at = tick;
@@ -809,25 +704,22 @@ public final class SvRaidWin {
         try {
             result = MaxCatch.result(player, ball, copy);
         } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Max raid catch logic failed for {}; treating it as caught", player.getName().getString(), e);
+            RaidDenPlus.LOGGER.warn("Raid catch logic failed for {}; treating it as caught", player.getName().getString(), e);
             result = new CaptureContext(3, true, false);
         }
-        win.maxSuccess = result.isSuccessfulCapture();
-        win.maxEnd = tick + MaxCatch.ticks(MaxCatch.shakes(result), win.maxSuccess);
+        win.success = result.isSuccessfulCapture();
         ball.discard();
-        MaxCatch.send(player, copy, id, from, result, false);
-        RaidDenPlus.LOGGER.debug("{} pressed to throw a {} at their {} ({} blocks off): Cobblemon's ball out of the world as it left the hand, "
-                        + "Sword's whole capture from its start on their client: {} in {} ticks", player.getName().getString(), id, win.name.getString(),
-                Math.round(from.distanceTo(copy.position())), win.maxSuccess ? "caught" : "breaks free", win.maxEnd - tick);
+        if (win.max) MaxCatch.send(player, copy, id, from, result, false);
+        win.sceneEnd = tick + (win.max ? MaxCatch.ticks(MaxCatch.shakes(result), win.success) : TeraCatch.send(player, copy, id, win.tera, result, false));
+        RaidDenPlus.LOGGER.debug("{} threw a {} at their {} from {} blocks: "
+                        + "{} after a capture scene of {} ticks", player.getName().getString(), id, win.name.getString(),
+                Math.round(from.distanceTo(copy.position())), win.success ? "caught" : "breaks free", win.sceneEnd - tick);
     }
 
-    /**
-     * Sword's capture has finished on their client. Either caught (the ball's effects, into the party, POKEMON_CAPTURED, then the
-     * rewards with their music) or broken free (the Pokémon is gone, nothing is given, then the rewards).
-     */
-    private static void maxDone(ServerPlayer player, Win win) {
-        win.maxEnd = Long.MAX_VALUE;
-        if (win.maxSuccess) {
+    /** The capture scene has finished. The Pokémon is either given or gone, and the rewards follow. */
+    private static void sceneDone(ServerPlayer player, Win win) {
+        win.sceneEnd = Long.MAX_VALUE;
+        if (win.success) {
             RaidDenPlus.LOGGER.debug("{}: the capture has played: {} caught", player.getName().getString(), win.name.getString());
             caught(player, win);
             win.at = tick;
@@ -839,27 +731,6 @@ public final class SvRaidWin {
         quietRecall(player, win, "broke free and went");
         RaidDenPlus.LOGGER.debug("{}: the capture has played: {} broke free; the rewards", player.getName().getString(), win.name.getString());
         rewards(player, win);
-    }
-
-    /**
-     * Sets up a throw that carries the ball from where it is to aim: as many ticks as its usual speed needs, with the starting motion
-     * that gets it there under its own gravity and drag (applied each tick as gravity, then drag, then the move).
-     */
-    private static void throwAt(Win win, EmptyPokeBallEntity ball, Vec3 aim) {
-        Vec3 way = aim.subtract(ball.position());
-        int ticks = Math.clamp((int) Math.ceil(way.length() / FLIGHT_SPEED), FLIGHT_MIN, FLIGHT_MAX);
-        double moved = 0, fallen = 0, keep = 1, fall = 0;   // distance covered by a motion of 1, and the drop from gravity of 1, over those ticks
-        for (int i = 0; i < ticks; i++) {
-            keep *= DRAG;
-            fall = (fall + 1) * DRAG;
-            moved += keep;
-            fallen += fall;
-        }
-        win.flightAt = ball.position();
-        win.flightMotion = way.add(0, ball.getGravity() * fallen, 0).scale(1 / moved);
-        win.flightLeft = ticks;
-        ball.setDeltaMovement(win.flightMotion);
-        ball.hasImpulse = true;
     }
 
     private static List<EmptyPokeBallEntity> balls(ServerPlayer player) {
@@ -879,9 +750,8 @@ public final class SvRaidWin {
     }
 
     /**
-     * Finishes the catch here when the ball couldn't (it disappeared, or never finished), the same way Cobblemon's own success does:
-     * sets the caught ball and applies its effects, adds the Pokémon to the party (or the PC when full) and posts POKEMON_CAPTURED
-     * for the Pokédex, other mods and this class's move to the rewards.
+     * Finishes the catch as Cobblemon's own success does: applies the ball's effects, adds the Pokémon to the party or PC
+     * and posts POKEMON_CAPTURED for the Pokédex and other mods.
      */
     private static void caught(ServerPlayer player, Win win) {
         if (win.reward == null) {
@@ -923,8 +793,8 @@ public final class SvRaidWin {
     }
 
     /**
-     * Runs each tick of the throw while none of their balls is in flight. Asks the question again when their last ball has gone,
-     * after CATCH_IDLE with no ball in either hand, or after CATCH_MAX_WAIT with nothing thrown, so they're never stuck.
+     * Runs each tick until they throw. Asks again when their last ball is gone, after CATCH_IDLE with no ball in hand, or
+     * after CATCH_MAX_WAIT, so they're never stuck.
      */
     private static void catchWait(ServerPlayer player, Win win) {
         long waited = tick - win.catchAt;
@@ -945,7 +815,6 @@ public final class SvRaidWin {
     private static boolean holdsBall(ServerPlayer player) {
         return player.getMainHandItem().getItem() instanceof PokeBallItem || player.getOffhandItem().getItem() instanceof PokeBallItem;
     }
-
 
     /** Puts the first Poké Ball in the inventory in the player's hand for the throw: its hotbar slot is selected, or it swaps places
      *  with what's in the selected slot. With none loose in the inventory, one comes out of a storage item they carry, except with a worn
@@ -1071,8 +940,8 @@ public final class SvRaidWin {
         if (win == null) return;
         SoloEntities.remove(player.getUUID(), KEY);
         BattleHold.unlock(player);
-        // the ball was thrown and always catches (or, in a Max den, as already decided)
-        if ((win.stage == Stage.BALL || win.stage == Stage.CATCH && win.ball != null) && (win.maxEnd < 0 || win.maxSuccess)) givePokemon(player, win);
+        // the result was decided when the ball was thrown
+        if (win.stage == Stage.BALL && win.success) givePokemon(player, win);
         undress(win);
         quietRecall(player, win, "left behind (" + why + ")");
         if (win.given || win.stage == Stage.REWARDS) return;
@@ -1170,7 +1039,7 @@ public final class SvRaidWin {
             RaidInstance raid = SvRaidAccess.raidOf(player);
             if (raid == null) return false;
             finish(raid, player, battle);
-            RaidDenPlus.LOGGER.debug("the shared battle's boss beaten at 1 HP (by {})", player.getName().getString());
+            RaidDenPlus.LOGGER.debug("The shared battle's boss was beaten at 1 HP (by {})", player.getName().getString());
             return true;
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't finish the raid boss at 1 HP", e);
@@ -1245,7 +1114,7 @@ public final class SvRaidWin {
         PREVIEW.add(player.getUUID());
         ServerPlayNetworking.send(player, new Rewards(Component.translatable("cobblemon.species.magnezone.name"), stars, type, got.items(), true, false,
                 "cobblemon:magnezone", List.of()));
-        RaidDenPlus.LOGGER.debug("a {} star card for {} to look at: {}", stars, player.getName().getString(), got);
+        RaidDenPlus.LOGGER.debug("A {} star card preview for {}: {}", stars, player.getName().getString(), got);
         return 1;
     }
 }

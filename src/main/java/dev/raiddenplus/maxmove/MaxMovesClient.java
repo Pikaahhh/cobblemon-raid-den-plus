@@ -4,10 +4,14 @@ import com.cobblemon.mod.common.client.render.models.blockbench.PosableState;
 import com.cobblemon.mod.common.entity.PosableEntity;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.pokemon.Pokemon;
+import com.mojang.brigadier.arguments.BoolArgumentType;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.MaxDenSpot;
 import dev.raiddenplus.compat.RaidRender;
+import dev.raiddenplus.config.RaidsConfig;
+import dev.raiddenplus.dev.DevClientCommands;
 import dev.raiddenplus.look.CutsceneFov;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -15,6 +19,7 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
@@ -35,22 +40,15 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Client side of the Max Move effects (MaxMoves sends Play). Each move playing is a Run timed from when it arrived. Its effect is drawn
- * in the world every frame (MaxMoveRenderer) on the user and targets wherever they are. Its sounds play on their frames: unpositioned
- * for the battle's own players, and from the user, fading with distance, for onlookers. For the battle's players (Play.camera) the
- * camera follows the move's shots (MaxMoveCam, through look.mixin.RaidCameraMixin, ahead of the battle cameras). The game stays in
- * first person while it does, so the player's own character isn't drawn, and the hand is hidden (mixin.MaxMoveHandMixin). The camera
- * is kept out of every nearby Pokémon (MaxMoveCam.clear) and out of blocks, and its field of view goes through CutsceneFov. When the
- * move ends the camera returns to the player, or to the battle camera if one was on.
- * <p>The Pokémon act it out. On the launch beat (Move.launch) the user plays its attack animation (Play.anim, its damage category,
- * falling back to the other of physical and special; "status" for Max Guard), and on the hit and shock beats (Move.hurts) each
- * struck target plays "recoil", else "hurt". Only animations the model has are played, as one-offs over its pose. This happens on
- * every client that gets Play, so everyone sees it in time with the effect. In a battle (Play.battle) Cobblemon's own copies are
- * dropped on this client (mixin.MaxMoveAnimMixin calls swallow()), because they would land off the beat: the user's about 1.2 s into
- * the dispatch, and the target's "recoil" after the battle's hold (DamageInstruction.postActionEffect).
- * <p>The user and targets use their drawn sizes (the box, or the hitbox times scale and Dynamax if that is bigger), and MaxMoveReach
- * measures how far their models reach forward, so charges, muzzle flashes and the like sit in front of the model rather than inside
- * it.
+ * Client side of the Max Move effects (MaxMoves sends Play). Each move playing is a Run, drawn in the world every frame
+ * (MaxMoveRenderer) on the user and targets wherever they are. Its sounds play on their frames: unpositioned for the battle's own
+ * players, from the user for onlookers. Which animation a move has is this player's own choice, read as it starts (MaxMoveStyle).
+ * <p>For the battle's players the camera follows the move's shots (MaxMoveCam, through look.mixin.RaidCameraMixin). The game stays
+ * in first person meanwhile, so the player isn't drawn, and the hand is hidden (mixin.MaxMoveHandMixin).
+ * <p>The user plays its attack animation on the launch beat, and each struck target "recoil" or "hurt" on the hit and shock beats.
+ * In a battle Cobblemon's own copies are dropped (mixin.MaxMoveAnimMixin), because they would land off the beat.
+ * <p>Sizes are the drawn ones, scale and Dynamax included, and MaxMoveReach measures how far a model reaches forward, so a charge
+ * sits in front of it rather than inside it.
  */
 public final class MaxMovesClient {
     public record View(Vec3 position, float yaw, float pitch, double fov) {
@@ -59,6 +57,12 @@ public final class MaxMovesClient {
     static final class Run {
         final MaxMoves.Play play;
         final MaxMoveFx.Move move;
+        /**
+         * Whether it is one of the old animations, and how long it is held: the move's length, or longer with the battle
+         * (MaxMoveStyle).
+         */
+        final boolean old;
+        final double length;
         final long start = System.nanoTime();
         final long seed;
         final String who;
@@ -66,13 +70,17 @@ public final class MaxMovesClient {
         boolean attacked;
         /** The last shot whose camera had to be moved out of a Pokémon, so it is logged once per shot. */
         int keptOut = -1;
+        /** The last shot pulled back to keep its giant whole, so it is logged once per shot. */
+        int fitted = -1;
         MaxMoveFx.Body lastUser;
         MaxMoveFx.Body[] lastTargets;
         float lastYaw;
 
-        Run(MaxMoves.Play play, MaxMoveFx.Move move, String who) {
+        Run(MaxMoves.Play play, MaxMoveFx.Move move, boolean old, double length, String who) {
             this.play = play;
             this.move = move;
+            this.old = old;
+            this.length = length;
             this.who = who;
             this.seed = play.token() * 7919L + play.user();
         }
@@ -94,22 +102,55 @@ public final class MaxMovesClient {
 
     public static void register() {
         ClientPlayNetworking.registerGlobalReceiver(MaxMoves.Play.TYPE, (payload, context) -> context.client().execute(() -> start(payload)));
-        ClientTickEvents.END_CLIENT_TICK.register(client -> tick());
+        ClientPlayNetworking.registerGlobalReceiver(MaxMoveStyle.Wait.TYPE, (payload, context) -> context.client().execute(() -> wait = payload));
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            style();
+            tick();
+        });
         RaidRender.init();
         RaidRender.collect(false, MaxMoveRenderer::submit);
+        DevClientCommands.register((dispatcher, context) -> dispatcher.register(ClientCommandManager.literal("oldmaxmoves")
+                .then(ClientCommandManager.argument("on", BoolArgumentType.bool()).executes(c -> {
+                    RaidsConfig.useOldMaxMoveAnimations(BoolArgumentType.getBool(c, "on"));
+                    c.getSource().sendFeedback(Component.literal("[oldmaxmoves] " + (RaidsConfig.useOldMaxMoveAnimations() ? "old" : "current") + " animations from the next Max Move"));
+                    return 1;
+                }))));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             RUNS.clear();
             HELD.clear();
             MaxMoveReach.clear();
             MaxDenSpot.clear();
+            told = null;
+            wait = null;
             release("disconnected");
         });
         CutsceneFov.register("max move", CutsceneFov.ORDER_OTHER - 6, game -> last == null ? CutsceneFov.OFF : last.fov);
     }
 
+    /** The choice the server was last told, or null when it hasn't been. */
+    private static @Nullable Boolean told;
+    /** The last move the battle waits longer for than this player's own animation. */
+    private static @Nullable MaxMoveStyle.Wait wait;
+    private static int sinceRead;
+
+    /** Checks the config for a change every so often, and tells the server this player's choice when it doesn't know it. */
+    private static void style() {
+        if (Minecraft.getInstance().getConnection() == null) return;
+        if (++sinceRead >= 40) {
+            sinceRead = 0;
+            RaidsConfig.reread();
+        }
+        boolean old = RaidsConfig.useOldMaxMoveAnimations();
+        if (told != null && told == old || !ClientPlayNetworking.canSend(MaxMoveStyle.Told.TYPE)) return;
+        // the server assumes the current ones until told
+        if (told != null || old) ClientPlayNetworking.send(new MaxMoveStyle.Told(old));
+        told = old;
+    }
+
     private static void start(MaxMoves.Play play) {
         Minecraft mc = Minecraft.getInstance();
-        MaxMoveFx.Move m = MaxMoveList.of(play.move());
+        boolean old = RaidsConfig.useOldMaxMoveAnimations();
+        MaxMoveFx.Move m = MaxMoveStyle.of(play.move(), old);
         if (mc.level == null || m == null) return;
         Entity user = mc.level.getEntity(play.user());
         if (user == null) {
@@ -124,15 +165,16 @@ public final class MaxMovesClient {
             }
             return same;
         });
-        Run r = new Run(play, m, user.getName().getString());
+        double length = wait != null && wait.token() == play.token() ? Math.max(m.length, Math.min(m.length + 3, wait.seconds())) : m.length;
+        Run r = new Run(play, m, old, length, user.getName().getString());
         RUNS.add(r);
         if (play.battle()) {
             HELD.removeIf(h -> h.entity == play.user() || h.until < System.nanoTime());
-            HELD.add(new Held(play.user(), false, m, System.nanoTime() + Math.round((m.length + USER_HELD) * 1e9), 0));
+            HELD.add(new Held(play.user(), false, m, System.nanoTime() + Math.round((length + USER_HELD) * 1e9), 0));
             if (play.hit())
                 for (int id : play.targets()) {
                     HELD.removeIf(h -> h.entity == id);
-                    HELD.add(new Held(id, true, m, System.nanoTime() + Math.round((m.length + TARGET_HELD) * 1e9), System.nanoTime() + Math.round((m.length + 0.1) * 1e9)));
+                    HELD.add(new Held(id, true, m, System.nanoTime() + Math.round((length + TARGET_HELD) * 1e9), System.nanoTime() + Math.round((length + 0.1) * 1e9)));
                 }
         }
         MaxMoveFx.Scene s = scene(r, 1f);
@@ -149,9 +191,9 @@ public final class MaxMovesClient {
             }
             MaxMoveReach.watch(e, dx, dz, b.h(), b.w() * 0.5);
         }
-        RaidDenPlus.LOGGER.debug("{} by {} on {} target(s) started ({}{}; user {} tall, target {} tall and {} away; ku {}, kt {}; {} s)", m.name, r.who,
-                play.targets().length, play.hit() ? "landed" : "missed or failed", play.camera() ? ", with camera" : "", f(s.user.h()), f(s.target().h()), f(s.dist),
-                f(s.ku()), f(s.kt()), f(m.length));
+        RaidDenPlus.LOGGER.debug("{} by {} on {} target(s) started ({}{}{}; user {} tall, target {} tall and {} away; ku {}, kt {}; {} s)", m.name, r.who,
+                play.targets().length, play.hit() ? "landed" : "missed or failed", play.camera() ? ", with camera" : "", old ? ", old animation" : "", f(s.user.h()), f(s.target().h()), f(s.dist),
+                f(s.ku()), f(s.kt()), f(length));
     }
 
     private static void tick() {
@@ -178,7 +220,7 @@ public final class MaxMovesClient {
                 if (c.when() == MaxMoveFx.Cue.HIT && !r.play.hit() || c.when() == MaxMoveFx.Cue.MISS && r.play.hit()) continue;
                 sound(r, c, t);
             }
-            if (t > r.move.length + 0.05) {
+            if (t > r.length + 0.05) {
                 RUNS.remove(r);
                 unwatch(r);
                 RaidDenPlus.LOGGER.debug("{} by {} done at {} s", r.move.name, r.who, f(t));
@@ -395,7 +437,7 @@ public final class MaxMovesClient {
     private static @Nullable Run cameraRun() {
         for (int i = RUNS.size() - 1; i >= 0; i--) {
             Run r = RUNS.get(i);
-            if (r.play.camera() && r.t() <= r.move.length) return r;
+            if (r.play.camera() && r.t() <= r.length) return r;
         }
         return null;
     }
@@ -403,7 +445,7 @@ public final class MaxMovesClient {
     /** Whether this user's Max Move is playing here with its own camera; compat.RaidCamClient then leaves the move to that camera
      *  and takes no shot of its own after it. */
     public static boolean filming(int user) {
-        for (Run r : RUNS) if (r.play.camera() && r.play.user() == user && r.t() <= r.move.length) return true;
+        for (Run r : RUNS) if (r.play.camera() && r.play.user() == user && r.t() <= r.length) return true;
         return false;
     }
 
@@ -429,15 +471,22 @@ public final class MaxMovesClient {
                 release("no shot");
                 return null;
             }
-            MaxMoveCam.View c = MaxMoveCam.clear(raw, s);
+            MaxMoveCam.aspect = Math.max(1.0, (double) mc.getWindow().getWidth() / Math.max(1, mc.getWindow().getHeight()));
+            MaxMoveCam.View fit = MaxMoveCam.fitGiant(r.move.shots(), s, t, raw);
+            MaxMoveCam.View c = MaxMoveCam.clear(fit, s);
             Vec3 look = new Vec3(c.look()[0], c.look()[1], c.look()[2]), eye = new Vec3(c.eye()[0], c.eye()[1], c.eye()[2]);
             Vec3 free = clearOfBlocks(mc, s, look, eye);
             int shot = Arrays.asList(r.move.shots()).indexOf(MaxMoveCam.at(r.move.shots(), t));
-            if (c != raw && r.keptOut != shot) {
+            if (fit != raw && r.fitted != shot) {
+                r.fitted = shot;
+                RaidDenPlus.LOGGER.debug("{}: shot {} pulled back {} blocks to keep its giant whole", r.move.name, shot + 1,
+                        f(MaxMoveFx.len(MaxMoveFx.sub(fit.eye(), raw.eye()))));
+            }
+            if (c != fit && r.keptOut != shot) {
                 r.keptOut = shot;
-                MaxMoveFx.Body in = MaxMoveCam.inside(raw.eye(), s);
+                MaxMoveFx.Body in = MaxMoveCam.inside(fit.eye(), s);
                 RaidDenPlus.LOGGER.debug("{}: shot {} moved out of a Pokémon {} tall ({} blocks of room) by {} blocks", r.move.name, shot + 1,
-                        in == null ? "?" : f(in.h()), in == null ? "?" : f(MaxMoveCam.room(in)), f(MaxMoveFx.len(MaxMoveFx.sub(c.eye(), raw.eye()))));
+                        in == null ? "?" : f(in.h()), in == null ? "?" : f(MaxMoveCam.room(in)), f(MaxMoveFx.len(MaxMoveFx.sub(c.eye(), fit.eye()))));
             }
             eye = free;
             Vec3 d = look.subtract(eye);

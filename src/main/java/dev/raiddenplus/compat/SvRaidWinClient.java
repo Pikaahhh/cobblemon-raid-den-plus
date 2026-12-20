@@ -19,30 +19,27 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.ref.WeakReference;
 import java.util.Locale;
 
 /**
- * Client side of a won raid (SvRaidWin): the capture, the rewards screen (screen.RaidRewardsScreen) and the white flash after Next.
- * <ul>
- * <li>Capture: after Catch on Raid Dens' reward pop-up the player throws the Poké Ball in their hand from their own view with their
- *     HUD; the catch itself is Cobblemon's.</li>
- * <li>Next: Scarlet and Violet's white-out from a raid (ej_raid_lose01 fades to white over 50 frames). The screen eases to white
- *     over WHITE_IN, then the rewards screen closes and the server is told (SvRaidWin.Next), which sends the player home. The
- *     white holds until they arrive (another level or ARRIVED blocks away, at most HOLD_MAX), then SETTLE more, and fades over
- *     WHITE_OUT. It is drawn over the HUD, any screen and the level loading screen (svwin.RaidWinFlashMixin). A preview whitens
- *     and stays put.</li>
- * </ul>
+ * Client side of a won raid (SvRaidWin): the capture, the rewards screen (screen.RaidRewardsScreen) and the white flash
+ * after Next.
+ * <p>After Catch the player throws from their own view and the capture scene plays from there (TeraCatchClient,
+ * MaxCatchClient). After Next the screen eases to white over WHITE_IN, as Scarlet and Violet's does when leaving a raid
+ * (ej_raid_lose01), and the server sends the player home. The white holds until they arrive, then fades. It is drawn over
+ * the HUD and any screen (svwin.RaidWinFlashMixin).
  */
 public final class SvRaidWinClient {
     /** Seconds: the white coming up (the game's 50 frames), the hold after arriving, the longest hold, the fade; then the blocks
      *  moved that count as arrived. */
     private static final double WHITE_IN = 50 / 60.0, SETTLE = 0.25, HOLD_MAX = 5.0, WHITE_OUT = 0.6, ARRIVED = 8;
-    /** From Yes to the rewards: the throw and Cobblemon's catch. */
+    /** From Catch until the rewards. */
     private static boolean throwing;
     /** The flash: when it began (nanoTime, -1 for none), when the white began to hold, when the player arrived and when it began to fade. */
     private static long flashAt = -1, whiteAt = -1, arrivedAt = -1, fadeAt = -1;
     private static boolean sent, preview;
-    private static @Nullable ClientLevel levelAtNext;
+    private static WeakReference<ClientLevel> levelAtNext = new WeakReference<>(null);
     private static @Nullable Vec3 posAtNext;
     /** The rewards on show until Next, reopened when another screen (chat, say) replaces them and closes. */
     private static SvRaidWin.@Nullable Rewards shown;
@@ -58,7 +55,8 @@ public final class SvRaidWinClient {
         });
         ClientPlayNetworking.registerGlobalReceiver(SvRaidWin.Rewards.TYPE, (payload, context) -> {
             throwing = false;
-            MaxCatchClient.rewards();   // a Max den's capture scene has played: drop its last shot
+            MaxCatchClient.rewards();
+            TeraCatchClient.rewards();
             SvRaidFxClient.release();
             if (shown == null && !payload.preview() && SvRaidDensClient.max()) maxMusic(payload.caught());
             shown = payload;
@@ -68,6 +66,7 @@ public final class SvRaidWinClient {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> clear());
         ClientTickEvents.END_CLIENT_TICK.register(SvRaidWinClient::tick);
         MaxCatchClient.init();
+        TeraCatchClient.init();
     }
 
     private static RaidRewardsScreen screen(SvRaidWin.Rewards payload) {
@@ -123,7 +122,7 @@ public final class SvRaidWinClient {
             // full white: close the screen and ask the server to send the player home
             sent = true;
             whiteAt = System.nanoTime();
-            levelAtNext = mc.level;
+            levelAtNext = new WeakReference<>(mc.level);
             posAtNext = mc.player == null ? null : mc.player.position();
             if (mc.screen instanceof RaidRewardsScreen) mc.setScreen(null);
             if (!preview) SvRaidFxClient.clearAll();   // the win's sky and held shots end under the white
@@ -133,7 +132,7 @@ public final class SvRaidWinClient {
         }
         if (!sent) return;
         if (arrivedAt < 0) {
-            boolean moved = mc.level != levelAtNext || mc.player != null && posAtNext != null && mc.player.position().distanceTo(posAtNext) > ARRIVED;
+            boolean moved = mc.level != levelAtNext.get() || mc.player != null && posAtNext != null && mc.player.position().distanceTo(posAtNext) > ARRIVED;
             boolean loading = mc.screen instanceof LevelLoadingScreen || mc.screen instanceof ReceivingLevelScreen;
             if (moved && !loading || since(whiteAt) > HOLD_MAX) {
                 arrivedAt = System.nanoTime();
@@ -253,7 +252,7 @@ public final class SvRaidWinClient {
         shown = null;
         flashAt = whiteAt = arrivedAt = fadeAt = -1;
         sent = false;
-        levelAtNext = null;
+        levelAtNext = new WeakReference<>(null);
         posAtNext = null;
     }
 }

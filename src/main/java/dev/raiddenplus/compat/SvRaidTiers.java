@@ -8,6 +8,7 @@ import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
 import com.cobblemon.mod.common.api.pokemon.evolution.Evolution;
 import com.cobblemon.mod.common.api.pokemon.evolution.PreEvolution;
 import com.cobblemon.mod.common.pokemon.FormData;
+import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.cobblemon.mod.common.pokemon.Species;
 import com.necro.raid.dens.common.data.raid.RaidBoss;
 import com.necro.raid.dens.common.data.raid.RaidTier;
@@ -21,44 +22,37 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Keeps raid bosses suited to their star level. Our boss pool (data/raid_den_plus/raid/boss/t1..t6) has every non-legendary
- * species at every star, and Raid Dens picks by weight within the star alone, so without this a Lotad could be a 5 star boss.
- * Each pick (Raid Dens' RaidRegistry.getRandomRaidBoss, through RaidTierPickMixin) is checked against Scarlet/Violet style rules
- * using Cobblemon's species data, so new species sort themselves: evolution stage (baby Pokémon not counted), whether it evolves
- * further, and base stat total. A pick that doesn't fit is re-rolled.
+ * Keeps raid bosses suited to their star level. Our boss pool has every non-legendary species at every star and Raid Dens
+ * picks by weight alone, so each pick (through RaidTierPickMixin) is checked against Cobblemon's species data and re-rolled
+ * if it doesn't fit:
  * <ul>
  * <li>1 and 2 stars: basic Pokémon that still evolve, or single-stage ones of BST 420 or less.</li>
  * <li>3 stars: anything that still evolves, or single-stage ones of BST 470 or less.</li>
  * <li>4 stars: middle stages, fully evolved ones under BST 500, and single-stage ones of BST 400 to 519.</li>
- * <li>5 stars: fully evolved with BST 470 or more (480 or more for single-stage).</li>
- * <li>6 stars, and other packs' 7 star bosses: fully evolved with BST 500 or more, or a Paradox; never one labelled legendary,
- *     mythical, ultra_beast or restricted, nor a legendary Paradox (OUT, in case Cobblemon doesn't label them). The G-Max bosses
- *     (t6/gmax_&lt;species&gt;, SvRaidStars) are Sword's 5 star Gigantamax den Pokémon whatever their stats, so they always fit (Max dens
- *     only, SvRaidCycle.fitSix).</li>
+ * <li>5 stars: fully evolved with BST 470 or more (480 for single-stage).</li>
+ * <li>6 stars, and other packs' 7 star bosses: fully evolved with BST 500 or more, or a Paradox, but no legendaries. Our
+ *     G-Max bosses (t6/gmax_&lt;species&gt;) always fit, in Max dens only.</li>
  * </ul>
- * A species Cobblemon hasn't implemented (or doesn't have at all, for another pack's boss) never fits any star. Other packs'
- * bosses are checked from their species and star as Raid Dens registered them (indexed), since Raid Dens only loads a boss when
- * it is first asked for. With otherPackLegendaries on (RaidsConfig), a legendary, mythical, Ultra Beast or restricted boss from
- * another datapack skips these rules and keeps the star its pack gave it.
- * <p>
- * Our 7 star pool (t7/&lt;species&gt;, a few with a form after an underscore) is the legendary and mythical Pokémon, each with its
- * own Raid Dens boss file, and any of them fits 7 stars once Cobblemon (or a mod) has implemented it. A 7 star pick is any 7
- * star boss that fits, ours or another pack's, by Raid Dens' weights (sevenFor); when none does, the star is rolled again below 7.
- * <p>
- * A boss whose file gives it raid_feature dynamax or force_dynamax (our t7 Max den ones, or another pack's) is only ever the boss of
- * a Max den, and one with raid_feature tera only of a Tera den (denFits). Whether a den is Max is only decided once its boss is
- * picked (SvRaidTypes), so SvRaidCycle swaps a boss that turns out wrong for its den for one picked with the den's kind known
- * (pickFor). A 7 star Tera den takes its boss's own Tera type (sevenTera).
+ * Our own 7 star bosses are the legendary and mythical Pokémon, and any that Cobblemon has implemented fits. With
+ * otherPackLegendaries on (RaidsConfig), another pack's legendaries skip these rules and keep the star their pack gave
+ * them.
+ * <p>Our bosses in an alternate form are t&lt;star&gt;/&lt;species&gt;-&lt;form&gt;, with the form's Showdown id
+ * (vulpix-alola). A form is judged by its own stats and evolutions, and shares one weight with the rest of its species.
+ * <p>A boss with raid_feature dynamax or force_dynamax only belongs in a Max den, and one with tera only in a Tera den
+ * (denFits). A den's kind is only decided once its boss is picked, so SvRaidCycle swaps one that turns out wrong (pickFor).
  */
 public final class SvRaidTiers {
     private static final Pattern OURS = Pattern.compile("t([1-7])/(?:" + SvRaidStars.GMAX + ")?(.+)");
@@ -73,14 +67,18 @@ public final class SvRaidTiers {
     private SvRaidTiers() {
     }
 
-    record Kind(String species, int stage, int stages, int bst, boolean evolves, Set<String> labels, boolean implemented) {
+    record Kind(String species, String form, int stage, int stages, int bst, boolean evolves, Set<String> labels, boolean implemented) {
+        /** The species, or species-form for any form but the standard one. */
+        String name() {
+            return form.isEmpty() ? species : species + "-" + form;
+        }
     }
 
     /** A 7 star boss's Tera type, and its crystal's type: the Tera type, or the raid_type where that is Stellar (null for neither). */
     private record Seven(RaidType tera, @Nullable RaidType crystal) {
     }
 
-    /** Other packs' and our 7 star bosses' species, by id, as Raid Dens registered them (indexed). */
+    /** The species (or species-form) of other packs' bosses and our 7 star ones, by id, noted as Raid Dens registers them. */
     private static final Map<ResourceLocation, String> SPECIES = new ConcurrentHashMap<>();
     /** 7 star bosses that can be rolled, ours and other packs'. */
     private static final Set<ResourceLocation> SEVENS = ConcurrentHashMap.newKeySet();
@@ -145,7 +143,7 @@ public final class SvRaidTiers {
                     if (RaidDenPlus.LOGGER.isDebugEnabled()) {
                         Kind k = kind(speciesFor(id));
                         RaidDenPlus.LOGGER.debug("{}\u2605 boss {}{}{}", stars, id,
-                                k == null ? "" : " (" + k.species + ", stage " + (k.stage + 1) + " of " + k.stages + ", BST " + k.bst + ")",
+                                k == null ? "" : " (" + k.name() + ", stage " + (k.stage + 1) + " of " + k.stages + ", BST " + k.bst + ")",
                                 why == null ? "" : " after " + tries + " re-pick(s), the first unfit: " + why);
                     }
                     return id;
@@ -159,7 +157,7 @@ public final class SvRaidTiers {
                     }
                     // no 7 star boss fits this roll: a lower star, as for a star that's turned off
                     RaidTier lower = SvRaidStars.again(random, 6);
-                    RaidDenPlus.LOGGER.debug("no 7 star boss fits ({}): {} stars instead", why, lower.ordinal() + 1);
+                    RaidDenPlus.LOGGER.debug("No 7 star boss fits ({}): {} stars instead", why, lower.ordinal() + 1);
                     tiers = List.of(lower);
                     id = repick(random, level, tiers, types, features, adventure);
                     if (id == null) break;
@@ -169,7 +167,7 @@ public final class SvRaidTiers {
                 id = repick(random, level, tiers, types, features, adventure);
                 if (id == null) break;
             }
-            RaidDenPlus.LOGGER.debug("no fitting boss found in 60 re-picks ({}): {} kept", why, kept);
+            RaidDenPlus.LOGGER.debug("No fitting boss found in 60 re-picks ({}): {} kept", why, kept);
             return kept;
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't check raid boss pick {}, keeping it", picked, e);
@@ -187,7 +185,7 @@ public final class SvRaidTiers {
         if (id == null || !otherPack(id) && !ourSeven(id)) return;
         sevensAt = 0;
         PokemonProperties props = pokemon(boss);
-        String species = props == null ? null : props.getSpecies();
+        String species = props == null ? null : nameOf(props);
         if (species != null) SPECIES.put(id, species);
         else SPECIES.remove(id);
         boolean seven = boss.getTier() == RaidTier.TIER_SEVEN;
@@ -326,8 +324,10 @@ public final class SvRaidTiers {
         return tier == null ? 0 : tier.ordinal() + 1;
     }
 
-    /** The species name in this boss's file: as noted when it was registered (another pack's, or one of our 7 star ones, whose id
-     *  can carry a form), ours by its id, or failing that from the boss once Raid Dens has loaded it. Null when unknown. */
+    /**
+     * The species in this boss's file, or species-form for an alternate form, from SPECIES, our own id, or the loaded boss.
+     * Null when unknown.
+     */
     private static @Nullable String speciesFor(ResourceLocation id) {
         String noted = SPECIES.get(id);
         if (noted != null) return noted;
@@ -335,7 +335,7 @@ public final class SvRaidTiers {
         if (ours(id) && m.matches() && !ourSeven(id)) return m.group(2);
         RaidBoss boss = CustomRaidRegistries.RAID_REGISTRY.getRaidBoss(id);
         PokemonProperties props = boss == null ? null : pokemon(boss);
-        String species = props == null ? null : props.getSpecies();
+        String species = props == null ? null : nameOf(props);
         if (species != null && (ourSeven(id) || otherPack(id))) SPECIES.put(id, species);
         return species;
     }
@@ -352,13 +352,13 @@ public final class SvRaidTiers {
         Kind k = kind(speciesName);
         if (ourSeven(id)) {
             if (k == null) return id + " (" + speciesName + ") isn't a species Cobblemon has";
-            return k.implemented ? null : k.species + " (not implemented) doesn't fit " + stars + " stars";
+            return k.implemented ? null : k.name() + " (not implemented) doesn't fit " + stars + " stars";
         }
         if (k == null) return ours(id) || speciesName == null ? null : id + " (" + speciesName + ") isn't a species Cobblemon has";
         String unfit = unfit(stars, k);
         // otherPackLegendaries: another pack's legendary keeps the star its pack gave it
         if (unfit != null && k.implemented && others && otherPack(id) && special(k)) unfit = null;
-        return unfit == null ? null : k.species + " " + unfit;
+        return unfit == null ? null : k.name() + " " + unfit;
     }
 
     /**
@@ -496,11 +496,11 @@ public final class SvRaidTiers {
         return "(stage " + (k.stage + 1) + " of " + k.stages + ", BST " + k.bst + (k.evolves ? ", evolves" : ", fully evolved") + ") doesn't fit " + stars + " stars";
     }
 
+    /** The kind of a species or species-form. An unknown form counts as the standard one, as it would in the raid. */
     static @Nullable Kind kind(@Nullable String speciesName) {
-        if (speciesName == null) return null;
-        Species species = speciesOf(speciesName);
-        if (species == null) return null;
-        FormData form = species.getStandardForm();
+        FormData form = formOf(speciesName);
+        if (form == null) return null;
+        Species species = form.getSpecies();
         int stage = 0;
         FormData at = form;
         for (int i = 0; i < 4; i++) {
@@ -514,20 +514,87 @@ public final class SvRaidTiers {
         for (int each : form.getBaseStats().values()) bst += each;
         Set<String> labels = new HashSet<>(species.getLabels());
         labels.addAll(form.getLabels());
-        return new Kind(species.getResourceIdentifier().getPath(), stage, stage + 1 + after, bst, after > 0, labels, species.getImplemented());
+        return new Kind(species.getResourceIdentifier().getPath(), form == species.getStandardForm() ? "" : form.formOnlyShowdownId(), stage,
+                stage + 1 + after, bst, after > 0, labels, species.getImplemented());
     }
 
-    /** How many evolutions follow this form, along the longest line. */
+    /** The form a species or species-form names, or the standard form when it has no such form. Null for an unknown species. */
+    static @Nullable FormData formOf(@Nullable String name) {
+        if (name == null) return null;
+        Species species = speciesOf(name);
+        if (species != null) return species.getStandardForm();
+        int dash = name.lastIndexOf('-');
+        species = dash < 0 ? null : speciesOf(name.substring(0, dash));
+        if (species == null) return null;
+        FormData form = byId(species, name.substring(dash + 1));
+        return form == null ? species.getStandardForm() : form;
+    }
+
+    /** The species' form with this Showdown id ("alola", "paldeablaze"), or null. */
+    private static @Nullable FormData byId(Species species, String id) {
+        for (FormData form : species.getForms()) if (form.formOnlyShowdownId().equalsIgnoreCase(id)) return form;
+        return null;
+    }
+
+    /** A boss file's Pokémon as a species, or species-form when its form or aspects pick another form. */
+    private static @Nullable String nameOf(PokemonProperties props) {
+        String named = props.getSpecies();
+        Species species = speciesOf(named);
+        if (species == null) return named;
+        Set<String> aspects = props.getAspects();
+        FormData form = null;
+        if (props.getForm() != null && !props.getForm().isBlank()) form = byId(species, props.getForm());
+        else if (aspects != null && !aspects.isEmpty()) form = species.getForm(aspects);
+        return form == null || form == species.getStandardForm() ? named : named + "-" + form.formOnlyShowdownId();
+    }
+
+    /** The length of the longest evolution line after this form. */
     private static int depth(FormData form, int seen) {
         if (seen > 3) return 0;
         int best = 0;
         for (Evolution evolution : form.getEvolutions()) {
-            String next = evolution.getResult().getSpecies();
-            Species s = next == null ? null : speciesOf(next);
-            if (s == null) continue;
-            best = Math.max(best, 1 + depth(s.getStandardForm(), seen + 1));
+            FormData next = resultForm(evolution.getResult());
+            if (next == null) continue;
+            best = Math.max(best, 1 + depth(next, seen + 1));
         }
         return best;
+    }
+
+    /** Cached results of resultForm. The keys belong to the species data, so entries go when it reloads. */
+    private static final Map<PokemonProperties, FormData> RESULT_FORMS = Collections.synchronizedMap(new WeakHashMap<>());
+
+    /**
+     * The form an evolution makes, found by applying its result ("linoone galarian") to a blank Pokémon. Falls back to the
+     * species' standard form. Null for an unknown species.
+     */
+    private static @Nullable FormData resultForm(PokemonProperties result) {
+        Species species = speciesOf(result.getSpecies());
+        if (species == null) return null;
+        FormData known = RESULT_FORMS.get(result);
+        if (known != null) return known;
+        FormData form = species.getStandardForm();
+        try {
+            Pokemon made = new Pokemon();
+            result.apply(made);
+            if (made.getSpecies() == species) form = made.getForm();
+        } catch (RuntimeException e) {
+            RaidDenPlus.LOGGER.debug("Couldn't work out the form of the evolution into {}, using the standard one", result.getSpecies(), e);
+        }
+        RESULT_FORMS.put(result, form);
+        return form;
+    }
+
+    /** Picks one of these boss ids, with every species equally likely and then each of its forms. */
+    static ResourceLocation pickBySpecies(List<ResourceLocation> ids, RandomSource random) {
+        Map<String, List<ResourceLocation>> bySpecies = new LinkedHashMap<>();
+        for (ResourceLocation id : ids) {
+            String path = id.getPath();
+            int dash = ours(id) ? path.indexOf('-', path.lastIndexOf('/') + 1) : -1;
+            bySpecies.computeIfAbsent(id.getNamespace() + ":" + (dash < 0 ? path : path.substring(0, dash)), key -> new ArrayList<>()).add(id);
+        }
+        List<List<ResourceLocation>> groups = new ArrayList<>(bySpecies.values());
+        List<ResourceLocation> forms = groups.get(random.nextInt(groups.size()));
+        return forms.get(random.nextInt(forms.size()));
     }
 
     private static final String BABY = "baby";

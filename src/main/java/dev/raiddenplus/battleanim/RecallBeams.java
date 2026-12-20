@@ -157,6 +157,17 @@ public final class RecallBeams {
         ArenaFx.drew();
     }
 
+    /**
+     * Draws the beam of a Pokémon being taken into a ball further away than REACH, where Cobblemon draws none. The Tera catch needs
+     * it because its ball stays near the camera however big the Pokémon is.
+     */
+    public static void far(PokemonEntity mon, Vec3 from, MultiBufferSource buffers, Vec3 camera, float partial) {
+        if (failed || beamMode(mon) != 3 || !(mon.getDelegate() instanceof PokemonClientDelegate d)) return;
+        float s = d.getSecondsSinceBeamEffectStarted();
+        Vec3 to = middle(mon, d, partial);
+        if (s >= 0 && s <= WINDOW && from.distanceTo(to) > REACH) beam(buffers, camera, from, to, s, partial, mon.level().getGameTime());
+    }
+
     /** How far out the beam reaches s seconds in (0 to 1), on Cobblemon's beam times. */
     private static float reach(float s) {
         if (s < EXTEND) return s / EXTEND;

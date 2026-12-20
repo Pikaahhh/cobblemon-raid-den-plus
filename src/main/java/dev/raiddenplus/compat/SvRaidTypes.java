@@ -16,15 +16,12 @@ import net.minecraft.world.level.block.state.properties.Property;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
-import java.util.WeakHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -52,8 +49,6 @@ public final class SvRaidTypes {
 
     private static final Map<UUID, Start> STARTED = new HashMap<>();
     private static final List<BlockEntity> ROLL = new ArrayList<>();
-    /** Crystals that were marked as a Power Spot den (MaxRaids.powerMarked) when given their boss, read before Raid Dens changes the state. */
-    private static final Set<BlockEntity> MAX = Collections.newSetFromMap(new WeakHashMap<>());
     /**
      * Ticks to wait for a crystal created during chunk generation to be in the world. If the chunk takes longer, the crystal keeps
      * its boss's placeholder type until its next boss.
@@ -136,8 +131,6 @@ public final class SvRaidTypes {
     public static void rolled(RaidCrystalBlockEntity crystal) {
         synchronized (ROLL) {
             ROLL.add(crystal);
-            if (MaxRaids.powerMarked(crystal.getBlockState())) MAX.add(crystal);
-            else MAX.remove(crystal);
         }
     }
 
@@ -176,13 +169,9 @@ public final class SvRaidTypes {
                 WAITING.remove(be);
                 continue;
             }
-            boolean marked;
-            synchronized (ROLL) {
-                marked = MAX.contains(be);
-            }
             // A Max den only goes where it has a 3x3 space. Wait for the surrounding ground to load like the chunk itself; if
             // that never happens in time, this one becomes a Tera den.
-            Boolean room = MaxRaids.nextBoss(level, pos, state, marked);
+            Boolean room = MaxRaids.nextBoss(level, pos, state);
             if (room == null && WAITING.merge(be, 1, Integer::sum) <= WAIT) {
                 synchronized (ROLL) {
                     ROLL.add(be);
@@ -197,7 +186,7 @@ public final class SvRaidTypes {
             BlockState rolled = with(state, RaidCrystalBlock.RAID_TYPE, pick);
             if (rolled != null) {
                 level.setBlock(pos, rolled, 3);
-                RaidDenPlus.LOGGER.debug("crystal at {} rolled {}", pos.toShortString(), pick);
+                RaidDenPlus.LOGGER.debug("Crystal at {} rolled {}", pos.toShortString(), pick);
                 if (max) MaxRaids.turnedMax(level, pos);
                 SvRaidCycle.fitDen(level, pos, be, rolled, max);
             }

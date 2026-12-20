@@ -26,23 +26,18 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 /**
- * Server side of the Tera raid's battle event and ending scenes: tells one player's client to play a scene (SvRaidFxClient,
- * SvRaidFxRenderer). Each scene follows the game's own effect timeline (ej_raid_win01, ej_raid_no_hokaku01, ej_raid_resortie,
- * ej_raid_gameover, ej_raid_lose01) with its frames, cameras and placements, and plays on that client only. Kinds:
+ * Server side of the Tera raid's scenes: tells one player's client to play one (SvRaidFxClient, SvRaidFxRenderer). Each
+ * follows the timeline, cameras and placements of one of Scarlet and Violet's own (ej_raid_*, ej_transform01) and plays on
+ * that client only.
  * <ul>
- * <li>{@link #BEATEN}: the boss beaten (ej_raid_win01, 5.57 s): white, its Tera crystal shell bursting off in shards, the crown going,
- *     the white rays and sparks, back to its own look.</li>
- * <li>{@link #NO_CATCH}: the capture declined (ej_raid_no_hokaku01, 3.67 s): the boss glowing blue-white, then gone in a puff of
- *     smoke.</li>
- * <li>{@link #REVIVE}: the raid HUD's "N s until revival" count, in Tera raids only; {@link #RESEND}: the trainer's close-up as the
- *     Pokémon is sent back out (ej_raid_resortie, 4.5 s).</li>
- * <li>{@link #TERA}: the player's Pokémon Terastallizing in the raid (ej_transform01_2p and its four cameras, 15.1 s): the Tera Orb
- *     charging in the trainer's hand and thrown, the Pokémon white in a growing crystal that bursts, the crown's last shock.</li>
- * <li>{@link #GAME_OVER} and {@link #LOSE}: out of time (ej_raid_gameover, ej_raid_lose01), played by SvRaidHudClient's out of time
- *     line.</li>
+ * <li>{@link #BEATEN}: the boss is beaten and its Tera crystal bursts off.</li>
+ * <li>{@link #NO_CATCH}: the capture is declined and the boss vanishes in a puff of smoke.</li>
+ * <li>{@link #REVIVE}: the HUD's count until revival (Tera raids only).</li>
+ * <li>{@link #RESEND}: the trainer's close-up as the Pokémon is sent back out.</li>
+ * <li>{@link #TERA}: the player's Pokémon Terastallizes.</li>
+ * <li>{@link #GAME_OVER} and {@link #LOSE}: out of time, played by SvRaidHudClient.</li>
  * </ul>
- * The catch itself is Cobblemon's own (SvRaidWin). Dev builds get a command that plays a scene on the nearest Pokémon in front of
- * the player, with nothing else happening.
+ * The catch is its own scene (TeraCatch). Dev builds have a command that plays a scene on the nearest Pokémon.
  */
 public final class SvRaidFx {
     public static final String BEATEN = "beaten", NO_CATCH = "nocatch", REVIVE = "revive", RESEND = "resend",
@@ -88,11 +83,6 @@ public final class SvRaidFx {
     public static void play(ServerPlayer player, String kind, @Nullable Entity entity, Vec3 at, String tera, Component name, int number) {
         if (!ServerPlayNetworking.canSend(player, Play.TYPE)) return;
         ServerPlayNetworking.send(player, new Play(kind, entity == null ? -1 : entity.getId(), at, tera, name, number));
-    }
-
-    /** Overload for SvRaidTimer's two calls; the extra string is ignored. */
-    static void play(ServerPlayer player, String kind, @Nullable Entity entity, Vec3 at, String tera, Component name, String unused, int number) {
-        play(player, kind, entity, at, tera, name, number);
     }
 
     /** The dev command: plays the scene on the nearest Pokémon within 32 blocks that the player looks towards, visuals only. */

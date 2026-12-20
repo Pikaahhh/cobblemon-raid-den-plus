@@ -2,6 +2,7 @@ package dev.raiddenplus.compat;
 
 import com.cobblemon.mod.common.Cobblemon;
 import com.cobblemon.mod.common.api.pokemon.PokemonProperties;
+import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
 import com.cobblemon.mod.common.api.storage.party.PlayerPartyStore;
 import com.cobblemon.mod.common.api.storage.pc.PCPosition;
 import com.cobblemon.mod.common.api.storage.pc.PCStore;
@@ -10,6 +11,7 @@ import com.cobblemon.mod.common.api.storage.pc.link.PCLinkManager;
 import com.cobblemon.mod.common.battles.BattleRegistry;
 import com.cobblemon.mod.common.net.messages.client.storage.pc.ClosePCPacket;
 import com.cobblemon.mod.common.pokemon.Pokemon;
+import com.cobblemon.mod.common.pokemon.Species;
 import com.cobblemon.mod.common.util.PlayerExtensionsKt;
 import com.necro.raid.dens.common.blocks.entity.RaidCrystalBlockEntity;
 import com.necro.raid.dens.common.data.dimension.RaidRegion;
@@ -40,6 +42,7 @@ import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -252,6 +255,13 @@ public final class SvRaidLobby {
             this.endsAt = now + CHOOSE_TICKS;
         }
 
+        /** The types its boss battles with. */
+        List<String> foe() {
+            ResourceLocation id = boss.isEmpty() ? null : ResourceLocation.tryParse(boss);
+            Species species = id == null ? null : PokemonSpecies.getByIdentifier(id);
+            return SvRaidHelpers.foe(tera, species == null ? null : species.getForm(new HashSet<>(bossAspects)));
+        }
+
         String describe() {
             return "lobby " + id.toString().substring(0, 8) + " at " + pos.toShortString() + " (" + stars + " stars, " + tera + " Tera " + boss + ")";
         }
@@ -445,7 +455,7 @@ public final class SvRaidLobby {
                     // no broadcast; the Invite screen sends an Invite per person
                     RaidDenPlus.LOGGER.debug("{} challenges {} as a group: open for invites", who, lobby.describe());
                 } else {
-                    lobby.helpers = SvRaidHelpers.roll(lobby.level, lobby.stars, MAX - 1);
+                    lobby.helpers = SvRaidHelpers.roll(lobby.level, lobby.stars, MAX - 1, lobby.foe());
                     RaidDenPlus.LOGGER.debug("{} challenges {} alone, with helpers {}", who, lobby.describe(), helperNames(lobby.helpers));
                     start(lobby, "challenged alone"); // straight to the battle, no members screen
                     return;
@@ -528,7 +538,6 @@ public final class SvRaidLobby {
         ServerPlayer player = server.getPlayerList().getPlayer(id);
         if (player != null) new ClosePCPacket(link.getPc().getUuid()).sendToPlayer(player);
     }
-
 
     /**
      * Handles the Invite screen's Invite payload: a member of an open group lobby invites the online player with this name. The
@@ -710,8 +719,8 @@ public final class SvRaidLobby {
         }
         RaidDenPlus.LOGGER.debug("{} starts ({}): {}", lobby.describe(), why, people.stream().map(p -> p.getName().getString()).toList());
         close(lobby, "", "started");
-        // as in Scarlet and Violet, everyone's screen goes white first and Raid Dens moves them behind it (SvRaidIntro.handoff)
-        SvRaidIntro.handoff(people, () -> begin(lobby, people));
+        // the screen goes white first, and Raid Dens moves everyone behind it
+        SvRaidIntro.handoff(people, lobby.tera.equals(MaxRaids.STELLAR), () -> begin(lobby, people));
     }
 
     /** Starts the raid itself once the hand-off's white is up (SvRaidIntro.HANDOFF_TICKS after start). */
@@ -775,7 +784,7 @@ public final class SvRaidLobby {
         int free = Math.max(0, MAX - inside);
         List<SvRaidHelpers.Helper> helpers = new ArrayList<>();
         for (SvRaidHelpers.Helper helper : lobby.helpers) if (helpers.size() < free) helpers.add(helper);
-        if (helpers.size() < free) helpers.addAll(SvRaidHelpers.roll(lobby.level, lobby.stars, free - helpers.size()));
+        if (helpers.size() < free) helpers.addAll(SvRaidHelpers.roll(lobby.level, lobby.stars, free - helpers.size(), lobby.foe()));
         RaidDenPlus.LOGGER.debug("{}: {} people in the den, helpers {} take the other places", lobby.describe(), inside, helperNames(helpers));
         if (!helpers.isEmpty()) SvRaidHelpers.join(host, helpers);
         SvRaidIntro.handoffCheck(people);
@@ -941,7 +950,6 @@ public final class SvRaidLobby {
     private static void tell(ServerPlayer player, String key) {
         player.displayClientMessage(Component.translatable(KEY + key), true);
     }
-
 
     private static List<String> helperNames(List<SvRaidHelpers.Helper> helpers) {
         List<String> out = new ArrayList<>();

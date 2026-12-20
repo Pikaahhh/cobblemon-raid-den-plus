@@ -109,9 +109,8 @@ public final class CarriedBalls {
     }
 
     /**
-     * Whether the player carries or wears a Traveler's Backpack. The client's copy of a backpack's contents can be out of date (a ball
-     * right-clicked onto it in the creative inventory shows up only once the backpack is opened), so the client lets the Catch through
-     * for these and the server, which always has the real contents, decides.
+     * Whether the player carries or wears a Traveler's Backpack. The client's copy of its contents can be out of date, so
+     * the client always allows the Catch with one and the server decides.
      */
     public static boolean carriesBackpack(Player player) {
         if (!TRAVELERS_BACKPACK) return false;

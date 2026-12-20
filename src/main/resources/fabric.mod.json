@@ -35,14 +35,15 @@
     "java": ">=21",
     "cobblemon": ">=1.8.4",
     "cobblemonraiddens": ">=0.14.6",
-    "asymmetricbattles": "*",
+    "asymmetricbattles": ">=1.5.5",
     "mega_showdown": "*"
   },
   "suggests": {
     "cobbledollars": "*",
     "xaerominimap": "*",
     "xaeroworldmap": "*",
-    "journeymap": "*"
+    "journeymap": "*",
+    "iris": "*"
   },
   "custom": {
     "raid_den_plus:dev_build": "dev"

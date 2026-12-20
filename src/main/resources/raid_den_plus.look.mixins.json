@@ -12,6 +12,7 @@
     "CutscenePartyMixin",
     "LookLockMixin",
     "LoopStreamMixin",
+    "LoopStreamChannelMixin",
     "OverlayCryMixin"
   ],
   "injectors": {

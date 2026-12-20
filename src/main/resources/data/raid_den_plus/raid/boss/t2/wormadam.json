@@ -1,1 +1,1 @@
-{"pokemon": {"species": "cobblemon:wormadam"}, "raid_tier": "TIER_TWO", "raid_type": "NORMAL", "weight": 1.0}
+{"pokemon": {"species": "cobblemon:wormadam", "aspects": ["plant-cloak"], "custom_properties": [{"name": "bagworm_cloak", "value": "plant"}]}, "raid_tier": "TIER_TWO", "raid_type": "NORMAL", "weight": 0.333333}

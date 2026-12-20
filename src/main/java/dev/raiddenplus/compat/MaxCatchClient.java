@@ -1,13 +1,10 @@
 package dev.raiddenplus.compat;
 
+import dev.raiddenplus.mega.DynamaxPalette;
 import com.cobblemon.mod.common.api.pokeball.PokeBalls;
 import com.cobblemon.mod.common.entity.pokeball.EmptyPokeBallEntity;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.pokeball.PokeBall;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.arena.ArenaFx;
 import dev.raiddenplus.arena.MaxCatchFx;
@@ -22,7 +19,6 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
-import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -48,28 +44,14 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Client half of the Max Raid capture scene (MaxCatch is the server half). It follows Pokémon Sword's eg_hokaku sequences frame by
- * frame at 60 a second: their cameras and the ball's shakes come from max_raid/catch_cameras.json. It is drawn Minecraft style with
- * Cobblemon's own ball model (battleanim.BattleBall), the Dynamax ball in its own look (battleanim.GiantBall) and blocky lights
- * (arena.MaxCatchFx).
- * The giant is drawn into the ball by shrinking it onto the ball's centre (svwin.MaxCatchPullMixin) inside a red halo.
- * <ul>
- * <li>The throw: the scene starts the moment the player throws; Cobblemon's own ball never shows. The player plays the same
- *     DynamaxGesture as when they Dynamax (battleanim.BattleAnims.maxCatch), starting at START with the ball in both hands. It turns
- *     into the Dynamax ball as it grows (drawn in battleanim.GiantBall's look at every size), then is heaved two-handed and let go at
- *     RELEASE, with the Dynamax's own sounds and cameras (arena.ShowSounds, arena.ArenaCamera.dynamaxBeats). From the release the ball
- *     flies to the giant (ARRIVE), slowing to a stop, with nothing round it but its own energy layers. Cut 2 (frame 399) is close
- *     on the ball from the giant's side as it opens; cut 3 (509) looks past the ball at the giant as it shines, turns to red energy
- *     and is drawn in, then the ball shuts and falls; cut 4 (695) is low on the ground as it lands.</li>
- * <li>The shakes (eg_hokaku_02_yure01 to _04_yure03): the ball's own shake track and dust, the lens closing in a little each time.</li>
- * <li>Caught (eg_hokaku_05_success): at the click Cobblemon's normal capture success plays (the sound and particles from
- *     poke_ball.animation.json, or the Hisuian ones for an ancient ball), then the Dynamax ball shrinks back to its own size and is the
- *     kind thrown again. The rewards and their music come at frame 201 (SvRaidWinClient). Broken free (eg_hokaku_06_failure00,
- *     _07_failure01): the ball bursts and the red energy pours out while the camera pulls back along the ground.</li>
- * </ul>
- * Sword's cameras are in metres from the ball; Run.k converts them to blocks so the ball fills the picture as in the game. The
- * failure's pull-back uses the den's scale (MaxRaidOpening). Each shot is turned round the ball if needed until no block is in front
- * of the ball, the camera is not inside a block or the giant, and the player's own character is out of frame.
+ * Client half of the Max Raid capture scene (MaxCatch is the server half). It follows Sword's eg_hokaku sequences at 60
+ * frames a second, with their cameras and ball shakes from max_raid/catch_cameras.json.
+ * <p>The player throws with the DynamaxGesture, growing the ball in both hands and letting go at RELEASE. The ball flies to
+ * the giant (ARRIVE), opens, and the giant is shrunk into it (svwin.CatchPullMixin). The ball then lands (LAND) and shakes.
+ * On a catch Cobblemon's own success effects play and the ball shrinks back to its normal size. On a failure it bursts and
+ * the camera pulls back along the ground.
+ * <p>Sword's cameras are in metres from the ball, and Run.k converts them to blocks. The failure's pull-back uses the den's
+ * scale (MaxRaidOpening). Each shot is turned round the ball until no block or body is in the way.
  */
 public final class MaxCatchClient {
     private static final double FPS = 60;
@@ -127,9 +109,6 @@ public final class MaxCatchClient {
     /** The longest the last shot is held while waiting for the rewards, in seconds. */
     private static final double HOLD = 8;
 
-    private record Shot(int frames, double[][] rows) {
-    }
-
     private record Ball(Vec3 at, double r, double yaw, double pitch, double roll, boolean shown) {
     }
 
@@ -148,6 +127,8 @@ public final class MaxCatchClient {
          *  width and its distance. */
         Vec3 feet = Vec3.ZERO, player = Vec3.ZERO, fwd = new Vec3(0, 0, 1), side = new Vec3(-1, 0, 0);
         double height = 17, width = 8, dist = 12;
+        /** The giant's Dynamax colours, once it has been seen. */
+        @Nullable DynamaxPalette palette;
         /** The grown ball's radius in blocks, the same as the ball this player holds when they Dynamax (BattleAnims.bigBallRadius).
          *  k is blocks per game metre round the ball, so the ball fills Sword's shots as it does in the game. */
         double big = 0.3, k = big / SWORD_BALL;
@@ -198,8 +179,7 @@ public final class MaxCatchClient {
     }
 
     private static @Nullable Run run;
-    private static @Nullable CameraType before;
-    private static @Nullable Map<String, Shot> shots, balls;
+    private static @Nullable Map<String, CatchTracks.Track> shots, balls;
     private static boolean drawFailed;
 
     private MaxCatchClient() {
@@ -221,12 +201,11 @@ public final class MaxCatchClient {
 
     private static void load() {
         if (shots != null) return;
-        Map<String, Shot> cams = new HashMap<>(), bs = new HashMap<>();
+        Map<String, CatchTracks.Track> cams = new HashMap<>(), bs = new HashMap<>();
         try (InputStreamReader in = new InputStreamReader(Minecraft.getInstance().getResourceManager().open(RaidDenPlus.id("max_raid/catch_cameras.json")), StandardCharsets.UTF_8)) {
-            JsonObject json = JsonParser.parseReader(in).getAsJsonObject();
-            int step = json.get("step").getAsInt();
-            for (Map.Entry<String, JsonElement> e : json.getAsJsonObject("cameras").entrySet()) cams.put(e.getKey(), read(e.getValue().getAsJsonObject(), step));
-            for (Map.Entry<String, JsonElement> e : json.getAsJsonObject("balls").entrySet()) bs.put(e.getKey(), read(e.getValue().getAsJsonObject(), step));
+            CatchTracks tracks = CatchTracks.read(in);
+            cams.putAll(tracks.cameras);
+            bs.putAll(tracks.balls);
             RaidDenPlus.LOGGER.debug("Loaded {} capture cameras and {} ball tracks", cams.size(), bs.size());
         } catch (IOException | RuntimeException e) {
             RaidDenPlus.LOGGER.error("Couldn't read the Max capture cameras", e);
@@ -235,36 +214,8 @@ public final class MaxCatchClient {
         balls = bs;
     }
 
-    /** Reads a track as one row per frame; the file has a row every step frames, filled in between here. */
-    private static Shot read(JsonObject o, int step) {
-        int frames = o.get("frames").getAsInt();
-        JsonArray rows = o.getAsJsonArray("rows");
-        double[][] r = new double[rows.size()][];
-        for (int i = 0; i < r.length; i++) {
-            JsonArray a = rows.get(i).getAsJsonArray();
-            r[i] = new double[a.size()];
-            for (int k = 0; k < a.size(); k++) r[i][k] = a.get(k).getAsDouble();
-        }
-        double[][] each = new double[frames][];
-        for (int f = 0; f < frames; f++) {
-            double at = Math.min(r.length - 1, f / (double) step);
-            int i = Math.min((int) at, Math.max(0, r.length - 2));
-            int j = Math.min(r.length - 1, i + 1);
-            double u = Math.max(0, Math.min(1, at - i));
-            each[f] = new double[r[0].length];
-            for (int k = 0; k < each[f].length; k++) each[f][k] = r[i][k] + (r[j][k] - r[i][k]) * u;
-        }
-        return new Shot(frames, each);
-    }
-
-    private static double[] row(@Nullable Shot s, double f) {
-        if (s == null) return new double[]{0, 0, 3, 0, 0, -1, 0, 40};
-        int i = (int) Math.max(0, Math.min(s.frames() - 1, Math.floor(f)));
-        int j = Math.min(s.frames() - 1, i + 1);
-        double u = Math.max(0, Math.min(1, f - i));
-        double[] out = new double[s.rows()[i].length];
-        for (int k = 0; k < out.length; k++) out[k] = s.rows()[i][k] + (s.rows()[j][k] - s.rows()[i][k]) * u;
-        return out;
+    private static double[] row(@Nullable CatchTracks.Track s, double f) {
+        return s == null ? new double[]{0, 0, 3, 0, 0, -1, 0, 40} : s.at(f);
     }
 
     private static void start(MaxCatch.Play p) {
@@ -277,6 +228,7 @@ public final class MaxCatchClient {
         Entity e = mc.level.getEntity(p.entity());
         Vec3 eye = mc.player.getEyePosition(), look = mc.player.getLookAngle();
         if (e != null) {
+            r.palette = DynamaxPalette.of(e);
             r.feet = e.position();
             r.height = Math.max(3, SvRaidIntroClient.drawnHeight(e));
             r.width = Math.max(1.5, SvRaidIntroClient.drawnWidth(e));
@@ -303,7 +255,7 @@ public final class MaxCatchClient {
         r.hover = r.feet.subtract(r.fwd.scale(out)).add(0, r.height * HOVER, 0);
         r.ground = r.feet.add(0, r.big, 0);
         // the Dynamax gesture on the player's model, turned to the giant; the flight starts where it lets go of the ball
-        face(mc, r);
+        face(mc, r.yaw);
         r.gestureAt = BattleAnims.maxCatch(mc.player.getId(), p.entity(), SKIP, r.ball);
         float partial = mc.getTimer().getGameTimeDeltaPartialTick(false);
         Vec3 held = Double.isNaN(r.gestureAt) ? null
@@ -314,10 +266,7 @@ public final class MaxCatchClient {
         flightSetUp(r);
         String shot = pickShots(mc, r);
         run = r;
-        if (before == null && mc.options.getCameraType().isFirstPerson()) {
-            before = mc.options.getCameraType();
-            mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
-        }
+        ThirdPerson.hold(mc);
         RaidDenPlus.LOGGER.debug("Max catch starts{}: {} (entity {}), {}, {} shake(s), {}{}; giant at ({}){} {} high, {} wide, player {} blocks away; "
                         + "ball leaves the hand at ({}) at {} blocks/s, reaches ({}, {} out) in {} s, decay {}; "
                         + "ground ({}); {} frames ({} s) from frame {}",
@@ -333,15 +282,15 @@ public final class MaxCatchClient {
                 r.ball.getName(), shot, fmt(r.behind));
     }
 
-    /** Turns the player's head and body to face the giant; tick() keeps it so through the throw. */
-    private static void face(Minecraft mc, Run r) {
+    /** Turns the player to this yaw. Called each tick through the throw, here and in TeraCatchClient. */
+    static void face(Minecraft mc, float yaw) {
         if (mc.player == null) return;
-        mc.player.setYRot(r.yaw);
-        mc.player.yRotO = r.yaw;
-        mc.player.setYHeadRot(r.yaw);
-        mc.player.yHeadRotO = r.yaw;
-        mc.player.setYBodyRot(r.yaw);
-        mc.player.yBodyRotO = r.yaw;
+        mc.player.setYRot(yaw);
+        mc.player.yRotO = yaw;
+        mc.player.setYHeadRot(yaw);
+        mc.player.yHeadRotO = yaw;
+        mc.player.setYBodyRot(yaw);
+        mc.player.yBodyRotO = yaw;
     }
 
     /** The Dynamax camera positions, copied from arena.ArenaCamera. D_CLOSE rows are {to forward, to aside, from forward, from aside}
@@ -392,14 +341,14 @@ public final class MaxCatchClient {
     }
 
     /** Whether a camera at cam is outside blocks and can see to. */
-    private static boolean clear(Minecraft mc, Vec3 cam, Vec3 to) {
+    static boolean clear(Minecraft mc, Vec3 cam, Vec3 to) {
         if (mc.level == null) return true;
         BlockPos bp = BlockPos.containing(cam);
         if (!mc.level.getBlockState(bp).getCollisionShape(mc.level, bp).isEmpty()) return false;
         return mc.level.clip(new ClipContext(cam, to, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, CollisionContext.empty())).getType() == HitResult.Type.MISS;
     }
 
-    /** Whether this entity's held items should be hidden: the local player's, until cut 2 (mixin.MaxCatchHandsMixin). */
+    /** Whether to hide this entity's held items: the local player's, until cut 2 (mixin.CatchHandsMixin). */
     public static boolean hidesHands(int entity) {
         Run r = run;
         if (r == null) return false;
@@ -444,11 +393,7 @@ public final class MaxCatchClient {
     private static void finish(String why) {
         Run r = run;
         run = null;
-        Minecraft mc = Minecraft.getInstance();
-        if (before != null) {
-            mc.options.setCameraType(before);
-            before = null;
-        }
+        ThirdPerson.release(Minecraft.getInstance());
         if (r != null) {
             RaidDenPlus.LOGGER.debug("Max catch over ({}) at frame {}", why, (int) r.frame());
         }
@@ -465,13 +410,9 @@ public final class MaxCatchClient {
             finish("another level");
             return;
         }
-        // keep third person even if something (the battle ending, F5) switched back to first person
-        if (mc.options.getCameraType().isFirstPerson()) {
-            if (before == null) before = mc.options.getCameraType();
-            mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
-        }
+        ThirdPerson.hold(mc);
         double f = r.frame();
-        if (f < MaxCatch.CUT2) face(mc, r);
+        if (f < MaxCatch.CUT2) face(mc, r.yaw);
         sounds(r, f);
         // the rocks push up out of the ground as the ball lands and stay until the den is left
         MaxCatchRocks.update(f, LAND, r.ground, r.feet.y, groundCam(r).subtract(r.ground), r.big);
@@ -605,7 +546,7 @@ public final class MaxCatchClient {
     }
 
     /** This frame's shot for RaidFxCameraMixin (through SvRaidFxClient.view), or null when no capture is playing. */
-    static SvRaidFxClient.@Nullable View view(float partial) {
+    static SvRaidFxClient.@Nullable View view() {
         Run r = run;
         if (r == null) return null;
         double f = r.frame();
@@ -680,7 +621,7 @@ public final class MaxCatchClient {
 
     /** One of Sword's shots round the ball, anchored where the ball is in that cut, at Run.k blocks per metre. */
     private static Cam sword(Run r, String key, double lf, Vec3 anchor) {
-        Shot s = shots == null ? null : shots.get(key);
+        CatchTracks.Track s = shots == null ? null : shots.get(key);
         double k = r.k * BACK.getOrDefault(key, 1.0);
         double t = turnFor(r, key, s, anchor, k, k);
         double[] row = row(s, lf);
@@ -699,7 +640,7 @@ public final class MaxCatchClient {
      *  den's scale, stopped short of blocks, looking at where the ball was. */
     private static Cam failure(Run r, double lf) {
         String key = r.p.shakes() == 0 ? "fail0" : "fail1";
-        Shot s = shots == null ? null : shots.get(key);
+        CatchTracks.Track s = shots == null ? null : shots.get(key);
         double t = turnFor(r, key, s, r.ground, MaxRaidOpening.SCALE, MaxRaidOpening.RISE);
         double[] row = row(s, lf);
         Vec3 cam = place(r, row, r.ground, t, MaxRaidOpening.SCALE, MaxRaidOpening.RISE);
@@ -737,7 +678,7 @@ public final class MaxCatchClient {
 
     /** A shot's turn round the ball, worked out once per shot: the first of TURNS that passes every check across the shot, else the
      *  one with the fewest failures. */
-    private static double turnFor(Run r, String key, @Nullable Shot s, Vec3 anchor, double across, double up) {
+    private static double turnFor(Run r, String key, @Nullable CatchTracks.Track s, Vec3 anchor, double across, double up) {
         Double known = r.turns.get(key);
         if (known != null) return known;
         Minecraft mc = Minecraft.getInstance();
@@ -830,7 +771,7 @@ public final class MaxCatchClient {
         return Math.abs(d.dot(right)) / along < th && Math.abs(d.dot(up)) / along < tv;
     }
 
-    private static double aspect() {
+    static double aspect() {
         var w = Minecraft.getInstance().getWindow();
         return w.getScreenHeight() > 0 ? (double) w.getScreenWidth() / w.getScreenHeight() : 16.0 / 9.0;
     }
@@ -869,7 +810,7 @@ public final class MaxCatchClient {
         return f >= ABSORB && f < INTO_BALL;
     }
 
-    /** For svwin.MaxCatchPullMixin while the giant is drawn in: {ball offset from its feet x, y, z, scale}, or null. */
+    /** For svwin.CatchPullMixin: the ball's offset from the giant's feet (x, y, z) and the scale to draw it at, or null. */
     public static double @Nullable [] pull(Entity e, float partial) {
         Run r = run;
         if (r == null || e.getId() != r.p.entity()) return null;
@@ -922,7 +863,7 @@ public final class MaxCatchClient {
             b = 0.9 - 0.25 * u;
         }
         int a = color >>> 24, cr = color >> 16 & 255, cg = color >> 8 & 255, cb = color & 255;
-        return a << 24 | cr << 16 | (int) Math.round(cg * g) << 8 | (int) Math.round(cb * b);
+        return palette(r).map(a << 24 | cr << 16 | (int) Math.round(cg * g) << 8 | (int) Math.round(cb * b));   // pink, or blue for Calyrex
     }
 
     /** Draws Cobblemon's ball model centred at at, turned by yaw, then pitch, then roll, at a model scale. open holds the bones' turns
@@ -971,12 +912,23 @@ public final class MaxCatchClient {
     public static void draw(TransformStreaks.Sink out, Vec3 cam, Vec3 eyeRight, Vec3 eyeUp, BallDraw drawBall) {
         Run r = run;
         if (r == null) return;
+        DynamaxPalette before = DynamaxPalette.use(palette(r));
         try {
             drawAll(r, out, cam, eyeRight, eyeUp, drawBall);
         } catch (RuntimeException e) {
             drawFailed = true;
             RaidDenPlus.LOGGER.warn("Max catch drawing failed; the ball and its effects are turned off", e);
+        } finally {
+            DynamaxPalette.use(before);
         }
+    }
+
+    private static DynamaxPalette palette(Run r) {
+        if (r.palette == null && r.level != null) {
+            Entity e = r.level.getEntity(r.p.entity());
+            if (e != null) r.palette = DynamaxPalette.of(e);
+        }
+        return r.palette == null ? DynamaxPalette.RED : r.palette;
     }
 
     private static void drawAll(Run r, TransformStreaks.Sink out, Vec3 camV, Vec3 eyeRightV, Vec3 eyeUpV, BallDraw drawBall) {

@@ -30,7 +30,6 @@ final class TravelersBackpackBalls {
         return backpacks;
     }
 
-    /** Whether they wear or carry a backpack. */
     static boolean carries(Player player) {
         return !backpacks(player).isEmpty();
     }

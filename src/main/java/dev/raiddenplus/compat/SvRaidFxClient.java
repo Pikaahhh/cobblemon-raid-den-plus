@@ -1,5 +1,6 @@
 package dev.raiddenplus.compat;
 
+import dev.raiddenplus.mega.DynamaxPalette;
 import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.client.sound.BattleMusicController;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
@@ -31,14 +32,12 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Client half of the raid's battle scenes and ending (SvRaidFx), timed on Scarlet and Violet's own frames (60 a second, from the
- * game's ej_raid_* and ej_transform01 timelines). It runs each scene's camera (view, used by RaidFxCameraMixin), the Pokémon's
- * white and glow (texture, glow), what isn't drawn (hides), the revival count (drawOverlay) and the den effects drawn by
- * SvRaidFxRenderer. The catch itself is Cobblemon's own (SvRaidWin) and nothing here plays over it.
- * <p>
- * The game places its scene cameras on a Pokémon's nodes (eff_headcenter01, eff_front01, eff_center01, overhead, origin) in metres,
- * some scaled by the Pokémon's size (IsAdjustScale) and some not. Here the boss's offsets are scaled by its drawn height over SIZE.
- * The boss's frame: fwd runs from the boss to the player (the game's +z), side = up x fwd (the game's +x).
+ * Client half of the raid scenes (SvRaidFx), timed on Scarlet and Violet's own frames at 60 a second. Runs each scene's
+ * camera (view), the Pokémon's white and glow (texture, glow), what is hidden (hides) and the revival count (drawOverlay).
+ * SvRaidFxRenderer draws the den effects. The catch scenes (TeraCatchClient, MaxCatchClient) take priority over everything
+ * here.
+ * <p>The game places its cameras in metres from a Pokémon's nodes. Here the boss's offsets are scaled by its drawn height
+ * over SIZE, with fwd running from the boss to the player (the game's +z) and side to the game's +x.
  */
 public final class SvRaidFxClient {
     public record View(Vec3 position, float yaw, float pitch) {
@@ -231,11 +230,13 @@ public final class SvRaidFxClient {
     private static boolean themeSeen;
     private static int themeQuiet;
 
-    /** Restarts the raid theme if it stops mid-raid (after a revival it can go quiet partway into the next battle, and a client stall
-     *  stops its stream). Once the theme has played in this den, a second of silence during a battle starts it again, with
-     *  RaidMusic.resume so the move menu that is up stays. */
+    /**
+     * Brings the raid theme back if it stops mid-raid, which can happen after a revival. Once it has played in this den, a
+     * second of silence during a battle resumes it where its clock has got to.
+     */
     private static void keepTheme(Minecraft mc) {
         if (mc.level == null || !inDen()) {
+            if (themeSeen) RaidMusic.forgetClock();
             themeSeen = false;
             themeQuiet = 0;
             return;
@@ -255,7 +256,7 @@ public final class SvRaidFxClient {
         if (++themeQuiet < 20) return;
         themeQuiet = 0;
         RaidMusic.resume(theme);
-        RaidDenPlus.LOGGER.debug("Raid theme {} stopped mid-raid, restarting it", theme);
+        RaidDenPlus.LOGGER.debug("Raid theme {} stopped mid-raid, resumed on its clock", theme);
     }
 
     private static void tick(Minecraft mc) {
@@ -417,10 +418,17 @@ public final class SvRaidFxClient {
         return e.getId() == s.entity || e.position().distanceToSqr(s.bossFeet) < 4;
     }
 
-    /** RaidFxHudMixin: the HUD is hidden while a scene holds the camera (the game hides its gauges for these scenes), and from the
-     *  raid's end till home, but not for the throw and the catch: those are Cobblemon's own, in the player's normal view. */
+    /** Whether a catch scene holds the camera. */
+    public static boolean catching() {
+        return MaxCatchClient.playing() || TeraCatchClient.playing();
+    }
+
+    /**
+     * Whether to hide the HUD (RaidFxHudMixin): while a scene holds the camera, and from the raid's end until the player is
+     * home, except while they are about to throw the ball.
+     */
     public static boolean hidesHud() {
-        if (MaxCatchClient.playing()) return true;   // Sword's Max capture holds the camera
+        if (catching()) return true;
         Scene s = scene;
         return s != null && !s.kind.equals(SvRaidFx.RESEND) || held != null || ending && !SvRaidWinClient.throwing();
     }
@@ -469,6 +477,7 @@ public final class SvRaidFxClient {
     }
 
     public static boolean dropsParticle(Vec3 at) {
+        if (TeraCatchClient.playing()) return false;   // the ball plays its own at the click
         Scene s = scene;
         if (s == null) {
             // the burst comes a frame before the scene, with the battle still on screen, so the den's boss place is kept clear for
@@ -666,7 +675,7 @@ public final class SvRaidFxClient {
 
     /** RaidFxHideMixin: what isn't drawn: the boss once No has taken it (frame 100), and any Pokémon standing in a shot (blocks). */
     public static boolean hides(Entity entity) {
-        if (MaxCatchClient.hides(entity)) return true;
+        if (MaxCatchClient.hides(entity) || TeraCatchClient.hides(entity)) return true;
         Scene s = scene;
         if (s == null) return false;
         if (blocks(s, entity)) return true;
@@ -690,7 +699,8 @@ public final class SvRaidFxClient {
 
     /** RaidFxWhiteMixin: the texture to draw a Pokémon with now (its white copy while a scene has it white), or null to leave it. */
     public static @Nullable ResourceLocation texture(Entity entity, ResourceLocation texture) {
-        if (MaxCatchClient.owns(entity)) return null;   // the Max capture's giant shines through MaxGlow's halo instead
+        // the Max capture has MaxGlow's halo, and Cobblemon's beam tints the Tera catch
+        if (MaxCatchClient.owns(entity) || TeraCatchClient.owns(entity)) return null;
         Scene s = scene;
         if (s == null) return null;
         TEXTURES.put(entity.getId(), texture);
@@ -740,17 +750,17 @@ public final class SvRaidFxClient {
     public static @Nullable Glow glow(Entity entity) {
         // not for the Max capture's giant: this glow pushes a copy of every face out along its normal, and a Pokémon model's many
         // overlapping faces pile up into a white mass; it gets MaxGlow's halo, drawn only behind the body
-        if (MaxCatchClient.owns(entity)) return null;
+        if (MaxCatchClient.owns(entity) || TeraCatchClient.owns(entity)) return null;
+        ResourceLocation texture = TEXTURES.get(entity.getId());
         Scene s = scene;
         if (s == null || !(entity instanceof PokemonEntity)) return null;
-        ResourceLocation texture = TEXTURES.get(entity.getId());
         if (texture == null || !isBoss(s, entity)) return null;
         double f = s.frame();
         float white = whiteness(s, entity), rim = 0;
         int rgb = 0xFFFFFF;
         if (s.kind.equals(SvRaidFx.BEATEN)) {
             rim = beatenRim(f);
-            if (SvRaidDensClient.max()) rgb = 0xFF8CC8;   // Sword's pink
+            if (SvRaidDensClient.max()) rgb = DynamaxPalette.of(entity).map(0xFF8CC8);   // Sword's pink, or blue for Calyrex
         } else if (s.kind.equals(SvRaidFx.NO_CATCH)) {
             rgb = 0x8CC4FF;   // (1, 1.5, 2.5) over 2.5
             rim = white;
@@ -760,6 +770,11 @@ public final class SvRaidFxClient {
             if (f >= 358 && f < 450) rim = 1f;
             else if (f >= 450 && f < 520) rim = (float) (1 - (f - 450) / 70);
         }
+        return shells(entity, texture, rgb, white, rim);
+    }
+
+    /** The glow of a Pokémon drawn white (0 to 1) with a rim of colour rgb. */
+    private static @Nullable Glow shells(Entity entity, ResourceLocation texture, int rgb, float white, float rim) {
         float a = Math.max(white, rim);
         if (a <= 0.02f) return null;
         double h = Math.max(0.5, SvRaidIntroClient.drawnHeight(entity));
@@ -773,10 +788,11 @@ public final class SvRaidFxClient {
 
     /** RaidFxCameraMixin: the camera this frame, or null. */
     public static @Nullable View view(float partial) {
-        View max = MaxCatchClient.view(partial);   // Sword's Max capture (MaxCatchClient) over everything of this file's
-        if (max != null) {
+        View catching = MaxCatchClient.view();   // the catch scenes take priority
+        if (catching == null) catching = TeraCatchClient.view();
+        if (catching != null) {
             lastCam = lastAim = null;
-            return max;
+            return catching;
         }
         Scene s = scene;
         View v = s == null ? held : shot(s, s.frame(), partial);
@@ -924,6 +940,7 @@ public final class SvRaidFxClient {
     /** The scene's lens now (the Tera's own per camera; every other scene LENS). */
     static double lens() {
         if (MaxCatchClient.playing()) return MaxCatchClient.lens();
+        if (TeraCatchClient.playing()) return TeraCatchClient.lens();
         Scene s = scene;
         if (s == null || !s.kind.equals(SvRaidFx.TERA)) return LENS;
         double f = s.frame();

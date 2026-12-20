@@ -28,8 +28,8 @@ dependencies {
 
     // Compiled against only; players install these themselves.
     modCompileOnly("com.cobblemon:fabric:${project.cobblemon_version}") { transitive = false }
-    modCompileOnly("maven.modrinth:GebWh45l:UGFLiA31") { transitive = false }  // Cobblemon Raid Dens 0.14.6+1.21.1
-    modCompileOnly("maven.modrinth:sI88vVWl:oYaau824") { transitive = false }  // Asymmetric Battles API 1.5.5
+    modCompileOnly("maven.modrinth:GebWh45l:kuEb2i3g") { transitive = false }  // Cobblemon Raid Dens 0.14.10+1.21.1
+    modCompileOnly("maven.modrinth:sI88vVWl:erGKd2oD") { transitive = false }  // Asymmetric Battles API 1.5.7
     modCompileOnly("maven.modrinth:rlloIFEV:q2nboqiM") { transitive = false }  // Traveler's Backpack 1.21.1-10.1.40 (optional)
     modCompileOnly("org.ladysnake.cardinal-components-api:cardinal-components-base:6.1.3") { transitive = false }
     modCompileOnly("org.ladysnake.cardinal-components-api:cardinal-components-entity:6.1.3") { transitive = false }
@@ -39,6 +39,7 @@ dependencies {
     modCompileOnly("maven.modrinth:CBfM2yw7:DoQNDXAU") { transitive = false }  // RCT API 0.16.2-beta
     modCompileOnly("maven.modrinth:lhGA9TYQ:Pzc2FP5K") { transitive = false }  // Architectury 13.0.11
     modCompileOnly("maven.modrinth:jtmvUHXj:Xlt4eWBe") { transitive = false }  // Accessories 1.1.0-beta.53, for Mega Showdown's accessory renderers
+    modCompileOnly("maven.modrinth:YL57xq9U:bAo1Qhte") { transitive = false }  // Iris 1.8.14-beta.1 (optional)
     compileOnly "org.jetbrains.kotlin:kotlin-stdlib:${project.kotlin_stdlib_version}"
 }
 

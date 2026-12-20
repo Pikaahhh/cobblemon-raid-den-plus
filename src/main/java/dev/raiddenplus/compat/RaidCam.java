@@ -16,7 +16,6 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -35,7 +34,6 @@ import java.util.Set;
  * <li>Moves: sent from mixin.RaidMoveDispatchMixin when a move's dispatch starts, so the shot lines up with the animation.
  *     Cobblemon already plays the animation to nearby players; only the camera is added. A Max Move gets its own camera on every
  *     raider's client (maxWatchers), once per use even when a spread move lands in several battles.</li>
- * <li>Helpers (SvRaidHelpers): a helper's attack at the end of each turn (MaxPace) and the boss's hit on a helper's Pokémon.</li>
  * <li>A Dynamax running out, as it shrinks back at the turn's end (MaxPace; arena.DynamaxShrink plays the shrink itself).</li>
  * <li>Transformations: arena.ArenaTransform also sends its Transform and TransformPlan to the raid's other players (audience),
  *     so they see the same sequence. Only the battle's own players' timing answers count.</li>
@@ -44,7 +42,7 @@ import java.util.Set;
  * until the next one or its move menu. Tera raids don't use this: Scarlet and Violet keep the camera on the player's own Pokémon.
  */
 public final class RaidCam {
-    public static final int MOVE = 0, HELPER = 1, BOSS = 2, SHRINK = 3;
+    public static final int MOVE = 0, BOSS = 2, SHRINK = 3;
     /** How long (nanoseconds) the same Max Move of the same user counts as one use (a spread move used in several battles at once). */
     private static final long SAME_USE = 1_000_000_000L;
     private static final Map<String, Long> MAX_USES = new LinkedHashMap<>() {
@@ -55,10 +53,9 @@ public final class RaidCam {
     };
 
     /**
-     * Server to every raider: an action to film. kind MOVE (a raider's Pokémon), HELPER (a helper's), BOSS (the boss's), SHRINK (a
-     * Dynamax ending, user the shrinking Pokémon, no targets); user: the acting Pokémon's entity; trainer: its trainer's (-1 for
-     * none, as for the boss); targets: the entities it acts on; move: Showdown's id; max: a Max Move, which has its own camera in
-     * MaxMovesClient; who: a name such as "Steve's Primarina" for the log; length: the move's length in seconds when known, else -1.
+     * Server to every raider: an action to film. kind is MOVE (a raider's or helper's Pokémon), BOSS or SHRINK (a Dynamax ending,
+     * with no targets). user, trainer and targets are entity ids, with a trainer of -1 for none. move is Showdown's id. max marks a
+     * Max Move, which has its own camera in MaxMovesClient. who is a name for the log. length is in seconds, or -1 when unknown.
      */
     public record Act(int kind, int user, int trainer, int[] targets, String move, boolean max, String who, float length) implements CustomPacketPayload {
         public static final Type<Act> TYPE = new Type<>(RaidDenPlus.id("raid_cam_act"));
@@ -171,20 +168,14 @@ public final class RaidCam {
         }
     }
 
-    // ------------------------------------------------------------------ the helpers
-
-    /** SvRaidHelpers.attack: a helper's Pokémon attacks the boss (seconds: its attack to its hit). */
-    static void helper(RaidInstance raid, @Nullable LivingEntity trainer, PokemonEntity mon, String helperName, String moveId, double seconds) {
-        if (!SvRaidAccess.ours(raid) || !MaxRaids.isMax(raid)) return;
-        PokemonEntity boss = SvRaidAccess.boss(raid);
-        send(raid, mon, new Act(HELPER, mon.getId(), trainer == null ? -1 : trainer.getId(), boss == null ? new int[0] : new int[]{boss.getId()}, moveId,
-                false, helperName + "'s " + mon.getPokemon().getSpecies().getName(), (float) seconds));
-    }
-
-    /** SvRaidHelpers.bossHit: the boss's move on a helper's Pokémon (max: its Max Move is played, with its own camera). */
-    static void bossOnHelper(RaidInstance raid, PokemonEntity boss, PokemonEntity target, String moveId, boolean max, double seconds) {
-        if (!SvRaidAccess.ours(raid) || !MaxRaids.isMax(raid)) return;
-        send(raid, boss, new Act(BOSS, boss.getId(), -1, new int[]{target.getId()}, moveId, max, boss.getPokemon().getSpecies().getName(), (float) seconds));
+    /** The raiders who get a Max Move's camera in this battle's raid. Empty when it isn't filmed. */
+    public static List<ServerPlayer> raiders(PokemonBattle battle, Entity user) {
+        try {
+            RaidInstance raid = filmed(battle);
+            return raid == null ? List.of() : watchers(raid, user);
+        } catch (RuntimeException e) {
+            return List.of();
+        }
     }
 
     // ------------------------------------------------------------------ the Dynamax end
@@ -233,7 +224,7 @@ public final class RaidCam {
             ServerPlayNetworking.send(p, act);
             told++;
         }
-        RaidDenPlus.LOGGER.debug("Raid camera: {} {} {} on {} target(s){}, sent to {} raider(s)", act.kind() == BOSS ? "the boss" : act.kind() == HELPER ? "a helper's"
+        RaidDenPlus.LOGGER.debug("Raid camera: {} {} {} on {} target(s){}, sent to {} raider(s)", act.kind() == BOSS ? "the boss"
                         : act.kind() == SHRINK ? "a Dynamax end:" : "a raider's",
                 act.who(), act.move(), act.targets().length, act.max() ? " (a Max Move)" : "", told);
     }

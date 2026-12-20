@@ -10,9 +10,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Hides what the Tera raid intro leaves out, for this player's view only (SvRaidIntroClient.hides): the other trainers until the
- * line shot, each line Pokémon until its close-up and the boss in the last shot. Nothing is hidden in the battle itself; the
- * battle camera keeps the player's own trainer out of frame instead.
+ * Hides entities for this player's view only (SvRaidIntroClient.hides): during the Tera raid intro, trainers and Pokémon
+ * before their own shots, and in battle, whoever blocks the camera (RaidClearView).
  */
 @Mixin(EntityRenderDispatcher.class)
 public abstract class RaidHideTrainersMixin {

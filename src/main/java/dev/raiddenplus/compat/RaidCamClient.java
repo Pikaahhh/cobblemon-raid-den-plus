@@ -5,6 +5,10 @@ import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.client.battle.ClientBattle;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.compat.RaidCamFrame.Body;
+import dev.raiddenplus.compat.RaidCamFrame.Fit;
+import dev.raiddenplus.compat.RaidCamFrame.Style;
+import dev.raiddenplus.compat.RaidCamFrame.V;
 import dev.raiddenplus.helper.HelperNpc;
 import dev.raiddenplus.maxmove.MaxMovesClient;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -20,34 +24,21 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
- * Client side of the Max raid camera. As in Sword and Shield's Max raids, the battle camera (SvRaidIntroClient.battleView) cuts to
- * whoever is acting, on every raider's client, as the server reports it ({@link RaidCam.Act}):
- * <ul>
- * <li>A raider's move: a short side-on shot of the trainer and Pokémon as the move is called (skipped for this player's own
- *     trainer, whom the battle camera never shows), then a low shot over the Pokémon's shoulder towards its target, pushing in
- *     slowly while Cobblemon's move animation plays.</li>
- * <li>A helper's attack at the end of a turn: the attack shot straight away.</li>
- * <li>The boss's move: a low shot up at the giant as it winds up ({@link #WIND}), then a cut to the Pokémon it hits, from the
- *     boss's side so their hurt animation faces the camera. Several targets are framed together.</li>
- * <li>A Dynamax running out ({@link RaidCam#SHRINK}): a wide shot of the giant whole from its boss's side and off to one, low, its
- *     trainer small in front of it, pushing in slowly as it shrinks in its red burst (arena.DynamaxShrinkClient); over once it is
- *     its normal size and has shone.</li>
- * <li>A Max Move: its own camera (maxmove.MaxMovesClient, which look.mixin.RaidCameraMixin puts ahead of this) while it plays,
- *     and no shot from here after it, since the move is over by then and the shot would hold on a still Pokémon. A Max Move seen
- *     without its camera (a spread move's copy from another battle) gets the usual shot while it plays.</li>
- * <li>Anyone's transformation: the same sequence as the player's own (arena.ArenaCamera.raidView), which ends the current shot
- *     ({@link #yieldTo}).</li>
- * </ul>
- * One shot at a time, in the order the server sends them. Each holds until the next arrives, until this player's move menu
- * opens (Cobblemon's mustChoose), or until {@link #LONGEST_AFTER} past the move's length. Shots are planned once from where
- * everyone stands, so a lunge or hop doesn't swing them, and each candidate is checked before use: the eye outside blocks and
- * {@link #ROOM} from every body, a clear line to the subjects, nobody in front of them (a second, looser pass drops this) and
- * everyone in frame. If nothing passes, the first candidate is pulled in short of the first block, as the battle camera does.
+ * Client side of the Max raid action camera. As in Sword and Shield, the battle camera cuts to whoever is acting, on every
+ * raider's client, as the server reports it ({@link RaidCam.Act}). Raiders' and helpers' attacks, the boss's wind-up and
+ * hit, and a Dynamax running out each have their own shots. Max Moves use maxmove.MaxMovesClient's camera and
+ * transformations use arena.ArenaCamera's.
+ * <p>One shot plays at a time, in the order the server sends them. Each holds until the next arrives, the player's move
+ * menu opens or {@link #LONGEST_AFTER} has passed since the move ended. Shots are planned once from where everyone stands,
+ * so a lunge doesn't swing them. The eye has to be clear of blocks and bodies with a clear line to its subjects, and every
+ * Pokémon in the shot has to fit in the picture (RaidCamShots, RaidCamFrame).
  */
 public final class RaidCamClient {
     /** Seconds: the same user's same move within this is one action (a spread move told by every battle it's used in). */
@@ -57,12 +48,8 @@ public final class RaidCamClient {
     /** Seconds: a move's length when it isn't known (Cobblemon's action effects run 1.5 to 3 s before the damage), and the longest
      *  a shot is held past the move's length. */
     static final double GUESS = 2.5, LONGEST_AFTER = 7;
-    /** The lenses (degrees, vertical). */
-    static final double LENS_CALL = 42, LENS_ATTACK = 48, LENS_WIND = 55, LENS_HIT = 45, LENS_SHRINK = 52;
-    /** Blocks kept from every body's drawn box. */
+    /** Blocks kept between the eye and every body. */
     static final double ROOM = 0.8;
-    /** How much of the way to what it looks at each shot pushes in over its time. */
-    static final double PUSH = 0.08;
 
     private static final class Shot {
         final RaidCam.Act act;
@@ -74,7 +61,7 @@ public final class RaidCamClient {
         int beat = -1;
         double beatFrom, beatTo;
         Vec3 from = Vec3.ZERO, to = Vec3.ZERO, look = Vec3.ZERO;
-        double lens = LENS_ATTACK;
+        double lens = RaidCamShots.LENS_ATTACK;
 
         Shot(RaidCam.Act act, double start) {
             this.act = act;
@@ -152,7 +139,7 @@ public final class RaidCamClient {
 
     /** SvRaidIntroClient.battleView, after a transformation's sequence and before the battle camera: the action's shot this frame,
      *  or null when there is none or this player's move menu is up. */
-    static SvRaidIntroClient.@Nullable View view(Minecraft mc, float partial, @Nullable PokemonEntity boss) {
+    static SvRaidIntroClient.@Nullable View view(Minecraft mc, @Nullable PokemonEntity boss) {
         Shot s = shot;
         if (s == null || mc.level == null || mc.player == null) {
             lens = -1;
@@ -225,146 +212,96 @@ public final class RaidCamClient {
 
     // ------------------------------------------------------------------ the shots
 
-    /** One candidate: the eye at the beat's start and end, what it looks at, the lens, what it's of. */
-    private record Cand(Vec3 from, Vec3 to, Vec3 look, double lens, List<Entity> of, String name) {
-    }
-
+    /**
+     * Picks the shot for this beat from RaidCamShots' places, with every Pokémon kept whole by RaidCamFrame.expand. The
+     * first clear one is used, trying three passes: clear without this player's trainer in view, clear, then clear of
+     * blocks only. If none is clear, the first is pulled in short of the first block.
+     */
     private static boolean plan(Minecraft mc, Shot s, int beat, Entity user, @Nullable Entity trainer, List<Entity> targets, @Nullable Entity boss) {
-        List<Cand> cands = new ArrayList<>();
         int first = (user.getId() & 1) == 0 ? 1 : -1;   // the side tried first, by the Pokémon, so the shots vary
+        Map<Body, Entity> who = new IdentityHashMap<>();
+        // framed at the size it starts from, however far it has already shrunk
+        Body ub = s.act.kind() == RaidCam.SHRINK ? new Body(v(user.position()), Math.max(height(user), MaxGlow.highest(user, 0)), width(user)) : body(who, user);
+        who.put(ub, user);
+        List<Style> styles;
         if (s.act.kind() == RaidCam.SHRINK) {
-            shrinking(cands, user, boss, first);
+            styles = RaidCamShots.shrinking(ub, boss == null || boss == user ? v(user.getLookAngle()) : v(boss.position().subtract(user.position())), first);
         } else if (s.act.kind() == RaidCam.BOSS) {
-            if (beat == 0) windUp(cands, user, targets, first);
-            else hit(cands, user, targets, first);
+            List<Body> tb = new ArrayList<>();
+            for (Entity e : targets) tb.add(body(who, e));
+            if (beat == 0) styles = tb.isEmpty() ? List.of() : RaidCamShots.windUp(ub, RaidCamShots.centre(tb), first);
+            else styles = RaidCamShots.hit(ub, tb, first);
         } else if (beat == 0 && trainer != null) {
-            call(cands, trainer, user, first);
+            styles = RaidCamShots.call(body(who, trainer), ub, first);
         } else {
             Entity target = targets.isEmpty() ? null : targets.getFirst();
-            attack(cands, user, target, first);
+            styles = RaidCamShots.attack(ub, target == null ? null : body(who, target), v(user.getLookAngle()), first);
         }
-        if (cands.isEmpty()) return false;
+        if (styles.isEmpty()) return false;
+        double aspect = aspect(mc);
+        List<Fit> fits = RaidCamFrame.expand(styles, aspect);
+        if (fits.isEmpty()) {   // nothing fits within the limits: use the places as they are with a wider lens
+            fits = new ArrayList<>();
+            for (Style st : styles) {
+                Fit f = new Fit(st.eye(), st.eye().lerp(st.pushTo(), st.push()), st.look(), st.lens(), st.of(), st.name(), false);
+                fits.add(RaidCamFrame.refit(f, f.from(), f.to(), aspect));
+            }
+        }
         List<Entity> bodies = bodies(mc, user);
         String beatName = s.act.kind() == RaidCam.SHRINK ? "the Dynamax end" : s.act.kind() == RaidCam.BOSS ? beat == 0 ? "the boss winding up" : "the hit"
                 : beat == 0 ? "the call" : "the attack";
-        for (int pass = 0; pass < 2; pass++) {
-            for (Cand c : cands) {
-                if (!clear(mc, c, bodies, pass == 0)) continue;
-                take(s, c.from, c.to, c.look, c.lens);
-                RaidDenPlus.LOGGER.debug("Raid camera, {}: {} ({}), eye at {}, lens {}", beatName, c.name, pass == 0 ? "clear" : "clear of blocks, someone in front",
-                        fmt(c.from), Math.round(c.lens));
+        String size = sizes(styles.getFirst().of());
+        for (int pass = 0; pass < 3; pass++) {
+            for (Fit c : fits) {
+                if (!clear(mc, c, who, bodies, pass < 2, pass == 0, aspect)) continue;
+                take(s, c);
+                RaidDenPlus.LOGGER.debug("Raid camera, {}: {} ({}), the eye at {}, lens {}; {}", beatName, c.name(),
+                        pass == 0 ? "clear" : pass == 1 ? "clear, this player's trainer in it" : "clear of blocks, someone in front", fmt(vec(c.from())), Math.round(c.lens()), size);
                 return true;
             }
         }
-        // nothing clear: pull the first candidate in short of the first block, as the battle camera does
-        Cand c = cands.getFirst();
-        Vec3 aim = c.of.isEmpty() ? c.look : mid(c.of.getFirst(), 0.55);
-        Vec3 from = pulledIn(mc, aim, c.from), to = pulledIn(mc, aim, c.to);
-        take(s, from, to, c.look, c.lens);
-        RaidDenPlus.LOGGER.debug("Raid camera, {}: none of {} shots clear, {} pulled in to {}, lens {}", beatName, cands.size(), c.name, fmt(from), Math.round(c.lens));
+        // nothing is clear: pull the first in short of the first block, then widen its lens
+        Fit c = fits.getFirst();
+        Entity of = who.get(c.of().getFirst());
+        Vec3 aim = of == null ? vec(c.look()) : mid(of, 0.55);
+        Vec3 from = pulledIn(mc, aim, vec(c.from())), to = pulledIn(mc, aim, vec(c.to()));
+        Fit in = RaidCamFrame.refit(c, v(from), v(to), aspect);
+        take(s, in);
+        RaidDenPlus.LOGGER.debug("Raid camera, {}: none of {} shots clear: {} pulled in to {}, lens {}; {}", beatName, fits.size(), c.name(), fmt(from), Math.round(in.lens()), size);
         return true;
     }
 
-    private static void take(Shot s, Vec3 from, Vec3 to, Vec3 look, double lens) {
-        s.from = from;
-        s.to = to;
-        s.look = look;
-        s.lens = lens;
+    private static void take(Shot s, Fit f) {
+        s.from = vec(f.from());
+        s.to = vec(f.to());
+        s.look = vec(f.look());
+        s.lens = f.lens();
     }
 
-    /** The attack: low behind the Pokémon, over its shoulder, its target ahead (the giant's chest), both in the frame. */
-    private static void attack(List<Cand> out, Entity user, @Nullable Entity target, int first) {
-        Vec3 up = user.position();
-        double uh = height(user), uw = width(user);
-        Vec3 f = target == null ? flat(user.getLookAngle()) : flat(target.position().subtract(up));
-        Vec3 r = new Vec3(-f.z, 0, f.x);
-        double rise = uh > 5 ? uh * 0.4 : Math.min(4, Math.max(0.8, uh * 0.55 + 0.5));
-        Vec3 uMid = mid(user, 0.55);
-        Vec3 tMid = target == null ? up.add(f.scale(10)).add(0, uh * 0.5, 0) : target.position().add(0, Math.min(height(target) * 0.45, 6), 0);
-        List<Entity> of = target == null ? List.of(user) : List.of(user, target);
-        for (double k : new double[] {1.0, 0.8, 0.62, 0.48, 1.3}) {
-            for (int side : new int[] {first, -first}) {
-                double back = Math.max(1.6 + uw * 0.5, (uh * 1.5 + uw * 0.5 + 2.6) * k), off = (uw * 0.5 + 1.2 + uh * 0.35) * k;
-                Vec3 cam = up.subtract(f.scale(back)).add(r.scale(side * off)).add(0, rise, 0);
-                Vec3 look = between(cam, uMid, tMid, 0.42);
-                if (!inFrame(cam, look, LENS_ATTACK, uMid) || !inFrame(cam, look, LENS_ATTACK, tMid)) continue;
-                out.add(new Cand(cam, cam.lerp(uMid, PUSH), look, LENS_ATTACK, of, "behind the Pokémon, " + (side > 0 ? "right" : "left") + " shoulder x" + k));
-            }
-        }
+    /** The drawn size of an entity for the shot maths. */
+    private static Body body(Map<Body, Entity> who, Entity e) {
+        Body b = new Body(v(e.position()), height(e), width(e));
+        who.put(b, e);
+        return b;
     }
 
-    /** The call: the trainer and the Pokémon side-on, from a little ahead of them so their faces show. */
-    private static void call(List<Cand> out, Entity trainer, Entity user, int first) {
-        Vec3 a = flat(user.position().subtract(trainer.position()));
-        double apart = Math.hypot(user.getX() - trainer.getX(), user.getZ() - trainer.getZ());
-        Vec3 p = new Vec3(-a.z, 0, a.x), middle = trainer.position().lerp(user.position(), 0.5);
-        double uh = height(user);
-        Vec3 look = middle.add(0, Math.max(1.0, Math.min(uh * 0.45, 3)), 0);
-        for (double k : new double[] {1.0, 0.8, 1.25, 0.65}) {
-            for (int side : new int[] {first, -first}) {
-                double d = Math.max(4, apart * 0.75 + uh * 0.8 + 1.5) * k;
-                Vec3 cam = middle.add(p.scale(side * d)).add(a.scale(d * 0.45)).add(0, 1.5, 0);
-                if (!inFrame(cam, look, LENS_CALL, mid(trainer, 0.6)) || !inFrame(cam, look, LENS_CALL, mid(user, 0.5))) continue;
-                out.add(new Cand(cam, cam.lerp(look, PUSH * 0.75), look, LENS_CALL, List.of(trainer, user), "the trainer and the Pokémon, " + (side > 0 ? "right" : "left") + " x" + k));
-            }
-        }
+    private static V v(Vec3 p) {
+        return new V(p.x, p.y, p.z);
     }
 
-    /** The Dynamax end: the giant whole, from its boss's side (its face, its trainer in front of it) and off to one, low, looking up at
-     *  its middle, pushing in a little more than the other shots as it shrinks. */
-    private static void shrinking(List<Cand> out, Entity mon, @Nullable Entity boss, int first) {
-        Vec3 mp = mon.position();
-        Vec3 f = boss == null ? flat(mon.getLookAngle()) : flat(boss.position().subtract(mp)), r = new Vec3(-f.z, 0, f.x);
-        double h = height(mon), w = width(mon);
-        Vec3 look = mp.add(0, h * 0.42, 0);
-        for (double k : new double[] {1.0, 0.85, 1.2, 0.7}) {
-            for (int side : new int[] {first, -first}) {
-                double d = (h * 0.95 + w * 0.5 + 3) * k;
-                Vec3 cam = mp.add(f.scale(d)).add(r.scale(side * d * 0.45)).add(0, 1.4 + h * 0.08, 0);
-                if (!inFrame(cam, look, LENS_SHRINK, mp.add(0, h * 0.95, 0)) || !inFrame(cam, look, LENS_SHRINK, mp.add(0, 0.2, 0))) continue;
-                out.add(new Cand(cam, cam.lerp(look, PUSH * 2), look, LENS_SHRINK, List.of(mon), "the giant whole, " + (side > 0 ? "right" : "left") + " x" + k));
-            }
-        }
+    private static Vec3 vec(V p) {
+        return new Vec3(p.x(), p.y(), p.z());
     }
 
-    /** The boss winding up: low, between it and whom it attacks and off to a side, looking up at the giant whole. */
-    private static void windUp(List<Cand> out, Entity boss, List<Entity> targets, int first) {
-        Vec3 bp = boss.position(), tc = centre(targets);
-        Vec3 f = flat(bp.subtract(tc)), r = new Vec3(-f.z, 0, f.x);
-        double gap = Math.hypot(bp.x - tc.x, bp.z - tc.z), bh = height(boss), bw = width(boss);
-        Vec3 look = bp.add(0, bh * 0.6, 0);
-        for (double k : new double[] {0.7, 0.85, 1.0, 0.55}) {
-            for (int side : new int[] {first, -first}) {
-                double d = Math.max(bw * 0.5 + 3, gap * k);
-                Vec3 cam = bp.subtract(f.scale(d)).add(r.scale(side * (bw * 0.3 + 2 + gap * 0.15))).add(0, 1.2, 0);
-                if (!inFrame(cam, look, LENS_WIND, bp.add(0, bh * 0.92, 0)) || !inFrame(cam, look, LENS_WIND, bp.add(0, bh * 0.08, 0))) continue;
-                out.add(new Cand(cam, cam.lerp(look, PUSH * 0.5), look, LENS_WIND, List.of(boss), "low up at the boss, " + (side > 0 ? "right" : "left") + " x" + k));
-            }
-        }
+    private static double aspect(Minecraft mc) {
+        return Math.max(1.0, (double) mc.getWindow().getWidth() / Math.max(1, mc.getWindow().getHeight()));
     }
 
-    /** The hit: on the Pokémon it attacks, from the boss's side and off to one, so they face the camera as it lands; all of them
-     *  framed together when there are several. */
-    private static void hit(List<Cand> out, Entity boss, List<Entity> targets, int first) {
-        if (targets.isEmpty()) return;
-        Vec3 tc = centre(targets);
-        Vec3 f = flat(boss.position().subtract(tc)), r = new Vec3(-f.z, 0, f.x);
-        double th = 0, spread = 0;
-        for (Entity e : targets) {
-            th = Math.max(th, height(e));
-            spread = Math.max(spread, Math.hypot(e.getX() - tc.x, e.getZ() - tc.z) + width(e) * 0.5);
-        }
-        Vec3 look = tc.add(0, Math.min(th * 0.5, 4), 0);
-        for (double k : new double[] {1.0, 0.8, 1.25, 0.62}) {
-            for (int side : new int[] {first, -first}) {
-                double d = (th * 1.3 + spread + 2.5) * k;
-                Vec3 cam = tc.add(f.scale(d)).add(r.scale(side * d * 0.7)).add(0, Math.min(5, th * 0.55 + 0.7), 0);
-                boolean all = true;
-                for (Entity e : targets) all &= inFrame(cam, look, LENS_HIT, mid(e, 0.5));
-                if (!all) continue;
-                out.add(new Cand(cam, cam.lerp(look, PUSH), look, LENS_HIT, targets, "on the Pokémon hit, " + (side > 0 ? "right" : "left") + " x" + k));
-            }
-        }
+    /** The sizes framed, for the log. */
+    private static String sizes(List<Body> of) {
+        StringBuilder out = new StringBuilder("framing ");
+        for (int i = 0; i < of.size(); i++) out.append(i == 0 ? "" : " + ").append(String.format(Locale.ROOT, "%.1f", of.get(i).h()));
+        return out.append(" tall").toString();
     }
 
     // ------------------------------------------------------------------ checks
@@ -375,23 +312,37 @@ public final class RaidCamClient {
                 e -> !e.isRemoved() && !e.isInvisible() && (e instanceof PokemonEntity || e instanceof Player || e instanceof HelperNpc));
     }
 
-    /** The eye in no block and kept from every body, a clear line to each subject's middle and top, and (strict) nobody else
-     *  between the eye and a subject. */
-    private static boolean clear(Minecraft mc, Cand c, List<Entity> bodies, boolean strict) {
-        for (Vec3 eye : new Vec3[] {c.from, c.to}) {
+    /**
+     * Whether the eye is outside blocks and bodies with a clear line to each subject. strict also rejects anyone else in
+     * between, and notMe rejects this player's own trainer in the picture.
+     */
+    private static boolean clear(Minecraft mc, Fit c, Map<Body, Entity> who, List<Entity> bodies, boolean strict, boolean notMe, double aspect) {
+        for (Vec3 eye : new Vec3[] {vec(c.from()), vec(c.to())}) {
             if (SvRaidIntroClient.solidAt(mc, eye) != null) return false;
-            for (Entity e : bodies) if (box(e).inflate(ROOM).contains(eye)) return false;
-            for (Entity of : c.of) {
+            for (Entity e : bodies) if (box(e).inflate(room(e)).contains(eye)) return false;
+            for (Body ob : c.of()) {
+                Entity of = who.get(ob);
+                if (of == null) continue;
                 if (blocked(mc, eye, mid(of, 0.5)) || blocked(mc, eye, mid(of, 0.9))) return false;
                 if (!strict) continue;
                 Vec3 m = mid(of, 0.5);
                 for (Entity e : bodies) {
-                    if (c.of.contains(e)) continue;
+                    if (c.of().stream().anyMatch(b -> who.get(b) == e)) continue;
                     if (box(e).deflate(0.1).clip(eye, m).isPresent()) return false;
                 }
             }
+            if (notMe && mc.player != null && showsMe(mc.player, v(eye), c, aspect)) return false;
         }
         return true;
+    }
+
+    /** Whether any part of this player's trainer is in the picture. */
+    private static boolean showsMe(Player me, V eye, Fit c, double aspect) {
+        for (double up : new double[] {0.1, 0.9, 1.7}) {
+            double[] at = RaidCamFrame.onScreen(eye, c.look(), c.lens(), aspect, v(me.position()).add(0, up, 0));
+            if (at[0] >= -0.02 && at[0] <= 1.02 && at[1] >= -0.02 && at[1] <= 1.02) return true;
+        }
+        return false;
     }
 
     private static boolean blocked(Minecraft mc, Vec3 from, Vec3 to) {
@@ -411,49 +362,33 @@ public final class RaidCamClient {
         return cam;
     }
 
-    /** Whether a point is in the picture (inside 0.9 of it each way) from the eye looking at look with this vertical lens. */
-    private static boolean inFrame(Vec3 eye, Vec3 look, double lensDeg, Vec3 point) {
-        Vec3 fwd = look.subtract(eye).normalize(), right = fwd.cross(new Vec3(0, 1, 0));
-        if (right.lengthSqr() < 1e-6) return false;
-        right = right.normalize();
-        Vec3 up = right.cross(fwd), to = point.subtract(eye);
-        double z = to.dot(fwd);
-        if (z < 0.5) return false;
-        Minecraft mc = Minecraft.getInstance();
-        double aspect = Math.max(1.0, (double) mc.getWindow().getWidth() / Math.max(1, mc.getWindow().getHeight()));
-        double tanV = Math.tan(Math.toRadians(lensDeg) / 2), tanH = tanV * aspect;
-        return Math.abs(to.dot(right) / z) < 0.9 * tanH && Math.abs(to.dot(up) / z) < 0.9 * tanV;
-    }
-
-    /** A point looked at between two, so both are in the picture: the directions to them mixed (w of the first). */
-    private static Vec3 between(Vec3 eye, Vec3 a, Vec3 b, double w) {
-        Vec3 d = a.subtract(eye).normalize().scale(w).add(b.subtract(eye).normalize().scale(1 - w));
-        return eye.add((d.lengthSqr() < 1e-6 ? b.subtract(eye) : d).normalize().scale(10));
-    }
-
-    private static Vec3 flat(Vec3 v) {
-        Vec3 h = new Vec3(v.x, 0, v.z);
-        return h.lengthSqr() < 1e-6 ? new Vec3(0, 0, -1) : h.normalize();
-    }
-
-    private static Vec3 centre(List<Entity> es) {
-        if (es.isEmpty()) return Vec3.ZERO;
-        Vec3 sum = Vec3.ZERO;
-        for (Entity e : es) sum = sum.add(e.position());
-        return sum.scale(1.0 / es.size());
-    }
-
     private static Vec3 mid(Entity e, double share) {
         return e.position().add(0, height(e) * share, 0);
     }
 
-    /** The drawn size: a Pokémon's form hitbox at its scale (Raid Dens enlarges the boss's real box for clicking), else the box. */
-    private static double height(Entity e) {
-        return e instanceof PokemonEntity ? Math.max(0.4, SvRaidIntroClient.drawnHeight(e)) : e.getBbHeight();
+    /**
+     * Caps a Dynamaxed Pokémon's measured height, as a multiple of its scaled hitbox. The measurement only ever grows, so a
+     * Pokémon that has shrunk back would otherwise still be framed as a giant.
+     */
+    private static final double TOP_MOST = 1.4;
+
+    /**
+     * The drawn height. Raid Dens enlarges the boss's real box for clicking, so a Pokémon uses its form's hitbox at its
+     * scale, or its measured model top when that is higher.
+     */
+    static double height(Entity e) {
+        if (!(e instanceof PokemonEntity)) return e.getBbHeight();
+        double drawn = SvRaidIntroClient.drawnHeight(e);
+        return Math.max(0.4, Math.max(drawn, Math.min(MaxGlow.highest(e, 0), drawn * TOP_MOST)));
     }
 
-    private static double width(Entity e) {
+    static double width(Entity e) {
         return e instanceof PokemonEntity ? Math.max(0.4, SvRaidIntroClient.drawnWidth(e)) : e.getBbWidth();
+    }
+
+    /** ROOM plus a tenth of the body's size past 2 blocks, since a giant's wings and tail stick out of its box. */
+    private static double room(Entity e) {
+        return ROOM + 0.1 * Math.max(0, Math.max(height(e), width(e)) - 2);
     }
 
     private static AABB box(Entity e) {

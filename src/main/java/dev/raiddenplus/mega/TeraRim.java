@@ -6,6 +6,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.RaidGlowConsumer;
 import dev.raiddenplus.compat.RaidRender;
+import dev.raiddenplus.compat.ShaderPacks;
 import dev.raiddenplus.compat.SvRaidFxClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -25,10 +26,10 @@ import org.joml.Vector3f;
  */
 public final class TeraRim extends RaidGlowConsumer {
     /** The line's width in model pixels, and its minimum as a share of the distance (about 1.7 screen pixels at 1080p). */
-    private static final float WIDTH = 0.3f, FAR = 0.0018f;
+    public static final float WIDTH = 0.3f, FAR = 0.0018f;
     /** The light beyond it: how far out each step is (in line widths) and how bright, 0 to 255. */
-    private static final float[] OUT = {1.7f, 2.5f, 3.4f};
-    private static final int[] BRIGHT = {60, 35, 16};
+    public static final float[] OUT = {1.7f, 2.5f, 3.4f};
+    public static final int[] BRIGHT = {60, 35, 16};
     private static final int[] COLOURS = new int[BRIGHT.length];
     private static volatile boolean broken;
 
@@ -50,9 +51,19 @@ public final class TeraRim extends RaidGlowConsumer {
 
     /** The Pokémon's Tera aspect when it is drawn with TeraCrystal's look, else null. */
     private static @Nullable String on(Entity entity) {
-        if (broken || !TeraCrystal.on()) return null;
+        if (broken || !TeraCrystal.on() || ShaderPacks.shadowPass()) return null;
         String aspect = TeraCrown.aspect(entity);
         return aspect != null && !MegaShowdownConfig.legacyTeraEffect ? aspect : null;
+    }
+
+    /**
+     * The crystal's line and light for something that isn't a Pokémon and draws them itself (compat.CatchBall), or null when
+     * TeraCrystal's look is off.
+     */
+    public static RenderType @Nullable [] types(ResourceLocation texture, String aspect) {
+        if (broken || !TeraCrystal.on() || TeraCrystal.renderType(texture, aspect) == null) return null;
+        RenderType line = TeraCrystal.rimType(aspect), light = TeraCrystal.haloType(aspect);
+        return line == null || light == null ? null : new RenderType[]{line, light};
     }
 
     /** Wraps base so the line is drawn along with it, or returns base when the Pokémon isn't Tera crystal. Must be called right after

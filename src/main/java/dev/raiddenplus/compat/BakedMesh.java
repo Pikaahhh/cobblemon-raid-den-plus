@@ -69,7 +69,7 @@ final class BakedMesh {
             }
             built = true;   // an empty build stays built: nothing to draw until the next rebuild
         }
-        if (buffer == null) return;
+        if (buffer == null || AfterPack.keep(type, buffer, offsetUniform, x, y, z)) return;
         type.setupRenderState();
         ShaderInstance shader = RenderSystem.getShader();
         if (shader != null) {

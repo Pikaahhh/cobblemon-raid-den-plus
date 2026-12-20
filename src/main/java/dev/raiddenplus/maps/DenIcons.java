@@ -77,9 +77,10 @@ public final class DenIcons {
         return dens;
     }
 
-    /** Whether to show a den as a Max den, as the server decides (MapDens.Den.max): its crystal is one, or it's out and will be one
-     *  at its next boss (a Power Spot's den, or a Max place with the 3 x 3 round it free). Never worked out here from the den's
-     *  place, because the client can't see the room round a den it hasn't loaded. */
+    /**
+     * Whether to show a den as a Max den, as the server decides (MapDens.Den.max). The client can't work it out, because it can't
+     * see the room round a den it hasn't loaded.
+     */
     static boolean isMax(MapDens.Den den) {
         return den.max() || den.active() && den.type().equals(MaxRaids.STELLAR);
     }

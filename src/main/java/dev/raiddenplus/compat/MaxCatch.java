@@ -30,19 +30,12 @@ import net.minecraft.world.phys.Vec3;
 import java.util.Locale;
 
 /**
- * Server half of the Max Raid capture scene, as in Sword. In a Max den, the moment the player throws the ball after choosing to
- * catch, Cobblemon's ball is taken out of the world and the whole scene plays on their client (MaxCatchClient): the Dynamax gesture
- * grows the ball in both hands and throws it, then Sword's eg_hokaku_01_nage camera follows it to the giant, which is drawn in as red
- * energy, then the shakes (eg_hokaku_02..04_yure) and the result (eg_hokaku_05_success or _06..09_failure). Tera dens keep
- * Cobblemon's normal catch (SvRaidWin).
- * <ul>
- * <li>The server decides the result as the ball leaves the hand, using Cobblemon's own catch logic (result()), so every
- *     POKE_BALL_CAPTURE_CALCULATED listener still applies. The number of shakes follows Sword: three on a success, one on a critical
- *     capture, and on a failure as many as it shook, up to three.</li>
- * <li>The Pokémon is given or let go once the scene has played: frames(shakes, success) at 60 a second, ticks() on the server.
- *     Sword's success ends on frame 201, where the rewards are given.</li>
- * </ul>
- * In dev builds, the maxcatch command plays the scene on the nearest big Pokémon for the caller alone; nothing is caught.
+ * Server half of the Max Raid capture scene. When a player throws a ball at their copy of the boss in a Max den,
+ * Cobblemon's ball is removed and Sword's capture scene plays on their client (MaxCatchClient). A Tera den uses TeraCatch
+ * instead.
+ * <p>The result is decided as the ball leaves the hand, with Cobblemon's own catch logic, so every
+ * POKE_BALL_CAPTURE_CALCULATED listener still applies. The shakes follow Sword: three on a success, one on a critical
+ * capture and up to three on a failure. The Pokémon is given once the scene has played.
  */
 public final class MaxCatch {
     /** eg_hokaku_01_nage's cuts (frames at 60 a second): the ball's close-up from the giant's side, the giant drawn in, the ball on the

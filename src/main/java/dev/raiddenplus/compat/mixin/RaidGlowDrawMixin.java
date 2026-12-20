@@ -10,6 +10,7 @@ import dev.raiddenplus.compat.MaxCatchClient;
 import dev.raiddenplus.compat.MaxGlow;
 import dev.raiddenplus.compat.RaidGlowConsumer;
 import dev.raiddenplus.compat.RaidRender;
+import dev.raiddenplus.compat.ShaderPacks;
 import dev.raiddenplus.compat.SvRaidIntroClient;
 import dev.raiddenplus.compat.SvRaidStageFx;
 import dev.raiddenplus.maxmove.MaxMoveReach;
@@ -32,10 +33,11 @@ public abstract class RaidGlowDrawMixin {
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/model/EntityModel;renderToBuffer(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V"))
     private void raid_den_plus$glow(EntityModel<?> model, PoseStack pose, VertexConsumer consumer, int light, int overlay, int color,
                                     Operation<Void> original, @Local(argsOnly = true) LivingEntity entity) {
-        if (!(model instanceof PosableEntityModel<?>)) {
+        if (!(model instanceof PosableEntityModel<?>) || ShaderPacks.shadowPass()) {
             original.call(model, pose, consumer, light, overlay, color);
             return;
         }
+        light = MaxGlow.light(entity, light);
         consumer = MaxMoveReach.wrap(entity, pose, consumer);
         SvRaidIntroClient.Glow glow = SvRaidIntroClient.glow(entity);
         ResourceLocation max = glow == null ? MaxGlow.texture(entity) : null;

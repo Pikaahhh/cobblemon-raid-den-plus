@@ -27,13 +27,13 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * A Max raid's battle camera, using Sword's raid camera shots (max_raid/wait_cameras.json: 39 shots at 60 frames a second) that it
- * cuts between while players choose their moves. Each plays through once before cutting to the next, in shuffled order.
- * <p>The game's numbers are metres round the raid's centre (the boss's spot, which nearly every shot aims at), with out pointing
- * towards the trainers, mirrored as in MaxRaidOpening. They are placed at SCALE blocks per metre along the ground and RISE up, the
- * same as MaxRaidOpening (the boss is Sword's size, see MaxRaids.giantScale), and kept at least FLOOR above the ground since some
- * of the game's shots start below its floor. A shot is skipped if it would pass through the player's Pokémon or a block, go inside
- * the boss, or show the player's own character. If none is usable, SvRaidIntroClient's own shot is used.
+ * A Max raid's battle camera while players choose their moves: Sword's 39 raid camera shots (max_raid/wait_cameras.json),
+ * each played once in shuffled order.
+ * <p>The shots are in metres round the raid's centre, placed at SCALE blocks a metre along the ground and RISE up, as in
+ * MaxRaidOpening, and kept at least FLOOR above the ground. A shot is skipped if it would pass through a block or the
+ * player's Pokémon, go inside the boss or show the player's own character. Anyone else in the way isn't drawn
+ * (RaidClearView). If no shot works, SvRaidIntroClient's own is used.
+ * <p>A boss taller than Sword's (TALL_SWORD) scales every shot up to match.
  */
 final class MaxWaitCams {
     static final double SCALE = MaxRaidOpening.SCALE, RISE = MaxRaidOpening.RISE, FLOOR = 1.0, CLEAR = 1.5;
@@ -41,6 +41,10 @@ final class MaxWaitCams {
     static final double NEAREST = 1.1;
     /** The highest a shot may go above the boss's feet; MaxDenRenderer's storm layers start a little above this. */
     static final double HIGHEST = 30;
+    /** Sword's boss in blocks: 13.3 m at RISE blocks a metre. */
+    static final double TALL_SWORD = 13.3 * RISE;
+    /** The player's own Pokémon may not stand between a shot and the boss when it is drawn at least this tall (blocks). */
+    static final double OWN_GIANT = 3;
     private static final double FPS = 60;
 
     private record Cam(String name, int frames, int step, double[][] rows) {
@@ -52,7 +56,11 @@ final class MaxWaitCams {
     private static @Nullable Cam playing;
     private static long startedAt;
     private static double pickedFor;
+    private static double size = 1;
     private static double lens = -1;
+    /** When the shot's path was last cleared of people, and how often that is repeated (nanoseconds). */
+    private static long clearedAt;
+    private static final long CLEAR_EVERY = 500_000_000L;
     /** Shots and reasons already logged as skipped, so each is logged once. */
     private static final Set<String> SKIPS_LOGGED = new HashSet<>();
 
@@ -114,7 +122,10 @@ final class MaxWaitCams {
                     String.format(Locale.ROOT, "%.1f", pickedFor), String.format(Locale.ROOT, "%.1f", own.getBbHeight()));
             c = null;
         }
-        if (c == null) {
+        boolean cut = c == null;
+        if (cut) {
+            RaidClearView.cut();
+            size = sizeFor(boss3d);
             c = pick(mc, all, boss, forward, boss3d, own);
             playing = c;
             pickedFor = own.getBbHeight();
@@ -123,13 +134,23 @@ final class MaxWaitCams {
                 lens = -1;
                 return null;
             }
-            RaidDenPlus.LOGGER.debug("Battle camera rw_{} ({} s)", c.name(), String.format(Locale.ROOT, "%.1f", c.frames() / FPS));
+            RaidDenPlus.LOGGER.debug("Battle camera rw_{} ({} s, scaled {}x)", c.name(), String.format(Locale.ROOT, "%.1f", c.frames() / FPS),
+                    String.format(Locale.ROOT, "%.2f", size));
         }
         double f = Math.min(c.frames() - 1, (now - startedAt) / 1e9 * FPS);
         double[] s = sample(c, f);
         lens = s[7];
         Vec3 cam = place(boss, forward, s, boss.y);
         Vec3 way = level(way(forward, s));
+        List<RaidClearView.Spot> path = new ArrayList<>();
+        if (cut || now - clearedAt > CLEAR_EVERY) {   // repeated for Pokémon sent out during the shot
+            clearedAt = now;
+            for (int i = (int) (f / c.step()); i < c.rows().length; i++) {
+                double[] at = c.rows()[i];
+                path.add(new RaidClearView.Spot(place(boss, forward, at, boss.y), level(way(forward, at)), at[7]));
+            }
+        }
+        RaidClearView.look(mc, path, true, boss, bossTop(boss3d), boss3d, own);
         return new Vec3[]{cam, cam.add(way.scale(10)), new Vec3(s[6], 0, 0)};
     }
 
@@ -146,10 +167,19 @@ final class MaxWaitCams {
         return new Vec3(forward.z, 0, -forward.x);   // the game's across, mirrored as in MaxRaidOpening
     }
 
-    /** Converts the game's position s to the world; out is towards the trainers (against forward). */
+    /** Converts the game's position s to the world. out is towards the trainers (against forward). */
     private static Vec3 place(Vec3 boss, Vec3 forward, double[] s, double floor) {
-        Vec3 p = boss.add(across(forward).scale(s[0] * SCALE)).add(forward.scale(-s[2] * SCALE));
-        return new Vec3(p.x, Math.max(floor + FLOOR, boss.y + s[1] * RISE), p.z);
+        Vec3 p = boss.add(across(forward).scale(s[0] * SCALE * size)).add(forward.scale(-s[2] * SCALE * size));
+        return new Vec3(p.x, Math.max(floor + FLOOR, boss.y + s[1] * RISE * size), p.z);
+    }
+
+    private static double bossTop(@Nullable PokemonEntity boss3d) {
+        return boss3d == null ? 10 : Math.max(2, RaidCamClient.height(boss3d));
+    }
+
+    /** The boss's height over Sword's boss's, never below 1. */
+    private static double sizeFor(@Nullable PokemonEntity boss3d) {
+        return boss3d == null ? 1 : Math.max(1, bossTop(boss3d) / TALL_SWORD);
     }
 
     private static Vec3 way(Vec3 forward, double[] s) {
@@ -196,9 +226,13 @@ final class MaxWaitCams {
 
     /** Why a shot can't be used here, or null if it can. */
     private static @Nullable String unusable(Minecraft mc, Cam c, Vec3 boss, Vec3 forward, @Nullable PokemonEntity boss3d, PokemonEntity own) {
-        AABB ownBox = own.getBoundingBox().inflate(CLEAR);
+        // a Dynamaxed Pokémon is drawn taller than its box
+        double ownH = Math.max(own.getBbHeight(), RaidCamClient.height(own));
+        double ownW = Math.max(own.getBbWidth(), SvRaidIntroClient.drawnWidth(own)) * 0.5;
+        AABB ownDrawn = new AABB(own.getX() - ownW, own.getY(), own.getZ() - ownW, own.getX() + ownW, own.getY() + ownH, own.getZ() + ownW);
+        AABB ownBox = ownDrawn.inflate(CLEAR);
         double bossR = boss3d == null ? 3 : Math.max(3, Math.max(boss3d.getBbWidth(), SvRaidIntroClient.drawnWidth(boss3d)) * 0.6 + 2);
-        double bossTop = boss3d == null ? 10 : Math.max(2, SvRaidIntroClient.drawnHeight(boss3d));
+        double bossTop = bossTop(boss3d);
         Entity me = mc.player;
         for (int i = 0; i < c.rows().length; i++) {
             double[] s = c.rows()[i];
@@ -214,6 +248,7 @@ final class MaxWaitCams {
             // ahead
             if (blocked(mc, cam, boss.add(0, bossTop * 0.5, 0)) || blocked(mc, cam, boss.add(0, bossTop * 0.85, 0))) return "rocks before the boss";
             if (blocked(mc, cam, own.position().add(0, own.getBbHeight() * 0.5, 0))) return "rocks before the own Pokemon";
+            if (ownH >= OWN_GIANT && ownDrawn.deflate(0.2).clip(cam, boss.add(0, bossTop * 0.5, 0)).isPresent()) return "the own giant in front of the boss";
             if (blocked(mc, cam, cam.add(way(forward, s).scale(AHEAD)))) return "rocks just ahead";
             // the player's own character must not be in the picture
             if (me != null) {

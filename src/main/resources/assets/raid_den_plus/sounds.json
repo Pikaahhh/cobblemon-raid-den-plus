@@ -1,20 +1,4 @@
 {
-  "battle.wild.terarium": {
-    "sounds": [
-      {
-        "name": "raid_den_plus:battle/wild/terarium",
-        "stream": true
-      }
-    ]
-  },
-  "battle.wild.terarium_tera": {
-    "sounds": [
-      {
-        "name": "raid_den_plus:battle/wild/terarium_tera",
-        "stream": true
-      }
-    ]
-  },
   "arena.mega.shine": {
     "sounds": [
       "raid_den_plus:arena/mega/c02_mega_shine"
@@ -228,6 +212,41 @@
   "sv_raid.raid_intro_sequence": {
     "sounds": [
       "raid_den_plus:sv_raid/raid_intro_sequence"
+    ]
+  },
+  "sv_raid.raid_catch_1": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_catch_1"
+    ]
+  },
+  "sv_raid.raid_catch_2": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_catch_2"
+    ]
+  },
+  "sv_raid.raid_catch_3": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_catch_3"
+    ]
+  },
+  "sv_raid.raid_catch_4": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_catch_4"
+    ]
+  },
+  "sv_raid.raid_catch_5": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_catch_5"
+    ]
+  },
+  "sv_raid.raid_catch_6": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_catch_6"
+    ]
+  },
+  "sv_raid.raid_catch_jingle": {
+    "sounds": [
+      "raid_den_plus:sv_raid/raid_catch_jingle"
     ]
   },
   "sv_raid.raid_shield_up": {

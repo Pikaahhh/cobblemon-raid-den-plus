@@ -32,12 +32,17 @@ final class MaxStorm {
     /** Raid Dens' timer for a full bar, in ticks. */
     private static final int FULL = 2000;
     private static final int CHECK = 4;
+    /** Stand-in turns this many ticks apart or less count as one, for when several raiders wait at once. */
+    private static final int STAND_IN_SAME = 20;
     /** How far through the storm each warning line appears. */
     private static final float[] LINES_AT = {0.3f, 0.6f, 0.8f};
     private static final String KEY = "raid_den_plus.max_raid.";
 
     private static final class Raid {
         int gone, faints, lines;
+        /** Stand-in turns so far, and the tick of the last. */
+        int stood;
+        long stoodAt = -1000;
         /** Per player: turns used in their finished battles, their current battle, and its turns. */
         final Map<UUID, Integer> before = new HashMap<>();
         final Map<UUID, PokemonBattle> battle = new HashMap<>();
@@ -148,13 +153,30 @@ final class MaxStorm {
         grow(raid, r);
     }
 
-    /** The turns used so far; SvRaidHelpers has each helper attack once per turn. */
     static int turns(RaidInstance raid) {
         Raid r = RAIDS.get(raid);
         return r == null ? 0 : r.gone;
     }
 
-    /** Called by SvRaidTimer.knockedOut when a player's Pokémon faints. */
+    /** The turns passed for revivals: the turns used plus the stand-in ones. */
+    static int passed(RaidInstance raid) {
+        Raid r = RAIDS.get(raid);
+        return r == null ? 0 : r.gone + r.stood;
+    }
+
+    /**
+     * Counts a turn that passed with every raider knocked out. It brings revivals closer but doesn't use up one of the
+     * raid's TURNS.
+     */
+    static void standIn(RaidInstance raid, String why) {
+        Raid r = of(raid);
+        if (now - r.stoodAt < STAND_IN_SAME) return;
+        r.stoodAt = now;
+        r.stood++;
+        RaidDenPlus.LOGGER.debug("Max raid: a stand-in turn ({}; {} so far)", why, r.stood);
+    }
+
+    /** Called when a player's or helper's Pokémon faints. */
     static void fainted(RaidInstance raid) {
         Raid r = of(raid);
         r.faints++;
@@ -169,7 +191,6 @@ final class MaxStorm {
         r.lines = lines;
         SvRaidShield.say(raid, Component.translatable(KEY + "storm_" + lines));
     }
-
 
     /** Sends the Tera shield's packet with no barrier pieces, so the raiders' HUD shows a Max raid's bars. */
     private static void sync(ServerPlayer player, RaidInstance raid) {

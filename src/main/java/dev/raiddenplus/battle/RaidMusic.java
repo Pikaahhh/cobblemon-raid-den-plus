@@ -4,35 +4,36 @@ import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.client.sound.BattleMusicController;
 import com.cobblemon.mod.common.client.sound.instances.BattleMusicInstance;
 import dev.raiddenplus.RaidDenPlus;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
 import dev.raiddenplus.battle.mixin.SoundVolumeAccessor;
 import dev.raiddenplus.look.LoopStream;
+import dev.raiddenplus.look.MusicStall;
 import dev.raiddenplus.battle.mixin.SoundEngineAccessor;
 import dev.raiddenplus.battle.mixin.SoundManagerAccessor;
+import dev.raiddenplus.dev.DevClientCommands;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.sounds.ChannelAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.util.RandomSource;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.locks.LockSupport;
 
 /**
- * Plays a raid theme through Cobblemon's battle music (BattleMusicController) so it carries on into the battle: a battle music packet
- * for the same theme doesn't restart it (BattleMusicKeepMixin, keeps). A cutscene's theme (playScene: the raid intro, win and capture
- * music) starts on the scene's first frame, and the scene sets its battle start (battleAt). Until that many seconds into the theme the
- * battle offers no actions (BattleHoldMixin, choice), so the first choice lands on the scene's beat. A theme started with play holds the
- * actions for HOLD seconds. With no battle by NO_BATTLE seconds past the hold, the theme fades out.
- *
- * <p>Every time here counts from the moment the theme's sound channel really started playing (MusicChannelStartMixin on Channel.play,
- * after the stream is open and its first buffers are decoded), not from the request, because opening the stream takes a noticeable
- * moment. Until that is known, or if the sound engine never starts it (master or music volume at 0), times count from the request.
- *
- * <p>Loops (LOOPS, LoopStream through LoopStreamMixin): each raid theme plays its intro once and then only its loop, as the games do.
- * Scarlet and Violet's Tera Raid Battle theme (PLAY_BGM_TI_VS_RAID: a 7.84 s intro, then the loop the game's Wwise data marks, frames
- * 376471 to 5872941 at 48 kHz) and its rewards music (VS_RAID_RESULT: the 20 s fanfare once, then a 4.39 s loop); Sword and Shield's
- * Max Raid Battle theme, its capture music and its win fanfare.
+ * Plays a raid theme through Cobblemon's battle music (BattleMusicController) so it carries on into the battle: a battle music
+ * packet for the same theme doesn't restart it (BattleMusicKeepMixin, keeps). A cutscene's theme (playScene) starts on the scene's
+ * first frame, and the scene sets its battle start (battleAt). Until then the battle offers no actions (BattleHoldMixin), so the
+ * first choice lands on the scene's beat. A theme started with play holds the actions for HOLD seconds. With no battle by NO_BATTLE
+ * seconds past the hold, the theme fades out.
+ * <p>Times count from the moment the theme's sound channel started playing (MusicChannelStartMixin), because opening the stream
+ * takes a noticeable moment. Until that is known, or with the volume at 0, they count from the request.
+ * <p>Each raid theme plays its intro once and then only its loop (LOOPS, LoopStream), on the loop points the games' own files mark.
+ * <p>A theme that stops mid-battle picks up where its clock has got to (resume).
  */
 public final class RaidMusic {
     private static final double HOLD = 13.0, NO_BATTLE = 10.0;
@@ -65,6 +66,17 @@ public final class RaidMusic {
     /** The instance play started last, the one being faded in (or null), and its fade. */
     @Nullable private static BattleMusicInstance playing, fading;
     private static double fadeSeconds, fadeFromDb;
+    /** The last theme started and the nanoTime of its first second, kept for resume after the theme is forgotten. */
+    @Nullable private static ResourceLocation clockTheme;
+    private static long clockZero;
+    /** The clock a resumed theme carries on, or 0 for any other theme. */
+    private static long resumedZero;
+    /** A resumed theme's fade in, in seconds, and the decibels it starts from. */
+    private static final double RESUME_FADE = 1.0, RESUME_DB = -24;
+    @Nullable private static volatile Opening opening;
+
+    /** Where a resumed theme's file opens: the frame, worked out at nanoTime asked. */
+    public record Opening(ResourceLocation file, long frame, long asked) {}
 
     private RaidMusic() {
     }
@@ -72,11 +84,25 @@ public final class RaidMusic {
     /** The client's init. */
     public static void register() {
         ClientTickEvents.END_CLIENT_TICK.register(client -> tick());
+        // /stall <seconds> in a dev build freezes the client, to test MusicStall
+        DevClientCommands.register((dispatcher, context) -> dispatcher.register(ClientCommandManager.literal("stall")
+                .then(ClientCommandManager.argument("seconds", DoubleArgumentType.doubleArg(0.1, 30)).executes(c -> {
+                    long until = System.nanoTime() + Math.round(DoubleArgumentType.getDouble(c, "seconds") * 1e9);
+                    while (System.nanoTime() < until) LockSupport.parkNanos(until - System.nanoTime());
+                    return 1;
+                }))));
     }
 
     /** The loop for a theme's sound file, or null (LoopStreamMixin). */
     public static @Nullable LoopStream.Loop loop(ResourceLocation file) {
         return LOOPS.get(file);
+    }
+
+    /** Where this file's next stream should open when a theme is being resumed (LoopStreamMixin), or null for its start. */
+    public static @Nullable Opening opening(ResourceLocation file) {
+        Opening at = opening;
+        opening = null;
+        return at != null && at.file().equals(file) ? at : null;
     }
 
     private static double hold() {
@@ -90,15 +116,44 @@ public final class RaidMusic {
         play(sound, 1f);
     }
 
-    /** The theme started again in a battle that is already on (a raid theme that went quiet mid-raid, a raid battle's music packet
-     *  with it off, a refused Run): as play, but with no battle start to hold the move menu for. play's hold is meant for the battle's
-     *  first choice; started again mid-battle it would close the move menu that is up (BattleHoldMixin) and leave the shared raid
-     *  round waiting on a pick the player can't make. */
+    /**
+     * Restarts the theme of a battle that is already on, unless it's still playing. Unlike play it doesn't hold the move menu,
+     * which would close a menu that is up and leave the shared raid round waiting on a pick the player can't make. It fades in
+     * where its clock has got to, or plays from the start when another theme has played in between.
+     */
     public static void resume(ResourceLocation sound) {
-        play(sound, 1f);
+        BattleMusicInstance now = BattleMusicController.INSTANCE.getMusic();
+        if (now != null && sound.equals(now.getLocation()) && !now.isFading() && Minecraft.getInstance().getSoundManager().isActive(now)) return;
+        long at = System.nanoTime(), zero = clockZero;
+        ResourceLocation file = file(sound);
+        LoopStream.Loop loop = file == null ? null : loop(file);
+        if (loop != null && sound.equals(clockTheme) && at > zero) {
+            long frame = MusicStall.frameAt(Math.round((at - zero) / 1e9 * loop.rate()), loop.start(), loop.end());
+            opening = new Opening(file, frame, at);
+            play(sound, (float) Math.pow(10, RESUME_DB / 20));
+            opening = null;
+            resumedZero = clockZero = zero;
+            fading = playing;
+            fadeSeconds = RESUME_FADE;
+            fadeFromDb = RESUME_DB;
+            RaidDenPlus.LOGGER.debug("{} resumes {} s into its file", sound, String.format(Locale.ROOT, "%.3f", frame / (double) loop.rate()));
+        } else {
+            play(sound, 1f);
+        }
         resumed = true;
         battleSeen = true;
         RaidDenPlus.LOGGER.debug("Raid theme {} started again mid-battle, nothing held", sound);
+    }
+
+    /** The sound file this theme plays, or null when it isn't known. */
+    private static @Nullable ResourceLocation file(ResourceLocation sound) {
+        var events = Minecraft.getInstance().getSoundManager().getSoundEvent(sound);
+        return events == null ? null : events.getSound(RandomSource.create()).getPath();
+    }
+
+    /** Forgets the last theme's clock once the raid is over, so a later raid's theme starts from the top. */
+    public static void forgetClock() {
+        clockTheme = null;
     }
 
     /** As play, with the instance's volume starting at volume for a scene's fade in. The sound engine skips a sound at volume 0. */
@@ -114,6 +169,9 @@ public final class RaidMusic {
         resumed = false;
         scene = false;
         sceneHold = Double.NaN;
+        clockTheme = sound;
+        clockZero = requested;
+        resumedZero = 0;
         BattleMusicInstance music = new BattleMusicInstance(SoundEvent.createVariableRangeEvent(sound), 1f, 1f);
         if (volume != 1f) ((SoundVolumeAccessor) (Object) music).raid_den_plus$setVolume(volume);
         playing = music;
@@ -182,7 +240,7 @@ public final class RaidMusic {
             fading = null;
             return;
         }
-        double w = Math.max(0, Math.min(1, seconds() / fadeSeconds));
+        double w = Math.max(0, Math.min(1, sincePlayed() / fadeSeconds));
         w = w * w * (3 - 2 * w);
         float volume = w >= 1 ? 1f : (float) Math.pow(10, fadeFromDb * (1 - w) / 20);
         ((SoundVolumeAccessor) (Object) music).raid_den_plus$setVolume(volume);
@@ -206,10 +264,20 @@ public final class RaidMusic {
         scene = false;
     }
 
-    /** The theme's zero: when its channel started playing, or the request until that's known. */
+    /**
+     * The theme's zero: when its channel started playing, or the request until that's known. A resumed theme keeps the clock it
+     * carries on.
+     */
     private static long zero() {
+        if (resumedZero != 0) return resumedZero;
         long at = playedAt;
         return at != 0 ? at : requested;
+    }
+
+    /** Seconds since the theme's channel started. For a resumed theme this isn't its place in the music. */
+    private static double sincePlayed() {
+        long at = playedAt;
+        return (System.nanoTime() - (at != 0 ? at : requested)) / 1e9;
     }
 
     private static double seconds() {
@@ -273,6 +341,7 @@ public final class RaidMusic {
             fading = null;
             return;
         }
+        if (theme.equals(clockTheme)) clockZero = zero();
         fade();
         long played = playedAt;
         if (!startLogged && played != 0) {
@@ -289,7 +358,7 @@ public final class RaidMusic {
             BattleMusicController.INSTANCE.endMusic();   // the battle never started
             theme = null;
             scene = false;
-        } else if (battleSeen && at > hold() + KEEP_AFTER) {
+        } else if (battleSeen && (resumed ? sincePlayed() : at) > hold() + KEEP_AFTER) {
             theme = null;
             scene = false;
         }

@@ -5,6 +5,8 @@
   "mixins": [],
   "client": [
     "MaxMoveHandMixin",
+    "MaxMoveHeldMixin",
+    "MaxMoveCrosshairMixin",
     "MaxMoveAnimMixin",
     "MaxPowerTileMixin"
   ],

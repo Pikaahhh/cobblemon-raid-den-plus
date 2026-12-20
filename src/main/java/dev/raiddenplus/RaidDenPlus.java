@@ -23,6 +23,7 @@ import dev.raiddenplus.maps.MapDens;
 import dev.raiddenplus.maxmove.MaxMoves;
 import dev.raiddenplus.mega.TeraShow;
 import dev.raiddenplus.solo.SoloEntities;
+import dev.raiddenplus.solo.TrackingHold;
 import dev.raiddenplus.helper.HelperNpc;
 import net.fabricmc.api.ModInitializer;
 import net.minecraft.resources.ResourceLocation;
@@ -50,6 +51,7 @@ public final class RaidDenPlus implements ModInitializer {
         HelperNpc.register();
         Dialogue.register();
         SoloEntities.register();
+        TrackingHold.register();
         MapDens.register();
         if (DevBuild.on()) TeraShow.register();
         SvDenShapes.register();

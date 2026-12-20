@@ -22,9 +22,15 @@ import java.util.Comparator;
  * frame from the time since it started.
  */
 public final class MaxMoveFx {
-    /** The atlas layout: CELLS cells across and ROWS down, CELL texels each. The first BASE are the cells below in id order, the rest
-     *  the animated cells' later frames ({@link #ANIMS}). */
-    public static final int CELL = 32, CELLS = 8, ROWS = 32, SIZE = CELL * CELLS, HEIGHT = CELL * ROWS, BASE = 64;
+    /**
+     * The atlas layout: CELLS cells across and ROWS down, CELL texels each. The first BASE are the cells below in id order, the
+     * rest the animated cells' later frames ({@link #ANIMS}). These fill the first SHARED rows. The rows below hold pieces bigger
+     * than a cell ({@link Painter#piece}).
+     * <p>The file cuts those rows into pages of PAGE rows set side by side, so the texture is never taller than 4096. Only
+     * {@link #uv(double, double, double, double)} deals with the pages.
+     */
+    public static final int CELL = 32, CELLS = 8, SHARED = 32, ROWS = 768, PAGE = 128, SIZE = CELL * CELLS, BASE = 64;
+    private static final int WIDTH = SIZE * ((ROWS + PAGE - 1) / PAGE), HEIGHT = CELL * PAGE;
     public static final int SOLID = 0, GLOW = 1, RING = 2, SHOCK = 3, FLASH = 4, SPARK = 5, PUFF = 6, DISC = 7,
             FIREBALL = 8, FLAME = 9, FIREPUFF = 10, BLOBS = 11, SPLASH = 12, SHARD = 13, STREAK = 14, CRACK = 15,
             BOLT = 16, BEAM = 17, WAVE = 18, DROP = 19, SWIRL = 20, WIND = 21, CLOUD = 22, HEX = 23,
@@ -75,7 +81,7 @@ public final class MaxMoveFx {
             RATE[a[0]] = a[2];
             next += a[1] - 1;
         }
-        if (next > CELLS * ROWS) throw new IllegalStateException("max move atlas: " + next + " cells");
+        if (next > CELLS * SHARED) throw new IllegalStateException("max move atlas: " + next + " cells");
     }
 
     /** Frame f (wrapped) of a cell (the cell itself when it isn't animated), marked STILL. */
@@ -212,12 +218,6 @@ public final class MaxMoveFx {
             return kt(target());
         }
 
-        /** A point at the user: up (times its height), and out towards the target and to the right (times ku). */
-        public double[] atUser(double up, double out, double right) {
-            double k = ku();
-            return new double[]{user.x + fwd[0] * out * k + side[0] * right * k, user.y + user.h * up, user.z + fwd[2] * out * k + side[2] * right * k};
-        }
-
         /** A point just in front of the user's drawn body, towards its target: up (times its height), margin past its front and right
          *  (times ku). Used where Sword puts a charge, a muzzle flash or the start of a shot, so it is never inside the body. */
         public double[] atFront(double up, double margin, double right) {
@@ -242,12 +242,6 @@ public final class MaxMoveFx {
         public double[] atFront(double up, double margin, double right, double span) {
             double k = ku(), out = user.front(up, span) + margin * k;
             return new double[]{user.x + fwd[0] * out + side[0] * right * k, user.y + user.h * up, user.z + fwd[2] * out + side[2] * right * k};
-        }
-
-        /** A point at a target: up, back towards the user and to the right (all times kt; right as seen from the user). */
-        public double[] atTarget(Body b, double up, double back, double right) {
-            double k = kt(b);
-            return new double[]{b.x - fwd[0] * back * k + side[0] * right * k, b.y + k * up, b.z - fwd[2] * back * k + side[2] * right * k};
         }
     }
 
@@ -494,6 +488,30 @@ public final class MaxMoveFx {
             out.quad(p, new float[]{c[0], c[3], c[2], c[3], c[2], c[1], c[0], c[1]}, argb, add);
         }
 
+        /**
+         * Draws the atlas's texels (x0, y0) to (x1, y1) on four corners (12 numbers): bottom left, bottom right, top right, top
+         * left. Pulled in slightly from the edges so neighbouring pieces don't bleed in.
+         */
+        public void piece(double[] corners, double x0, double y0, double x1, double y1, int argb, boolean add) {
+            if ((argb >>> 24) < 3) return;
+            double edge = Math.ceil(y0 / HEIGHT + 1e-9) * HEIGHT;
+            if (edge < y1) {
+                // it runs over the foot of a page, so draw the two parts separately
+                double k = (edge - y0) / (y1 - y0);
+                double[] above = corners.clone(), below = corners.clone();
+                for (int d = 0; d < 3; d++) {
+                    above[d] = below[9 + d] = corners[9 + d] + (corners[d] - corners[9 + d]) * k;
+                    above[3 + d] = below[6 + d] = corners[6 + d] + (corners[3 + d] - corners[6 + d]) * k;
+                }
+                piece(above, x0, y0, x1, edge, argb, add);
+                piece(below, x0, edge, x1, y1, argb, add);
+                return;
+            }
+            double e = 0.02;
+            float[] c = uv(x0 + e, y0 + e, x1 - e, y1 - e);
+            out.quad(corners, new float[]{c[0], c[3], c[2], c[3], c[2], c[1], c[0], c[1]}, argb, add);
+        }
+
         /** How visible something at a point is given its distance from the camera: not at all within NEAR_EYE blocks, fully from
          *  NEAR_FADE beyond that, so nothing flashes across the whole screen. */
         public double nearFade(double[] at) {
@@ -505,10 +523,14 @@ public final class MaxMoveFx {
             return Math.min(half, GLOW_MOST * len(sub(at, eye)));
         }
 
-        /** A glow at a user's front (Scene.atFront), which a close front-on shot puts nearest the camera: a light capped by fit() and
-         *  faded near the camera. */
+        /**
+         * A glow at a user's front (Scene.atFront) in a torn, flickering ring. Close front-on shots put it right at the camera, so
+         * its size is capped by fit() and it fades near the eye.
+         */
         public void glow(double[] at, double half, int rgb, double a) {
-            light(at, fit(at, half), rgb, a);
+            half = fit(at, half);
+            light(at, half * 0.8, rgb, a);
+            MaxMoveKit.corona(this, at, half * 1.25, clock, argb(mixRgb(rgb, 0xFFFFFF, 0.3), quarter(a) * nearFade(at)));
         }
 
         /** A light on a Pokémon's body at up (times its height), moved out of the body towards the camera so the body doesn't hide it. */
@@ -551,38 +573,31 @@ public final class MaxMoveFx {
     /** A cell's UVs (u0, v0, u1, v1), inset slightly from its edges; works for a frame or a cell marked STILL. */
     public static float[] uv(int cell) {
         cell &= ~STILL;
-        float e = 0.02f, x = (cell % CELLS) * CELL, y = (cell / CELLS) * CELL;
-        return new float[]{(x + e) / SIZE, (y + e) / HEIGHT, (x + CELL - e) / SIZE, (y + CELL - e) / HEIGHT};
+        double e = 0.02;
+        int x = (cell % CELLS) * CELL, y = (cell / CELLS) * CELL;
+        return uv(x + e, y + e, x + CELL - e, y + CELL - e);
     }
 
     /**
-     * The final shock shared by every Max Move (df_last_shock, around frame 289 of each eg7xx_shock sequence): a blocky white light at
-     * the target that swells and fades in a third of a second, then a ring spreading over the ground out to reach (times kt) with a
-     * band of the move's colour behind it and square sparks along its edge. since is seconds after it started. Only drawn when the
-     * move landed.
+     * The UVs (u0, v0, u1, v1) of the atlas's texels (x0, y0) to (x1, y1), which must all be on one page (Painter.piece splits
+     * those that aren't).
+     */
+    private static float[] uv(double x0, double y0, double x1, double y1) {
+        double page = Math.floor(Math.min(y0, y1) / HEIGHT), x = page * SIZE, y = page * HEIGHT;
+        return new float[]{(float) ((x + x0) / WIDTH), (float) ((y0 - y) / HEIGHT), (float) ((x + x1) / WIDTH), (float) ((y1 - y) / HEIGHT)};
+    }
+
+    /**
+     * The ending every Max Move finishes on (MaxMoveKit.ending), since seconds after it starts, spreading out to reach (times kt).
+     * rgb and edge are the colours when MaxMoveKit has no look for the move. Only drawn when the move landed.
      */
     public static void shock(Scene s, Painter p, double since, int rgb, int edge, double reach) {
-        if (!s.hit || since < 0 || since > 1.6) return;
-        for (Body b : s.targets.length > 0 ? s.targets : new Body[]{s.user}) {
-            double k = s.kt(b);
-            double[] mid = b.at(0.4), feet = b.feet();
-            feet[1] += 0.05;
-            double flash = since < 0.12 ? since / 0.12 : 1 - (since - 0.12) / 0.3;
-            if (flash > 0) {
-                p.light(mid, k * (0.9 + 0.6 * smooth(since / 0.25)), 0xFFFFFF, flash);
-                p.sprite(FLASH, mid, k * 1.1, argb(0xFFFFFF, quarter(flash)), true);
-            }
-            double u = outCubic(Math.min(1, since / 1.1)), r = k * (0.6 + reach * u), fade = 1 - smooth((since - 0.7) / 0.9);
-            if (fade <= 0) continue;
-            p.flat(SHOCK, feet, r, since * 0.6, argb(edge, 0.6 * quarter(fade)), true);
-            p.flat(RING, feet, r * 0.82, -since * 0.4, argb(rgb, 0.5 * quarter(fade)), true);
-            int n = 28;
-            for (int i = 0; i < n; i++) {
-                double az = 2 * Math.PI * (i + hash(s.seed, i)) / n, rr = r * (0.92 + 0.12 * hash(s.seed + 3, i));
-                double[] at = {feet[0] + Math.cos(az) * rr, feet[1] + k * 0.08 * (1 + 3 * hash(s.seed + 5, i)) * u, feet[2] + Math.sin(az) * rr};
-                p.sprite(SPARK, at, k * 0.09 * (1 + hash(s.seed + 7, i)), argb(i % 3 == 0 ? 0xFFFFFF : edge, 0.9 * quarter(fade)), true);
-            }
-        }
+        MaxMoveKit.ending(s, p, since, MaxMoveKit.look(s.move, rgb, edge), reach);
+    }
+
+    /** The same with a look of the move's own. */
+    public static void shock(Scene s, Painter p, double since, MaxMoveKit.Look look, double reach) {
+        MaxMoveKit.ending(s, p, since, look, reach);
     }
 
     /** n embers or sparks rising round a point (within radius r, up to height h), each living life seconds, cycling through the

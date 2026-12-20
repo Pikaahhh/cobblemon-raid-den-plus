@@ -1,1 +1,1 @@
-{"pokemon": {"species": "cobblemon:alcremie"}, "raid_tier": "TIER_SIX", "raid_type": "NORMAL", "weight": 1.0}
+{"pokemon": {"species": "cobblemon:alcremie", "aspects": ["cream-vanilla"], "custom_properties": [{"name": "cream", "value": "vanilla"}]}, "raid_tier": "TIER_SIX", "raid_type": "NORMAL", "weight": 0.111111}

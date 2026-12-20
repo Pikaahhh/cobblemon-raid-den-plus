@@ -1,11 +1,12 @@
 package dev.raiddenplus.battleanim;
 
+import dev.raiddenplus.compat.ShaderPacks;
+import dev.raiddenplus.mega.DynamaxPalette;
 import com.cobblemon.mod.common.client.render.models.blockbench.PosableModel;
 import com.cobblemon.mod.common.client.render.models.blockbench.pokeball.PokeBallModel;
 import com.cobblemon.mod.common.client.render.player.RecallArmAnimationTracker;
 import com.cobblemon.mod.common.pokeball.PokeBall;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.raiddenplus.RaidDenPlus;
 import net.minecraft.client.Minecraft;
@@ -99,7 +100,12 @@ public final class BattleBall<T extends LivingEntity> extends RenderLayer<T, Pla
             float size = shown.size() > 0 ? shown.size() : SIZE;
             poseStack.translate(0f, MIDDLE * size, 0f);
             poseStack.scale(size, size, size);
-            draw(anim, poseStack, buffers, light, ageInTicks - (float) Math.floor(ageInTicks), null, giant);
+            DynamaxPalette before = DynamaxPalette.use(giant ? BattleAnims.palette(player.getId()) : DynamaxPalette.current());
+            try {
+                draw(anim, poseStack, buffers, light, ageInTicks - (float) Math.floor(ageInTicks), null, giant);
+            } finally {
+                DynamaxPalette.use(before);
+            }
         } catch (RuntimeException e) {
             failed = true;
             RaidDenPlus.LOGGER.warn("Couldn't draw Cobblemon's ball in a trainer's hand, so battle balls are turned off", e);
@@ -133,7 +139,7 @@ public final class BattleBall<T extends LivingEntity> extends RenderLayer<T, Pla
             Vec3 cam = mc.gameRenderer.getMainCamera().getPosition();
             // arena.ArenaFx's Key Stone flare and streaks start here
             BattleAnims.handSeen(player.getId(), cam.x + at.x(), cam.y + at.y(), cam.z + at.z());
-            if (glow <= 0.05f || mc.isPaused() || SPARKS.nextFloat() >= 0.12f + 0.4f * glow) return;
+            if (glow <= 0.05f || ShaderPacks.shadowPass() || mc.isPaused() || SPARKS.nextFloat() >= 0.12f + 0.4f * glow) return;
             double s = 0.07;
             mc.level.addParticle(ParticleTypes.END_ROD, cam.x + at.x(), cam.y + at.y(), cam.z + at.z(),
                     (SPARKS.nextDouble() - 0.5) * s, SPARKS.nextDouble() * s, (SPARKS.nextDouble() - 0.5) * s);
@@ -181,7 +187,7 @@ public final class BattleBall<T extends LivingEntity> extends RenderLayer<T, Pla
                 BattleAnims.handSeen(player.getId(), cam.x + mid.x(), cam.y + mid.y(), cam.z + mid.z());
             }
             // sparks while it gathers; the pose stack is camera-relative, so add the camera position for world coordinates
-            if (glow > 0.05f && mc.level != null && !mc.isPaused() && SPARKS.nextFloat() < 0.08f + 0.3f * glow) {
+            if (glow > 0.05f && !ShaderPacks.shadowPass() && mc.level != null && !mc.isPaused() && SPARKS.nextFloat() < 0.08f + 0.3f * glow) {
                 Vector3f at = poseStack.last().pose().transformPosition(new Vector3f(0f, 0f, 0f));
                 Vec3 cam = mc.gameRenderer.getMainCamera().getPosition();
                 double s = 0.06;
@@ -263,7 +269,7 @@ public final class BattleBall<T extends LivingEntity> extends RenderLayer<T, Pla
 
     /** mixin.BallOpenMixin: the texture renderBall draws the ball with, GiantBall.TEXTURE for a ball drawn in its look. */
     public static ResourceLocation ballTexture(ResourceLocation texture) {
-        return giantPose != null ? GiantBall.TEXTURE : texture;
+        return giantPose != null ? DynamaxPalette.current().texture(GiantBall.TEXTURE) : texture;
     }
 
     /** Called by mixin.BallOpenMixin inside renderBall once Cobblemon has posed the ball and before it is drawn: opens it (openBones),

@@ -18,10 +18,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import software.bernie.geckolib.cache.object.BakedGeoModel;
 
 /**
- * Draws a Max den's crystal as a Power Spot with a red beam (compat.MaxDenSpot).
- * <p>RaidCrystalRenderer.actuallyRender queues the beam, then draws the crystal through GeckoLib's super.actuallyRender; that super
- * call is what gets replaced. Raid Dens ships intermediary names, so no selector here names a Minecraft type: "actuallyRender*"
- * also matches its two bridge methods, but only the real one makes the call.
+ * Draws a Max den's crystal as the Max den model with a red beam (compat.MaxDenSpot).
+ * <p>RaidCrystalRenderer.actuallyRender queues the beam, then draws the crystal through GeckoLib's super.actuallyRender,
+ * and that super call is replaced. Raid Dens ships intermediary names, so no selector here names a Minecraft type.
+ * "actuallyRender*" also matches two bridge methods, but only the real one makes the call.
  */
 @Mixin(value = RaidCrystalRenderer.class, remap = false)
 public abstract class MaxDenSpotMixin {

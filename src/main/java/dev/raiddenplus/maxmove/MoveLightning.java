@@ -1,22 +1,23 @@
 package dev.raiddenplus.maxmove;
 
 import static dev.raiddenplus.maxmove.MaxMoveFx.*;
+import static dev.raiddenplus.maxmove.MoveSheets.*;
 
 /**
- * Max Lightning, timed from Sword's eg759_shock.bseq (frame numbers at 60 a second). The user crackles with electricity from 0
- * (sound at 6) and roars at 30, a storm cloud gathers over the target at 70, wind comes down at 150 and a bolt strikes at 160. The
- * great strike lands at 195, the shock sound plays at 248 and lightning runs out over the field in a ring at 285 (Electric Terrain).
- * <p>Sword blacks out the sky for this move; here the screen is never darkened and the cloud and lightning are drawn in the world.
- * <p>The user has only a few small bolts on it, with round glowing sparks (GLOW) floating up round it. The storm cloud is pale grey
- * with a dark ring, an eye, under its glowing heart. Before the strike a thin straight light comes down from the heart to the
- * target, a yellow halo hangs over the target and a dome of yellow light swells round its feet, while the wind comes down as a crown
- * of white streaks fanning out over the ground round its foot. The great strike throws long rays of yellow and orange light out, and
- * its rock is dark slabs.
+ * Max Lightning, timed from Sword's eg759_shock sequence (60 frames a second). A storm cloud closes over the target and gathers
+ * lightning, then a great bolt strikes and stands there over cracked ground. A ring of lightning runs out over the field.
+ * <p>Sword blacks out the sky for this move. Here the screen is never darkened, so the cloud does that work.
  */
 final class MoveLightning extends MaxMoveFx.Move {
     static final double SHOUT = 30 / 60.0, CLOUD_AT = 70 / 60.0, WIND_AT = 150 / 60.0, BOLT_AT = 160 / 60.0, STRIKE = 195 / 60.0, LAST = 285 / 60.0;
-    private static final int YELLOW = 0xFFE83C, PALE = 0xFFFAC8, WHITE = 0xFFFFFF, GREY = 0xA8A6B0, DARK = 0x7C7A86, ORANGE = 0xFFB030;
-    private static final int[] SPARKS = {YELLOW, PALE, WHITE};
+    private static final int YELLOW = 0xFFE83C, PALE = 0xFFFAC8, WHITE = 0xFFFFFF, ORANGE = 0xFFB030;
+    private static final int[] SPARKS = {YELLOW, PALE, WHITE}, SLABS = {0x6A6450, 0x46422E, 0x5A5648};
+
+    // the first texel row of each piece in the atlas: cloud (128) with its eye beside it, ball of lightning (8 frames of 64), great
+    // bolt (4 of 64 x 128), crackle (8 of 32), cracked ground (4 steps of 128), ring (4 steps of 128), gusts (4 strips), the ring's
+    // tongues (4 strips), then the dome's sides and its top, with the halo beside it
+    private static final int T = TOP + 41 * CELL, CLOUDS = T, BALLS = T + 128, BOLTS = T + 256, CRACKLES = T + 384, GROUNDS = T + 416, RINGS = T + 672,
+            WINDS = T + 928, TONGUES = T + 1056, DOMES = T + 1184, TOPS = T + 1216;
 
     MoveLightning() {
         super("maxlightning", "Max Lightning", 759, 6.1);
@@ -41,140 +42,172 @@ final class MoveLightning extends MaxMoveFx.Move {
     @Override
     public MaxMoveCam.Shot[] shots() {
         return new MaxMoveCam.Shot[]{
-                MaxMoveCam.shot(0, CLOUD_AT, MaxMoveCam.USER, MaxMoveCam.pose(10, 1.5, 0.15, 0.5, 58), MaxMoveCam.pose(6, 1.3, 0.2, 0.55, 56)),
-                MaxMoveCam.shot(CLOUD_AT, STRIKE, MaxMoveCam.TARGET, MaxMoveCam.pose(28, 2.4, 0.2, 2.4, 62), MaxMoveCam.pose(22, 2.6, 0.25, 2.0, 62)),
-                MaxMoveCam.shot(STRIKE, LAST, MaxMoveCam.TARGET, MaxMoveCam.pose(14, 3.0, 0.5, 1.5, 60), MaxMoveCam.pose(8, 3.5, 0.6, 1.8, 62)),
-                MaxMoveCam.shot(LAST, 6.1, MaxMoveCam.TARGET, MaxMoveCam.pose(-95, 2.5, 3.9, 0, 64), MaxMoveCam.pose(-100, 2.9, 4.3, 0, 64))};
+                MaxMoveCam.shot(0, CLOUD_AT, MaxMoveCam.USER, MaxMoveCam.pose(14, 2.2, 0.35, 0.55, 58), MaxMoveCam.pose(8, 1.9, 0.35, 0.6, 56)),
+                MaxMoveCam.shot(CLOUD_AT, WIND_AT, MaxMoveCam.TARGET, MaxMoveCam.pose(28, 2.4, 0.2, 2.4, 62), MaxMoveCam.pose(22, 2.9, 0.22, 2.2, 62)),
+                MaxMoveCam.shot(WIND_AT, STRIKE, MaxMoveCam.TARGET, MaxMoveCam.pose(20, 4.8, 0.5, 1.75, 62), MaxMoveCam.pose(17, 5.2, 0.55, 1.65, 62)),
+                MaxMoveCam.shot(STRIKE, LAST, MaxMoveCam.TARGET, MaxMoveCam.pose(14, 4.6, 0.9, 1.5, 62), MaxMoveCam.pose(8, 5.2, 1.0, 1.7, 64)),
+                MaxMoveCam.shot(LAST, 6.1, MaxMoveCam.TARGET, MaxMoveCam.pose(4, 5.6, 2.1, 0.7, 62), MaxMoveCam.pose(-2, 6.6, 2.4, 0.6, 64))};
     }
 
     @Override
     public void draw(Scene s, double t, Painter p) {
-        double ku = s.ku();
-        Body u = s.user;
-        // the user lit up: crackling bolts over it, sparks, a light at its heart
-        double lit = window(t, 0, CLOUD_AT + 0.3, 0.2, 0.3);
-        if (lit > 0) {
-            p.glow(s.atStart(0.05, 0.3), ku * 0.3, YELLOW, 0.6 * lit);
-            crackle(s, p, u, t, 5, ku * 0.09, lit, 201);
-            rising(s, p, u.feet(), u.w() * 0.7, u.h(), 24, 0.6, t, 0, CLOUD_AT, GLOW, 0.035 * ku, SPARKS, 202);
-        }
-        // the roar: a ring out from in front of its middle (Scene.atStart; fitted to the frame)
-        double roar = window(t, SHOUT, SHOUT + 0.5, 0.05, 0.4);
-        if (roar > 0) {
-            double k = outCubic((t - SHOUT) / 0.5);
-            double[] head = s.atStart(0.05, 0.3);
-            p.sprite(RING, head, p.fit(head, ku * (0.3 + 0.7 * k)), argb(YELLOW, 0.8 * roar * p.nearFade(head)), true);
-            p.flat(SHOCK, new double[]{u.x(), u.y() + 0.05, u.z()}, ku * (0.4 + 0.9 * k), 0, argb(YELLOW, 0.6 * roar), true);
-        }
+        user(s, p, t);
         for (Body b : s.targets.length > 0 ? s.targets : new Body[]{s.user}) target(s, p, b, t);
     }
 
+    private static void user(Scene s, Painter p, double t) {
+        double ku = s.ku(), lit = window(t, 0, CLOUD_AT + 0.3, 0.2, 0.3);
+        if (lit <= 0) return;
+        Body u = s.user;
+        // light standing over the user, crackles round it and sparks floating up
+        double beat = 0.75 + 0.25 * (Math.floor(t * 15) % 2);
+        p.pillar(RAYS, u.feet(), Math.max(u.w() * 0.6, ku * 0.3), ku * 2.1, argb(YELLOW, 0.4 * lit * beat), true);
+        wall(p, add(u.feet(), new double[]{0, 0.03, 0}), u.half() + ku * 0.1, 1.15, ku * 0.4 * lit, 0, 1, TONGUES + 32 * Math.floorMod((int) Math.floor(t * 15), 4), argb(WHITE, 1), false, BOTH);
+        // a shaft of light standing up out of it
+        double[] over = {u.x(), u.y() + u.h() * 0.9, u.z()};
+        p.pillar(SOLID, over, ku * (0.035 + 0.015 * beat), ku * 1.5, argb(PALE, 0.8 * lit), true);
+        p.pillar(SOLID, over, ku * 0.1, ku * 1.3, argb(YELLOW, 0.35 * lit * beat), true);
+        double[] heart = s.atStart(0.05, 0.3);
+        p.sprite(GLOW, heart, p.fit(heart, ku * 0.4), argb(YELLOW, 0.25 * lit * near(p, heart, 0.3)), true);
+        for (int i = 0; i < 6; i++) {
+            double cyc = t / 0.4 + i / 6.0 + 0.4, age = cyc - Math.floor(cyc);
+            long id = (long) Math.floor(cyc) * 6 + i;
+            double az = 2 * Math.PI * hash(s.seed + 201, id), r = u.w() * 0.5 + 0.12 * ku;
+            spark(p, new double[]{u.x() + Math.cos(az) * r, u.y() + u.h() * (0.15 + 0.8 * hash(s.seed + 203, id)), u.z() + Math.sin(az) * r}, ku * 0.17, age, id, lit);
+        }
+        rising(s, p, u.feet(), u.w() * 0.7, u.h(), 20, 0.6, t, 0, CLOUD_AT, GLOW, 0.035 * ku, SPARKS, 202);
+        // its roar: a ring of light out over the ground
+        double roar = (t - SHOUT) / 0.5;
+        if (roar > 0 && roar < 1) ringOut(p, new double[]{u.x(), u.y() + 0.04, u.z()}, ku * (0.5 + 0.9 * outCubic(roar)), roar, 0);
+    }
+
+    /** One crackle of small bolts at age (0 to 1) of its life, facing the camera. */
+    private static void spark(Painter p, double[] at, double half, double age, long id, double a) {
+        int f = 1 + (int) (age * 6);
+        card(p, at, half, Math.PI / 2 * (id & 3), 32 * f, CRACKLES, 32, argb(WHITE, a * near(p, at, half)), false);
+    }
+
+    /** The ring of lightning at share u of the way out, r to its spikes' tips. */
+    private static void ringOut(Painter p, double[] at, double r, double u, double turn) {
+        int f = Math.min(3, (int) (u * 4));
+        flat(p, at, r / RING_FILL[f], turn, 128 * (f % 2), RINGS + 128 * (f / 2), 128, argb(WHITE, u > 0.9 ? 0.5 : 1), false);
+    }
+
+    /** How much of its piece the ring fills at each step. */
+    private static final double[] RING_FILL = {0.56, 0.82, 0.95, 0.98};
+    /** How high the cloud hangs and how far the cracked ground reaches (half), times kt. */
+    private static final double SKY = 3.5, CRACKED = 2.7;
+
     private void target(Scene s, Painter p, Body b, double t) {
+        if (t < CLOUD_AT) return;
         double kt = s.kt(b);
-        double[] sky = {b.x(), b.y() + kt * 3.4, b.z()}, feet = {b.x(), b.y() + 0.05, b.z()};
-        // the storm cloud: dark puffs closing in and turning, a light at its heart, bolts inside it
-        double cloud = window(t, CLOUD_AT, STRIKE + 0.9, 0.4, 0.5);
+        double[] sky = {b.x(), b.y() + kt * SKY, b.z()}, feet = {b.x(), b.y() + 0.04, b.z()};
+        // the storm cloud, dished like a bowl, its dark eye turning against it
+        double cloud = window(t, CLOUD_AT, LAST + 0.25, 0.3, 0.25);
         if (cloud > 0) {
-            double close = smooth((t - CLOUD_AT) / 1.0);
-            for (int i = 0; i < 18; i++) {
-                double az = 2 * Math.PI * i / 18 + t * 0.6, d = kt * (0.4 + 0.9 * hash(s.seed + 211, i)) * (1.6 - 0.6 * close);
-                double[] at = {sky[0] + Math.cos(az) * d, sky[1] + kt * 0.2 * (hash(s.seed + 212, i) - 0.5), sky[2] + Math.sin(az) * d};
-                p.phase = hash(s.seed + 214, i);
-                p.spin(CLOUD, at, kt * (0.45 + 0.25 * hash(s.seed + 213, i)), az, argb(i % 3 == 0 ? GREY : DARK, 0.92 * cloud), false);
+            double close = outCubic((t - CLOUD_AT) / 0.9), half = kt * (1.5 + 1.1 * close), turn = Math.floor(t * 12) / 12 * 0.5;
+            flat(p, add(sky, new double[]{0, kt * 0.55, 0}), half * 1.18, turn * 0.7 + 1.3, kt * 0.5, 0, 0, CLOUDS, 128, argb(0xC8CAD4, cloud), false);
+            flat(p, add(sky, new double[]{0, kt * 0.12, 0}), half, turn, kt * 0.45, 0, 0, CLOUDS, 128, argb(WHITE, cloud), false);
+            flat(p, sky, half * 0.52, -turn * 1.8, kt * 0.12, 0, 128, CLOUDS, 128, argb(WHITE, cloud), false);
+            // the lightning gathering in it
+            double gather = smooth((t - CLOUD_AT - 0.6) / 0.5);
+            if (gather > 0) {
+                int f = Math.floorMod((int) Math.floor(t * 15), 8);
+                double r = kt * 0.55 * gather * (t > STRIKE ? 1.25 : 1);
+                p.light(sky, r * 1.9, YELLOW, 0.5 * cloud);
+                card(p, sky, r, 0, 64 * (f % 4), BALLS + 64 * (f / 4), 64, argb(WHITE, cloud), false);
             }
-            // a dark ring under the heart, an eye in the cloud, until the bolt
-            double eye = window(t, CLOUD_AT + 0.3, BOLT_AT, 0.3, 0.2);
-            if (eye > 0) p.flat(RING, new double[]{sky[0], sky[1] - kt * 0.25, sky[2]}, kt * 0.75 * close, t * 0.6, argb(0x2A2418, 0.8 * eye), false);
-            double heart = 0.6 + 0.4 * ((int) Math.floor(t * 10) % 2);
-            p.light(sky, kt * 0.7 * close, YELLOW, cloud * heart * 0.9);
-            int step = (int) Math.floor(t / 0.08);
             for (int i = 0; i < 4; i++) {
-                double az = 2 * Math.PI * hash(s.seed + 214, step * 7L + i), d = kt * 0.8;
-                double[] a = {sky[0] + Math.cos(az) * d, sky[1], sky[2] + Math.sin(az) * d};
-                p.ribbon(BOLT, a, lerp(a, sky, 0.7), kt * 0.06, argb(YELLOW, 0.9 * cloud), true);
+                double cyc = t / 0.35 + i * 0.25, age = cyc - Math.floor(cyc);
+                long id = (long) Math.floor(cyc) * 4 + i;
+                double az = 2 * Math.PI * hash(s.seed + 214, id), d = kt * (0.6 + 1.1 * hash(s.seed + 215, id));
+                spark(p, new double[]{sky[0] + Math.cos(az) * d, sky[1] - kt * 0.05, sky[2] + Math.sin(az) * d}, kt * 0.3, age, id, cloud);
             }
         }
-        // the wind coming down: a crown of white streaks round its foot, fanning out over the ground
-        double wind = window(t, WIND_AT, BOLT_AT + 0.4, 0.05, 0.3);
-        for (int i = 0; i < 10 && wind > 0; i++) {
-            double az = 2 * Math.PI * (i + 0.3 * hash(s.seed + 215, i)) / 10, k = outCubic((t - WIND_AT) / 0.5), d = kt * (0.5 + 1.0 * k);
-            double[] base = {b.x() + Math.cos(az) * d, b.y() + 0.05, b.z() + Math.sin(az) * d};
-            double[] tip = {base[0] + Math.cos(az) * kt * 0.35, b.y() + kt * (0.8 - 0.5 * k), base[2] + Math.sin(az) * kt * 0.35};
-            p.ribbon(STREAK, base, tip, kt * 0.08, argb(WHITE, 0.7 * wind), true);
+        // white gusts running out over the ground
+        for (int i = 0; i < 3; i++) {
+            double u = (t - WIND_AT - i * 0.11) / 0.62;
+            if (u <= 0 || u >= 1) continue;
+            wall(p, feet, kt * lerp(0.9, 3.4, outCubic(u)), 1.35, kt * lerp(0.6, 1.1, u), i * 1.7 + 0.3 * u, 1, WINDS + 32 * (int) (u * 4), argb(WHITE, quarter((1 - u) / 0.3)), false, u < 0.25 ? BOTH : FAR);
         }
-        // before the strike: a thin straight light down from the heart, a yellow halo over the target, a glowing dome
-        double down = window(t, BOLT_AT - 0.1, STRIKE, 0.05, 0.05);
-        if (down > 0) {
-            p.ribbon(STREAK, sky, feet, kt * 0.05, argb(WHITE, 0.8 * down), true);
-            p.flat(RING, new double[]{b.x(), b.y() + kt * 1.1, b.z()}, kt * 0.45, t * 3, argb(YELLOW, 0.85 * down), true);
-        }
-        // the dome: a stepped light at its feet with the ground cutting off its lower half, a light rather than a solid shape
-        double dome = window(t, BOLT_AT, STRIKE + 0.1, 0.02, 0.1);
-        if (dome > 0) p.light(feet, kt * 0.85 * outCubic((t - BOLT_AT) / 0.25), YELLOW, 0.9 * dome);
-        // the bolt down onto it, then the great strike: a column of lightning, a cracked ground, rock thrown up
-        double bolt = window(t, BOLT_AT, LAST + 0.3, 0.02, 0.4);
-        if (bolt > 0) {
-            double strike = t >= STRIKE ? 1 : 0;
-            int step = (int) Math.floor(t / 0.06);
-            int n = strike > 0 ? 5 : 2;
-            for (int i = 0; i < n; i++) {
-                double jx = (hash(s.seed + 221, step * 5L + i) - 0.5) * kt * 0.5, jz = (hash(s.seed + 222, step * 5L + i) - 0.5) * kt * 0.5;
-                double[] top = {sky[0] + jx, sky[1], sky[2] + jz};
-                double[] mid = {b.x() - jz * 0.8, b.y() + kt * 1.6, b.z() + jx * 0.8};
-                double w = kt * (i == 0 ? 0.16 : 0.08) * (1 + strike);
-                p.phase = 0.5 * i;
-                p.ribbon(BOLT, top, mid, w, argb(i == 0 ? WHITE : YELLOW, bolt), true);
-                p.ribbon(BOLT, mid, feet, w, argb(i == 0 ? WHITE : YELLOW, bolt), true);
+        // before it strikes: a thin bolt, a halo over the target and a dome of light swelling round it
+        if (t >= BOLT_AT && t < STRIKE + 0.08) {
+            double u = (t - BOLT_AT) / (STRIKE - BOLT_AT), r = kt * 1.15 * keyed(u);
+            p.ribbon(STREAK, sky, feet, kt * 0.06, argb(WHITE, 0.95), true);
+            flat(p, new double[]{b.x(), b.y() + r * 1.05 + kt * 0.25, b.z()}, kt * 0.62, Math.floor(t * 20) * Math.PI / 8, 64, TOPS, 64, argb(WHITE, 1), false);
+            if (u < 1) {
+                p.sprite(GLOW, b.at(0.1), r * 1.7, argb(YELLOW, 0.3), true);
+                shell(p, feet, r, r, 0, DOMES, 0, TOPS, argb(WHITE, 1), false, NEAR);
             }
-            if (strike > 0) p.pillar(STREAK, feet, kt * 0.5, kt * 3.6, argb(YELLOW, 0.7 * bolt), true);
+            for (int i = 0; i < 8; i++) {
+                double cyc = t / 0.22 + i / 8.0, age = cyc - Math.floor(cyc);
+                long id = (long) Math.floor(cyc) * 8 + i;
+                double az = 2 * Math.PI * hash(s.seed + 216, id), el = 1.2 * hash(s.seed + 217, id), d = r * 1.12;
+                spark(p, new double[]{b.x() + Math.cos(az) * Math.cos(el) * d, b.y() + Math.sin(el) * d + 0.1 * kt, b.z() + Math.sin(az) * Math.cos(el) * d}, kt * 0.36, age, id, 1);
+            }
         }
-        if (t >= BOLT_AT && t < BOLT_AT + 0.4) p.lightOn(b, 0.3, kt * 0.9, PALE, 1 - (t - BOLT_AT) / 0.4);
         if (t >= STRIKE) {
-            double since = t - STRIKE;
-            double flash = since < 0.06 ? since / 0.06 : 1 - (since - 0.06) / 0.35;
-            if (flash > 0) p.lightOn(b, 0.4, kt * 1.3, WHITE, flash);
-            double crack = window(t, STRIKE, LAST + 0.6, 0.1, 0.5);
-            p.flat(CRACK, feet, kt * (0.6 + 1.2 * outCubic(since / 0.4)), 1.1, argb(YELLOW, 0.75 * crack), true);
+            double since = t - STRIKE, left = window(t, STRIKE, LAST + 0.2, 0, 0.2);
+            double flash = since < 0.05 ? since / 0.05 : 1 - (since - 0.05) / 0.25;
+            if (flash > 0) p.lightOn(b, 0.4, kt * 1.4, PALE, flash);
             // long rays of yellow and orange light thrown out
-            double rays = window(t, STRIKE, STRIKE + 0.5, 0.02, 0.3);
+            double rays = window(t, STRIKE, STRIKE + 0.45, 0.02, 0.3);
             for (int i = 0; i < 10 && rays > 0; i++) {
                 double az = 2 * Math.PI * (i + hash(s.seed + 225, i)) / 10, el = Math.toRadians(10 + 55 * hash(s.seed + 226, i));
                 double len = kt * (2.0 + 1.5 * hash(s.seed + 227, i)), out = outCubic(since / 0.2);
                 double[] dir = {Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)}, from = b.at(0.2);
                 p.ribbon(STREAK, add(from, mul(dir, kt * 0.3 + len * 0.4 * out)), add(from, mul(dir, kt * 0.3 + len * out)), kt * 0.06, argb(i % 2 == 0 ? YELLOW : ORANGE, 0.85 * rays), true);
             }
-            // its rock: dark slabs
-            MoveGeyser.rocks(s, p, b, since, kt, 14, 0.09, 1.0, 0xFF3E3C44, 141);
-            burst(s, p, b.at(0.2), kt * 3, kt * 5, 26, since, 1.2, SHARD, kt * 0.1, new int[]{YELLOW, PALE}, true, 231);
-            crackle(s, p, b, t, 10, kt * 0.08, crack, 232);
+            // the ground cracking open, slabs thrown out
+            if (t < LAST + 0.5) {
+                int f = since < 0.05 ? 0 : since < 0.28 ? 1 : since < 0.95 ? 2 : 3;
+                flat(p, feet, kt * CRACKED, 0.4, 128 * (f % 2), GROUNDS + 128 * (f / 2), 128, argb(WHITE, quarter((LAST + 0.5 - t) / 0.25)), false);
+            }
+            chunks(s, p, b.at(0.15), kt * 2.6, kt * 5.5, kt * 7, 14, kt * 0.15, since, 1.5, ROCK, SLABS, 141);
+            // the great bolt, a new shape every third frame, others forking off beside it
+            if (left > 0) {
+                long step = (long) Math.floor(t * 20);
+                double foot = b.y() - kt * 0.1, tall = sky[1] - foot, w = tall / 4 * (since < 0.1 ? 0.6 + 4 * since : 1);
+                p.sprite(GLOW, b.at(0.6), kt * 2.0, argb(YELLOW, 0.22 * left), true);
+                // 84 of the piece's 128 rows, widened to match
+                pillar(p, new double[]{b.x(), foot, b.z()}, w * 128 / 84, tall, 64 * (int) (step & 3), BOLTS + (int) (44 * hash(s.seed + 220, step)), 64, 84, argb(WHITE, left), false);
+                for (int i = 0; i < 2; i++) {
+                    long id = step / 2 * 2 + i;
+                    if (hash(s.seed + 221, id) < 0.55) continue;
+                    double az = 2 * Math.PI * hash(s.seed + 222, id), d = kt * (0.7 + 0.8 * hash(s.seed + 223, id));
+                    ribbon(p, new double[]{b.x() + Math.cos(az) * d, foot, b.z() + Math.sin(az) * d}, add(sky, new double[]{Math.cos(az) * d * 0.3, 0, Math.sin(az) * d * 0.3}), w * 0.4,
+                            64 * (int) (id + 1 & 3), BOLTS, 64, 128, argb(WHITE, left), false);
+                }
+                for (int i = 0; i < 7; i++) {
+                    double cyc = t / 0.3 + i / 7.0, age = cyc - Math.floor(cyc);
+                    long id = (long) Math.floor(cyc) * 7 + i;
+                    double az = 2 * Math.PI * hash(s.seed + 231, id), d = kt * (0.7 + 1.2 * hash(s.seed + 232, id));
+                    spark(p, new double[]{b.x() + Math.cos(az) * d, b.y() + kt * (0.2 + 2.2 * hash(s.seed + 233, id) * hash(s.seed + 234, id)), b.z() + Math.sin(az) * d}, kt * 0.36, age, id, left);
+                }
+            }
         }
-        // the shock: lightning running out over the field
+        // the shock: a ring of lightning running out over the field, bolts walking round it
         shock(s, p, t - LAST, YELLOW, PALE, 3.8);
         if (s.hit && t >= LAST) {
-            double u = t - LAST, reach = kt * (0.6 + 3.6 * outCubic(Math.min(1, u / 1.0))), gone = 1 - smooth((u - 0.8) / 0.5);
-            int step = (int) Math.floor(t / 0.07);
-            for (int i = 0; i < 14 && gone > 0; i++) {
-                double az = 2 * Math.PI * (i + hash(s.seed + 241, step * 14L + i)) / 14;
-                double[] a = {b.x() + Math.cos(az) * reach * 0.3, b.y() + 0.08, b.z() + Math.sin(az) * reach * 0.3};
-                double[] c = {b.x() + Math.cos(az + 0.15) * reach, b.y() + 0.08, b.z() + Math.sin(az + 0.15) * reach};
-                p.phase = hash(s.seed + 136, i);
-                p.ribbon(BOLT, a, c, kt * 0.07, argb(i % 2 == 0 ? YELLOW : PALE, 0.9 * quarter(gone)), true);
+            for (int i = 0; i < 2; i++) {
+                double u = (t - LAST - 0.18 * i) / 1.0;
+                if (u <= 0 || u >= 1) continue;
+                double r = kt * (1.0 + 3.6 * outCubic(u)) * (1 - 0.35 * i);
+                ringOut(p, new double[]{feet[0], feet[1] + kt * 0.02 * i, feet[2]}, r, u, i * 1.3);
+                wall(p, feet, r * 0.6, 1.25, kt * (0.75 - 0.45 * u), i * 2.1 + u, 1, TONGUES + 32 * Math.floorMod((int) Math.floor(t * 15), 4), argb(WHITE, quarter((1 - u) / 0.2)), false, BOTH);
             }
+            double left = window(t, LAST, LAST + 1.15, 0, 0.2), u = t - LAST;
+            long step = (long) Math.floor(t * 20);
+            for (int i = 0; i < 2 && left > 0; i++) {
+                double az = i * Math.PI + 0.8 + 2.2 * u, d = kt * (1.2 + 1.6 * outCubic(u)), tall = kt * 4;
+                pillar(p, new double[]{b.x() + Math.cos(az) * d, b.y(), b.z() + Math.sin(az) * d}, tall / 4 * 0.55, tall, 64 * (int) (step + i & 3), BOLTS, 64, 128, argb(WHITE, left), false);
+            }
+            rising(s, p, feet, kt * 2.8, kt * 1.8, 26, 0.6, t, LAST, LAST + 0.7, GLOW, kt * 0.07, SPARKS, 241);
         }
     }
 
-    /** Short bolts crackling over a Pokémon's body, a few frames each. */
-    static void crackle(Scene s, Painter p, Body b, double t, int n, double w, double a, long salt) {
-        if (a <= 0) return;
-        int step = (int) Math.floor(t / 0.07);
-        double k = Math.max(1, b.h());
-        for (int i = 0; i < n; i++) {
-            long id = step * 31L + i;
-            double az = 2 * Math.PI * hash(s.seed + salt, id), up = 0.1 + 0.85 * hash(s.seed + salt + 1, id), r = b.w() * 0.5 + 0.06 * k;
-            double[] from = {b.x() + Math.cos(az) * r, b.y() + b.h() * up, b.z() + Math.sin(az) * r};
-            double[] to = add(from, new double[]{(hash(s.seed + salt + 2, id) - 0.5) * 0.45 * k, (hash(s.seed + salt + 3, id) - 0.3) * 0.35 * k, (hash(s.seed + salt + 4, id) - 0.5) * 0.45 * k});
-            p.phase = hash(s.seed + 151, i);
-            p.ribbon(BOLT, from, to, w, argb(i % 3 == 0 ? WHITE : YELLOW, a), true);
-        }
+    /** The dome of light's size at share u of the way to the strike (Sword's scale keys). */
+    private static double keyed(double u) {
+        return u < 0.12 ? lerp(0.1, 0.3, u / 0.12) : u < 0.45 ? lerp(0.3, 0.78, (u - 0.12) / 0.33) : lerp(0.78, 1, (u - 0.45) / 0.55);
     }
 }

@@ -5,7 +5,9 @@
   "mixins": [
     "SoloEntityMixin",
     "TrackedEntityMixin",
-    "ChunkMapAccessor"
+    "ChunkMapAccessor",
+    "TrackingLoopMixin",
+    "TrackingPokemonMixin"
   ],
   "client": [
     "BattleSoundEngineMixin",

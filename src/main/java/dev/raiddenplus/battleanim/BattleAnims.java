@@ -1,5 +1,7 @@
 package dev.raiddenplus.battleanim;
 
+import dev.raiddenplus.compat.ShaderPacks;
+import dev.raiddenplus.mega.DynamaxPalette;
 import com.cobblemon.mod.common.api.pokeball.PokeBalls;
 import com.cobblemon.mod.common.client.entity.PokemonClientDelegate;
 import com.cobblemon.mod.common.client.render.player.RecallArmAnimationTracker;
@@ -14,8 +16,10 @@ import dev.raiddenplus.arena.DynamaxShow;
 import dev.raiddenplus.battleanim.gestures.DynamaxGesture;
 import dev.raiddenplus.battleanim.gestures.Gesture;
 import dev.raiddenplus.battleanim.gestures.Gestures;
+import dev.raiddenplus.battleanim.gestures.TeraCatchGesture;
 import dev.raiddenplus.battleanim.styles.SendStyle;
 import dev.raiddenplus.battleanim.styles.SendStyles;
+import dev.raiddenplus.compat.TeraCatchClient;
 import dev.raiddenplus.helper.HelperNpc;
 import dev.raiddenplus.helper.HelperNpcRenderer;
 import it.unimi.dsi.fastutil.ints.Int2DoubleOpenHashMap;
@@ -173,6 +177,8 @@ public final class BattleAnims {
     /** One trainer on this client: their timeline, style, arm build, the Pokémon their recall beam is on, and the ball. */
     static final class Trainer {
         final int id;
+        /** The Dynamax colours of the Pokémon its gesture is for. */
+        DynamaxPalette palette = DynamaxPalette.RED;
         final BattleMotions.Track track;
         SendStyle style = SendStyles.get(SendStyles.OVERHAND);
         boolean slim;
@@ -251,6 +257,7 @@ public final class BattleAnims {
     private static final Map<Integer, double[]> HANDS = new ConcurrentHashMap<>();
 
     static void handSeen(int id, double x, double y, double z) {
+        if (ShaderPacks.shadowPass()) return;   // the shadow pass is posed from the sun, not the camera
         if (HANDS.size() > 64) HANDS.clear();
         HANDS.put(id, new double[] {x, y, z, now()});
     }
@@ -405,6 +412,8 @@ public final class BattleAnims {
         f.torso = new float[]{m.body.x, m.body.y, m.body.z, m.body.xRot, m.body.yRot, m.body.zRot};
         posed(m, rig -> BattleMotions.blend(rig, body, w));
         if (w > 0.5 && t.ball != null && holdsBall(t, now)) f.ball = new Shown(t.ball, slim);
+        if (w > 0.3 && t.kind == Gestures.CATCH && t.ball != null && t.track.acting(now) == BattleMotions.TRANSFORM
+                && t.track.actTime(now) < TeraCatchGesture.RELEASE) f.ball = new Shown(t.ball, slim);
         if (w > 0.5 && t.kind == Gestures.DYNAMAX && t.track.acting(now) == BattleMotions.TRANSFORM) dynamaxBall(m, f, t, body, slim, now);
         if (w > 0.3 && (t.item != null || t.wrist == 1 || t.wrist == 2) && t.track.acting(now) == BattleMotions.TRANSFORM) {
             double into = t.track.actTime(now);
@@ -558,6 +567,7 @@ public final class BattleAnims {
             DEFERRED.get(delegate).add(data);
             return true;
         }
+        if (TeraCatchClient.owns(entity)) return false;   // the Tera catch draws its own ball
         Hold hold = HOLDS.get(entity);
         if (target) return hold != null && entity.getEntityData().get(PokemonEntity.getPHASING_TARGET_ID()) == -1;
         int mode = entity.getEntityData().get(PokemonEntity.getBEAM_MODE());
@@ -964,6 +974,7 @@ public final class BattleAnims {
         // gestures lead with the right arm, so a band on the left wrist mirrors them (Gestures.mirrored never mirrors the Dynamax)
         if (wrist == 2) g = Gestures.mirrored(g);
         Trainer t = trainer(mc, trainerId);
+        t.palette = DynamaxPalette.of(entity(mc, pokemonId));
         t.item = null;
         t.wrist = wrist;
         t.drawnBand = drawn && (wrist == 1 || wrist == 2);
@@ -993,6 +1004,12 @@ public final class BattleAnims {
                         : wrist == 3 ? "nothing (" + itemId + " worn)" : "nothing", ownFirstPerson(t.id) ? " (own body in first person: not seen)" : "");
     }
 
+    /** The Dynamax colours of the Pokémon this trainer's gesture is for, red when there is none. */
+    public static DynamaxPalette palette(int trainerId) {
+        Trainer t = TRAINERS.get(trainerId);
+        return t == null ? DynamaxPalette.RED : t.palette;
+    }
+
     /** The Max raid catch throw (compat.MaxCatchClient). It plays the Dynamax gesture on this player, turned towards the giant
      *  (pokemonId) and started from seconds in, which skips the recall so it begins with the ball in both hands. ball is shown in place
      *  of the Pokémon's own and turns into the Premier Ball in its grid as it grows, as in a Dynamax. Returns the gesture's start on
@@ -1006,6 +1023,33 @@ public final class BattleAnims {
         t.ball = ball;
         double now = now();
         return now - t.track.actTime(now);
+    }
+
+    /**
+     * Plays the Tera raid catch's throw on this player (compat.TeraCatchClient), with the ball in the right hand until the release.
+     * Returns the gesture's start on now()'s clock, or NaN when the body isn't one we pose.
+     */
+    public static double teraCatch(int trainerId, PokeBall ball) {
+        transform(trainerId, -1, Gestures.CATCH);
+        Trainer t = TRAINERS.get(trainerId);
+        if (t == null || t.kind != Gestures.CATCH || t.track.acting(now()) != BattleMotions.TRANSFORM || t.track.actTime(now()) > 0.5) return Double.NaN;
+        t.ball = ball;
+        return now() - t.track.actTime(now());
+    }
+
+    /** Where the ball in this trainer's right hand is in the world at a time on now()'s clock, or null. */
+    public static @Nullable Vec3 ballInHandAt(int trainerId, double at, float partial) {
+        Trainer t = TRAINERS.get(trainerId);
+        Minecraft mc = Minecraft.getInstance();
+        Entity e = t == null || mc.level == null ? null : entity(mc, trainerId);
+        return e instanceof LivingEntity living ? ballInWorld(t, living, at, partial) : null;
+    }
+
+    /** The radius in blocks of a Poké Ball in this trainer's hand. */
+    public static double handBallRadius(int trainerId) {
+        Minecraft mc = Minecraft.getInstance();
+        Entity e = mc.level == null ? null : entity(mc, trainerId);
+        return 4 * BattleBall.SIZE / 16 * RENDER_SCALE * (e instanceof LivingEntity living ? living.getScale() : 1);
     }
 
     /** Gives the trainer's running item gesture a new hold (arena.ArenaShow). Returns false if there is none or its hold is over. */

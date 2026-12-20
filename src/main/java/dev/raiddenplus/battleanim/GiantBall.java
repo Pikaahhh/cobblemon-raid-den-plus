@@ -1,5 +1,6 @@
 package dev.raiddenplus.battleanim;
 
+import dev.raiddenplus.mega.DynamaxPalette;
 import com.cobblemon.mod.common.client.render.models.blockbench.PosableModel;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.raiddenplus.RaidDenPlus;
@@ -116,6 +117,8 @@ public final class GiantBall {
         @SuppressWarnings("unchecked")
         private final List<float[]>[] quads = new List[] {new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>()};
         private final int frame;
+        /** The Dynamax colours in use when the ball was posed. */
+        private final DynamaxPalette palette = DynamaxPalette.current();
 
         private Layers(int frame) {
             this.frame = frame;
@@ -141,8 +144,10 @@ public final class GiantBall {
                 List<float[]> list = layers.quads[l];
                 if (list.isEmpty()) continue;
                 if (l == 0) list.sort((a, b) -> Float.compare(b[21], a[21]));
-                RenderType type = l == 0 ? RaidRender.texColor("giant_ball_colour", COLOUR[layers.frame], RaidRender.Blend.TRANSLUCENT, false)
-                        : SvRaidFxRenderer.glowType(l == 1 ? GLOW[layers.frame] : HALO[l - 2]);
+                DynamaxPalette p = layers.palette;
+                RenderType type = l == 0 ? RaidRender.texColor("giant_ball_colour" + (p.red() ? "" : "_" + p.name), p.texture(COLOUR[layers.frame]),
+                        RaidRender.Blend.TRANSLUCENT, false)
+                        : SvRaidFxRenderer.glowType(p.texture(l == 1 ? GLOW[layers.frame] : HALO[l - 2]));
                 RaidRender.draw(type, out -> {
                     for (float[] q : list) {
                         int argb = Float.floatToRawIntBits(q[20]);

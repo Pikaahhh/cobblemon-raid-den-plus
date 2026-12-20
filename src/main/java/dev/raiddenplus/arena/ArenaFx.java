@@ -1,5 +1,7 @@
 package dev.raiddenplus.arena;
 
+import dev.raiddenplus.compat.AfterPack;
+import dev.raiddenplus.mega.DynamaxPalette;
 import com.cobblemon.mod.common.api.pokeball.PokeBalls;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -8,6 +10,7 @@ import dev.raiddenplus.battleanim.BattleAnims;
 import dev.raiddenplus.battleanim.BattleBall;
 import dev.raiddenplus.battleanim.GiantBall;
 import dev.raiddenplus.compat.MaxCatchClient;
+import dev.raiddenplus.compat.RaidRender;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.fabricmc.fabric.api.event.Event;
@@ -68,7 +71,10 @@ public final class ArenaFx {
             drawn = false;
             Minecraft.getInstance().renderBuffers().bufferSource().endBatch();
         });
-        WorldRenderEvents.AFTER_ENTITIES.register(GIANT_BALL, context -> GiantBall.drawQueued());
+        WorldRenderEvents.AFTER_ENTITIES.register(GIANT_BALL, context -> {
+            GiantBall.drawQueued();
+            RaidRender.coverRest();
+        });
     }
 
     /** Notes that something was drawn into the main buffers after the entities this frame, so the flush phase ends their batch. */
@@ -246,6 +252,7 @@ public final class ArenaFx {
 
         /** Adds a TransformStreaks quad: corners a b c d in world space, their UVs and one colour. */
         void raw(double[] p, float[] uv, int colour) {
+            colour = DynamaxPalette.tint(colour);   // in the colours of the Pokémon whose Dynamax effect this is
             quad(new Vec3(p[0], p[1], p[2]), new Vec3(p[3], p[4], p[5]), new Vec3(p[6], p[7], p[8]), new Vec3(p[9], p[10], p[11]), uv,
                     new int[] {colour, colour, colour, colour});
         }
@@ -285,7 +292,7 @@ public final class ArenaFx {
             MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
             if (!quads.isEmpty()) {
                 quads.sort((a, b) -> Float.compare(b.dist, a.dist));
-                VertexConsumer consumer = buffers.getBuffer(RenderType.entityTranslucentEmissive(ATLAS));
+                VertexConsumer consumer = buffers.getBuffer(AfterPack.overlay(RenderType.entityTranslucentEmissive(ATLAS), true));
                 for (Quad q : quads) {
                     for (int pass = 0; pass < 2; pass++) {
                         for (int k = 0; k < 4; k++) {
@@ -294,6 +301,11 @@ public final class ArenaFx {
                         }
                     }
                 }
+                // it writes no depth, so without this the clouds, water and rain behind it would draw over it
+                RaidRender.cover(ATLAS, RaidRender.Blend.TRANSLUCENT, out -> {
+                    for (Quad q : quads)
+                        for (int k = 0; k < 4; k++) out.addVertex(q.v[k * 5], q.v[k * 5 + 1], q.v[k * 5 + 2]).setUv(q.v[k * 5 + 3], q.v[k * 5 + 4]).setColor(q.colour[k]);
+                });
             }
             drew();
         }

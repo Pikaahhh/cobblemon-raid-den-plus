@@ -17,6 +17,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -51,7 +52,7 @@ public final class SvRaidShieldSize {
     }
 
     private static final Map<Integer, Body> BODIES = new HashMap<>();
-    private static @Nullable Level in;
+    private static WeakReference<Level> in = new WeakReference<>(null);
     /** The boss PokemonRenderer.render is drawing, and the inverse of its stack's matrix at the start (its feet, unturned). */
     private static @Nullable PokemonEntity drawing;
     private static final Matrix4f AT_FEET = new Matrix4f();
@@ -62,9 +63,9 @@ public final class SvRaidShieldSize {
     }
 
     private static Body body(Entity boss) {
-        if (boss.level() != in || BODIES.size() > 64) {
+        if (boss.level() != in.get() || BODIES.size() > 64) {
             BODIES.clear();
-            in = boss.level();
+            in = new WeakReference<>(boss.level());
         }
         return BODIES.computeIfAbsent(boss.getId(), id -> new Body());
     }

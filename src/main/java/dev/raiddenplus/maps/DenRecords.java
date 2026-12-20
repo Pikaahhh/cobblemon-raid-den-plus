@@ -39,7 +39,7 @@ public final class DenRecords extends SavedData {
             Due.CODEC.listOf().optionalFieldOf("due", List.of()).forGetter(data -> data.due.entrySet().stream().map(e -> new Due(e.getKey(), e.getValue())).toList()),
             Next.CODEC.listOf().optionalFieldOf("next", List.of()).forGetter(data -> List.copyOf(data.next.values())),
             Room.CODEC.listOf().optionalFieldOf("room", List.of()).forGetter(data -> data.room.entrySet().stream().map(e -> new Room(e.getKey(), e.getValue())).toList()),
-            BlockPos.CODEC.listOf().optionalFieldOf("power", List.of()).forGetter(data -> List.copyOf(data.power)),
+            BlockPos.CODEC.listOf().optionalFieldOf("power", List.of()).forGetter(data -> List.copyOf(data.alwaysMax)),
             Boss.CODEC.listOf().optionalFieldOf("bosses", List.of()).forGetter(data -> data.bosses.entrySet().stream().map(e -> new Boss(e.getKey(), e.getValue())).toList())
     ).apply(records, DenRecords::new));
     /** Reads and writes CODEC through NBT; the file is data/raid_den_plus_raid_dens.dat in each dimension. */
@@ -58,8 +58,8 @@ public final class DenRecords extends SavedData {
     /** Whether a natural Max place's den has the 3 x 3 round it free, decided once (compat.MaxRaids.room): true makes it a Max den
      *  at its next boss, false keeps it a Tera den. */
     private final Map<BlockPos, Boolean> room = new HashMap<>();
-    /** The dens a Mega Showdown Power Spot made (compat.MaxRaids.turn): Max dens by the player's choice, wherever they are. */
-    private final Set<BlockPos> power = new HashSet<>();
+    /** Dens that are always Max dens, wherever they are ("power" in the save). Only read from saves that have some. */
+    private final Set<BlockPos> alwaysMax = new HashSet<>();
     /** The boss each den had as last read in a loaded chunk (Raid Dens' id, compat.SvRaidBossTypes.id). None for a den not read loaded
      *  yet: fill can't look its boss up, so compat.SvRaidCycle.early picks it one. */
     private final Map<BlockPos, ResourceLocation> bosses = new HashMap<>();
@@ -90,14 +90,14 @@ public final class DenRecords extends SavedData {
     private DenRecords() {}
 
     private DenRecords(List<MapDens.Den> dens, Map<UUID, List<BlockPos>> seen, Map<UUID, List<BlockPos>> beaten, List<Due> due, List<Next> next,
-                       List<Room> room, List<BlockPos> power, List<Boss> bosses) {
+                       List<Room> room, List<BlockPos> alwaysMax, List<Boss> bosses) {
         for (MapDens.Den den : dens) this.dens.put(den.pos(), den);
         seen.forEach((player, positions) -> this.seen.put(player, new HashSet<>(positions)));
         beaten.forEach((player, positions) -> this.beaten.put(player, new HashSet<>(positions)));
         for (Due each : due) this.due.put(each.pos(), each.at());
         for (Next each : next) this.next.put(each.pos(), each);
         for (Room each : room) this.room.put(each.pos(), each.free());
-        this.power.addAll(power);
+        this.alwaysMax.addAll(alwaysMax);
         for (Boss each : bosses) this.bosses.put(each.pos(), each.boss());
     }
 
@@ -141,7 +141,7 @@ public final class DenRecords extends SavedData {
         due.remove(pos);
         next.remove(pos);
         room.remove(pos);
-        power.remove(pos);
+        alwaysMax.remove(pos);
         bosses.remove(pos);
         setDirty();
     }
@@ -203,13 +203,9 @@ public final class DenRecords extends SavedData {
         if (!Boolean.valueOf(free).equals(room.put(pos.immutable(), free))) setDirty();
     }
 
-    /** Whether a Power Spot made the den here. */
-    public boolean power(BlockPos pos) {
-        return power.contains(pos);
-    }
-
-    public void power(BlockPos pos, boolean made) {
-        if (made ? power.add(pos.immutable()) : power.remove(pos)) setDirty();
+    /** Whether the den here is saved as always Max. */
+    public boolean alwaysMax(BlockPos pos) {
+        return alwaysMax.contains(pos);
     }
 
     public boolean see(UUID player, BlockPos pos) {

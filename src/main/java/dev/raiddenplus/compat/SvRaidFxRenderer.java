@@ -1,5 +1,6 @@
 package dev.raiddenplus.compat;
 
+import dev.raiddenplus.mega.DynamaxPalette;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.RaidRender.Blend;
@@ -72,15 +73,20 @@ public final class SvRaidFxRenderer {
         Vec3 feet = boss != null ? boss.position() : s.bossFeet;
         double kb = Math.max(0.8, Math.min(5, s.height / SvRaidFxClient.SIZE));
         int tera = SvDenRenderer.teraColour(s.tera);
-        if (SvRaidDensClient.max()) {   // a Max den has Sword/Shield's effects instead
-            if (s.kind.equals(SvRaidFx.BEATEN)) {
-                MaxFxRenderer.beaten(ctx, s, f, feet, boss);
-                return;
-            }
-            boolean blast = s.kind.equals(SvRaidFx.LOSE);
-            if (blast || s.kind.equals(SvRaidFx.GAME_OVER)) {
-                MaxFxRenderer.storm(ctx, s, f, feet, blast);
-                return;
+        if (SvRaidDensClient.max()) {   // a Max den uses Sword's effects in the boss's Dynamax colours
+            DynamaxPalette before = DynamaxPalette.use(DynamaxPalette.of(boss));
+            try {
+                if (s.kind.equals(SvRaidFx.BEATEN)) {
+                    MaxFxRenderer.beaten(ctx, s, f, feet, boss);
+                    return;
+                }
+                boolean blast = s.kind.equals(SvRaidFx.LOSE);
+                if (blast || s.kind.equals(SvRaidFx.GAME_OVER)) {
+                    MaxFxRenderer.storm(ctx, s, f, feet, blast);
+                    return;
+                }
+            } finally {
+                DynamaxPalette.use(before);
             }
         }
         switch (s.kind) {

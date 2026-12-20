@@ -1,1 +1,1 @@
-{"pokemon": {"species": "cobblemon:toxtricity"}, "raid_tier": "TIER_FIVE", "raid_type": "NORMAL", "weight": 1.0}
+{"pokemon": {"species": "cobblemon:toxtricity", "aspects": ["amped-form"], "custom_properties": [{"name": "punk_form", "value": "amped"}]}, "raid_tier": "TIER_FIVE", "raid_type": "NORMAL", "weight": 0.5}
