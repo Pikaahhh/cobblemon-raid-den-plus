@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:dragalge"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "POISON",
+  "raid_feature": "MEGA",
+  "mega_moves": ["sludgebomb", "dragonpulse", "dracometeor", "hydropump", "thunderbolt", "sludgewave", "toxicspikes_boss", "sludgewave_boss", "dracometeor_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

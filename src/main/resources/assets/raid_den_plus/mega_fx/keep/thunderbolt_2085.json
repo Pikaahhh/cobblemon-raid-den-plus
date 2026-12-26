@@ -1,0 +1,10 @@
+{
+  "parts": [
+    {
+      "effect": "area_thunder"
+    },
+    {
+      "effect": "area_thunderbolt"
+    }
+  ]
+}

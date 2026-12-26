@@ -23,10 +23,13 @@ import com.necro.raid.dens.common.raids.helpers.RaidHelper;
 import com.necro.raid.dens.common.raids.helpers.RaidJoinHelper;
 import com.necro.raid.dens.common.raids.helpers.RaidRegionHelper;
 import com.necro.raid.dens.common.util.RaidUtils;
-import dev.raiddenplus.battleheal.BattleHeal;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.battleheal.BattleHeal;
 import dev.raiddenplus.compat.mixin.RaidCrystalBlockInvoker;
 import dev.raiddenplus.dev.DevBuild;
+import dev.raiddenplus.megaden.MegaDens;
+import dev.raiddenplus.megafight.MegaChoice;
+import dev.raiddenplus.megafight.MegaRaids;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -63,43 +66,28 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * Server side of the Scarlet/Violet style Tera Raid lobby. The screens are screen.RaidLobbyScreen, driven by SvRaidLobbyClient.
- * <ul>
- * <li>Clicking an active raid crystal where Raid Dens would start a raid (RaidCrystalBlock.startRaid, through RaidLobbyMixin)
- *     opens a lobby instead. The first screen offers Challenge as a Group, Challenge Alone and Change Pokémon, with the boss's
- *     silhouette, the stars (raid_tier) and the Tera type (the crystal's raid_type, SvRaidTypes). Rejoining a started raid is left
- *     to Raid Dens; asking to join one in progress is refused (RaidNoLateJoinMixin). Clicking a crystal that already has a lobby
- *     reopens a member's screen, or joins a group lobby with room, or tells the player it's full.</li>
- * <li>Challenge Alone adds 3 helpers (SvRaidHelpers.roll) and goes straight to the battle. Challenge as a Group opens the lobby
- *     with the host. Members invite people by name from the Invite screen (invite), up to MAX people, and anyone clicking the
- *     crystal joins too. The members screen has Ready for each person and a tick on each ready row; once everyone is ready the
- *     host's top option becomes "All ready to go!", which starts the raid. There is no time limit. The host's Cancel closes the
- *     lobby for everyone, anyone else's just leaves. The lobby also closes when the crystal is gone or no longer startable, or the
- *     host leaves the server; a first screen left unanswered for CHOOSE_TICKS is closed quietly.</li>
- * <li>Change Pokémon opens Cobblemon's own PC screen, view only, with no PC block needed (OpenPc; the client half is
- *     SvRaidLobbyClient.openPc). Nothing in it can be moved (LobbyPcLink refuses every change). Double-clicking a Pokémon able to
- *     battle, in a box or the party, picks it (Pick). The default is their starter (Cobblemon's starter record) if they still have it
- *     and it can battle, else the first in their party that can.</li>
- * <li>Starting: each pick is moved into the party (from the PC into a free slot, or swapped with the party's last Pokémon so
- *     nothing is lost) and leads (SvRaidIntro.lead). The host goes in through Raid Dens' own startOrJoinRaid, with all its checks,
- *     and everyone else through the same Raid Dens calls its RequestResponsePacket makes for a joiner (joinRaid), once Raid Dens has
- *     placed the den and brought the boss out (GOING). Free places then go to helpers (SvRaidHelpers.join) so it is always 4
- *     against 1. SvRaidIntro plays the intro and starts each battle.</li>
- * </ul>
- */
+/** Server side of the Scarlet/Violet style Tera Raid lobby. */
 public final class SvRaidLobby {
-    /** The most people in a raid (4, as in Scarlet and Violet), and how long the first screen waits (the members screen has no limit). */
-    public static final int MAX = 4, CHOOSE_TICKS = 300 * 20;
-    public static final int CHOOSE = 0, OPEN = 1, CLOSED = 2;
-    public static final int GROUP = 0, ALONE = 1, CHANGE = 2, READY = 3, START = 4, CANCEL = 5;
+    public static final int MAX = 4;
+    public static final int CHOOSE_TICKS = 300 * 20;
+    public static final int CHOOSE = 0;
+    public static final int OPEN = 1;
+    public static final int CLOSED = 2;
+    public static final int GROUP = 0;
+    public static final int ALONE = 1;
+    public static final int CHANGE = 2;
+    public static final int READY = 3;
+    public static final int START = 4;
+    public static final int CANCEL = 5;
     static final String KEY = "raid_den_plus.raid_lobby.";
-    /** The command the invite message's HERE link runs, with the lobby's id after it: /crd join &lt;lobby&gt;. */
     public static final String JOIN_COMMAND = "/crd join ";
 
-    /** One row of Battle Members: a player (human) or a helper trainer, and the Pokémon they battle with. */
-    public record Seat(UUID id, String name, boolean human, boolean host, boolean ready, String species, List<String> aspects, String pokemon, int level,
-                       boolean shiny) {
+    public static int most(String card) {
+        return card.equals(MegaDens.CARD) ? MegaRaids.MAX_PLAYERS : MAX;
+    }
+
+    public record Seat(UUID id, String name, boolean human, boolean host, boolean ready, String species, List<String> aspects,
+            String pokemon, int level, boolean shiny) {
         static void write(RegistryFriendlyByteBuf buf, Seat s) {
             buf.writeUUID(s.id);
             buf.writeUtf(s.name);
@@ -114,14 +102,13 @@ public final class SvRaidLobby {
         }
 
         static Seat read(RegistryFriendlyByteBuf buf) {
-            return new Seat(buf.readUUID(), buf.readUtf(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readUtf(), strings(buf), buf.readUtf(),
-                    buf.readVarInt(), buf.readBoolean());
+            return new Seat(buf.readUUID(), buf.readUtf(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readUtf(),
+                    strings(buf), buf.readUtf(), buf.readVarInt(), buf.readBoolean());
         }
     }
 
-    /** Server to client: the lobby as this player sees it (host is whether they host it), or CLOSED with the reason's lang key ("" for none). */
-    public record State(UUID lobby, int phase, boolean host, boolean group, String boss, List<String> bossAspects, int stars, String tera,
-                        List<Seat> seats, String reason) implements CustomPacketPayload {
+    public record State(UUID lobby, int phase, boolean host, boolean group, String boss, List<String> bossAspects, int bossLevel, int stars,
+            String tera, List<Seat> seats, boolean change, String reason) implements CustomPacketPayload {
         public static final Type<State> TYPE = new Type<>(RaidDenPlus.id("sv_raid_lobby"));
         public static final StreamCodec<RegistryFriendlyByteBuf, State> CODEC = StreamCodec.of((buf, p) -> {
             buf.writeUUID(p.lobby);
@@ -130,23 +117,31 @@ public final class SvRaidLobby {
             buf.writeBoolean(p.group);
             buf.writeUtf(p.boss);
             strings(buf, p.bossAspects);
+            buf.writeVarInt(p.bossLevel);
             buf.writeVarInt(p.stars);
             buf.writeUtf(p.tera);
             buf.writeVarInt(p.seats.size());
-            for (Seat s : p.seats) Seat.write(buf, s);
+            for (Seat s : p.seats) {
+                Seat.write(buf, s);
+            }
+            buf.writeBoolean(p.change);
             buf.writeUtf(p.reason);
         }, buf -> {
             UUID lobby = buf.readUUID();
             int phase = buf.readVarInt();
-            boolean host = buf.readBoolean(), group = buf.readBoolean();
+            boolean host = buf.readBoolean();
+            boolean group = buf.readBoolean();
             String boss = buf.readUtf();
             List<String> aspects = strings(buf);
+            int bossLevel = buf.readVarInt();
             int stars = buf.readVarInt();
             String tera = buf.readUtf();
             int n = buf.readVarInt();
             List<Seat> seats = new ArrayList<>();
-            for (int i = 0; i < n; i++) seats.add(Seat.read(buf));
-            return new State(lobby, phase, host, group, boss, aspects, stars, tera, seats, buf.readUtf());
+            for (int i = 0; i < n; i++) {
+                seats.add(Seat.read(buf));
+            }
+            return new State(lobby, phase, host, group, boss, aspects, bossLevel, stars, tera, seats, buf.readBoolean(), buf.readUtf());
         });
 
         @Override
@@ -155,7 +150,6 @@ public final class SvRaidLobby {
         }
     }
 
-    /** Client to server: an option picked on a lobby's screen. */
     public record Act(UUID lobby, int action) implements CustomPacketPayload {
         public static final Type<Act> TYPE = new Type<>(RaidDenPlus.id("sv_raid_lobby_act"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Act> CODEC = StreamCodec.of((buf, p) -> {
@@ -169,7 +163,6 @@ public final class SvRaidLobby {
         }
     }
 
-    /** Server to client: open the PC store view only for this lobby's Change Pokémon, showing the current pick (null for none). */
     public record OpenPc(UUID lobby, UUID store, @Nullable UUID pick) implements CustomPacketPayload {
         public static final Type<OpenPc> TYPE = new Type<>(RaidDenPlus.id("sv_raid_lobby_open_pc"));
         public static final StreamCodec<RegistryFriendlyByteBuf, OpenPc> CODEC = StreamCodec.of((buf, p) -> {
@@ -185,7 +178,6 @@ public final class SvRaidLobby {
         }
     }
 
-    /** Client to server: the Pokémon double-clicked in the lobby's PC. */
     public record Pick(UUID lobby, UUID pokemon) implements CustomPacketPayload {
         public static final Type<Pick> TYPE = new Type<>(RaidDenPlus.id("sv_raid_lobby_pick"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Pick> CODEC = StreamCodec.of((buf, p) -> {
@@ -199,7 +191,6 @@ public final class SvRaidLobby {
         }
     }
 
-    /** Client to server, from the Invite screen: invite the online player with this name to this lobby (invite). */
     public record Invite(UUID lobby, String player) implements CustomPacketPayload {
         public static final Type<Invite> TYPE = new Type<>(RaidDenPlus.id("sv_raid_lobby_invite"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Invite> CODEC = StreamCodec.of((buf, p) -> {
@@ -216,7 +207,8 @@ public final class SvRaidLobby {
     private static final class Member {
         final UUID id;
         final String name;
-        @Nullable UUID pokemon;
+        @Nullable
+        UUID pokemon;
         boolean ready;
 
         Member(ServerPlayer player) {
@@ -234,6 +226,7 @@ public final class SvRaidLobby {
         final UUID raid;
         final String boss;
         final List<String> bossAspects;
+        final int bossLevel;
         final int stars;
         final String tera;
         final Map<UUID, Member> members = new LinkedHashMap<>();
@@ -242,7 +235,8 @@ public final class SvRaidLobby {
         boolean group;
         long endsAt;
 
-        Lobby(ServerPlayer host, RaidCrystalBlockEntity crystal, UUID raid, String boss, List<String> bossAspects, int stars, String tera, long now) {
+        Lobby(ServerPlayer host, RaidCrystalBlockEntity crystal, UUID raid, String boss, List<String> bossAspects, int bossLevel, int stars,
+                String tera, long now) {
             this.host = host.getUUID();
             this.level = (ServerLevel) crystal.getLevel();
             this.pos = crystal.getBlockPos();
@@ -250,12 +244,20 @@ public final class SvRaidLobby {
             this.raid = raid;
             this.boss = boss;
             this.bossAspects = bossAspects;
+            this.bossLevel = bossLevel;
             this.stars = stars;
             this.tera = tera;
             this.endsAt = now + CHOOSE_TICKS;
         }
 
-        /** The types its boss battles with. */
+        boolean mega() {
+            return tera.equals(MegaDens.CARD);
+        }
+
+        boolean realTime() {
+            return mega() && MegaChoice.za(host);
+        }
+
         List<String> foe() {
             ResourceLocation id = boss.isEmpty() ? null : ResourceLocation.tryParse(boss);
             Species species = id == null ? null : PokemonSpecies.getByIdentifier(id);
@@ -263,12 +265,11 @@ public final class SvRaidLobby {
         }
 
         String describe() {
-            return "lobby " + id.toString().substring(0, 8) + " at " + pos.toShortString() + " (" + stars + " stars, " + tera + " Tera " + boss + ")";
+            return "lobby " + id.toString().substring(0, 8) + " at " + pos.toShortString() + " (" + stars + " stars, " + tera + " Tera "
+                    + boss + ")";
         }
     }
 
-    /** Change Pokémon's PC link. The PC is view only, so Cobblemon refuses every move, swap, release or other change through it; it
-     *  also takes the place of any other PC link the player had open. */
     private static final class LobbyPcLink extends PCLink {
         LobbyPcLink(PCStore pc, UUID player) {
             super(pc, player);
@@ -282,17 +283,11 @@ public final class SvRaidLobby {
 
     private static final Map<UUID, Lobby> LOBBIES = new LinkedHashMap<>();
     private static final Map<UUID, UUID> BY_PLAYER = new HashMap<>();
-    /** Why the last invite accept for a lobby was refused (the end of a lang key), for the red chat message (joinInvite). */
     private static final Map<UUID, String> REFUSED = new HashMap<>();
-    /** By lobby: the people invited to it (invite), who may join through the chat message's HERE link (joinInvite). */
     private static final Map<UUID, Set<UUID>> INVITED = new HashMap<>();
-    /** Set while the lobby itself starts the raid, so RaidLobbyMixin lets Raid Dens' start through. */
     private static final ThreadLocal<Boolean> STARTING = ThreadLocal.withInitial(() -> false);
     private static long tick;
-    /**
-     * Raids the host has started, waiting for Raid Dens to place the den and bring the boss out before everyone else goes in. Raid
-     * Dens places a den over several ticks and moves the host in when it's done. GOING_TICKS is the longest wait.
-     */
+
     private record Going(Lobby lobby, List<ServerPlayer> people, UUID host, long until) {
     }
 
@@ -307,7 +302,8 @@ public final class SvRaidLobby {
         PayloadTypeRegistry.playC2S().register(Invite.TYPE, Invite.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(Act.TYPE, (payload, context) -> act(context.player(), payload));
         ServerPlayNetworking.registerGlobalReceiver(Pick.TYPE, (payload, context) -> pick(context.player(), payload));
-        ServerPlayNetworking.registerGlobalReceiver(Invite.TYPE, (payload, context) -> invite(context.player(), payload.lobby(), payload.player()));
+        ServerPlayNetworking.registerGlobalReceiver(Invite.TYPE,
+                (payload, context) -> invite(context.player(), payload.lobby(), payload.player()));
         ServerTickEvents.END_SERVER_TICK.register(SvRaidLobby::tick);
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> left(handler.getPlayer()));
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
@@ -317,29 +313,23 @@ public final class SvRaidLobby {
             REFUSED.clear();
             INVITED.clear();
         });
-        // the invite message's HERE link: anyone can run it, but it only lets in someone invited to that lobby (joinInvite)
         CommandRegistrationCallback.EVENT.register((dispatcher, registries, env) -> dispatcher.register(Commands.literal("crd")
                 .then(Commands.literal("join").then(Commands.argument("lobby", UuidArgument.uuid()).executes(context -> {
-                    if (context.getSource().getEntity() instanceof ServerPlayer player) joinInvite(player, UuidArgument.getUuid(context, "lobby"));
+                    if (context.getSource().getEntity() instanceof ServerPlayer player)
+                        joinInvite(player, UuidArgument.getUuid(context, "lobby"));
                     return 1;
                 })))));
         SvRaidCheer.register();
         if (DevBuild.on()) SvRaidUiDev.register();
     }
 
-    // ------------------------------------------------------------------------------------------------ the crystal click
-
-    /**
-     * Called from RaidLobbyMixin at the start of RaidCrystalBlock.startRaid. Returns null to let Raid Dens start the raid, or the
-     * result to return when a lobby has taken the click.
-     */
     public static @Nullable Boolean clicked(Player who, RaidCrystalBlockEntity be) {
-        if (STARTING.get() || !(who instanceof ServerPlayer player) || !(be.getLevel() instanceof ServerLevel)) return null;
+        if (STARTING.get() || StandardDens.is(be) || !(who instanceof ServerPlayer player) || !(be.getLevel() instanceof ServerLevel))
+            return null;
         try {
             int stars = 1 + ordinal(be.getBlockState(), "raid_tier");
             if ((!SvRaidStars.offered(stars) || !SvRaidStars.keeps(stars, be.getRaidBossLocation()))
                     && SvRaidCycle.redo((ServerLevel) be.getLevel(), be.getBlockPos(), be, be.getBlockState())) {
-                // re-rolled (a turned-off star level, or a 7 star den whose boss doesn't fit 7 stars): open it as the new raid
                 stars = 1 + ordinal(be.getLevel().getBlockState(be.getBlockPos()), "raid_tier");
             }
             if (!SvRaidStars.open(player, stars)) {
@@ -353,14 +343,15 @@ public final class SvRaidLobby {
             if (there != null) {
                 if (there.members.containsKey(player.getUUID())) {
                     send(there, player);
-                    RaidDenPlus.LOGGER.debug("{} clicked the crystal of their {}: the screen again", player.getName().getString(), there.describe());
+                    RaidDenPlus.LOGGER.debug("{} clicked the crystal of their {}: the screen again", player.getName().getString(),
+                            there.describe());
                     return false;
                 }
                 if (mine != null) {
                     tell(player, "in_other");
                     return false;
                 }
-                if (there.phase == OPEN && there.group && humans(there) < MAX) {
+                if (there.phase == OPEN && there.group && humans(there) < most(there.tera)) {
                     join(there, player, "clicked its crystal");
                     return false;
                 }
@@ -387,35 +378,38 @@ public final class SvRaidLobby {
                 aspects = List.copyOf(props.getAspects());
             }
             BlockState state = be.getBlockState();
-            String tera = name(state, "raid_type");
-            // a 6 star Max den's G-Max boss drawn in its Gigantamax look (its Gigantamax Factor; the form comes with the aspect)
+            String tera = MegaDens.is(raidBoss) ? MegaDens.CARD : name(state, "raid_type");
             if (MaxRaids.isMax(state) && Boolean.TRUE.equals(props.getGmaxFactor()) && !aspects.contains(MaxRaids.GMAX_LOOK)) {
                 List<String> withGmax = new ArrayList<>(aspects);
                 withGmax.add(MaxRaids.GMAX_LOOK);
                 aspects = List.copyOf(withGmax);
             }
-            Lobby lobby = new Lobby(player, be, raid, species, aspects, Math.max(1, Math.min(7, stars)), tera, tick);
+            Lobby lobby = new Lobby(player, be, raid, species, aspects, SvRaidTiers.levelOf(raidBoss), Math.max(1, Math.min(7, stars)),
+                    tera, tick);
             Member host = new Member(player);
-            host.pokemon = defaultPick(player);
+            host.pokemon = defaultPick(lobby, player);
             lobby.members.put(host.id, host);
             LOBBIES.put(lobby.id, lobby);
             BY_PLAYER.put(host.id, lobby.id);
-            RaidDenPlus.LOGGER.debug("{} opened {}: picks {}", player.getName().getString(), lobby.describe(), describe(player, host.pokemon));
+            RaidDenPlus.LOGGER.debug("{} opened {}: picks {}", player.getName().getString(), lobby.describe(),
+                    describe(player, host.pokemon));
             send(lobby);
             return false;
         } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't open a raid lobby for {}; the raid starts the Raid Dens way", player.getName().getString(), e);
+            RaidDenPlus.LOGGER.warn("Couldn't open a raid lobby for {}; the raid starts the Raid Dens way", player.getName().getString(),
+                    e);
             return null;
         }
     }
 
-    /** SvRaidCycle: whether this crystal has a lobby open. */
     static boolean hasLobby(@Nullable BlockEntity crystal) {
         return crystal instanceof RaidCrystalBlockEntity raidCrystal && !LOBBIES.isEmpty() && lobbyAt(raidCrystal.getUuid()) != null;
     }
 
     private static @Nullable Lobby lobbyAt(UUID raid) {
-        for (Lobby lobby : LOBBIES.values()) if (lobby.raid.equals(raid)) return lobby;
+        for (Lobby lobby : LOBBIES.values()) {
+            if (lobby.raid.equals(raid)) return lobby;
+        }
         return null;
     }
 
@@ -429,8 +423,6 @@ public final class SvRaidLobby {
         return prop != null && state.getValue(prop) instanceof Enum<?> e ? e.name().toLowerCase(Locale.ROOT) : "stellar";
     }
 
-    // ------------------------------------------------------------------------------------------------ the screens' options
-
     private static void act(ServerPlayer player, Act act) {
         Lobby lobby = LOBBIES.get(act.lobby());
         Member member = lobby == null ? null : lobby.members.get(player.getUUID());
@@ -440,8 +432,7 @@ public final class SvRaidLobby {
         }
         boolean host = lobby.host.equals(player.getUUID());
         String who = player.getName().getString();
-        // nobody goes in without a Pokémon able to battle, so every raid battle has a lead; uses Cobblemon's own message for it
-        if ((act.action() == GROUP || act.action() == ALONE || act.action() == READY) && !able(player, member)) {
+        if ((act.action() == GROUP || act.action() == ALONE || act.action() == READY) && !able(lobby, player, member)) {
             player.displayClientMessage(Component.translatable("cobblemon.challenge.error.insufficient_pokemon.self"), true);
             RaidDenPlus.LOGGER.debug("{} has no Pokémon able to battle: option {} refused in {}", who, act.action(), lobby.describe());
             return;
@@ -452,17 +443,18 @@ public final class SvRaidLobby {
                 lobby.phase = OPEN;
                 lobby.group = act.action() == GROUP;
                 if (lobby.group) {
-                    // no broadcast; the Invite screen sends an Invite per person
                     RaidDenPlus.LOGGER.debug("{} challenges {} as a group: open for invites", who, lobby.describe());
                 } else {
-                    lobby.helpers = SvRaidHelpers.roll(lobby.level, lobby.stars, MAX - 1, lobby.foe());
+                    lobby.helpers = lobby.mega() ? List.of() : SvRaidHelpers.roll(lobby.level, lobby.stars, MAX - 1, lobby.foe());
                     RaidDenPlus.LOGGER.debug("{} challenges {} alone, with helpers {}", who, lobby.describe(), helperNames(lobby.helpers));
-                    start(lobby, "challenged alone"); // straight to the battle, no members screen
+                    start(lobby, "challenged alone");
                     return;
                 }
                 send(lobby);
             }
-            case CHANGE -> openPc(player, lobby, member);
+            case CHANGE -> {
+                if (!lobby.realTime()) openPc(player, lobby, member);
+            }
             case READY -> {
                 if (lobby.phase != OPEN || member.ready) return;
                 member.ready = true;
@@ -472,13 +464,14 @@ public final class SvRaidLobby {
             case START -> {
                 if (!host || lobby.phase != OPEN) return;
                 if (ready(lobby) < humans(lobby)) {
-                    RaidDenPlus.LOGGER.debug("{} asked to start {} with {} of {} ready: refused", who, lobby.describe(), ready(lobby), humans(lobby));
+                    RaidDenPlus.LOGGER.debug("{} asked to start {} with {} of {} ready: refused", who, lobby.describe(), ready(lobby),
+                            humans(lobby));
                     send(lobby);
                     return;
                 }
                 for (Member each : lobby.members.values()) {
                     ServerPlayer them = lobby.level.getServer().getPlayerList().getPlayer(each.id);
-                    if (them == null || able(them, each)) continue;
+                    if (them == null || able(lobby, them, each)) continue;
                     each.ready = false;
                     RaidDenPlus.LOGGER.debug("{} has no Pokémon able to battle now: {} not started", each.name, lobby.describe());
                 }
@@ -489,8 +482,9 @@ public final class SvRaidLobby {
                 start(lobby, "everyone ready, the host started it");
             }
             case CANCEL -> {
-                if (host) close(lobby, "closed_host", "the host cancelled");
-                else {
+                if (host) {
+                    close(lobby, "closed_host", "the host cancelled");
+                } else {
                     remove(lobby, player.getUUID());
                     ServerPlayNetworking.send(player, closed(lobby.id, ""));
                     RaidDenPlus.LOGGER.debug("{} left {}", who, lobby.describe());
@@ -502,8 +496,12 @@ public final class SvRaidLobby {
         }
     }
 
-    /** Change Pokémon: Cobblemon's own PC screen, view only. The server links the PC as Cobblemon's /pc command does (through
-     *  LobbyPcLink) and the client opens it in pick mode (SvRaidLobbyClient.openPc). */
+    public static void battleChanged(ServerPlayer player) {
+        UUID id = BY_PLAYER.get(player.getUUID());
+        Lobby lobby = id == null ? null : LOBBIES.get(id);
+        if (lobby != null && lobby.mega() && lobby.host.equals(player.getUUID())) send(lobby);
+    }
+
     private static void openPc(ServerPlayer player, Lobby lobby, Member member) {
         if (PlayerExtensionsKt.isInBattle(player) || !ServerPlayNetworking.canSend(player, OpenPc.TYPE)) return;
         PCStore pc = PlayerExtensionsKt.pc(player);
@@ -512,15 +510,14 @@ public final class SvRaidLobby {
         RaidDenPlus.LOGGER.debug("{}: the PC opens to change their Pokémon for {}", player.getName().getString(), lobby.describe());
     }
 
-    /** A Pokémon double-clicked in the lobby's PC becomes their pick, if it's theirs and able to battle. A boxed pick goes into the
-     *  party when the raid starts (toParty). */
     private static void pick(ServerPlayer player, Pick pick) {
         Lobby lobby = LOBBIES.get(pick.lobby());
         Member member = lobby == null ? null : lobby.members.get(player.getUUID());
         if (member == null) return;
         Pokemon pokemon = find(player, pick.pokemon());
         if (!canBattle(pokemon)) {
-            RaidDenPlus.LOGGER.debug("Refused {}'s raid pick {} (not theirs, fainted or pastured)", player.getName().getString(), pick.pokemon());
+            RaidDenPlus.LOGGER.debug("Refused {}'s raid pick {} (not theirs, fainted or pastured)", player.getName().getString(),
+                    pick.pokemon());
             send(lobby, player);
             return;
         }
@@ -531,7 +528,6 @@ public final class SvRaidLobby {
         send(lobby);
     }
 
-    /** Shuts the lobby's PC for this player if it's open: the link goes and their PC screen closes. */
     private static void closePc(MinecraftServer server, UUID id) {
         if (!(PCLinkManager.INSTANCE.getLink(id) instanceof LobbyPcLink link)) return;
         PCLinkManager.INSTANCE.removeLink(id);
@@ -539,12 +535,6 @@ public final class SvRaidLobby {
         if (player != null) new ClosePCPacket(link.getPc().getUuid()).sendToPlayer(player);
     }
 
-    /**
-     * Handles the Invite screen's Invite payload: a member of an open group lobby invites the online player with this name. The
-     * invited player gets "&lt;inviter&gt; invited you to join their Tera Raid Den. Click HERE to join!" (Max Raid Den for a Max raid)
-     * in chat, where HERE runs /raiddenplus join &lt;lobby&gt; (joinInvite). Returns false and sends nothing when the inviter isn't in
-     * that lobby, it isn't a group lobby, it's full, or no such player is online (or it's the inviter or someone already in it).
-     */
     public static boolean invite(ServerPlayer from, UUID id, String name) {
         Lobby lobby = LOBBIES.get(id);
         String who = from.getName().getString();
@@ -557,23 +547,22 @@ public final class SvRaidLobby {
             RaidDenPlus.LOGGER.debug("{} invited {} to {}: {}", who, name, lobby.describe(), to == null ? "not online" : "already in it");
             return false;
         }
-        if (humans(lobby) >= MAX) {
+        if (humans(lobby) >= most(lobby.tera)) {
             RaidDenPlus.LOGGER.debug("{} invited {} to {}: full", who, name, lobby.describe());
             return false;
         }
         INVITED.computeIfAbsent(lobby.id, k -> new HashSet<>()).add(to.getUUID());
         boolean max = lobby.tera.equals(MaxRaids.STELLAR);
-        Component here = Component.translatable(KEY + "invited.here").withStyle(style -> style.withUnderlined(true)
-                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, JOIN_COMMAND + lobby.id)));
-        to.sendSystemMessage(Component.translatable(max ? "raid_den_plus.max_raid.lobby.invited" : KEY + "invited", who, here));
+        Component here = Component.translatable(KEY + "invited.here")
+                .withStyle(style -> style.withUnderlined(true)
+                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, JOIN_COMMAND + lobby.id)));
+        String line = lobby.mega() ? "raid_den_plus.mega_raid.lobby.invited"
+                : max ? "raid_den_plus.max_raid.lobby.invited" : KEY + "invited";
+        to.sendSystemMessage(Component.translatable(line, who, here));
         RaidDenPlus.LOGGER.debug("{} invited {} to {}", who, to.getName().getString(), lobby.describe());
         return true;
     }
 
-    /**
-     * Runs the invite message's HERE link (/raiddenplus join &lt;lobby&gt;): joins the lobby if they were invited, or else tells them
-     * why not in red (the raid closed, it's full, they're already in a raid, or the invite wasn't for them).
-     */
     public static boolean joinInvite(ServerPlayer player, UUID id) {
         Set<UUID> invited = INVITED.get(id);
         if (invited == null || !invited.contains(player.getUUID())) {
@@ -586,7 +575,6 @@ public final class SvRaidLobby {
         return false;
     }
 
-    /** Accepts an invite and joins the lobby, or returns false with the reason in REFUSED. */
     private static boolean invited(ServerPlayer player, UUID id) {
         Lobby lobby = LOBBIES.get(id);
         if (lobby == null || lobby.phase != OPEN) {
@@ -597,9 +585,10 @@ public final class SvRaidLobby {
             send(lobby, player);
             return true;
         }
-        if (BY_PLAYER.containsKey(player.getUUID())) {
+        if (BY_PLAYER.containsKey(player.getUUID()) || MegaRaids.inFight(player) || StandardDens.at(player)) {
             REFUSED.put(id, "in_other");
-            RaidDenPlus.LOGGER.debug("{} took up the invite to {}: already in another lobby", player.getName().getString(), lobby.describe());
+            RaidDenPlus.LOGGER.debug("{} took up the invite to {}: already in another lobby", player.getName().getString(),
+                    lobby.describe());
             return false;
         }
         if (!SvRaidStars.open(player, lobby.stars)) {
@@ -607,7 +596,7 @@ public final class SvRaidLobby {
             RaidDenPlus.LOGGER.debug("{} took up the invite to {}: not for them", player.getName().getString(), lobby.describe());
             return false;
         }
-        if (humans(lobby) >= MAX) {
+        if (humans(lobby) >= most(lobby.tera)) {
             REFUSED.put(id, "full");
             RaidDenPlus.LOGGER.debug("{} took up the invite to {}: full", player.getName().getString(), lobby.describe());
             return false;
@@ -618,19 +607,21 @@ public final class SvRaidLobby {
 
     private static void join(Lobby lobby, ServerPlayer player, String how) {
         Member member = new Member(player);
-        member.pokemon = defaultPick(player);
+        member.pokemon = defaultPick(lobby, player);
         lobby.members.put(member.id, member);
         BY_PLAYER.put(member.id, lobby.id);
         RaidDenPlus.LOGGER.debug("{} joined {} ({}): picks {}; {} of {} people", player.getName().getString(), lobby.describe(), how,
-                describe(player, member.pokemon), humans(lobby), MAX);
+                describe(player, member.pokemon), humans(lobby), most(lobby.tera));
         send(lobby);
     }
 
-    // ------------------------------------------------------------------------------------------------ time, leaving, closing
-
     private static void tick(MinecraftServer server) {
         tick++;
-        if (!GOING.isEmpty()) for (Going going : List.copyOf(GOING)) going(server, going);
+        if (!GOING.isEmpty()) {
+            for (Going going : List.copyOf(GOING)) {
+                going(server, going);
+            }
+        }
         if (LOBBIES.isEmpty()) return;
         for (Lobby lobby : List.copyOf(LOBBIES.values())) {
             if (!LOBBIES.containsKey(lobby.id)) continue;
@@ -654,19 +645,25 @@ public final class SvRaidLobby {
     }
 
     private static boolean crystalOk(Lobby lobby) {
-        if (lobby.crystal.isRemoved() || !lobby.level.isLoaded(lobby.pos) || lobby.level.getBlockEntity(lobby.pos) != lobby.crystal) return false;
+        if (lobby.crystal.isRemoved() || !lobby.level.isLoaded(lobby.pos) || lobby.level.getBlockEntity(lobby.pos) != lobby.crystal)
+            return false;
         BlockState state = lobby.level.getBlockState(lobby.pos);
         Property<?> active = state.getBlock().getStateDefinition().getProperty("is_active");
         if (active != null && Boolean.FALSE.equals(state.getValue(active))) return false;
         return !RaidHelper.ACTIVE_RAIDS.containsKey(lobby.raid);
     }
 
+    static void leaves(ServerPlayer player) {
+        if (BY_PLAYER.containsKey(player.getUUID())) left(player);
+    }
+
     private static void left(ServerPlayer player) {
         UUID id = BY_PLAYER.get(player.getUUID());
         Lobby lobby = id == null ? null : LOBBIES.get(id);
         if (lobby == null) return;
-        if (lobby.host.equals(player.getUUID())) close(lobby, "closed_host", "the host left the server");
-        else {
+        if (lobby.host.equals(player.getUUID())) {
+            close(lobby, "closed_host", "the host left the server");
+        } else {
             remove(lobby, player.getUUID());
             RaidDenPlus.LOGGER.debug("{} left {}: disconnected", player.getName().getString(), lobby.describe());
             send(lobby);
@@ -679,7 +676,6 @@ public final class SvRaidLobby {
         closePc(lobby.level.getServer(), player);
     }
 
-    /** Closes the lobby for everyone in it, telling them why (reason is a lang key, or "" for no message). */
     private static void close(Lobby lobby, String reason, String why) {
         if (LOBBIES.remove(lobby.id) == null) return;
         REFUSED.remove(lobby.id);
@@ -690,53 +686,71 @@ public final class SvRaidLobby {
             closePc(server, id);
             ServerPlayer player = server.getPlayerList().getPlayer(id);
             boolean own = id.equals(lobby.host) && reason.equals("closed_host");
-            if (player != null) ServerPlayNetworking.send(player, closed(lobby.id, reason.isEmpty() || own ? "" : KEY + reason));
+            if (player != null) {
+                ServerPlayNetworking.send(player, closed(lobby.id, reason.isEmpty() || own ? "" : KEY + reason));
+            }
         }
         RaidDenPlus.LOGGER.debug("{} closed: {}", lobby.describe(), why);
     }
 
     private static State closed(UUID lobby, String reason) {
-        return new State(lobby, CLOSED, false, false, "", List.of(), 0, "", List.of(), reason);
+        return new State(lobby, CLOSED, false, false, "", List.of(), 0, 0, "", List.of(), false, reason);
     }
-
-    // ------------------------------------------------------------------------------------------------ starting the raid
 
     private static void start(Lobby lobby, String why) {
         MinecraftServer server = lobby.level.getServer();
         ServerPlayer host = server.getPlayerList().getPlayer(lobby.host);
         if (host == null || !crystalOk(lobby)) {
-            close(lobby, host == null ? "closed_host" : "start_failed", "couldn't start: " + (host == null ? "no host" : "the crystal changed"));
+            close(lobby, host == null ? "closed_host" : "start_failed",
+                    "couldn't start: " + (host == null ? "no host" : "the crystal changed"));
             return;
         }
         List<ServerPlayer> people = new ArrayList<>();
+        boolean realTime = lobby.realTime();
         for (Member member : lobby.members.values()) {
             ServerPlayer player = server.getPlayerList().getPlayer(member.id);
             if (player == null) continue;
             people.add(player);
+            if (realTime) continue;
             Pokemon pokemon = member.pokemon == null ? null : find(player, member.pokemon);
-            if (!canBattle(pokemon)) pokemon = find(player, defaultPick(player));
+            if (!canBattle(pokemon)) pokemon = find(player, defaultPick(lobby, player));
             if (pokemon != null && toParty(player, pokemon)) SvRaidIntro.lead(player, pokemon.getUuid());
         }
         RaidDenPlus.LOGGER.debug("{} starts ({}): {}", lobby.describe(), why, people.stream().map(p -> p.getName().getString()).toList());
         close(lobby, "", "started");
-        // the screen goes white first, and Raid Dens moves everyone behind it
-        SvRaidIntro.handoff(people, lobby.tera.equals(MaxRaids.STELLAR), () -> begin(lobby, people));
+        SvRaidIntro.handoff(people, lobby.tera.equals(MaxRaids.STELLAR), lobby.mega(), () -> begin(lobby, people));
     }
 
-    /** Starts the raid itself once the hand-off's white is up (SvRaidIntro.HANDOFF_TICKS after start). */
     private static void begin(Lobby lobby, List<ServerPlayer> people) {
         MinecraftServer server = lobby.level.getServer();
         ServerPlayer host = server.getPlayerList().getPlayer(lobby.host);
+        if (lobby.mega()) {
+            List<ServerPlayer> all = people;
+            people = new ArrayList<>();
+            for (ServerPlayer each : all) {
+                ServerPlayer player = server.getPlayerList().getPlayer(each.getUUID());
+                if (player != null && MegaRaids.able(player)) {
+                    people.add(player);
+                } else if (player != null) {
+                    SvRaidIntro.handoffOff(List.of(player));
+                    tell(player, "start_failed");
+                }
+            }
+            if (!people.contains(host)) host = people.isEmpty() ? null : people.getFirst();
+        }
         if (host == null || !crystalOk(lobby)) {
             SvRaidIntro.handoffOff(people);
-            for (ServerPlayer player : people) if (!player.hasDisconnected()) tell(player, "start_failed");
-            RaidDenPlus.LOGGER.debug("{}: couldn't start after the hand-off ({})", lobby.describe(), host == null ? "no host" : "the crystal changed");
+            for (ServerPlayer player : people) {
+                if (!player.hasDisconnected()) tell(player, "start_failed");
+            }
+            RaidDenPlus.LOGGER.debug("{}: couldn't start after the hand-off ({})", lobby.describe(),
+                    host == null ? "no host" : "the crystal changed");
             return;
         }
         boolean in;
         STARTING.set(true);
-        SvRaidReturn.denAt(lobby.level, lobby.pos);   // fallback home for anyone not standing on the ground (flying, over the void)
-        SvRaidReturn.denLater(host, lobby.raid, lobby.level, lobby.pos);   // Raid Dens moves the host in once the den is placed
+        SvRaidReturn.denAt(lobby.level, lobby.pos);
+        SvRaidReturn.denLater(host, lobby.raid, lobby.level, lobby.pos);
         try {
             BlockState state = lobby.crystal.getBlockState();
             in = ((RaidCrystalBlockInvoker) state.getBlock()).raid_den_plus$startOrJoinRaid(host, state, lobby.crystal, null);
@@ -749,16 +763,16 @@ public final class SvRaidLobby {
         }
         if (!in) {
             SvRaidIntro.handoffOff(people);
-            for (ServerPlayer player : people) tell(player, "start_failed");
+            for (ServerPlayer player : people) {
+                tell(player, "start_failed");
+            }
             RaidDenPlus.LOGGER.debug("{}: Raid Dens didn't start it (its message went to the host)", lobby.describe());
             return;
         }
-        // snapshot the party and fully heal it as each raider goes in, restored when they leave (battleheal.BattleHeal), as in the games
-        BattleHeal.raidStart(host);
+        if (!lobby.mega()) BattleHeal.raidStart(host);
         GOING.add(new Going(lobby, people, host.getUUID(), tick + GOING_TICKS));
     }
 
-    /** Each tick while the host's raid gets ready: once its boss is out, everyone else goes in and helpers take the free places. */
     private static void going(MinecraftServer server, Going going) {
         Lobby lobby = going.lobby();
         List<ServerPlayer> people = going.people();
@@ -768,7 +782,9 @@ public final class SvRaidLobby {
         GOING.remove(going);
         if (host == null || session == null || session.isFinished() || session.getActive() == null) {
             SvRaidIntro.handoffOff(people);
-            for (ServerPlayer player : people) if (!player.hasDisconnected() && player != host) tell(player, "start_failed");
+            for (ServerPlayer player : people) {
+                if (!player.hasDisconnected() && player != host) tell(player, "start_failed");
+            }
             RaidDenPlus.LOGGER.debug("{}: the raid didn't get going ({})", lobby.describe(), host == null ? "the host left"
                     : session == null || session.isFinished() ? "Raid Dens closed it" : "no boss after " + GOING_TICKS / 20 + " s");
             return;
@@ -777,24 +793,30 @@ public final class SvRaidLobby {
         for (ServerPlayer player : people) {
             if (player == host) continue;
             if (joinRaid(lobby, player)) {
-                BattleHeal.raidStart(player);
+                if (!lobby.mega()) BattleHeal.raidStart(player);
                 inside++;
+            } else if (lobby.mega()) {
+                SvRaidIntro.handoffOff(List.of(player));
             }
+        }
+        if (lobby.mega()) {
+            if (!MegaRaids.is(session)) SvRaidIntro.handoffCheck(people);
+            return;
         }
         int free = Math.max(0, MAX - inside);
         List<SvRaidHelpers.Helper> helpers = new ArrayList<>();
-        for (SvRaidHelpers.Helper helper : lobby.helpers) if (helpers.size() < free) helpers.add(helper);
-        if (helpers.size() < free) helpers.addAll(SvRaidHelpers.roll(lobby.level, lobby.stars, free - helpers.size(), lobby.foe()));
-        RaidDenPlus.LOGGER.debug("{}: {} people in the den, helpers {} take the other places", lobby.describe(), inside, helperNames(helpers));
+        for (SvRaidHelpers.Helper helper : lobby.helpers) {
+            if (helpers.size() < free) helpers.add(helper);
+        }
+        if (helpers.size() < free) {
+            helpers.addAll(SvRaidHelpers.roll(lobby.level, lobby.stars, free - helpers.size(), lobby.foe()));
+        }
+        RaidDenPlus.LOGGER.debug("{}: {} people in the den, helpers {} take the other places", lobby.describe(), inside,
+                helperNames(helpers));
         if (!helpers.isEmpty()) SvRaidHelpers.join(host, helpers);
         SvRaidIntro.handoffCheck(people);
     }
 
-    /**
-     * Adds one more person to the started raid with the same Raid Dens calls RequestResponsePacket.acceptRequest makes for an
-     * accepted joiner. That method itself isn't used: it is private, expects the player in Raid Dens' join queue with a request
-     * pending, and reports nothing back.
-     */
     private static boolean joinRaid(Lobby lobby, ServerPlayer player) {
         String who = player.getName().getString();
         try {
@@ -818,8 +840,6 @@ public final class SvRaidLobby {
                 return false;
             }
             raid.addPlayer(player);
-            // An invited joiner may be anywhere, even flying over the End's void. SvRaidReturn keeps their home safe, falling back to
-            // the den's crystal when there's no ground under them.
             SvRaidReturn.denAt(lobby.level, lobby.pos);
             try {
                 RaidUtils.teleportPlayerToRaid(player, player.level().getServer(), region);
@@ -835,18 +855,18 @@ public final class SvRaidLobby {
         }
     }
 
-    /**
-     * Puts the pick into the party: it's already there, or it moves from the PC into a free slot, or it swaps with the party's last
-     * Pokémon (which takes its place in the PC), so nothing is lost. False when it can't be moved.
-     */
     private static boolean toParty(ServerPlayer player, Pokemon pokemon) {
         PlayerPartyStore party = Cobblemon.INSTANCE.getStorage().getParty(player);
-        for (int i = 0; i < party.size(); i++) if (party.get(i) == pokemon) return true;
+        for (int i = 0; i < party.size(); i++) {
+            if (party.get(i) == pokemon) return true;
+        }
         PCStore pc = Cobblemon.INSTANCE.getStorage().getPC(player);
         PCPosition at = null;
-        for (int b = 0; b < pc.getBoxes().size() && at == null; b++)
-            for (Map.Entry<Integer, Pokemon> slot : pc.getBoxes().get(b).getNonEmptySlots().entrySet())
+        for (int b = 0; b < pc.getBoxes().size() && at == null; b++) {
+            for (Map.Entry<Integer, Pokemon> slot : pc.getBoxes().get(b).getNonEmptySlots().entrySet()) {
                 if (slot.getValue() == pokemon) at = new PCPosition(b, slot.getKey());
+            }
+        }
         if (at == null || BattleRegistry.getBattleByParticipatingPlayer(player) != null) return false;
         String who = player.getName().getString();
         if (party.getFirstAvailablePosition() != null) {
@@ -855,7 +875,8 @@ public final class SvRaidLobby {
                 pc.set(at, pokemon);
                 return false;
             }
-            RaidDenPlus.LOGGER.debug("{}'s {} came out of the PC (box {} slot {}) into the party", who, pokemon.getSpecies().getName(), at.getBox() + 1, at.getSlot() + 1);
+            RaidDenPlus.LOGGER.debug("{}'s {} came out of the PC (box {} slot {}) into the party", who, pokemon.getSpecies().getName(),
+                    at.getBox() + 1, at.getSlot() + 1);
             return true;
         }
         int last = party.size() - 1;
@@ -866,37 +887,43 @@ public final class SvRaidLobby {
         party.remove(out);
         party.set(last, pokemon);
         pc.set(at, out);
-        RaidDenPlus.LOGGER.debug("{}'s {} came out of the PC (box {} slot {}), swapped with {} from party slot {}", who, pokemon.getSpecies().getName(),
-                at.getBox() + 1, at.getSlot() + 1, out.getSpecies().getName(), last + 1);
+        RaidDenPlus.LOGGER.debug("{}'s {} came out of the PC (box {} slot {}), swapped with {} from party slot {}", who,
+                pokemon.getSpecies().getName(), at.getBox() + 1, at.getSlot() + 1, out.getSpecies().getName(), last + 1);
         return true;
     }
 
-    // ------------------------------------------------------------------------------------------------ Pokémon
-
-    /** Their starter if they still have it and it can battle, else the first in their party that can, else null. */
-    private static @Nullable UUID defaultPick(ServerPlayer player) {
+    private static @Nullable UUID defaultPick(Lobby lobby, ServerPlayer player) {
+        if (lobby.realTime()) {
+            for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
+                if (canBattle(pokemon) && pokemon.getCurrentHealth() > 0) return pokemon.getUuid();
+            }
+            return null;
+        }
         UUID starter = Cobblemon.INSTANCE.getPlayerDataManager().getGenericData(player).getStarterUUID();
         if (starter != null && canBattle(find(player, starter))) return starter;
-        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) if (canBattle(pokemon)) return pokemon.getUuid();
+        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
+            if (canBattle(pokemon)) return pokemon.getUuid();
+        }
         return null;
     }
 
     private static @Nullable Pokemon find(ServerPlayer player, @Nullable UUID id) {
         if (id == null) return null;
-        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) if (pokemon != null && pokemon.getUuid().equals(id)) return pokemon;
-        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getPC(player)) if (pokemon != null && pokemon.getUuid().equals(id)) return pokemon;
+        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
+            if (pokemon != null && pokemon.getUuid().equals(id)) return pokemon;
+        }
+        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getPC(player)) {
+            if (pokemon != null && pokemon.getUuid().equals(id)) return pokemon;
+        }
         return null;
     }
 
-    /** Whether a Pokémon can be the raid Pokémon: any not out in a pasture, fainted or not, since the party is healed for the raid
-     *  (battleheal.BattleHeal). */
     private static boolean canBattle(@Nullable Pokemon pokemon) {
         return pokemon != null && pokemon.getTetheringId() == null;
     }
 
-    /** Whether this member has a Pokémon to battle with: their pick, or else a fresh default. */
-    private static boolean able(ServerPlayer player, Member member) {
-        if (!canBattle(find(player, member.pokemon))) member.pokemon = defaultPick(player);
+    private static boolean able(Lobby lobby, ServerPlayer player, Member member) {
+        if (lobby.realTime() || !canBattle(find(player, member.pokemon))) member.pokemon = defaultPick(lobby, player);
         return member.pokemon != null;
     }
 
@@ -905,15 +932,15 @@ public final class SvRaidLobby {
         return pokemon == null ? "nothing (no Pokémon able to battle)" : pokemon.getSpecies().getName() + " Lv." + pokemon.getLevel();
     }
 
-    // ------------------------------------------------------------------------------------------------ what the screens get
-
     private static int humans(Lobby lobby) {
         return lobby.members.size();
     }
 
     private static int ready(Lobby lobby) {
         int n = 0;
-        for (Member member : lobby.members.values()) if (member.ready) n++;
+        for (Member member : lobby.members.values()) {
+            if (member.ready) n++;
+        }
         return n;
     }
 
@@ -932,8 +959,8 @@ public final class SvRaidLobby {
         for (Member member : lobby.members.values()) {
             ServerPlayer them = server.getPlayerList().getPlayer(member.id);
             Pokemon pokemon = them == null ? null : find(them, member.pokemon);
-            if (them != null && !canBattle(pokemon)) {
-                member.pokemon = defaultPick(them);
+            if (them != null && (lobby.realTime() || !canBattle(pokemon))) {
+                member.pokemon = defaultPick(lobby, them);
                 pokemon = find(them, member.pokemon);
             }
             seats.add(new Seat(member.id, member.name, true, member.id.equals(lobby.host), member.ready,
@@ -942,9 +969,8 @@ public final class SvRaidLobby {
                     pokemon == null ? "" : pokemon.getDisplayName(false).getString(), pokemon == null ? 0 : pokemon.getLevel(),
                     pokemon != null && pokemon.getShiny()));
         }
-        // players only: helper trainers are never shown in the lobby
-        ServerPlayNetworking.send(player, new State(lobby.id, lobby.phase, lobby.host.equals(player.getUUID()), lobby.group, lobby.boss, lobby.bossAspects,
-                lobby.stars, lobby.tera, seats, ""));
+        ServerPlayNetworking.send(player, new State(lobby.id, lobby.phase, lobby.host.equals(player.getUUID()), lobby.group, lobby.boss,
+                lobby.bossAspects, lobby.bossLevel, lobby.stars, lobby.tera, seats, !lobby.realTime(), ""));
     }
 
     private static void tell(ServerPlayer player, String key) {
@@ -953,20 +979,25 @@ public final class SvRaidLobby {
 
     private static List<String> helperNames(List<SvRaidHelpers.Helper> helpers) {
         List<String> out = new ArrayList<>();
-        for (SvRaidHelpers.Helper helper : helpers) out.add(helper.name() + " (" + helper.species() + " Lv." + helper.level() + ")");
+        for (SvRaidHelpers.Helper helper : helpers) {
+            out.add(helper.name() + " (" + helper.species() + " Lv." + helper.level() + ")");
+        }
         return out;
     }
 
     static void strings(RegistryFriendlyByteBuf buf, List<String> list) {
         buf.writeVarInt(list.size());
-        for (String s : list) buf.writeUtf(s);
+        for (String s : list) {
+            buf.writeUtf(s);
+        }
     }
 
     static List<String> strings(RegistryFriendlyByteBuf buf) {
         int n = buf.readVarInt();
         List<String> out = new ArrayList<>(n);
-        for (int i = 0; i < n; i++) out.add(buf.readUtf());
+        for (int i = 0; i < n; i++) {
+            out.add(buf.readUtf());
+        }
         return out;
     }
-
 }

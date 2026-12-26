@@ -7,6 +7,6 @@
   "raid_type": "FAIRY",
   "raid_feature": "DYNAMAX",
   "force_dynamax": true,
-  "loot_table": "raid_den_plus:raid/legendary/max",
+  "loot_table": {"id": "raid_den_plus:raid/legendary/max", "replace": true},
   "weight": 1.0
 }

@@ -8,9 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Records when a sound channel really starts (Channel.play, on the sound thread, after a streamed sound's file is open and its first
- *  buffers are decoded). A theme's clock counts from it (RaidMusic.channelPlayed). Each channel keeps its first start, so RaidMusic can
- *  still read it if it starts watching late. */
+/** Records when a sound channel really starts. */
 @Mixin(Channel.class)
 public class MusicChannelStartMixin implements RaidMusic.ChannelStart {
     @Unique

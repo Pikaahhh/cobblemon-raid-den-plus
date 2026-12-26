@@ -12,12 +12,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Notes that Cobblemon drew this Pokémon's recall beam this frame, so RecallBeams only draws the beams Cobblemon skipped (Pokémon out
- *  of view). Targeted by name only, since the descriptor's Minecraft types are intermediary at runtime; there is one renderBeam. */
+/** Notes that Cobblemon drew this Pokémon's recall beam this frame, so RecallBeams only draws the beams Cobblemon skipped. */
 @Mixin(value = PokemonRenderer.class, remap = false)
 public abstract class RecallBeamDrawnMixin {
     @Inject(method = "renderBeam", at = @At("HEAD"), remap = false)
-    private void raid_den_plus$beamDrawn(PoseStack poseStack, float partial, PokemonEntity entity, Entity target, MultiBufferSource buffer, Vec3 offset, CallbackInfo ci) {
+    private void raid_den_plus$beamDrawn(PoseStack poseStack, float partial, PokemonEntity entity, Entity target, MultiBufferSource buffer,
+            Vec3 offset, CallbackInfo ci) {
         RecallBeams.cobblemonDrew(entity);
     }
 }

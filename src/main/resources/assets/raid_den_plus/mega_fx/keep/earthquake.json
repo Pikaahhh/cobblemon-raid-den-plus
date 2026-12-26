@@ -1,0 +1,12 @@
+{
+  "parts": [
+    {
+      "effect": "area_earthquake"
+    },
+    {
+      "effect": "earthquake_impact",
+      "every": 0.42,
+      "spread": 5
+    }
+  ]
+}

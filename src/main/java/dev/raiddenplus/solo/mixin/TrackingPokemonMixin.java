@@ -8,10 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Holds back Cobblemon's discard of a Pokémon its owner stopped seeing until vanilla's loop is done (TrackingHold). Overrides
- * Entity.stopSeenByPlayer, hence "method_5742" in production.
- */
+/** Holds back Cobblemon's discard of a Pokémon its owner stopped seeing until vanilla's loop is done. */
 @Mixin(value = PokemonEntity.class, remap = false)
 public abstract class TrackingPokemonMixin {
     @Inject(method = {"stopSeenByPlayer", "method_5742"}, at = @At("HEAD"), cancellable = true, remap = false)

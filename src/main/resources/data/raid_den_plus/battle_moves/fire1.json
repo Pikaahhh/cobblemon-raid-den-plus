@@ -1,0 +1,16 @@
+{
+"vcreate":         {"name": "V-create", "num": 557, "type": "fire", "goes": "contact", "user": "rush", "hit": 2.0},
+"sacredfire":      {"name": "Sacred Fire", "num": 221, "type": "fire", "goes": "thrown", "hit": 1.6, "v": 9},
+"firelash":        {"name": "Fire Lash", "num": 680, "type": "fire", "goes": "thrown", "hit": 1.5, "v": 11},
+"ragingfury":      {"name": "Raging Fury", "num": 833, "type": "fire", "goes": "contact", "user": "rush", "hit": 2.4},
+"temperflare":     {"name": "Temper Flare", "num": 915, "type": "fire", "goes": "contact", "user": "rush", "hit": 1.9},
+"incinerate":      {"name": "Incinerate", "num": 510, "type": "fire", "goes": "thrown", "v": 12, "hit": 1.5},
+"inferno":         {"name": "Inferno", "num": 517, "type": "fire", "goes": "rises", "hit": 2.0, "life": 1.2},
+"firepledge":      {"name": "Fire Pledge", "num": 519, "type": "fire", "goes": "rises", "hit": 1.5, "life": 0.5},
+"fierydance":      {"name": "Fiery Dance", "num": 552, "type": "fire", "goes": "rises", "user": "spin", "hit": 2.2, "life": 1.2},
+"burnup":          {"name": "Burn Up", "num": 682, "type": "fire", "goes": "thrown", "v": 6, "hit": 2.4},
+"shelltrap":       {"name": "Shell Trap", "num": 704, "type": "fire", "goes": "falls", "n": 4, "every": 0.12, "spread": 0.9, "high": 7, "v": 16, "hit": 2.2, "release": 1.35},
+"burningjealousy": {"name": "Burning Jealousy", "num": 807, "type": "fire", "goes": "around", "hit": 1.6, "life": 0.8},
+"torchsong":       {"name": "Torch Song", "num": 871, "type": "fire", "goes": "thrown", "v": 6, "hit": 2.6},
+"sunnyday":        {"name": "Sunny Day", "num": 241, "type": "fire", "goes": "field", "life": 2.2}
+}

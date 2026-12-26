@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:salamence"
+  },
+  "boss": {
+    "level": 90
+  },
+  "raid_tier": "TIER_SIX",
+  "raid_type": "DRAGON",
+  "raid_feature": "MEGA",
+  "mega_moves": ["dracometeor", "dragonclaw", "hydropump", "fireblast", "doubleedge", "crunch", "hyperbeam_boss", "fly_boss", "dragonrush_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

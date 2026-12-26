@@ -4,36 +4,32 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 
 import java.util.List;
 import java.util.function.Function;
 
-/**
- * Draws the raid dens (DenIcons) on Xaero's World Map; mixin.XaeroWorldMapDensMixin passes the map's camera, zoom, screen scale and
- * shown dimension. Each den this player has found in the shown dimension gets its icon (outline baked into the texture) at 1.125x
- * an item's size, a little bigger under the mouse; icons past OFF_SCREEN are skipped. Hovering one shows its card (DenCard), and a
- * left click marks it (DenMark: it pulses) or unmarks it. Screen positions follow the map's own projection: a block x sits
- * (x - camera x) x scale framebuffer pixels from the middle of the window, divided by the map's screen scale (the GUI scale) for
- * screen coordinates.
- */
+/** Draws the raid dens on Xaero's World Map. */
 public final class XaeroWorldMapDens {
     private static final float ICON = 1.125f;
     private static final float HOVERED = 1.25f;
-    private static final double REACH = 10, OFF_SCREEN = 32;
+    private static final double REACH = 10;
+    private static final double OFF_SCREEN = 32;
 
-    private XaeroWorldMapDens() {}
+    private XaeroWorldMapDens() {
+    }
 
     public static void render(GuiGraphics graphics, int mouseX, int mouseY, double cameraX, double cameraZ, double scale,
-                              double screenScale, ResourceKey<Level> shown) {
+            double screenScale, ResourceKey<Level> shown) {
         List<MapDens.Den> dens = DenIcons.dens();
         if (shown == null || (dens.isEmpty() && DenMark.den() == null)) return;
         Function<BlockPos, double[]> screen = screen(cameraX, cameraZ, scale, screenScale);
         MapDens.Den hoveredDen = DenIcons.under(mouseX, mouseY, REACH, shown, screen);
         var window = Minecraft.getInstance().getWindow();
-        int width = window.getGuiScaledWidth(), height = window.getGuiScaledHeight();
+        int width = window.getGuiScaledWidth();
+        int height = window.getGuiScaledHeight();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         for (MapDens.Den den : dens) {
@@ -46,7 +42,7 @@ public final class XaeroWorldMapDens {
             double[] at = screen.apply(markedDen.pos());
             if (showing(at, width, height)) drawMarked(graphics, at, DenIcons.marked(markedDen), markedDen == hoveredDen);
         }
-        if (hoveredDen != null) DenCard.show(graphics, hoveredDen, mouseX, mouseY);   // the card replaces the tooltip lines
+        if (hoveredDen != null) DenCard.show(graphics, hoveredDen, mouseX, mouseY);
     }
 
     private static boolean showing(double[] at, int width, int height) {
@@ -54,7 +50,7 @@ public final class XaeroWorldMapDens {
     }
 
     public static boolean click(double mouseX, double mouseY, double cameraX, double cameraZ, double scale, double screenScale,
-                                ResourceKey<Level> shown) {
+            ResourceKey<Level> shown) {
         if (shown == null) return false;
         MapDens.Den den = DenIcons.under(mouseX, mouseY, REACH, shown, screen(cameraX, cameraZ, scale, screenScale));
         if (den == null) return false;
@@ -71,7 +67,6 @@ public final class XaeroWorldMapDens {
         graphics.pose().popPose();
     }
 
-    /** A marked raid den: its icon over the rest, with a fading copy of it growing out from behind (DenHudMarker.pulse). */
     private static void drawMarked(GuiGraphics graphics, double[] at, ResourceLocation icon, boolean hovered) {
         float size = ICON * HOVERED;
         float[] pulse = DenHudMarker.pulse();

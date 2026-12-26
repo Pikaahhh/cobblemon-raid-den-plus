@@ -8,11 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * No death poof for the raid boss in a den (SvRaidFxClient.dropsPoof): when Raid Dens removes the boss at the win, the poof would
- * cover it as the beaten scene starts. The poof is made client side (entity event 60). No's puff of smoke is sent by the server
- * and isn't affected.
- */
+/** Removes the raid boss's death poof in our dens. */
 @Mixin(LivingEntity.class)
 public abstract class RaidFxPoofMixin {
     @Inject(method = "makePoofParticles", at = @At("HEAD"), cancellable = true)

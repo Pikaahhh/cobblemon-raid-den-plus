@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:gardevoir"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "PSYCHIC",
+  "raid_feature": "MEGA",
+  "mega_moves": ["moonblast", "psychic", "shadowball", "energyball", "hypervoice", "thunderbolt", "dazzlinggleam_boss", "teleport_boss", "hypervoice_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

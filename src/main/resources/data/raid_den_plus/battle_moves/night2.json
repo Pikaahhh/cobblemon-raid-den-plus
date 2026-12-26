@@ -1,0 +1,16 @@
+{
+"beatup":       {"name": "Beat Up", "num": 251, "type": "dark", "goes": "contact", "user": "hop", "n": 4, "every": 0.24, "hit": 1.2},
+"powertrip":    {"name": "Power Trip", "num": 681, "type": "dark", "goes": "contact", "user": "rush", "hit": 2.0},
+"comeuppance":  {"name": "Comeuppance", "num": 894, "type": "dark", "goes": "contact", "hit": 2.0},
+"punishment":   {"name": "Punishment", "num": 386, "type": "dark", "goes": "contact", "hit": 1.2},
+"feintattack":  {"name": "Feint Attack", "num": 185, "type": "dark", "goes": "contact", "user": "vanish", "behind": true, "hit": 1.4},
+"memento":      {"name": "Memento", "num": 262, "type": "dark", "goes": "between", "way": "there", "v": 5.5, "release": 0.9},
+"honeclaws":    {"name": "Hone Claws", "num": 468, "type": "dark", "goes": "self", "life": 1.0},
+"obstruct":     {"name": "Obstruct", "num": 792, "type": "dark", "goes": "self", "life": 1.4},
+"flatter":      {"name": "Flatter", "num": 260, "type": "dark", "goes": "on", "life": 1.8},
+"fling":        {"name": "Fling", "num": 374, "type": "dark", "goes": "thrown", "v": 13, "release": 0.9, "hit": 1.4},
+"snatch":       {"name": "Snatch", "num": 289, "type": "dark", "goes": "self", "life": 1.0},
+"embargo":      {"name": "Embargo", "num": 373, "type": "dark", "goes": "between", "way": "there", "v": 9, "release": 0.4},
+"switcheroo":   {"name": "Switcheroo", "num": 415, "type": "dark", "goes": "field", "life": 2.0},
+"quash":        {"name": "Quash", "num": 511, "type": "dark", "goes": "on", "life": 1.8}
+}

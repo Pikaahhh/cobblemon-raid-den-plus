@@ -7,22 +7,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Patches Showdown for raid battles as it starts. The Graal context is reached by reflection, since GraalVM isn't on the
- * compile classpath.
- * <ul>
- * <li>Adds the ">eval" command our raid scripts use (SvRaidTera, SvRaidShield, MaxRaids). Cobblemon's Showdown files and
- *     the ones Asymmetric Battles replaces them with both leave it out.</li>
- * <li>Logs a command's error instead of sending it to the battle's output, where it would end Cobblemon's reader and
- *     silence the battle.</li>
- * <li>Adds raidDenPlusListen(battle id), which reads a battle's output again if its reader has ended anyway
- *     (RaidShowdown.lost).</li>
- * <li>Fixes the trapping move Raid Dens names in the boss's damage line (Whirlpool), which read "undefined".</li>
- * </ul>
- */
+/** Patches Showdown for raid battles as it starts. */
 @Mixin(value = GraalShowdownService.class, remap = false)
 public abstract class ShowdownEvalMixin {
-    /** Returns a function that takes the service. */
     private static final String SCRIPT = """
             (function (service) {
               const P = require('./sim/battle-stream').BattleStream.prototype;
@@ -58,6 +45,16 @@ public abstract class ShowdownEvalMixin {
                   if (by && (by.fullname || by.name)) parts[3] = '[from] ' + (by.fullname || by.name);
                 }
                 return add.apply(this, parts);
+              };
+              const addMove = B.addMove;
+              if (addMove) B.addMove = function (...parts) {
+                try {
+                  const move = this.activeMove, plain = parts[0] === 'move' && move ? this.dex.moves.get(move.id) : null;
+                  if (plain && plain.exists && move.type && plain.type !== move.type) parts.push('[type] ' + move.type);
+                } catch (e) {
+                  say('the type of a move is unknown: ', e);
+                }
+                return addMove.apply(this, parts);
               };
               globalThis.raidDenPlusListen = function (id) {
                 const stream = battleMap.get(id);

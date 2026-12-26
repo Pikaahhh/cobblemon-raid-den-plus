@@ -12,17 +12,13 @@ import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/**
- * Applies a line Pokémon's pop-out in the raid intro (SvRaidIntroClient.popTransform: a scale about its middle and a lift) to the
- * whole entity draw, so its layers and held item move with the body.
- */
+/** Applies a line Pokémon's pop-out in the raid intro to the whole entity draw, so its layers and held item move with the body. */
 @Mixin(EntityRenderDispatcher.class)
 public abstract class RaidPopMixin {
     @SuppressWarnings({"rawtypes", "unchecked"})
-    @WrapOperation(method = "render", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/entity/EntityRenderer;render(Lnet/minecraft/world/entity/Entity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V"))
-    private void raid_den_plus$pop(EntityRenderer renderer, Entity entity, float yaw, float partial, PoseStack pose, MultiBufferSource buffer,
-                                   int light, Operation<Void> original) {
+    @WrapOperation(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/EntityRenderer;render(Lnet/minecraft/world/entity/Entity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V"))
+    private void raid_den_plus$pop(EntityRenderer renderer, Entity entity, float yaw, float partial, PoseStack pose,
+            MultiBufferSource buffer, int light, Operation<Void> original) {
         float[] pop = entity instanceof LivingEntity living ? SvRaidIntroClient.popTransform(living) : null;
         if (pop == null) {
             original.call(renderer, entity, yaw, partial, pose, buffer, light);

@@ -1,0 +1,14 @@
+{
+"followme":    {"name": "Follow Me", "num": 266, "type": "normal", "goes": "self", "release": 0.95, "life": 1.2},
+"yawn":        {"name": "Yawn", "num": 281, "type": "normal", "goes": "on", "from": "mouth", "hit": 1.3, "life": 1},
+"refresh":     {"name": "Refresh", "num": 287, "type": "normal", "goes": "self", "release": 0.45, "life": 1},
+"teeterdance": {"name": "Teeter Dance", "num": 298, "type": "normal", "goes": "on", "hit": 1.35, "life": 0.8, "user": "spin", "spin": 2, "twirls": true},
+"slackoff":    {"name": "Slack Off", "num": 303, "type": "normal", "goes": "self", "from": "mouth", "release": 1.35, "life": 0.6},
+"tickle":      {"name": "Tickle", "num": 321, "type": "normal", "goes": "on", "life": 1.2},
+"howl":        {"name": "Howl", "num": 336, "type": "normal", "goes": "self", "from": "mouth", "release": 0.6, "life": 0.8},
+"acupressure": {"name": "Acupressure", "num": 367, "type": "normal", "goes": "ally", "release": 1.15, "life": 0.6},
+"captivate":   {"name": "Captivate", "num": 445, "type": "normal", "goes": "on", "hit": 1.25, "life": 1},
+"shellsmash":  {"name": "Shell Smash", "num": 504, "type": "normal", "goes": "self", "release": 1.2, "life": 0.8},
+"nobleroar":   {"name": "Noble Roar", "num": 568, "type": "normal", "goes": "thrown", "v": 9, "hit": 1.3},
+"tearfullook": {"name": "Tearful Look", "num": 715, "type": "normal", "goes": "on", "hit": 1.75, "life": 0.6}
+}

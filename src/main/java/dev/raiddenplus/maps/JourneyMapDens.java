@@ -7,8 +7,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
@@ -21,19 +21,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
-/**
- * Puts the raid dens (DenIcons) on JourneyMap's minimap and fullscreen map as this mod's own marker overlays: each den this player
- * has found, in its dimension, titled with its lines (DenIcons.tooltip; JourneyMap shows a marker's title when the mouse is over it
- * on the fullscreen map), and the marked den (DenMark) with its gold outline. A left click on one on the fullscreen map marks it,
- * another unmarks it. The markers are put up again when any of them changes, on a new world, and whenever JourneyMap has dropped
- * them (checked every second).
- * <p>
- * Everything goes by reflection through JourneyMap's client API v2 (journeymap.api.client.impl.ClientAPI.INSTANCE, the object it
- * hands its plugins, which takes overlays from any mod id without a plugin), and the click through a proxy of its
- * IOverlayListener, so JourneyMap isn't needed to build or run and nothing here loads without it (RaidDenPlusClient only ticks this
- * with JourneyMap loaded). The overlays go under this mod's id (RaidDenPlus.NAMESPACE), so clearing them never touches other mods'
- * markers.
- */
+/** Puts the raid dens on JourneyMap's minimap and fullscreen map as this mod's own marker overlays. */
 public final class JourneyMapDens {
     private static final String IMPL = "journeymap.api.client.impl.ClientAPI";
     private static final String API = "journeymap.api.v2.client.";
@@ -41,7 +29,14 @@ public final class JourneyMapDens {
     private static final int CHECK_EVERY = 20;
     private static boolean failed;
     private static Object api;
-    private static Method show, removeAll, exists, setDimension, setTitle, setListener, setOrder, centre;
+    private static Method show;
+    private static Method removeAll;
+    private static Method exists;
+    private static Method setDimension;
+    private static Method setTitle;
+    private static Method setListener;
+    private static Method setOrder;
+    private static Method centre;
     private static Constructor<?> marker, image;
     private static @Nullable Constructor<?> imageOf;
     private static Class<?> listenerType;
@@ -49,7 +44,8 @@ public final class JourneyMapDens {
     private static Object shownFor, probe;
     private static int ticks;
 
-    private JourneyMapDens() {}
+    private JourneyMapDens() {
+    }
 
     public static void tick(Minecraft minecraft) {
         if (failed) return;
@@ -59,7 +55,6 @@ public final class JourneyMapDens {
                 shownFor = probe = null;
                 return;
             }
-            // put up again when the dens, the world or the marked den change
             List<Object> now = Arrays.asList(DenIcons.dens(), minecraft.level, DenMark.den());
             boolean dropped = probe != null && ++ticks % CHECK_EVERY == 0 && !(Boolean) exists.invoke(api, probe);
             if (now.equals(shownFor) && !dropped) return;
@@ -78,12 +73,13 @@ public final class JourneyMapDens {
         Object listener = Proxy.newProxyInstance(listenerType.getClassLoader(), new Class<?>[]{listenerType}, JourneyMapDens::listen);
         for (MapDens.Den den : DenIcons.dens()) {
             ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION, den.dimension());
-            show(DenMark.marked(den) ? DenIcons.marked(den) : DenIcons.icon(den), den.pos(), dimension, DenIcons.tooltip(den), 99, listener);
+            show(DenMark.marked(den) ? DenIcons.marked(den) : DenIcons.icon(den), den.pos(), dimension, DenIcons.tooltip(den), 99,
+                    listener);
         }
     }
 
-    private static void show(ResourceLocation texture, BlockPos pos, ResourceKey<Level> dimension, List<Component> lines, int order, Object listener)
-            throws ReflectiveOperationException {
+    private static void show(ResourceLocation texture, BlockPos pos, ResourceKey<Level> dimension, List<Component> lines, int order,
+            Object listener) throws ReflectiveOperationException {
         NativeImage made = DenIconTextures.image(texture);
         Object icon = made != null && imageOf != null ? imageOf.newInstance(made) : image.newInstance(texture, 16, 16);
         centre.invoke(icon);
@@ -132,7 +128,9 @@ public final class JourneyMapDens {
         double bestDistance = reach * reach;
         for (MapDens.Den den : DenIcons.dens()) {
             if (!den.in(shown)) continue;
-            double dx = den.pos().getX() - at.getX(), dz = den.pos().getZ() - at.getZ(), distance = dx * dx + dz * dz;
+            double dx = den.pos().getX() - at.getX();
+            double dz = den.pos().getZ() - at.getZ();
+            double distance = dx * dx + dz * dz;
             if (distance <= bestDistance) {
                 bestDistance = distance;
                 best = den;

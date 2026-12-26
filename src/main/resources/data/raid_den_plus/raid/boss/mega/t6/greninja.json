@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:greninja"
+  },
+  "boss": {
+    "level": 90
+  },
+  "raid_tier": "TIER_SIX",
+  "raid_type": "WATER",
+  "raid_feature": "MEGA",
+  "mega_moves": ["darkpulse", "hydropump", "icebeam", "nightslash", "surf", "gunkshot", "watershuriken_boss", "smokescreen_boss", "shadowsneak_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:delphox"
+  },
+  "boss": {
+    "level": 75
+  },
+  "raid_tier": "TIER_FIVE",
+  "raid_type": "FIRE",
+  "raid_feature": "MEGA",
+  "mega_moves": ["psychic", "mysticalfire", "fireblast", "shadowball", "dazzlinggleam", "psyshock", "willowisp_boss", "firespin_boss", "futuresight_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

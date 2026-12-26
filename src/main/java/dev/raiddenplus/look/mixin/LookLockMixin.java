@@ -9,8 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Drops mouse turning during a forced animation (CutsceneHud.locksLook: the raid's opening and win, its cameras, transitions) and under
- *  the raid battle camera (SvRaidIntroClient.battleCamOn). */
+/** Drops mouse turning during a forced animation and under the raid battle camera. */
 @Mixin(MouseHandler.class)
 public abstract class LookLockMixin {
     @Shadow

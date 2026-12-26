@@ -1,0 +1,8 @@
+{
+"trickroom":  {"name": "Trick Room", "num": 433, "type": "psychic", "goes": "field", "release": 0.45, "life": 2.5, "grow": false},
+"magicroom":  {"name": "Magic Room", "num": 478, "type": "psychic", "goes": "field", "release": 0.45, "life": 2.5, "grow": false},
+"wonderroom": {"name": "Wonder Room", "num": 472, "type": "psychic", "goes": "field", "release": 0.45, "life": 2.5, "grow": false},
+"guardsplit": {"name": "Guard Split", "num": 470, "type": "psychic", "goes": "between", "way": "both", "v": 7, "release": 0.5, "later": 0.84},
+"powersplit": {"name": "Power Split", "num": 471, "type": "psychic", "goes": "between", "way": "both", "v": 7, "release": 0.5, "later": 0.84},
+"speedswap":  {"name": "Speed Swap", "num": 683, "type": "psychic", "goes": "between", "way": "both", "v": 11, "release": 0.5, "later": 1.17}
+}

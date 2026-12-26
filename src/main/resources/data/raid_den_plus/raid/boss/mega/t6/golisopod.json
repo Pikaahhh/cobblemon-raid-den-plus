@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:golisopod"
+  },
+  "boss": {
+    "level": 90
+  },
+  "raid_tier": "TIER_SIX",
+  "raid_type": "BUG",
+  "raid_feature": "MEGA",
+  "mega_moves": ["liquidation", "leechlife", "closecombat", "rockslide", "poisonjab", "xscissor", "firstimpression_boss", "aquajet_boss", "spikes_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

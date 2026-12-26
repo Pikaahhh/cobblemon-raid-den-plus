@@ -2,19 +2,19 @@ package dev.raiddenplus.compat;
 
 import com.cobblemon.mod.common.CobblemonEntities;
 import com.cobblemon.mod.common.api.pokeball.PokeBalls;
+import com.cobblemon.mod.common.api.pokeball.catching.CaptureContext;
 import com.cobblemon.mod.common.api.pokemon.PokemonProperties;
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
 import com.cobblemon.mod.common.api.types.ElementalTypes;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
-import com.cobblemon.mod.common.api.pokeball.catching.CaptureContext;
 import com.cobblemon.mod.common.pokeball.PokeBall;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.solo.SoloEntities;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.CommandSourceStack;
@@ -35,23 +35,13 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * Server half of the Tera Raid catch, which follows Scarlet and Violet's scene (ej_raid_hokaku01). When a player throws the
- * ball in a Tera den, SvRaidWin removes it, works out the result with Cobblemon's catch logic (MaxCatch.result) and sends
- * Play. TeraCatchClient plays the scene and the Pokémon is given ticks() later.
- * <p>Dev builds add the teracatch command, which plays it for the caller with any species, Tera type and ball. Nothing is
- * caught.
- */
+/** Server half of the Tera Raid catch, which follows Scarlet and Violet's scene. */
 public final class TeraCatch {
-    /** Extra server ticks to cover the payload's trip to the client. */
     private static final int SLACK = 4;
     private static final String PREVIEW = "tera_catch_preview";
 
-    /**
-     * Server to client: play the catch on the player's copy of the boss (entity). shakes, success and critical are
-     * Cobblemon's result. preview marks a dev command run.
-     */
-    public record Play(int entity, String ball, String tera, int shakes, boolean success, boolean critical, boolean preview) implements CustomPacketPayload {
+    public record Play(int entity, String ball, String tera, int shakes, boolean success, boolean critical, boolean preview)
+            implements CustomPacketPayload {
         public static final Type<Play> TYPE = new Type<>(RaidDenPlus.id("tera_catch"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Play> CODEC = StreamCodec.of((buf, p) -> {
             buf.writeVarInt(p.entity);
@@ -61,9 +51,9 @@ public final class TeraCatch {
             buf.writeBoolean(p.success);
             buf.writeBoolean(p.critical);
             buf.writeBoolean(p.preview);
-        }, buf -> new Play(buf.readVarInt(), buf.readUtf(), buf.readUtf(), buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean()));
+        }, buf -> new Play(buf.readVarInt(), buf.readUtf(), buf.readUtf(), buf.readVarInt(), buf.readBoolean(), buf.readBoolean(),
+                buf.readBoolean()));
 
-        /** The scene's outcome, which sets its length on both sides. */
         TeraCatchPlan.Show show() {
             ResourceLocation id = ResourceLocation.tryParse(ball);
             PokeBall kind = id == null ? null : PokeBalls.getPokeBall(id);
@@ -85,18 +75,17 @@ public final class TeraCatch {
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> PREVIEWS.clear());
     }
 
-    /** Starts the scene on this player's client and returns its length in server ticks. */
     static int send(ServerPlayer player, PokemonEntity target, String ball, String tera, CaptureContext result, boolean preview) {
         boolean success = result.isSuccessfulCapture();
         Play play = new Play(target.getId(), ball, tera, MaxCatch.shakes(result), success, result.isCriticalCapture(), preview);
         int ticks = (int) Math.ceil(play.show().seconds() * 20) + SLACK;
         ServerPlayNetworking.send(player, play);
-        RaidDenPlus.LOGGER.debug("Tera catch for {} on {} (Tera {}, {}): {}, {} shake(s){}, {} ticks{}", player.getName().getString(), target.getPokemon().getSpecies().getName(),
-                tera, ball, success ? "caught" : "breaks free", play.shakes, play.critical ? " (critical)" : "", ticks, preview ? " (preview)" : "");
+        RaidDenPlus.LOGGER.debug("Tera catch for {} on {} (Tera {}, {}): {}, {} shake(s){}, {} ticks{}", player.getName().getString(),
+                target.getPokemon().getSpecies().getName(), tera, ball, success ? "caught" : "breaks free", play.shakes,
+                play.critical ? " (critical)" : "", ticks, preview ? " (preview)" : "");
         return ticks;
     }
 
-    /** A preview: starts when its Pokémon has reached the client, and ends with the scene. */
     private static final class Preview {
         final String ball, tera;
         final CaptureContext result;
@@ -120,10 +109,13 @@ public final class TeraCatch {
         PREVIEWS.entrySet().removeIf(e -> {
             ServerPlayer player = server.getPlayerList().getPlayer(e.getKey());
             Preview p = e.getValue();
-            if (player == null) return true;   // the player has gone, and SoloEntities has dropped their Pokémon
+            if (player == null) return true;
             if (now == p.starts) {
-                if (SoloEntities.get(e.getKey(), PREVIEW) instanceof PokemonEntity mon) p.ends = now + send(player, mon, p.ball, p.tera, p.result, true);
-                else return true;
+                if (SoloEntities.get(e.getKey(), PREVIEW) instanceof PokemonEntity mon) {
+                    p.ends = now + send(player, mon, p.ball, p.tera, p.result, true);
+                } else {
+                    return true;
+                }
             }
             if (now < p.ends) return false;
             SoloEntities.remove(e.getKey(), PREVIEW);
@@ -131,50 +123,60 @@ public final class TeraCatch {
         });
     }
 
-    /** The result for a won raid, which is always a catch. */
     private static final CaptureContext CAUGHT = new CaptureContext(3, true, false);
 
-    /**
-     * Dev command teracatch [species] [type] [ball] [critical|fail]: plays the scene on a Pokémon only the caller sees, 9
-     * blocks ahead. The species can be any Cobblemon property string in quotes ("wailord shiny=true scale_modifier=2").
-     */
     static LiteralArgumentBuilder<CommandSourceStack> command() {
-        return Commands.literal("teracatch").executes(ctx -> dev(ctx, "gardevoir", "fairy", null, CAUGHT))
+        return Commands.literal("teracatch")
+                .executes(ctx -> dev(ctx, "gardevoir", "fairy", null, CAUGHT))
                 .then(Commands.argument("species", StringArgumentType.string())
-                        .suggests((c, b) -> SharedSuggestionProvider.suggest(PokemonSpecies.getSpecies().stream().map(s -> s.showdownId()), b))
+                        .suggests((c, b) -> SharedSuggestionProvider.suggest(PokemonSpecies.getSpecies().stream().map(s -> s.showdownId()),
+                                b))
                         .executes(ctx -> dev(ctx, StringArgumentType.getString(ctx, "species"), "fairy", null, CAUGHT))
                         .then(Commands.argument("type", StringArgumentType.word())
-                                .suggests((c, b) -> SharedSuggestionProvider.suggest(ElementalTypes.all().stream().map(t -> t.getShowdownId()), b))
-                                .executes(ctx -> dev(ctx, StringArgumentType.getString(ctx, "species"), StringArgumentType.getString(ctx, "type"), null, CAUGHT))
+                                .suggests((c, b) -> SharedSuggestionProvider
+                                        .suggest(ElementalTypes.all().stream().map(t -> t.getShowdownId()), b))
+                                .executes(ctx -> dev(ctx, StringArgumentType.getString(ctx, "species"),
+                                        StringArgumentType.getString(ctx, "type"), null, CAUGHT))
                                 .then(Commands.argument("ball", ResourceLocationArgument.id())
-                                        .suggests((c, b) -> SharedSuggestionProvider.suggestResource(PokeBalls.all().stream().map(p -> p.getName()), b))
-                                        .executes(ctx -> dev(ctx, StringArgumentType.getString(ctx, "species"), StringArgumentType.getString(ctx, "type"),
-                                                ResourceLocationArgument.getId(ctx, "ball"), CAUGHT))
-                                        .then(Commands.literal("critical").executes(ctx -> dev(ctx, StringArgumentType.getString(ctx, "species"),
-                                                StringArgumentType.getString(ctx, "type"), ResourceLocationArgument.getId(ctx, "ball"), new CaptureContext(1, true, true))))
-                                        .then(Commands.literal("fail").executes(ctx -> dev(ctx, StringArgumentType.getString(ctx, "species"),
-                                                StringArgumentType.getString(ctx, "type"), ResourceLocationArgument.getId(ctx, "ball"), new CaptureContext(1, false, false)))))));
+                                        .suggests((c, b) -> SharedSuggestionProvider
+                                                .suggestResource(PokeBalls.all().stream().map(p -> p.getName()), b))
+                                        .executes(ctx -> dev(ctx, StringArgumentType.getString(ctx, "species"),
+                                                StringArgumentType.getString(ctx, "type"), ResourceLocationArgument.getId(ctx, "ball"),
+                                                CAUGHT))
+                                        .then(Commands.literal("critical")
+                                                .executes(ctx -> dev(ctx, StringArgumentType.getString(ctx, "species"),
+                                                        StringArgumentType.getString(ctx, "type"),
+                                                        ResourceLocationArgument.getId(ctx, "ball"), new CaptureContext(1, true, true))))
+                                        .then(Commands.literal("fail")
+                                                .executes(ctx -> dev(ctx, StringArgumentType.getString(ctx, "species"),
+                                                        StringArgumentType.getString(ctx, "type"),
+                                                        ResourceLocationArgument.getId(ctx, "ball"),
+                                                        new CaptureContext(1, false, false)))))));
     }
 
-    private static int dev(CommandContext<CommandSourceStack> ctx, String species, String tera, ResourceLocation ball, CaptureContext result) {
+    private static int dev(CommandContext<CommandSourceStack> ctx, String species, String tera, ResourceLocation ball,
+            CaptureContext result) {
         ServerPlayer player = ctx.getSource().getPlayer();
         if (player == null) return 0;
-        // default to Cobblemon's namespace
-        ResourceLocation id = ball == null ? PokeBalls.INSTANCE.getPOKE_BALL().getName() : ball.getNamespace().equals("minecraft") ? ResourceLocation.fromNamespaceAndPath("cobblemon", ball.getPath()) : ball;
+        ResourceLocation id = ball == null ? PokeBalls.INSTANCE.getPOKE_BALL().getName()
+                : ball.getNamespace().equals("minecraft") ? ResourceLocation.fromNamespaceAndPath("cobblemon", ball.getPath()) : ball;
         PokemonProperties wanted = PokemonProperties.Companion.parse(species);
-        if (PokeBalls.getPokeBall(id) == null || wanted.getSpecies() == null || ElementalTypes.get(tera) == null && !MaxRaids.STELLAR.equals(tera)) {
-            ctx.getSource().sendFailure(Component.literal("[tera catch] no such species, type or ball: " + species + " " + tera + " " + id));
+        if (PokeBalls.getPokeBall(id) == null || wanted.getSpecies() == null
+                || ElementalTypes.get(tera) == null && !MaxRaids.STELLAR.equals(tera)) {
+            ctx.getSource()
+                    .sendFailure(Component.literal("[tera catch] no such species, type or ball: " + species + " " + tera + " " + id));
             return 0;
         }
         PokemonEntity mon = new PokemonEntity(player.serverLevel(), wanted.create(), CobblemonEntities.POKEMON);
         Vec3 ahead = player.getLookAngle().multiply(1, 0, 1);
         ahead = ahead.lengthSqr() < 1e-6 ? new Vec3(0, 0, 1) : ahead.normalize();
         Vec3 at = player.position().add(ahead.scale(9));
-        for (int i = 0; i < 3; i++) {   // up on top of whatever is there
+        for (int i = 0; i < 3; i++) {
             BlockPos pos = BlockPos.containing(at);
-            if (!player.serverLevel().getBlockState(pos).getCollisionShape(player.serverLevel(), pos).isEmpty()) at = new Vec3(at.x, pos.getY() + 1, at.z);
+            if (!player.serverLevel().getBlockState(pos).getCollisionShape(player.serverLevel(), pos).isEmpty())
+                at = new Vec3(at.x, pos.getY() + 1, at.z);
         }
-        float yaw = (float) Math.toDegrees(Math.atan2(ahead.x, -ahead.z));   // facing the player
+        float yaw = (float) Math.toDegrees(Math.atan2(ahead.x, -ahead.z));
         mon.moveTo(at.x, at.y, at.z, yaw, 0);
         mon.setYHeadRot(yaw);
         mon.setYBodyRot(yaw);
@@ -184,7 +186,10 @@ public final class TeraCatch {
         mon.getEntityData().set(PokemonEntity.getUNBATTLEABLE(), true);
         if (SoloEntities.spawnFor(player.getUUID(), player.serverLevel(), PREVIEW, mon) == null) return 0;
         PREVIEWS.put(player.getUUID(), new Preview(id.toString(), tera, result, now + 10));
-        ctx.getSource().sendSuccess(() -> Component.literal("[tera catch] " + species + ", Tera " + tera + ", " + id + (result.isSuccessfulCapture() ? "" : ", breaks free")), false);
+        ctx.getSource()
+                .sendSuccess(() -> Component.literal(
+                        "[tera catch] " + species + ", Tera " + tera + ", " + id + (result.isSuccessfulCapture() ? "" : ", breaks free")),
+                        false);
         return 1;
     }
 }

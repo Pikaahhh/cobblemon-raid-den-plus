@@ -16,11 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.Map;
 import java.util.Queue;
 
-/**
- * Keeps the world's particles near the boss out of the raid's scenes (SvRaidFxClient.dropsParticle), since up close to the camera
- * they show as big blocky squares. New ones aren't added, and ones already alive when the scene began are removed before the
- * frame is drawn; the boss's death poof comes the same tick the battle ends.
- */
+/** Keeps the world's particles near the boss out of the raid's scenes, since up close to the camera they show as big blocky squares. */
 @Mixin(ParticleEngine.class)
 public abstract class RaidFxParticlesMixin {
     @Shadow

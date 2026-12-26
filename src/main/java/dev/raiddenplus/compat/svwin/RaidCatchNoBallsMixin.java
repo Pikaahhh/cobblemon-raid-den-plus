@@ -2,10 +2,11 @@ package dev.raiddenplus.compat.svwin;
 
 import com.cobblemon.mod.common.CobblemonItems;
 import com.cobblemon.mod.common.item.PokeBallItem;
-import dev.raiddenplus.compat.CarriedBalls;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.necro.raid.dens.common.client.ClientHud;
+import dev.raiddenplus.compat.CarriedBalls;
+import dev.raiddenplus.compat.StandardDens;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
@@ -13,26 +14,24 @@ import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/**
- * Raid Dens' Catch button only checks for a Poké Ball in the main hand. This counts any the player carries (CarriedBalls),
- * and the server puts one in their hand for the throw. With none at all the player is told so on the action bar.
- */
+/** Has Raid Dens' Catch button look through the player's whole inventory for a Poké Ball. */
 @Mixin(value = ClientHud.class, remap = false)
 public abstract class RaidCatchNoBallsMixin {
-    @WrapOperation(method = "lambda$init$3", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/player/LocalPlayer;getMainHandItem()Lnet/minecraft/world/item/ItemStack;", remap = true), remap = false)
+    @WrapOperation(method = "lambda$init$3", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;getMainHandItem()Lnet/minecraft/world/item/ItemStack;", remap = true), remap = false)
     private static ItemStack raid_den_plus$anyBall(LocalPlayer player, Operation<ItemStack> original) {
         ItemStack held = original.call(player);
-        if (held.getItem() instanceof PokeBallItem) return held;
+        if (held.getItem() instanceof PokeBallItem || StandardDens.at(player)) return held;
         ItemStack carried = CarriedBalls.find(player);
         if (carried != null) return carried;
-        // the client's copy of a backpack can be out of date, so the server decides
         return CarriedBalls.carriesBackpack(player) ? new ItemStack(CobblemonItems.POKE_BALL) : held;
     }
 
-    @WrapOperation(method = "lambda$init$3", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/player/LocalPlayer;sendSystemMessage(Lnet/minecraft/network/chat/Component;)V", remap = true), remap = false)
+    @WrapOperation(method = "lambda$init$3", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;sendSystemMessage(Lnet/minecraft/network/chat/Component;)V", remap = true), remap = false)
     private static void raid_den_plus$noBalls(LocalPlayer player, Component message, Operation<Void> original) {
-        player.displayClientMessage(Component.translatable("raid_den_plus.sv_raid.no_balls").withStyle(ChatFormatting.RED), true);
+        if (StandardDens.at(player)) {
+            original.call(player, message);
+        } else {
+            player.displayClientMessage(Component.translatable("raid_den_plus.sv_raid.no_balls").withStyle(ChatFormatting.RED), true);
+        }
     }
 }

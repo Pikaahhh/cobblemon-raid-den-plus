@@ -1,0 +1,65 @@
+{
+  "timeline": [
+    {
+      "type": "add_holds",
+      "holds": [
+        "effects"
+      ]
+    },
+    {
+      "type": "animation",
+      "animation": [
+        "icywind",
+        "spray",
+        "special"
+      ],
+      "delay": 0.15
+    },
+    {
+      "type": "entity_particles",
+      "entityCondition": "q.entity.is_user == true",
+      "effect": "cobblemon:icywind_actorpilot",
+      "locators": [
+        "special",
+        "target"
+      ],
+      "targetLocators": [
+        "target"
+      ]
+    },
+    {
+      "type": "pause",
+      "pause": 0.5
+    },
+    {
+      "type": "entity_particles",
+      "entityCondition": "q.entity.is_user == false && q.missed(q.entity.uuid) == false",
+      "effect": "cobblemon:icywind_targetfrost",
+      "locators": [
+        "middle"
+      ]
+    },
+    {
+      "type": "pause",
+      "pause": 0.45
+    },
+    {
+      "type": "entity_particles",
+      "entityCondition": "q.entity.is_user == false && q.missed(q.entity.uuid) == false",
+      "effect": "cobblemon:icywind_target",
+      "locators": [
+        "middle"
+      ]
+    },
+    {
+      "type": "remove_holds",
+      "holds": [
+        "effects"
+      ]
+    },
+    {
+      "type": "pause",
+      "pause": 0.5
+    }
+  ]
+}

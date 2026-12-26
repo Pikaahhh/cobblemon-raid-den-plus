@@ -1,0 +1,51 @@
+{
+  "required": true,
+  "package": "dev.raiddenplus.megafight.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "EntityCollideMixin",
+    "FitPathMixin",
+    "OldArenaMixin",
+    "MegaRevealMixin",
+    "MegaAimMixin",
+    "MegaBodyMixin",
+    "MegaClickMixin",
+    "MegaReachMixin",
+    "MegaScanMixin",
+    "MegaTraceMixin"
+  ],
+  "client": [
+    "BodyFadeMixin",
+    "CameraMixin",
+    "CryGuardMixin",
+    "DrawnMixin",
+    "GuiMixin",
+    "ItemClickMixin",
+    "ItemHandMixin",
+    "KeyboardInputMixin",
+    "KeyMappingMixin",
+    "MegaCullMixin",
+    "MegaEffectsMixin",
+    "MegaEffectSizeMixin",
+    "MegaFogMixin",
+    "MegaLightMixin",
+    "MegaSendMixin",
+    "MegaCloudsMixin",
+    "MegaCloudsOptionMixin",
+    "MouseHandlerMixin",
+    "PokemonClientDelegateMixin",
+    "BedrockAnimationMixin",
+    "BedrockSoundKeyframeMixin",
+    "PosableModelMixin",
+    "PlayerRollMixin",
+    "PlayerTuckMixin",
+    "PokemonFlashMixin",
+    "PokemonPartMixin",
+    "PokemonTiltMixin",
+    "UserMovesMixin",
+    "UserMovesNameMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

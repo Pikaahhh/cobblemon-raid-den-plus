@@ -1,0 +1,11 @@
+{
+"meditate":       {"name": "Meditate", "num": 96, "type": "psychic", "goes": "self"},
+"barrier":        {"name": "Barrier", "num": 112, "type": "psychic", "goes": "self"},
+"rest":           {"name": "Rest", "num": 156, "type": "psychic", "goes": "self"},
+"cosmicpower":    {"name": "Cosmic Power", "num": 322, "type": "psychic", "goes": "self"},
+"gravity":        {"name": "Gravity", "num": 356, "type": "psychic", "goes": "field", "life": 1.6, "grow": false},
+"psychoshift":    {"name": "Psycho Shift", "num": 375, "type": "psychic", "goes": "thrown", "v": 8, "release": 0.75},
+"telekinesis":    {"name": "Telekinesis", "num": 477, "type": "psychic", "goes": "on", "release": 0.95, "life": 1.2, "lift": 1, "looks": {"fight": {"art": "telekinesis", "life": 3}}},
+"healpulse":      {"name": "Heal Pulse", "num": 505, "type": "psychic", "goes": "on", "release": 0.85, "life": 0.8},
+"psychicterrain": {"name": "Psychic Terrain", "num": 678, "type": "psychic", "goes": "field", "release": 0.6, "life": 2.4, "grow": false}
+}

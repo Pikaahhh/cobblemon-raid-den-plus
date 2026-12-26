@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:meganium"
+  },
+  "boss": {
+    "level": 75
+  },
+  "raid_tier": "TIER_FIVE",
+  "raid_type": "GRASS",
+  "raid_feature": "MEGA",
+  "mega_moves": ["solarbeam", "solarblade", "energyball", "earthquake", "petaldance", "bodyslam", "leafstorm_boss", "solarbeam_boss", "leechseed_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

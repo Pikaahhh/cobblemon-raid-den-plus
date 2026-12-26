@@ -4,25 +4,9 @@ import dev.raiddenplus.battleanim.BattleMotions;
 
 import static dev.raiddenplus.battleanim.Motion.smooth;
 
-/**
- * Sword's "Dynamax Energy gathered around ...!" on the trainer whose turn it is to Dynamax in a Max raid (compat.MaxSignalShow). The
- * game's trainer motion for it (ba_g_change01, 167 frames at 60 a second), sampled by forward kinematics and fitted to Minecraft's
- * rigid parts:
- * <ul>
- * <li>The band arm (the right, mirrored for a band on the left wrist) is the line from the shoulder joint to the wrist in the chest's
- *     frame. Over the first 0.3 s it swings out and a little forward to about 45 degrees with the fist low and out, where the energy
- *     gathers. From 1.2 to 1.35 s it comes further forward and holds, and from 2.2 s it comes back in.</li>
- * <li>The head turns down and round to the band (about 40 degrees each way), then back up with the arm. Only HEAD of the game's turn
- *     is used so the 8 px head doesn't bury its chin in the chest.</li>
- * <li>The body stays square to the battle (the game's trainer stands side-on), with a quarter of the game's chest twist and half its
- *     waist dip. The other arm stays where the stance has it.</li>
- * </ul>
- * Blends in over IN and out over OUT. KEYS has a row every 3 frames: t, right arm x y z, left arm x y z (unused), body twist, head
- * x y, and the downward drop (px).
- */
+/** Sword's "Dynamax Energy gathered around...!" on the trainer whose turn it is to Dynamax in a Max raid. */
 public final class SignalGesture implements Gesture {
-    static final double[][] KEYS = {
-            {0.00, -15.91, 0.00, 12.81, -7.89, -0.00, -20.59, -0.00, 0.00, 0.00, 0.00},
+    static final double[][] KEYS = {{0.00, -15.91, 0.00, 12.81, -7.89, -0.00, -20.59, -0.00, 0.00, 0.00, 0.00},
             {0.05, -23.44, -0.37, 8.86, -7.83, -0.37, -20.48, 0.37, 5.46, 5.88, 0.01},
             {0.10, -31.99, -0.63, 12.17, -7.86, -0.63, -20.29, 0.63, 15.69, 16.37, 0.02},
             {0.15, -35.88, -0.72, 23.36, -7.86, -0.77, -20.11, 0.77, 25.06, 25.48, 0.01},
@@ -77,11 +61,10 @@ public final class SignalGesture implements Gesture {
             {2.60, -10.71, -2.23, 18.24, -7.57, -2.23, -20.38, 2.23, 0.12, 8.09, 0.06},
             {2.65, -10.04, -2.21, 18.50, -7.66, -2.21, -20.44, 2.21, -0.41, 8.12, 0.06},
             {2.70, -9.60, -2.27, 18.97, -7.78, -2.27, -20.52, 2.27, -0.33, 8.69, 0.06},
-            {2.75, -9.51, -2.33, 19.30, -7.86, -2.33, -20.57, 2.33, -0.12, 9.22, 0.06}
-    };
-    /** Length of the game's motion and the blend in and out, in seconds. */
-    public static final double LENGTH = 167 / 60.0, IN = 0.12, OUT = 0.4;
-    /** The part of the game's head turn kept. */
+            {2.75, -9.51, -2.33, 19.30, -7.86, -2.33, -20.57, 2.33, -0.12, 9.22, 0.06}};
+    public static final double LENGTH = 167 / 60.0;
+    public static final double IN = 0.12;
+    public static final double OUT = 0.4;
     static final double HEAD = 0.8;
 
     @Override
@@ -94,8 +77,6 @@ public final class SignalGesture implements Gesture {
         return "signal";
     }
 
-    /** No release of its own, since MaxSignalShow times the energy. Set past the end so the band's sparks (BattleBall.wornSparks, shown
-     *  between holdAt and release) never show. */
     @Override
     public double release() {
         return LENGTH + 5;
@@ -111,7 +92,6 @@ public final class SignalGesture implements Gesture {
         return LENGTH + 5;
     }
 
-    /** The band's wrist is tracked throughout (BattleAnims.handAt), since MaxSignalShow gathers the energy there. */
     @Override
     public double itemUntil() {
         return LENGTH;
@@ -124,7 +104,9 @@ public final class SignalGesture implements Gesture {
         int i = (int) Math.floor(f);
         double s = f - i;
         double[] k = new double[KEYS[0].length];
-        for (int j = 0; j < k.length; j++) k[j] = KEYS[i][j] + (KEYS[i + 1][j] - KEYS[i][j]) * s;
+        for (int j = 0; j < k.length; j++) {
+            k[j] = KEYS[i][j] + (KEYS[i + 1][j] - KEYS[i][j]) * s;
+        }
         double w = smooth(u / IN) * smooth((LENGTH - u) / OUT);
         Arms.to(b.ra, w, k[1], k[2], k[3]);
         b.lean *= 1 - w;
@@ -135,5 +117,4 @@ public final class SignalGesture implements Gesture {
         b.headZ *= 1 - w;
         b.upY += k[10] * w;
     }
-
 }

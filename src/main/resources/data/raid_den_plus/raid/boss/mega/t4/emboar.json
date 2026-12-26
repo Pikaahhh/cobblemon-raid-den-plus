@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:emboar"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "FIRE",
+  "raid_feature": "MEGA",
+  "mega_moves": ["flareblitz", "closecombat", "headsmash", "wildcharge", "heatcrash", "stoneedge", "firespin_boss", "flareblitz_boss", "bodyslam_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

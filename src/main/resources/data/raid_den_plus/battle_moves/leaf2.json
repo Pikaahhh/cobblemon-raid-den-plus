@@ -1,0 +1,14 @@
+{
+"appleacid":     {"name": "Apple Acid", "num": 787, "type": "grass", "goes": "thrown", "from": "mouth", "v": 7, "release": 1.1},
+"chloroblast":   {"name": "Chloroblast", "num": 835, "type": "grass", "goes": "line", "life": 0.9, "hit": 1.2, "release": 0.75},
+"matchagotcha":  {"name": "Matcha Gotcha", "num": 902, "type": "grass", "goes": "thrown", "v": 5, "release": 2.05},
+"syrupbomb":     {"name": "Syrup Bomb", "num": 903, "type": "grass", "goes": "thrown", "v": 5, "release": 0.8},
+"cottonspore":   {"name": "Cotton Spore", "num": 178, "type": "grass", "goes": "on", "life": 1.5},
+"ingrain":       {"name": "Ingrain", "num": 275, "type": "grass", "goes": "self", "release": 0.9, "life": 1.2, "grow": false},
+"aromatherapy":  {"name": "Aromatherapy", "num": 312, "type": "grass", "goes": "ally", "release": 1.2, "life": 1},
+"grasswhistle":  {"name": "Grass Whistle", "num": 320, "type": "grass", "goes": "on", "release": 1.5, "hit": 1.9, "life": 0.8},
+"worryseed":     {"name": "Worry Seed", "num": 388, "type": "grass", "goes": "thrown", "v": 9},
+"grassyterrain": {"name": "Grassy Terrain", "num": 580, "type": "grass", "goes": "field", "life": 2.4},
+"strengthsap":   {"name": "Strength Sap", "num": 668, "type": "grass", "goes": "between", "way": "back", "v": 5},
+"junglehealing": {"name": "Jungle Healing", "num": 816, "type": "grass", "goes": "self", "release": 1.35, "hit": 1.4, "life": 1.5}
+}

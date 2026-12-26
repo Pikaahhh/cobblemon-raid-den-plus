@@ -7,10 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Holds a shared raid boss's choice when Showdown asks for it. RaidTurns.holdChoice waits for the round and then picks one attack
- * for the boss across every raider's battle. Other AI actors are untouched.
- */
+/** Holds a shared raid boss's choice when Showdown asks for it. */
 @Mixin(value = AIBattleActor.class, remap = false)
 public abstract class RaidBossChoiceMixin {
     @Inject(method = "onChoiceRequested", at = @At("HEAD"), cancellable = true)

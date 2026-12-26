@@ -1,11 +1,10 @@
 #version 150
 
-// Writes a raid effect's depth where it makes up at least half of the picture, so water, particles and weather drawn later don't cover
-// it (compat.RaidRender). Uses raid_tex_color's vertex shader.
+// Draws the raid effects over a shader pack's picture.
 
 uniform sampler2D Sampler0;
 uniform vec4 ColorModulator;
-uniform int Light;   // 0 translucent, 1 additive by alpha, 2 fully additive
+uniform int Light;
 
 in vec2 texCoord0;
 in vec4 vertexColor;

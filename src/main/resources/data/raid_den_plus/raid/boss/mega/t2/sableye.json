@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:sableye"
+  },
+  "boss": {
+    "level": 20
+  },
+  "raid_tier": "TIER_TWO",
+  "raid_type": "DARK",
+  "raid_feature": "MEGA",
+  "mega_moves": ["phantomforce", "shadowball", "shadowclaw", "powergem", "knockoff", "darkpulse", "protect_boss", "shadowsneak_boss", "willowisp_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

@@ -1,6 +1,6 @@
 # Cobblemon: Raid Den Plus
 
-Cobblemon: Raid Den Plus is a mod that builds off of the original Cobblemon Raid Dens mod and makes its raids more faithful to Pokémon Scarlet/Violet and Sword/Shield.
+Cobblemon: Raid Den Plus is a mod that builds off of the original Cobblemon Raid Dens mod and makes its raids more faithful to Pokémon Scarlet/Violet, Sword/Shield and Legends: Z-A.
 
 # Tera Raids
 
@@ -15,9 +15,17 @@ Cobblemon: Raid Den Plus is a mod that builds off of the original Cobblemon Raid
 - **Max Storm:** You have a limited number of player knockouts before you're booted from the raid. Make sure you defeat the boss quickly!
 - **New Dynamax Look!** Refreshed visuals to look more like the games.
 
+# Rogue Mega Raids
+
+- **Real-Time Battles:** Fight Rogue Megas like in Pokémon Legends: Z-A. Move around, dodge attacks and command your Pokémon as you go.
+- **Mega Evolution:** Fill your gauge and Mega Evolve mid-battle to turn your moves into Plus Moves.
+- **Team Up:** Up to 4 players can take on a Rogue Mega together. Stand by a knocked out friend to revive them.
+- **Prefer Turns?** Set Mega Raids to regular battles in the config. The boss gets stronger as your Pokémon are knocked out, and the 10th knockout ends the raid.
+- **Rogue Mark:** Rogue Megas you catch come with their own Mark, and beating one earns you its Mega Stone.
+
 # Raid Lobby
 
-Both raids have their own Raid Lobby, a menu that lets you invite players in your world no matter where they are. Don't have friends? You can always count on NPC Trainers to fill in the gaps, so you're never at a major disadvantage.
+Every raid has its own Raid Lobby, a menu that lets you invite players in your world no matter where they are. Don't have friends? You can always count on NPC Trainers to fill in the gaps in Tera and Max Raids, so you're never at a major disadvantage.
 
 # Requirements
 

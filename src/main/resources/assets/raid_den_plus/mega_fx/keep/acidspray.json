@@ -1,0 +1,13 @@
+{
+  "parts": [
+    {
+      "effect": "area_acidspray_splash"
+    },
+    {
+      "effect": "area_acidspray"
+    },
+    {
+      "effect": "area_acidspray_sizzle"
+    }
+  ]
+}

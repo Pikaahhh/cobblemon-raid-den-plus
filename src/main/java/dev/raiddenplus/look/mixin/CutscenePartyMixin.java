@@ -10,8 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Hides Cobblemon's party overlay while a cutscene hides the HUD (CutsceneHud.hidden) or between a raid's battles
- *  (SvRaidHudClient.betweenBattles). */
+/** Hides Cobblemon's party overlay while a cutscene hides the HUD or between a raid's battles. */
 @Mixin(PartyOverlay.class)
 public abstract class CutscenePartyMixin {
     @Inject(method = "render", at = @At("HEAD"), cancellable = true)

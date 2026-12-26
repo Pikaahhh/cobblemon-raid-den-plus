@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:scizor"
+  },
+  "boss": {
+    "level": 90
+  },
+  "raid_tier": "TIER_SIX",
+  "raid_type": "BUG",
+  "raid_feature": "MEGA",
+  "mega_moves": ["xscissor", "ironhead", "closecombat", "nightslash", "dualwingbeat", "bugbuzz", "bulletpunch_boss", "swordsdance_boss", "dualwingbeat_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

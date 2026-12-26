@@ -1,0 +1,41 @@
+{
+ "damage_per_random_amplitude": 15,
+ "damage_per_wild_battle": 70,
+ "damage_per_type_match": 150,
+ "damage_per_critical": 150,
+ "damage_per_weather_advantage": 120,
+ "damage_per_weather_disadvantage": 80,
+ "damage_per_type_aff": {
+  "per_type_1_8": 15,
+  "per_type_1_4": 30,
+  "per_type_1_2": 60,
+  "per_type_1": 100,
+  "per_type_2": 200,
+  "per_type_4": 400,
+  "per_type_8": 800
+ },
+ "damage_per_type_aff_plus": {
+  "per_type_1_8": 18,
+  "per_type_1_4": 36,
+  "per_type_1_2": 72,
+  "per_type_1": 120,
+  "per_type_2": 260,
+  "per_type_4": 520,
+  "per_type_8": 1040
+ },
+ "damage_per_mega_type_aff": {
+  "per_type_1_8": 100,
+  "per_type_1_4": 100,
+  "per_type_1_2": 100,
+  "per_type_1": 100,
+  "per_type_2": 100,
+  "per_type_4": 63,
+  "per_type_8": 63
+ },
+ "critical_rank_ratio": [
+  24,
+  8,
+  2,
+  1
+ ]
+}

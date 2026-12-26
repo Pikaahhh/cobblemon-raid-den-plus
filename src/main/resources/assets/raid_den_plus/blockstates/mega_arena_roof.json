@@ -1,0 +1,31 @@
+{
+  "variants": {
+    "tile=0": {
+      "model": "raid_den_plus:block/mega_arena_roof_0"
+    },
+    "tile=1": {
+      "model": "raid_den_plus:block/mega_arena_roof_1"
+    },
+    "tile=2": {
+      "model": "raid_den_plus:block/mega_arena_roof_2"
+    },
+    "tile=3": {
+      "model": "raid_den_plus:block/mega_arena_roof_3"
+    },
+    "tile=4": {
+      "model": "raid_den_plus:block/mega_arena_roof_4"
+    },
+    "tile=5": {
+      "model": "raid_den_plus:block/mega_arena_roof_5"
+    },
+    "tile=6": {
+      "model": "raid_den_plus:block/mega_arena_roof_6"
+    },
+    "tile=7": {
+      "model": "raid_den_plus:block/mega_arena_roof_7"
+    },
+    "tile=8": {
+      "model": "raid_den_plus:block/mega_arena_roof_8"
+    }
+  }
+}

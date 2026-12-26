@@ -1,0 +1,13 @@
+{
+"karatechop":  {"name": "Karate Chop", "num": 2, "type": "fighting", "goes": "contact", "user": "rush"},
+"crosschop":   {"name": "Cross Chop", "num": 238, "type": "fighting", "goes": "contact", "hit": 1.3},
+"jumpkick":    {"name": "Jump Kick", "num": 26, "type": "fighting", "goes": "contact", "user": "leap", "up": 2.6, "hit": 1.4},
+"rollingkick": {"name": "Rolling Kick", "num": 27, "type": "fighting", "goes": "contact", "user": "spin", "spin": 1},
+"axekick":     {"name": "Axe Kick", "num": 853, "type": "fighting", "goes": "falls", "high": 1.6, "v": 13, "hit": 1.3},
+"focuspunch":  {"name": "Focus Punch", "num": 264, "type": "fighting", "goes": "thrown", "v": 11, "hit": 2.3},
+"armthrust":   {"name": "Arm Thrust", "num": 292, "type": "fighting", "goes": "contact", "n": 4, "every": 0.3},
+"skyuppercut": {"name": "Sky Uppercut", "num": 327, "type": "fighting", "goes": "contact", "hit": 1.4},
+"wakeupslap":  {"name": "Wake-Up Slap", "num": 358, "type": "fighting", "goes": "contact", "hit": 1.2},
+"hammerarm":   {"name": "Hammer Arm", "num": 359, "type": "fighting", "goes": "contact", "hit": 1.3},
+"upperhand":   {"name": "Upper Hand", "num": 918, "type": "fighting", "goes": "thrown", "v": 30, "hit": 1.3}
+}

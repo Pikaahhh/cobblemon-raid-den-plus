@@ -1,0 +1,11 @@
+{
+"transform":  {"name": "Transform", "num": 144, "type": "normal", "goes": "self", "hit": 1.22},
+"sketch":     {"name": "Sketch", "num": 166, "type": "normal", "goes": "between", "way": "back", "v": 14, "hit": 1.8},
+"mindreader": {"name": "Mind Reader", "num": 170, "type": "normal", "goes": "self"},
+"foresight":  {"name": "Foresight", "num": 193, "type": "normal", "goes": "on", "hit": 1.6, "life": 1},
+"lockon":     {"name": "Lock-On", "num": 199, "type": "normal", "goes": "on", "hit": 1.57, "life": 1.1},
+"meanlook":   {"name": "Mean Look", "num": 212, "type": "normal", "goes": "on", "life": 0.6},
+"sleeptalk":  {"name": "Sleep Talk", "num": 214, "type": "normal", "goes": "self"},
+"batonpass":  {"name": "Baton Pass", "num": 226, "type": "normal", "goes": "self"},
+"psychup":    {"name": "Psych Up", "num": 244, "type": "normal", "goes": "self"}
+}

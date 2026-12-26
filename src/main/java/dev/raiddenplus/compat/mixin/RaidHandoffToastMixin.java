@@ -9,8 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Holds back advancement toasts during the raid hand-off and intro, before the client knows it is in one of our dens; the
- *  advancement itself is still granted. compat.svwin.RaidFxToastMixin covers the rest of the time in a den. */
+/** Holds back advancement toasts during the raid hand-off and intro, before the client knows it is in one of our dens. */
 @Mixin(ToastComponent.class)
 public abstract class RaidHandoffToastMixin {
     @Inject(method = "addToast", at = @At("HEAD"), cancellable = true)

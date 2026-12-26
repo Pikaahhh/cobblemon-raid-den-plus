@@ -10,11 +10,7 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/**
- * No "Loading terrain" screen while the raid hand-off's white covers the switch into or out of a den (SvRaidHandoff.seamless):
- * the screen this would open isn't shown, and the placeholder Minecraft.setLevel opened just before is closed. The level still loads
- * behind the white: ClientPacketListener ticks the load status itself, the screen only shows it.
- */
+/** No "Loading terrain" screen while the raid hand-off's white covers the switch into or out of a den. */
 @Mixin(ClientPacketListener.class)
 public abstract class RaidHandoffScreenMixin {
     @WrapOperation(method = "startWaitingForNewLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;setScreen(Lnet/minecraft/client/gui/screens/Screen;)V"))
@@ -22,7 +18,7 @@ public abstract class RaidHandoffScreenMixin {
         if (!SvRaidHandoff.seamless()) {
             original.call(minecraft, screen);
         } else if (minecraft.screen instanceof ReceivingLevelScreen) {
-            minecraft.setScreen(null);   // Minecraft.setLevel's placeholder, which would otherwise stay up until its 30 s timeout
+            minecraft.setScreen(null);
         }
     }
 }

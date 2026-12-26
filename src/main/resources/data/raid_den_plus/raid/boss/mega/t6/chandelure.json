@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:chandelure"
+  },
+  "boss": {
+    "level": 90
+  },
+  "raid_tier": "TIER_SIX",
+  "raid_type": "GHOST",
+  "raid_feature": "MEGA",
+  "mega_moves": ["shadowball", "flamethrower", "fireblast", "energyball", "darkpulse", "heatwave", "overheat_boss", "willowisp_boss", "confuseray_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

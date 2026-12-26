@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:gallade"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "PSYCHIC",
+  "raid_feature": "MEGA",
+  "mega_moves": ["closecombat", "sacredsword", "leafblade", "nightslash", "zenheadbutt", "icepunch", "psychocut_boss", "leafblade_boss", "closecombat_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

@@ -14,11 +14,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Encodes a battle's team update on the server thread as it is created. The packet holds the live Pokémon and is normally
- * written on the network thread. If Mega Showdown changes the same Pokémon's NBT at that moment (a Mega fainting or a
- * battle ending), the write fails with a ConcurrentModificationException and disconnects the player.
- */
+/** Encodes a battle's team update on the server thread as it is created. */
 @Mixin(value = BattleUpdateTeamPokemonPacket.class, remap = false)
 public abstract class BattleTeamSnapshotMixin {
     @Unique
@@ -27,11 +23,9 @@ public abstract class BattleTeamSnapshotMixin {
     @Inject(method = "<init>", at = @At("RETURN"))
     private void raid_den_plus$write(Pokemon pokemon, CallbackInfo info) {
         MinecraftServer server = DistributionUtilsKt.server();
-        // in singleplayer the client also creates one when it reads the packet
         if (server == null || !server.isSameThread()) return;
         RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), server.registryAccess());
         try {
-            // the packet's own encoder, as nothing has been captured yet
             ((BattleUpdateTeamPokemonPacket) (Object) this).encode(buf);
             raid_den_plus$written = ByteBufUtil.getBytes(buf);
         } catch (RuntimeException e) {

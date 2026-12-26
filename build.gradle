@@ -68,3 +68,8 @@ java {
     sourceCompatibility = JavaVersion.VERSION_21
     targetCompatibility = JavaVersion.VERSION_21
 }
+
+// The licences of what's copied in ask for their notices to go with the mod.
+jar {
+    from('CREDITS.md') { into 'META-INF' }
+}

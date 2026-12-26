@@ -1,7 +1,6 @@
 #version 150
 
-// The raid effects' position_tex_color (compat.RaidRender): vanilla's, but it drops only what is wholly clear. Vanilla drops everything
-// under alpha 0.1, which would cut the faint pixel steps of the den's walls, the shield and the raid effects.
+// Textured and coloured quads for the raid effects.
 
 uniform sampler2D Sampler0;
 uniform vec4 ColorModulator;

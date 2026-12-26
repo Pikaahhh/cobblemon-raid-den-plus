@@ -6,6 +6,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.necro.raid.dens.common.client.block.RaidCrystalRenderer;
 import dev.raiddenplus.compat.MaxDenSpot;
+import dev.raiddenplus.compat.MegaDenSpot;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -17,21 +18,15 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import software.bernie.geckolib.cache.object.BakedGeoModel;
 
-/**
- * Draws a Max den's crystal as the Max den model with a red beam (compat.MaxDenSpot).
- * <p>RaidCrystalRenderer.actuallyRender queues the beam, then draws the crystal through GeckoLib's super.actuallyRender,
- * and that super call is replaced. Raid Dens ships intermediary names, so no selector here names a Minecraft type.
- * "actuallyRender*" also matches two bridge methods, but only the real one makes the call.
- */
+/** Draws a Max den's crystal as the Max den model with a red beam, and a Mega den's as its own. */
 @Mixin(value = RaidCrystalRenderer.class, remap = false)
 public abstract class MaxDenSpotMixin {
-    @WrapOperation(method = "actuallyRender*",
-            at = @At(value = "INVOKE", target = "Lsoftware/bernie/geckolib/renderer/GeoBlockRenderer;actuallyRender"),
-            remap = false)
-    private void raid_den_plus$maxDen(RaidCrystalRenderer renderer, PoseStack pose, BlockEntity crystal, BakedGeoModel model, RenderType type,
-                                      MultiBufferSource buffers, VertexConsumer buffer, boolean reRender, float partial, int light, int overlay,
-                                      int colour, Operation<Void> original) {
-        if (!reRender && MaxDenSpot.draw(crystal, pose, buffers, light)) return;
+    @WrapOperation(method = "actuallyRender*", at = @At(value = "INVOKE", target = "Lsoftware/bernie/geckolib/renderer/GeoBlockRenderer;actuallyRender"), remap = false)
+    private void raid_den_plus$maxDen(RaidCrystalRenderer renderer, PoseStack pose, BlockEntity crystal, BakedGeoModel model,
+            RenderType type, MultiBufferSource buffers, VertexConsumer buffer, boolean reRender, float partial, int light, int overlay,
+            int colour, Operation<Void> original) {
+        if (!reRender && (MaxDenSpot.draw(crystal, pose, buffers, light) || MegaDenSpot.draw(crystal, pose, buffers, light, partial)))
+            return;
         original.call(renderer, pose, crystal, model, type, buffers, buffer, reRender, partial, light, overlay, colour);
     }
 
@@ -40,9 +35,7 @@ public abstract class MaxDenSpotMixin {
         MaxDenSpot.beaming(crystal);
     }
 
-    @ModifyArg(method = "renderBeam(Lcom/necro/raid/dens/common/blocks/entity/RaidCrystalBlockEntity;)V",
-            at = @At(value = "INVOKE", target = "Lcom/necro/raid/dens/common/client/block/RaidCrystalBeamRenderer;render"),
-            index = 3, remap = false)
+    @ModifyArg(method = "renderBeam(Lcom/necro/raid/dens/common/blocks/entity/RaidCrystalBlockEntity;)V", at = @At(value = "INVOKE", target = "Lcom/necro/raid/dens/common/client/block/RaidCrystalBeamRenderer;render"), index = 3, remap = false)
     private int raid_den_plus$maxBeam(int colour) {
         return MaxDenSpot.beam(colour);
     }

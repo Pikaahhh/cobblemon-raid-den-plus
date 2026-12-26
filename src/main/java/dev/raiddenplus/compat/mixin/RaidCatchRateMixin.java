@@ -10,8 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Hides CatchRate Display's HUD tile (CatchRateHudRenderer.render) in our raid dens and during the raid hand-off and intro,
- *  where it sat over the boss. Does nothing without the mod. */
+/** Hides CatchRate Display's HUD tile in our raid dens and during the raid hand-off and intro, where it sat over the boss. */
 @Pseudo
 @Mixin(targets = "com.catchrate.client.CatchRateHudRenderer", remap = false)
 public abstract class RaidCatchRateMixin {

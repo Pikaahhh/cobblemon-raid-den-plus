@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:falinks"
+  },
+  "boss": {
+    "level": 35
+  },
+  "raid_tier": "TIER_THREE",
+  "raid_type": "FIGHTING",
+  "raid_feature": "MEGA",
+  "mega_moves": ["closecombat", "megahorn", "ironhead", "rockslide", "firstimpression", "zenheadbutt", "bulkup_boss", "firstimpression_boss", "closecombat_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

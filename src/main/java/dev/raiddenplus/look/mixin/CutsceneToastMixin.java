@@ -9,8 +9,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Toasts are held through a cutscene (CutsceneHud.holding): addToast keeps the toast in CutsceneHud, which hands them back one at a
- *  time after the scene. getToast also finds a held toast, so a toast that merges into an earlier one of its kind still does. */
+/** Holds toasts back until a cutscene is over. */
 @Mixin(ToastComponent.class)
 public abstract class CutsceneToastMixin {
     @Inject(method = "addToast", at = @At("HEAD"), cancellable = true)

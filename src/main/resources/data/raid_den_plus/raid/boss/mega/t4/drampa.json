@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:drampa"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "NORMAL",
+  "raid_feature": "MEGA",
+  "mega_moves": ["dracometeor", "hypervoice", "dragonpulse", "flamethrower", "thunderbolt", "hurricane", "icywind_boss", "hurricane_boss", "hypervoice_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

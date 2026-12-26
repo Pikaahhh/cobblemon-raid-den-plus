@@ -1,0 +1,10 @@
+{
+  "parts": [
+    {
+      "effect": "area_spore"
+    },
+    {
+      "effect": "area_spore_cloud"
+    }
+  ]
+}

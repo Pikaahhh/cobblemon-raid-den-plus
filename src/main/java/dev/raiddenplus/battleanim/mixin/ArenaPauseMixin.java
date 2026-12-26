@@ -6,12 +6,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
-/**
- * Lengthens the battle wait of an arena Terastallization. Mega Showdown's SnowStormParticle.applyBattle asks the battle to wait
- * battle_pause seconds as its effect starts (4 in tera_init_*.json). Right after an arena hold lets a Terastallization go,
- * arena.ArenaTransform.pause turns that into ArenaTransform.TERA_PAUSE so the battle waits through the end of the sequence. Every
- * other effect keeps Mega Showdown's value.
- */
+/** Lengthens the battle wait of an arena Terastallization. */
 @Mixin(value = SnowStormParticle.class, remap = false)
 public abstract class ArenaPauseMixin {
     @ModifyVariable(method = "applyBattle", at = @At("HEAD"), argsOnly = true, ordinal = 0, remap = false)

@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:metagross"
+  },
+  "boss": {
+    "level": 90
+  },
+  "raid_tier": "TIER_SIX",
+  "raid_type": "STEEL",
+  "raid_feature": "MEGA",
+  "mega_moves": ["zenheadbutt", "dynamicpunch", "earthquake", "psychic", "heavyslam", "flashcannon", "meteormash_boss", "bulletpunch_boss", "psychic_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

@@ -1,0 +1,17 @@
+{
+"playnice":    {"name": "Play Nice", "num": 589, "type": "normal", "goes": "on", "hit": 1.5, "life": 0.6, "user": "hop"},
+"confide":     {"name": "Confide", "num": 590, "type": "normal", "goes": "on", "hit": 1.6, "life": 0.4},
+"spotlight":   {"name": "Spotlight", "num": 671, "type": "normal", "goes": "thrown", "v": 8, "hit": 1.3},
+"filletaway":  {"name": "Fillet Away", "num": 868, "type": "normal", "goes": "self", "release": 1.3, "life": 1},
+"tidyup":      {"name": "Tidy Up", "num": 882, "type": "normal", "goes": "field", "release": 0.3, "life": 2.6},
+"stockpile":   {"name": "Stockpile", "num": 254, "type": "normal", "goes": "self", "release": 1, "life": 0.8},
+"swallow":     {"name": "Swallow", "num": 256, "type": "normal", "goes": "self", "release": 0.98, "life": 0.8},
+"helpinghand": {"name": "Helping Hand", "num": 270, "type": "normal", "goes": "ally", "release": 1.15, "life": 1.1},
+"assist":      {"name": "Assist", "num": 274, "type": "normal", "goes": "self", "release": 1.4, "life": 0.6},
+"recycle":     {"name": "Recycle", "num": 278, "type": "normal", "goes": "self", "release": 1.7, "life": 0.4},
+"camouflage":  {"name": "Camouflage", "num": 293, "type": "normal", "goes": "self", "release": 1.15, "life": 0.8},
+"odorsleuth":  {"name": "Odor Sleuth", "num": 316, "type": "normal", "goes": "on", "life": 1.5},
+"block":       {"name": "Block", "num": 335, "type": "normal", "goes": "on", "life": 1.2},
+"luckychant":  {"name": "Lucky Chant", "num": 381, "type": "normal", "goes": "self", "release": 1.05, "life": 1},
+"mefirst":     {"name": "Me First", "num": 382, "type": "normal", "goes": "between", "way": "back", "v": 11}
+}

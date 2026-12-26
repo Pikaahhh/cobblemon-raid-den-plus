@@ -1,0 +1,11 @@
+{
+  "aspects": [
+    "rogue_glow"
+  ],
+  "description": "raid_den_plus.mark.rogue.desc",
+  "indexNumber": 109,
+  "name": "raid_den_plus.mark.rogue",
+  "texture": "raid_den_plus:textures/gui/mark/mark_rogue.png",
+  "title": "raid_den_plus.mark.rogue.title",
+  "titleColor": "E878CC"
+}

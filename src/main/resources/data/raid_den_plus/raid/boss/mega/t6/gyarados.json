@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:gyarados"
+  },
+  "boss": {
+    "level": 90
+  },
+  "raid_tier": "TIER_SIX",
+  "raid_type": "WATER",
+  "raid_feature": "MEGA",
+  "mega_moves": ["waterfall", "crunch", "outrage", "icefang", "hurricane", "earthquake", "hyperbeam_boss", "twister_boss", "waterfall_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

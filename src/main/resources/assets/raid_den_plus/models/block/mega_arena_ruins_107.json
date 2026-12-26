@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "raid_den_plus:block/mega_arena_ruins_107"
+  }
+}

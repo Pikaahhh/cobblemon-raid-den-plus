@@ -31,18 +31,11 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 
-/**
- * Dev builds only: checks what helper trainers are worth (SvRaidHelperBattle).
- * <ul>
- * <li>log shows each helper's turn as it ends: its moves, the damage shown, the damage taken off the raid and the scale
- *     between them.</li>
- * <li>report compares what helpers have done since the server started with what their star is meant to give.</li>
- * <li>sim runs battles in Showdown alone, with helpers rolled as for a raid against bosses from the star's own pool, and
- *     compares the average turn with RATE_HIT. AVERAGE_TERA and AVERAGE_MAX are set from it. One fight runs a tick.</li>
- * </ul>
- */
+/** Dev builds only: checks what helper trainers are worth. */
 final class SvRaidHelperSim {
-    private static final int FIGHTS = 60, TERA_TURNS = 20, MAX_TURNS = 10;
+    private static final int FIGHTS = 60;
+    private static final int TERA_TURNS = 20;
+    private static final int MAX_TURNS = 10;
     private static final String SIM = """
             (function () {
               const BS = require('./sim/battle-stream');
@@ -138,9 +131,9 @@ final class SvRaidHelperSim {
         int left, turns, faints, idle, failed;
         double taken;
         long nanos;
-        @Nullable CompletableFuture<Optional<RaidBoss>> boss;
+        @Nullable
+        CompletableFuture<Optional<RaidBoss>> boss;
         final List<Double> each = new ArrayList<>();
-        /** Off the raid, in turns' worth. */
         double worth;
 
         Run(CommandSourceStack source, int star, boolean max, int left) {
@@ -161,50 +154,56 @@ final class SvRaidHelperSim {
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> RUNS.clear());
     }
 
-    // ------------------------------------------------------------------ commands
-
     static LiteralArgumentBuilder<CommandSourceStack> logCommand() {
-        return Commands.literal("log")
-                .then(Commands.literal("on").executes(c -> {
-                    CommandSourceStack source = c.getSource();
-                    SvRaidHelperBattle.listener = line -> say(source, line);
-                    say(source, "Every helper's turn is told here from now on.");
-                    return 1;
-                }))
-                .then(Commands.literal("off").executes(c -> {
-                    SvRaidHelperBattle.listener = null;
-                    say(c.getSource(), "Helpers' turns are only in the debug log.");
-                    return 1;
-                }));
+        return Commands.literal("log").then(Commands.literal("on").executes(c -> {
+            CommandSourceStack source = c.getSource();
+            SvRaidHelperBattle.listener = line -> say(source, line);
+            say(source, "Every helper's turn is told here from now on.");
+            return 1;
+        })).then(Commands.literal("off").executes(c -> {
+            SvRaidHelperBattle.listener = null;
+            say(c.getSource(), "Helpers' turns are only in the debug log.");
+            return 1;
+        }));
     }
 
     static LiteralArgumentBuilder<CommandSourceStack> reportCommand() {
         return Commands.literal("report").executes(c -> {
             Map<String, SvRaidHelperBattle.Tally> all = new TreeMap<>(SvRaidHelperBattle.TALLIES);
             if (all.isEmpty()) say(c.getSource(), "No helper has battled since the server started.");
-            say(c.getSource(), SvRaidHelperBattle.running() + " helper battle(s) running, " + SvRaidHelperBattle.leftOver() + " ended but still in Cobblemon's registry.");
+            say(c.getSource(), SvRaidHelperBattle.running() + " helper battle(s) running, " + SvRaidHelperBattle.leftOver()
+                    + " ended but still in Cobblemon's registry.");
             all.forEach((key, t) -> {
                 int star = key.charAt(key.length() - 1) - '1';
                 boolean max = key.startsWith("Max");
-                double meant = max ? SvRaidHelperBattle.RATE_HIT[star] : SvRaidHelperBattle.RATE_HIT[star] * 20 / SvRaidHelperBattle.RATE_TICKS[star] * SvRaidHelperBattle.DOWNTIME[star];
+                double meant = max ? SvRaidHelperBattle.RATE_HIT[star]
+                        : SvRaidHelperBattle.RATE_HIT[star] * 20 / SvRaidHelperBattle.RATE_TICKS[star] * SvRaidHelperBattle.DOWNTIME[star];
                 double got = max ? t.shared / Math.max(1, t.turns) : t.shared / Math.max(1, t.seconds);
-                say(c.getSource(), String.format(Locale.ROOT, "%s stars: %d battle(s), %d turns, %d faint(s), %.1f s a turn. A turn took %.3f of the boss's own HP as shown. "
-                                + "Off the raid: %.4f of it a %s a helper, meant %.4f (%+.0f%%)", key, t.battles, t.turns, t.faints, t.seconds / Math.max(1, t.turns),
-                        t.shown / Math.max(1, t.turns), got, max ? "turn" : "second up", meant, 100 * (got / meant - 1)));
+                say(c.getSource(), String.format(Locale.ROOT,
+                        "%s stars: %d battle(s), %d turns, %d faint(s), %.1f s a turn. A turn took %.3f of the boss's own HP as shown. "
+                                + "Off the raid: %.4f of it a %s a helper, meant %.4f (%+.0f%%)",
+                        key, t.battles, t.turns, t.faints, t.seconds / Math.max(1, t.turns), t.shown / Math.max(1, t.turns), got,
+                        max ? "turn" : "second up", meant, 100 * (got / meant - 1)));
             });
             for (SvRaidHelperBattle.Bank bank : SvRaidHelperBattle.LAST) {
-                if (bank.turns > 0) say(c.getSource(), String.format(Locale.ROOT, "A %s star raid: %d helper turn(s) took %.2f of the boss's own HP off it, meant %.2f (%+.0f%%)",
-                        bank.kind, bank.turns, bank.dealt, bank.meant, 100 * (bank.dealt / bank.meant - 1)));
+                if (bank.turns > 0) {
+                    say(c.getSource(),
+                            String.format(Locale.ROOT,
+                                    "A %s star raid: %d helper turn(s) took %.2f of the boss's own HP off it, meant %.2f (%+.0f%%)",
+                                    bank.kind, bank.turns, bank.dealt, bank.meant, 100 * (bank.dealt / bank.meant - 1)));
+                }
             }
             return all.size();
         });
     }
 
     static LiteralArgumentBuilder<CommandSourceStack> simCommand() {
-        return Commands.literal("sim").then(Commands.argument("stars", StringArgumentType.word())
-                .executes(c -> sim(c.getSource(), StringArgumentType.getString(c, "stars"), FIGHTS))
-                .then(Commands.argument("fights", IntegerArgumentType.integer(1, 2000))
-                        .executes(c -> sim(c.getSource(), StringArgumentType.getString(c, "stars"), IntegerArgumentType.getInteger(c, "fights")))));
+        return Commands.literal("sim")
+                .then(Commands.argument("stars", StringArgumentType.word())
+                        .executes(c -> sim(c.getSource(), StringArgumentType.getString(c, "stars"), FIGHTS))
+                        .then(Commands.argument("fights", IntegerArgumentType.integer(1, 2000))
+                                .executes(c -> sim(c.getSource(), StringArgumentType.getString(c, "stars"),
+                                        IntegerArgumentType.getInteger(c, "fights")))));
     }
 
     private static int sim(CommandSourceStack source, String stars, int fights) {
@@ -222,8 +221,6 @@ final class SvRaidHelperSim {
         return RUNS.size();
     }
 
-    // ------------------------------------------------------------------ the fights
-
     private static void tick(MinecraftServer server) {
         Run run = RUNS.peek();
         if (run == null) return;
@@ -235,7 +232,8 @@ final class SvRaidHelperSim {
         ServerLevel level = run.source.getLevel();
         try {
             if (run.boss == null) {
-                ResourceLocation id = CustomRaidRegistries.RAID_REGISTRY.getRandomRaidBoss(level.getRandom(), level, RaidTier.values()[run.star], null, null, false);
+                ResourceLocation id = CustomRaidRegistries.RAID_REGISTRY.getRandomRaidBoss(level.getRandom(), level,
+                        RaidTier.values()[run.star], null, null, false);
                 if (id == null) throw new IllegalStateException("no boss at this star");
                 run.boss = CustomRaidRegistries.RAID_REGISTRY.requestRaidBoss(id);
             }
@@ -261,13 +259,15 @@ final class SvRaidHelperSim {
         if (helper == null) throw new IllegalStateException("no helper");
         String tera = boss.getTeraType().showdownId().toLowerCase(Locale.ROOT);
         long from = System.nanoTime();
-        String said = RaidShowdown.run("(() => { globalThis.raidDenPlusSim = globalThis.raidDenPlusSim || " + SIM + "; const r = globalThis.raidDenPlusSim.fight("
-                + quote(pack(helper)) + ", " + quote(pack(boss)) + ", " + quote(tera.substring(0, 1).toUpperCase(Locale.ROOT) + tera.substring(1)) + ", " + run.max + ", "
+        String said = RaidShowdown.run("(() => { globalThis.raidDenPlusSim = globalThis.raidDenPlusSim || " + SIM
+                + "; const r = globalThis.raidDenPlusSim.fight(" + quote(pack(helper)) + ", " + quote(pack(boss)) + ", "
+                + quote(tera.substring(0, 1).toUpperCase(Locale.ROOT) + tera.substring(1)) + ", " + run.max + ", "
                 + (run.max ? MAX_TURNS : TERA_TURNS) + ", false); return r.taken.join(',') + '/' + r.faint + '/' + r.strength; })()");
         run.nanos += System.nanoTime() - from;
         if (said == null) throw new IllegalStateException("Showdown gave nothing");
         String[] parts = said.split("/");
-        double sum = 0, average = (run.max ? SvRaidHelperBattle.AVERAGE_MAX : SvRaidHelperBattle.AVERAGE_TERA)[run.star];
+        double sum = 0;
+        double average = (run.max ? SvRaidHelperBattle.AVERAGE_MAX : SvRaidHelperBattle.AVERAGE_TERA)[run.star];
         double scale = SvRaidHelperBattle.scale(1, average, Double.parseDouble(parts[2]));
         String[] turns = parts[0].split(",");
         for (String turn : turns) {
@@ -296,11 +296,14 @@ final class SvRaidHelperSim {
             return;
         }
         run.each.sort(null);
-        double rate = SvRaidHelperBattle.RATE_HIT[run.star], now = rate * run.worth / run.turns;
-        say(run.source, String.format(Locale.ROOT, "%s %d stars, %d battles: an unscaled turn takes %.3f of the boss's own HP (half of helpers between %.2f and %.2f), "
-                        + "%.0f%% of turns none, %.1f turns a faint. Off the raid: %.3f %s, old rate %.3f (%+.0f%%). %.1f ms a turn%s", run.max ? "Max" : "Tera", run.star + 1,
-                run.each.size(), run.taken / run.turns, run.each.get(run.each.size() / 4), run.each.get(run.each.size() * 3 / 4), 100.0 * run.idle / run.turns,
-                run.turns / (double) Math.max(1, run.faints), now, run.max ? "a turn" : "every " + SvRaidHelperBattle.RATE_TICKS[run.star] + " ticks up", rate, 100 * (now / rate - 1),
+        double rate = SvRaidHelperBattle.RATE_HIT[run.star];
+        double now = rate * run.worth / run.turns;
+        say(run.source, String.format(Locale.ROOT,
+                "%s %d stars, %d battles: an unscaled turn takes %.3f of the boss's own HP (half of helpers between %.2f and %.2f), "
+                        + "%.0f%% of turns none, %.1f turns a faint. Off the raid: %.3f %s, old rate %.3f (%+.0f%%). %.1f ms a turn%s",
+                run.max ? "Max" : "Tera", run.star + 1, run.each.size(), run.taken / run.turns, run.each.get(run.each.size() / 4),
+                run.each.get(run.each.size() * 3 / 4), 100.0 * run.idle / run.turns, run.turns / (double) Math.max(1, run.faints), now,
+                run.max ? "a turn" : "every " + SvRaidHelperBattle.RATE_TICKS[run.star] + " ticks up", rate, 100 * (now / rate - 1),
                 run.nanos / 1e6 / run.turns, run.failed > 0 ? ", " + run.failed + " failed" : ""));
     }
 

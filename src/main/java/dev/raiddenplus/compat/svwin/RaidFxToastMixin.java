@@ -10,11 +10,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Toasts in the dens. From the raid's end until the player is home (SvRaidFxClient.holdsToasts) every toast is held back and shown
- * once home, so none land over the catch and the rewards. getToast also finds a held one, so recipe toasts still merge. Otherwise
- * advancement toasts are dropped inside a den (Raid Dens' "Goal Reached!" ones); the advancements themselves are still granted.
- */
+/** Holds toasts back during the raids' scenes. */
 @Mixin(ToastComponent.class)
 public abstract class RaidFxToastMixin {
     @Inject(method = "addToast", at = @At("HEAD"), cancellable = true)

@@ -1,0 +1,20 @@
+{
+  "pokemon": {
+    "species": "cobblemon:raichu"
+  },
+  "boss": {
+    "level": 45,
+    "custom_properties": [
+      {
+        "name": "mega_evolution",
+        "value": "mega_y"
+      }
+    ]
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "ELECTRIC",
+  "raid_feature": "MEGA",
+  "mega_moves": ["thunderbolt", "volttackle", "surf", "irontail", "playrough", "focusblast", "thunder_boss", "discharge_boss", "focusblast_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

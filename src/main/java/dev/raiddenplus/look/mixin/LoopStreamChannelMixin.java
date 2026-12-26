@@ -14,10 +14,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Keeps a LoopStream's channel going through a client stall (MusicStall). Runs on the sound thread after each stream update, before
- * the game releases stopped channels.
- */
+/** Keeps a LoopStream's channel going through a client stall. */
 @Mixin(Channel.class)
 public abstract class LoopStreamChannelMixin {
     @Shadow

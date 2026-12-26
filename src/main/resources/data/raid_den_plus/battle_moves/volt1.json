@@ -1,0 +1,15 @@
+{
+"zingzap":         {"name": "Zing Zap", "num": 716, "type": "electric", "goes": "contact", "user": "rush", "hit": 1.5},
+"boltbeak":        {"name": "Bolt Beak", "num": 754, "type": "electric", "goes": "contact", "user": "rush", "hit": 1.7},
+"supercellslam":   {"name": "Supercell Slam", "num": 916, "type": "electric", "goes": "contact", "user": "leap", "up": 3, "lean": 1, "hit": 1.9},
+"shockwave":       {"name": "Shock Wave", "num": 351, "type": "electric", "goes": "around", "hit": 1.6, "life": 0.6},
+"electroball":     {"name": "Electro Ball", "num": 486, "type": "electric", "goes": "thrown", "v": 9, "hit": 1.8},
+"risingvoltage":   {"name": "Rising Voltage", "num": 804, "type": "electric", "goes": "rises", "hit": 1.7, "life": 0.8},
+"thundercage":     {"name": "Thunder Cage", "num": 819, "type": "electric", "goes": "rises", "hit": 2.1, "life": 1.3},
+"electroshot":     {"name": "Electro Shot", "num": 905, "type": "electric", "goes": "line", "hit": 2.2, "life": 0.7},
+"magnetrise":      {"name": "Magnet Rise", "num": 393, "type": "electric", "goes": "self", "user": "hop", "release": 0.7, "life": 1.6, "feet": "stay", "up": 0.6, "hangs": 1.2, "looks": {"fight": {"art": "magnetrise", "hangs": 3, "life": 3.4}}},
+"iondeluge":       {"name": "Ion Deluge", "num": 569, "type": "electric", "goes": "field", "life": 1.8},
+"electrify":       {"name": "Electrify", "num": 582, "type": "electric", "goes": "thrown", "v": 6, "hit": 1.6},
+"magneticflux":    {"name": "Magnetic Flux", "num": 602, "type": "electric", "goes": "ally", "side": "own", "life": 1.3},
+"electricterrain": {"name": "Electric Terrain", "num": 604, "type": "electric", "goes": "field", "life": 2.2}
+}

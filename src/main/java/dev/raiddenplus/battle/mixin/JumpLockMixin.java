@@ -8,8 +8,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** A player held for a battle (BattleHold.locked, on either side) can't jump, isn't pushed by other entities and takes no knockback.
- *  The jump is cancelled here because the jump strength modifier alone still lets them hop. */
+/** A player held for a battle can't jump, isn't pushed by other entities and takes no knockback. */
 @Mixin(LivingEntity.class)
 public class JumpLockMixin {
     @Inject(method = "jumpFromGround", at = @At("HEAD"), cancellable = true)

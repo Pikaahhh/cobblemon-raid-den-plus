@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:scrafty"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "DARK",
+  "raid_feature": "MEGA",
+  "mega_moves": ["crunch", "closecombat", "outrage", "ironhead", "headsmash", "dragonclaw", "detect_boss", "fakeout_boss", "poweruppunch_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

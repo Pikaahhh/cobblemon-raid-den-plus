@@ -1,0 +1,7 @@
+{
+"judgment":        {"name": "Judgment", "num": 449, "type": "normal", "goes": "rises", "release": 1.0, "hit": 2.6, "life": 0.9,
+                    "looks": {"fighting": "judgment_typed", "flying": "judgment_typed", "poison": "judgment_typed", "ground": "judgment_typed", "rock": "judgment_typed", "bug": "judgment_typed", "ghost": "judgment_typed", "steel": "judgment_typed", "fire": "judgment_typed", "water": "judgment_typed", "grass": "judgment_typed", "electric": "judgment_typed", "psychic": "judgment_typed", "ice": "judgment_typed", "dragon": "judgment_typed", "dark": "judgment_typed", "fairy": "judgment_typed"}},
+"revelationdance": {"name": "Revelation Dance", "num": 686, "type": "normal", "goes": "rises", "release": 1.65, "hit": 2.3, "life": 0.6,
+                    "looks": {"fighting": "revelationdance_typed", "flying": "revelationdance_typed", "poison": "revelationdance_typed", "ground": "revelationdance_typed", "rock": "revelationdance_typed", "bug": "revelationdance_typed", "ghost": "revelationdance_typed", "steel": "revelationdance_typed", "fire": "revelationdance_typed", "water": "revelationdance_typed", "grass": "revelationdance_typed", "electric": "revelationdance_typed", "psychic": "revelationdance_typed", "ice": "revelationdance_typed", "dragon": "revelationdance_typed", "dark": "revelationdance_typed", "fairy": "revelationdance_typed"}},
+"seedflare":       {"name": "Seed Flare", "num": 465, "type": "grass", "goes": "thrown", "v": 9, "release": 1.1, "hit": 1.65, "n": 4, "every": 0.2}
+}

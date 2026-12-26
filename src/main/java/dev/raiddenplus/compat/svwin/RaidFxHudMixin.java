@@ -11,15 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Hides the HUD the way F1 does while one of the raid's scenes holds the camera, as the game hides its gauges for them.
- * <ul>
- * <li>hidesHud: camera overlays, crosshair, effects, boss bars, sidebar, action bar, titles and tab list.</li>
- * <li>hidesBars: the hotbar with its bars and the experience level, also during battles in our dens.</li>
- * <li>hidesChat: the chat, unless the chat screen is open.</li>
- * </ul>
- * HUDs drawn through Fabric's HudRenderCallback, the raid's own included, are left alone.
- */
+/** Hides the HUD the way F1 does while one of the raid's scenes holds the camera, as the game hides its gauges for them. */
 @Mixin(Gui.class)
 public abstract class RaidFxHudMixin {
     @Inject(method = {"renderCameraOverlays", "renderCrosshair", "renderEffects", "renderScoreboardSidebar", "renderOverlayMessage",
@@ -38,9 +30,7 @@ public abstract class RaidFxHudMixin {
         if (SvRaidFxClient.hidesChat()) info.cancel();
     }
 
-    /** The boss bars are drawn from a lambda whose name differs between dev and production, so every method is searched. */
-    @WrapWithCondition(method = "*", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/BossHealthOverlay;render(Lnet/minecraft/client/gui/GuiGraphics;)V"),
-            require = 1)
+    @WrapWithCondition(method = "*", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/BossHealthOverlay;render(Lnet/minecraft/client/gui/GuiGraphics;)V"), require = 1)
     private boolean raid_den_plus$raidFxBossBars(BossHealthOverlay overlay, GuiGraphics graphics) {
         return !SvRaidFxClient.hidesHud();
     }

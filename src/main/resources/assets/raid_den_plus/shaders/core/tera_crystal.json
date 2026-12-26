@@ -12,6 +12,7 @@
         { "name": "Glow", "type": "float", "count": 3, "values": [ 1.0, 1.0, 1.0 ] },
         { "name": "Mode", "type": "int", "count": 1, "values": [ 0 ] },
         { "name": "Stellar", "type": "int", "count": 1, "values": [ 0 ] },
-        { "name": "TypeMix", "type": "float", "count": 1, "values": [ 0.0 ] }
+        { "name": "TypeMix", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "Keep", "type": "float", "count": 1, "values": [ 0.0 ] }
     ]
 }

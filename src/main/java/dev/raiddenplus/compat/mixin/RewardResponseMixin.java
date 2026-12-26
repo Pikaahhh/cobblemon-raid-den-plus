@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Sends the answer to Raid Dens' reward pop-up to our capture in our dens, instead of Raid Dens' instant catch or pouch. */
+/** Sends the answer to Raid Dens' reward prompt to our own catch. */
 @Mixin(value = RewardResponsePacket.class, remap = false)
 public abstract class RewardResponseMixin {
     @Shadow

@@ -4,28 +4,10 @@ import dev.raiddenplus.battleanim.BattleMotions;
 
 import static dev.raiddenplus.battleanim.Motion.smooth;
 
-/**
- * Scarlet and Violet's raid cheer: the game's player cheer motion (p0_00_01348_cheer01, 155 frames at 60 a second), sampled by forward
- * kinematics and fitted to Minecraft's rigid parts.
- * <ul>
- * <li>Each arm is the line from the shoulder joint to the hand (upper arm, elbow and forearm as one rigid arm), swung up forwards so
- *     it stands outside the head.</li>
- * <li>The body stays upright and square: no lean or tilt, a fifth of the game's twist (3 degrees at most), and the stance's lean and
- *     twist removed too.</li>
- * <li>The head stays level with its own nod and turn, relative to the game's first frame. The height follows half the waist's bob
- *     (12 px per 0.825 m of waist height), downwards only so the torso never parts from the legs.</li>
- * </ul>
- * Fitting to Minecraft: the hand's reach to the side is scaled by 0.55 and a raised arm's reach forward by 0.2 (a straight arm pointed
- * at the camera looks short where the game's elbow bends), and a raised arm stays at least 19 degrees out, clear of the 8 px head.
- * The other arm hangs at the side (DOWN) and the legs stay in the stance. The arms come in from the stance over the first 0.2 s and go
- * back over the last 0.3 s. KEYS has a row every 3 frames: t, right arm x y z, left arm x y z, twist, head x y, up (px), and the
- * raised arm's shoulder lift (px, so its hand ends over the head).
- */
+/** Scarlet and Violet's raid cheer: the game's player cheer motion, sampled by forward kinematics and fitted to Minecraft's rigid parts. */
 final class CheerGesture implements Gesture {
-    /** The other arm, down at the side for the whole cheer, used in place of KEYS' right arm (the game's fist at the chest). */
     static final double[] DOWN = {-2, 0, 5};
-    static final double[][] KEYS = {
-            {0.00, -22.91, 0.00, 28.88, 5.77, -0.00, -16.99, -0.00, 0.00, -0.00, 0.00, 0.00},
+    static final double[][] KEYS = {{0.00, -22.91, 0.00, 28.88, 5.77, -0.00, -16.99, -0.00, 0.00, -0.00, 0.00, 0.00},
             {0.05, -23.33, 0.19, 26.61, 5.04, 0.19, -15.85, -0.19, -0.01, 0.11, 0.02, 0.00},
             {0.10, -21.87, 0.53, 21.88, 1.32, 0.53, -14.99, -0.53, -0.18, 0.28, 0.06, 0.00},
             {0.15, -22.85, 1.19, 14.89, -5.20, 1.19, -14.77, -1.19, -0.39, -0.53, 0.13, 0.00},
@@ -76,10 +58,10 @@ final class CheerGesture implements Gesture {
             {2.40, -38.15, 1.51, 15.25, -6.04, 1.42, -16.93, -1.42, -3.80, -0.49, 0.05, 0.00},
             {2.45, -31.80, 0.84, 21.57, 1.05, 0.84, -16.04, -0.84, -2.15, -0.36, 0.02, 0.00},
             {2.50, -26.57, 0.35, 26.33, 5.22, 0.35, -15.97, -0.35, -1.06, -0.18, 0.01, 0.00},
-            {2.55, -23.13, 0.06, 28.58, 6.43, 0.06, -16.65, -0.06, -0.10, 0.01, 0.00, 0.00}
-    };
-    static final double LENGTH = 155 / 60.0, IN = 0.2, OUT = 0.3;
-    /** Seconds in to the first cheer burst (the game's ej_raid_cheer bursts at frames 60, 76 and 114, with the motion starting at 30). */
+            {2.55, -23.13, 0.06, 28.58, 6.43, 0.06, -16.65, -0.06, -0.10, 0.01, 0.00, 0.00}};
+    static final double LENGTH = 155 / 60.0;
+    static final double IN = 0.2;
+    static final double OUT = 0.3;
     static final double RELEASE = 30 / 60.0;
 
     @Override
@@ -119,7 +101,9 @@ final class CheerGesture implements Gesture {
         int i = (int) Math.floor(f);
         double s = f - i;
         double[] k = new double[KEYS[0].length];
-        for (int j = 0; j < k.length; j++) k[j] = KEYS[i][j] + (KEYS[i + 1][j] - KEYS[i][j]) * s;
+        for (int j = 0; j < k.length; j++) {
+            k[j] = KEYS[i][j] + (KEYS[i + 1][j] - KEYS[i][j]) * s;
+        }
         double w = smooth(u / IN) * smooth((LENGTH - u) / OUT);
         Arms.to(b.ra, w, DOWN[0], DOWN[1], DOWN[2]);
         Arms.to(b.la, w, k[4], k[5], k[6]);
@@ -132,5 +116,4 @@ final class CheerGesture implements Gesture {
         b.upY += (k[10] - b.upY) * w;
         b.laUp += (k[11] - b.laUp) * w;
     }
-
 }

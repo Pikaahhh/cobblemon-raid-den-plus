@@ -15,12 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-/**
- * Raid geometry kept on the GPU between frames (RaidRender.submit with a mesh), written in the den's own frame and moved to the
- * camera at each draw: by the model-view matrix, or for the max_den shader by its DenOffset uniform. The renderer that holds it
- * calls {@link #rebuild} when the vertices change; the upload happens at the mesh's turn in RaidRender's queue, on the render
- * thread. A mesh that goes unused for UNUSED frames (the player left the den) frees its buffer.
- */
+/** Raid geometry kept on the GPU between frames, written in the den's own frame and moved to the camera at each draw. */
 final class BakedMesh {
     private static final int UNUSED = 200;
     private static final List<BakedMesh> LIVE = new ArrayList<>();
@@ -33,22 +28,18 @@ final class BakedMesh {
     private boolean built;
     private int used;
 
-    /** offsetUniform: moved by max_den's DenOffset uniform rather than the model-view matrix. */
     BakedMesh(boolean offsetUniform) {
         this.offsetUniform = offsetUniform;
     }
 
-    /** True when the mesh holds nothing yet (new, or freed after going unused) and needs a {@link #rebuild}. */
     boolean empty() {
         return !built && pending == null;
     }
 
-    /** Has the mesh rewritten by body (den-frame vertices) at its next draw. */
     void rebuild(Consumer<VertexConsumer> body) {
         pending = body;
     }
 
-    /** Draws the mesh with a render type, moved by (x, y, z) to camera-relative, the same way RaidRender.draw draws. */
     void draw(RenderType type, float x, float y, float z) {
         used = frame;
         if (pending != null) {
@@ -67,15 +58,18 @@ final class BakedMesh {
                 buffer.upload(mesh);
                 VertexBuffer.unbind();
             }
-            built = true;   // an empty build stays built: nothing to draw until the next rebuild
+            built = true;
         }
         if (buffer == null || AfterPack.keep(type, buffer, offsetUniform, x, y, z)) return;
         type.setupRenderState();
         ShaderInstance shader = RenderSystem.getShader();
         if (shader != null) {
             Matrix4f view = RenderSystem.getModelViewMatrix();
-            if (offsetUniform) RaidRender.denOffset(x, y, z);
-            else view = VIEW.set(view).translate(x, y, z);
+            if (offsetUniform) {
+                RaidRender.denOffset(x, y, z);
+            } else {
+                view = VIEW.set(view).translate(x, y, z);
+            }
             buffer.bind();
             buffer.drawWithShader(view, RenderSystem.getProjectionMatrix(), shader);
             VertexBuffer.unbind();
@@ -93,7 +87,6 @@ final class BakedMesh {
         built = false;
     }
 
-    /** Once a frame (RaidRender): frees the buffers no one has drawn for a while. */
     static void sweep() {
         frame++;
         for (int i = LIVE.size() - 1; i >= 0; i--) {

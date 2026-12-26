@@ -1,0 +1,616 @@
+{
+  "variants": {
+    "tile=0": {
+      "model": "raid_den_plus:block/mega_arena_ruins_0"
+    },
+    "tile=1": {
+      "model": "raid_den_plus:block/mega_arena_ruins_1"
+    },
+    "tile=2": {
+      "model": "raid_den_plus:block/mega_arena_ruins_2"
+    },
+    "tile=3": {
+      "model": "raid_den_plus:block/mega_arena_ruins_3"
+    },
+    "tile=4": {
+      "model": "raid_den_plus:block/mega_arena_ruins_4"
+    },
+    "tile=5": {
+      "model": "raid_den_plus:block/mega_arena_ruins_5"
+    },
+    "tile=6": {
+      "model": "raid_den_plus:block/mega_arena_ruins_6"
+    },
+    "tile=7": {
+      "model": "raid_den_plus:block/mega_arena_ruins_7"
+    },
+    "tile=8": {
+      "model": "raid_den_plus:block/mega_arena_ruins_8"
+    },
+    "tile=9": {
+      "model": "raid_den_plus:block/mega_arena_ruins_9"
+    },
+    "tile=10": {
+      "model": "raid_den_plus:block/mega_arena_ruins_10"
+    },
+    "tile=11": {
+      "model": "raid_den_plus:block/mega_arena_ruins_11"
+    },
+    "tile=12": {
+      "model": "raid_den_plus:block/mega_arena_ruins_12"
+    },
+    "tile=13": {
+      "model": "raid_den_plus:block/mega_arena_ruins_13"
+    },
+    "tile=14": {
+      "model": "raid_den_plus:block/mega_arena_ruins_14"
+    },
+    "tile=15": {
+      "model": "raid_den_plus:block/mega_arena_ruins_15"
+    },
+    "tile=16": {
+      "model": "raid_den_plus:block/mega_arena_ruins_16"
+    },
+    "tile=17": {
+      "model": "raid_den_plus:block/mega_arena_ruins_17"
+    },
+    "tile=18": {
+      "model": "raid_den_plus:block/mega_arena_ruins_18"
+    },
+    "tile=19": {
+      "model": "raid_den_plus:block/mega_arena_ruins_19"
+    },
+    "tile=20": {
+      "model": "raid_den_plus:block/mega_arena_ruins_20"
+    },
+    "tile=21": {
+      "model": "raid_den_plus:block/mega_arena_ruins_21"
+    },
+    "tile=22": {
+      "model": "raid_den_plus:block/mega_arena_ruins_22"
+    },
+    "tile=23": {
+      "model": "raid_den_plus:block/mega_arena_ruins_23"
+    },
+    "tile=24": {
+      "model": "raid_den_plus:block/mega_arena_ruins_24"
+    },
+    "tile=25": {
+      "model": "raid_den_plus:block/mega_arena_ruins_25"
+    },
+    "tile=26": {
+      "model": "raid_den_plus:block/mega_arena_ruins_26"
+    },
+    "tile=27": {
+      "model": "raid_den_plus:block/mega_arena_ruins_27"
+    },
+    "tile=28": {
+      "model": "raid_den_plus:block/mega_arena_ruins_28"
+    },
+    "tile=29": {
+      "model": "raid_den_plus:block/mega_arena_ruins_29"
+    },
+    "tile=30": {
+      "model": "raid_den_plus:block/mega_arena_ruins_30"
+    },
+    "tile=31": {
+      "model": "raid_den_plus:block/mega_arena_ruins_31"
+    },
+    "tile=32": {
+      "model": "raid_den_plus:block/mega_arena_ruins_32"
+    },
+    "tile=33": {
+      "model": "raid_den_plus:block/mega_arena_ruins_33"
+    },
+    "tile=34": {
+      "model": "raid_den_plus:block/mega_arena_ruins_34"
+    },
+    "tile=35": {
+      "model": "raid_den_plus:block/mega_arena_ruins_35"
+    },
+    "tile=36": {
+      "model": "raid_den_plus:block/mega_arena_ruins_36"
+    },
+    "tile=37": {
+      "model": "raid_den_plus:block/mega_arena_ruins_37"
+    },
+    "tile=38": {
+      "model": "raid_den_plus:block/mega_arena_ruins_38"
+    },
+    "tile=39": {
+      "model": "raid_den_plus:block/mega_arena_ruins_39"
+    },
+    "tile=40": {
+      "model": "raid_den_plus:block/mega_arena_ruins_40"
+    },
+    "tile=41": {
+      "model": "raid_den_plus:block/mega_arena_ruins_41"
+    },
+    "tile=42": {
+      "model": "raid_den_plus:block/mega_arena_ruins_42"
+    },
+    "tile=43": {
+      "model": "raid_den_plus:block/mega_arena_ruins_43"
+    },
+    "tile=44": {
+      "model": "raid_den_plus:block/mega_arena_ruins_44"
+    },
+    "tile=45": {
+      "model": "raid_den_plus:block/mega_arena_ruins_45"
+    },
+    "tile=46": {
+      "model": "raid_den_plus:block/mega_arena_ruins_46"
+    },
+    "tile=47": {
+      "model": "raid_den_plus:block/mega_arena_ruins_47"
+    },
+    "tile=48": {
+      "model": "raid_den_plus:block/mega_arena_ruins_48"
+    },
+    "tile=49": {
+      "model": "raid_den_plus:block/mega_arena_ruins_49"
+    },
+    "tile=50": {
+      "model": "raid_den_plus:block/mega_arena_ruins_50"
+    },
+    "tile=51": {
+      "model": "raid_den_plus:block/mega_arena_ruins_51"
+    },
+    "tile=52": {
+      "model": "raid_den_plus:block/mega_arena_ruins_52"
+    },
+    "tile=53": {
+      "model": "raid_den_plus:block/mega_arena_ruins_53"
+    },
+    "tile=54": {
+      "model": "raid_den_plus:block/mega_arena_ruins_54"
+    },
+    "tile=55": {
+      "model": "raid_den_plus:block/mega_arena_ruins_55"
+    },
+    "tile=56": {
+      "model": "raid_den_plus:block/mega_arena_ruins_56"
+    },
+    "tile=57": {
+      "model": "raid_den_plus:block/mega_arena_ruins_57"
+    },
+    "tile=58": {
+      "model": "raid_den_plus:block/mega_arena_ruins_58"
+    },
+    "tile=59": {
+      "model": "raid_den_plus:block/mega_arena_ruins_59"
+    },
+    "tile=60": {
+      "model": "raid_den_plus:block/mega_arena_ruins_60"
+    },
+    "tile=61": {
+      "model": "raid_den_plus:block/mega_arena_ruins_61"
+    },
+    "tile=62": {
+      "model": "raid_den_plus:block/mega_arena_ruins_62"
+    },
+    "tile=63": {
+      "model": "raid_den_plus:block/mega_arena_ruins_63"
+    },
+    "tile=64": {
+      "model": "raid_den_plus:block/mega_arena_ruins_64"
+    },
+    "tile=65": {
+      "model": "raid_den_plus:block/mega_arena_ruins_65"
+    },
+    "tile=66": {
+      "model": "raid_den_plus:block/mega_arena_ruins_66"
+    },
+    "tile=67": {
+      "model": "raid_den_plus:block/mega_arena_ruins_67"
+    },
+    "tile=68": {
+      "model": "raid_den_plus:block/mega_arena_ruins_68"
+    },
+    "tile=69": {
+      "model": "raid_den_plus:block/mega_arena_ruins_69"
+    },
+    "tile=70": {
+      "model": "raid_den_plus:block/mega_arena_ruins_70"
+    },
+    "tile=71": {
+      "model": "raid_den_plus:block/mega_arena_ruins_71"
+    },
+    "tile=72": {
+      "model": "raid_den_plus:block/mega_arena_ruins_72"
+    },
+    "tile=73": {
+      "model": "raid_den_plus:block/mega_arena_ruins_73"
+    },
+    "tile=74": {
+      "model": "raid_den_plus:block/mega_arena_ruins_74"
+    },
+    "tile=75": {
+      "model": "raid_den_plus:block/mega_arena_ruins_75"
+    },
+    "tile=76": {
+      "model": "raid_den_plus:block/mega_arena_ruins_76"
+    },
+    "tile=77": {
+      "model": "raid_den_plus:block/mega_arena_ruins_77"
+    },
+    "tile=78": {
+      "model": "raid_den_plus:block/mega_arena_ruins_78"
+    },
+    "tile=79": {
+      "model": "raid_den_plus:block/mega_arena_ruins_79"
+    },
+    "tile=80": {
+      "model": "raid_den_plus:block/mega_arena_ruins_80"
+    },
+    "tile=81": {
+      "model": "raid_den_plus:block/mega_arena_ruins_81"
+    },
+    "tile=82": {
+      "model": "raid_den_plus:block/mega_arena_ruins_82"
+    },
+    "tile=83": {
+      "model": "raid_den_plus:block/mega_arena_ruins_83"
+    },
+    "tile=84": {
+      "model": "raid_den_plus:block/mega_arena_ruins_84"
+    },
+    "tile=85": {
+      "model": "raid_den_plus:block/mega_arena_ruins_85"
+    },
+    "tile=86": {
+      "model": "raid_den_plus:block/mega_arena_ruins_86"
+    },
+    "tile=87": {
+      "model": "raid_den_plus:block/mega_arena_ruins_87"
+    },
+    "tile=88": {
+      "model": "raid_den_plus:block/mega_arena_ruins_88"
+    },
+    "tile=89": {
+      "model": "raid_den_plus:block/mega_arena_ruins_89"
+    },
+    "tile=90": {
+      "model": "raid_den_plus:block/mega_arena_ruins_90"
+    },
+    "tile=91": {
+      "model": "raid_den_plus:block/mega_arena_ruins_91"
+    },
+    "tile=92": {
+      "model": "raid_den_plus:block/mega_arena_ruins_92"
+    },
+    "tile=93": {
+      "model": "raid_den_plus:block/mega_arena_ruins_93"
+    },
+    "tile=94": {
+      "model": "raid_den_plus:block/mega_arena_ruins_94"
+    },
+    "tile=95": {
+      "model": "raid_den_plus:block/mega_arena_ruins_95"
+    },
+    "tile=96": {
+      "model": "raid_den_plus:block/mega_arena_ruins_96"
+    },
+    "tile=97": {
+      "model": "raid_den_plus:block/mega_arena_ruins_97"
+    },
+    "tile=98": {
+      "model": "raid_den_plus:block/mega_arena_ruins_98"
+    },
+    "tile=99": {
+      "model": "raid_den_plus:block/mega_arena_ruins_99"
+    },
+    "tile=100": {
+      "model": "raid_den_plus:block/mega_arena_ruins_100"
+    },
+    "tile=101": {
+      "model": "raid_den_plus:block/mega_arena_ruins_101"
+    },
+    "tile=102": {
+      "model": "raid_den_plus:block/mega_arena_ruins_102"
+    },
+    "tile=103": {
+      "model": "raid_den_plus:block/mega_arena_ruins_103"
+    },
+    "tile=104": {
+      "model": "raid_den_plus:block/mega_arena_ruins_104"
+    },
+    "tile=105": {
+      "model": "raid_den_plus:block/mega_arena_ruins_105"
+    },
+    "tile=106": {
+      "model": "raid_den_plus:block/mega_arena_ruins_106"
+    },
+    "tile=107": {
+      "model": "raid_den_plus:block/mega_arena_ruins_107"
+    },
+    "tile=108": {
+      "model": "raid_den_plus:block/mega_arena_ruins_108"
+    },
+    "tile=109": {
+      "model": "raid_den_plus:block/mega_arena_ruins_109"
+    },
+    "tile=110": {
+      "model": "raid_den_plus:block/mega_arena_ruins_110"
+    },
+    "tile=111": {
+      "model": "raid_den_plus:block/mega_arena_ruins_111"
+    },
+    "tile=112": {
+      "model": "raid_den_plus:block/mega_arena_ruins_112"
+    },
+    "tile=113": {
+      "model": "raid_den_plus:block/mega_arena_ruins_113"
+    },
+    "tile=114": {
+      "model": "raid_den_plus:block/mega_arena_ruins_114"
+    },
+    "tile=115": {
+      "model": "raid_den_plus:block/mega_arena_ruins_115"
+    },
+    "tile=116": {
+      "model": "raid_den_plus:block/mega_arena_ruins_116"
+    },
+    "tile=117": {
+      "model": "raid_den_plus:block/mega_arena_ruins_117"
+    },
+    "tile=118": {
+      "model": "raid_den_plus:block/mega_arena_ruins_118"
+    },
+    "tile=119": {
+      "model": "raid_den_plus:block/mega_arena_ruins_119"
+    },
+    "tile=120": {
+      "model": "raid_den_plus:block/mega_arena_ruins_120"
+    },
+    "tile=121": {
+      "model": "raid_den_plus:block/mega_arena_ruins_121"
+    },
+    "tile=122": {
+      "model": "raid_den_plus:block/mega_arena_ruins_122"
+    },
+    "tile=123": {
+      "model": "raid_den_plus:block/mega_arena_ruins_123"
+    },
+    "tile=124": {
+      "model": "raid_den_plus:block/mega_arena_ruins_124"
+    },
+    "tile=125": {
+      "model": "raid_den_plus:block/mega_arena_ruins_125"
+    },
+    "tile=126": {
+      "model": "raid_den_plus:block/mega_arena_ruins_126"
+    },
+    "tile=127": {
+      "model": "raid_den_plus:block/mega_arena_ruins_127"
+    },
+    "tile=128": {
+      "model": "raid_den_plus:block/mega_arena_ruins_128"
+    },
+    "tile=129": {
+      "model": "raid_den_plus:block/mega_arena_ruins_129"
+    },
+    "tile=130": {
+      "model": "raid_den_plus:block/mega_arena_ruins_130"
+    },
+    "tile=131": {
+      "model": "raid_den_plus:block/mega_arena_ruins_131"
+    },
+    "tile=132": {
+      "model": "raid_den_plus:block/mega_arena_ruins_132"
+    },
+    "tile=133": {
+      "model": "raid_den_plus:block/mega_arena_ruins_133"
+    },
+    "tile=134": {
+      "model": "raid_den_plus:block/mega_arena_ruins_134"
+    },
+    "tile=135": {
+      "model": "raid_den_plus:block/mega_arena_ruins_135"
+    },
+    "tile=136": {
+      "model": "raid_den_plus:block/mega_arena_ruins_136"
+    },
+    "tile=137": {
+      "model": "raid_den_plus:block/mega_arena_ruins_137"
+    },
+    "tile=138": {
+      "model": "raid_den_plus:block/mega_arena_ruins_138"
+    },
+    "tile=139": {
+      "model": "raid_den_plus:block/mega_arena_ruins_139"
+    },
+    "tile=140": {
+      "model": "raid_den_plus:block/mega_arena_ruins_140"
+    },
+    "tile=141": {
+      "model": "raid_den_plus:block/mega_arena_ruins_141"
+    },
+    "tile=142": {
+      "model": "raid_den_plus:block/mega_arena_ruins_142"
+    },
+    "tile=143": {
+      "model": "raid_den_plus:block/mega_arena_ruins_143"
+    },
+    "tile=144": {
+      "model": "raid_den_plus:block/mega_arena_ruins_144"
+    },
+    "tile=145": {
+      "model": "raid_den_plus:block/mega_arena_ruins_145"
+    },
+    "tile=146": {
+      "model": "raid_den_plus:block/mega_arena_ruins_146"
+    },
+    "tile=147": {
+      "model": "raid_den_plus:block/mega_arena_ruins_147"
+    },
+    "tile=148": {
+      "model": "raid_den_plus:block/mega_arena_ruins_148"
+    },
+    "tile=149": {
+      "model": "raid_den_plus:block/mega_arena_ruins_149"
+    },
+    "tile=150": {
+      "model": "raid_den_plus:block/mega_arena_ruins_150"
+    },
+    "tile=151": {
+      "model": "raid_den_plus:block/mega_arena_ruins_151"
+    },
+    "tile=152": {
+      "model": "raid_den_plus:block/mega_arena_ruins_152"
+    },
+    "tile=153": {
+      "model": "raid_den_plus:block/mega_arena_ruins_153"
+    },
+    "tile=154": {
+      "model": "raid_den_plus:block/mega_arena_ruins_154"
+    },
+    "tile=155": {
+      "model": "raid_den_plus:block/mega_arena_ruins_155"
+    },
+    "tile=156": {
+      "model": "raid_den_plus:block/mega_arena_ruins_156"
+    },
+    "tile=157": {
+      "model": "raid_den_plus:block/mega_arena_ruins_157"
+    },
+    "tile=158": {
+      "model": "raid_den_plus:block/mega_arena_ruins_158"
+    },
+    "tile=159": {
+      "model": "raid_den_plus:block/mega_arena_ruins_159"
+    },
+    "tile=160": {
+      "model": "raid_den_plus:block/mega_arena_ruins_160"
+    },
+    "tile=161": {
+      "model": "raid_den_plus:block/mega_arena_ruins_161"
+    },
+    "tile=162": {
+      "model": "raid_den_plus:block/mega_arena_ruins_162"
+    },
+    "tile=163": {
+      "model": "raid_den_plus:block/mega_arena_ruins_163"
+    },
+    "tile=164": {
+      "model": "raid_den_plus:block/mega_arena_ruins_164"
+    },
+    "tile=165": {
+      "model": "raid_den_plus:block/mega_arena_ruins_165"
+    },
+    "tile=166": {
+      "model": "raid_den_plus:block/mega_arena_ruins_166"
+    },
+    "tile=167": {
+      "model": "raid_den_plus:block/mega_arena_ruins_167"
+    },
+    "tile=168": {
+      "model": "raid_den_plus:block/mega_arena_ruins_168"
+    },
+    "tile=169": {
+      "model": "raid_den_plus:block/mega_arena_ruins_169"
+    },
+    "tile=170": {
+      "model": "raid_den_plus:block/mega_arena_ruins_170"
+    },
+    "tile=171": {
+      "model": "raid_den_plus:block/mega_arena_ruins_171"
+    },
+    "tile=172": {
+      "model": "raid_den_plus:block/mega_arena_ruins_172"
+    },
+    "tile=173": {
+      "model": "raid_den_plus:block/mega_arena_ruins_173"
+    },
+    "tile=174": {
+      "model": "raid_den_plus:block/mega_arena_ruins_174"
+    },
+    "tile=175": {
+      "model": "raid_den_plus:block/mega_arena_ruins_175"
+    },
+    "tile=176": {
+      "model": "raid_den_plus:block/mega_arena_ruins_176"
+    },
+    "tile=177": {
+      "model": "raid_den_plus:block/mega_arena_ruins_177"
+    },
+    "tile=178": {
+      "model": "raid_den_plus:block/mega_arena_ruins_178"
+    },
+    "tile=179": {
+      "model": "raid_den_plus:block/mega_arena_ruins_179"
+    },
+    "tile=180": {
+      "model": "raid_den_plus:block/mega_arena_ruins_180"
+    },
+    "tile=181": {
+      "model": "raid_den_plus:block/mega_arena_ruins_181"
+    },
+    "tile=182": {
+      "model": "raid_den_plus:block/mega_arena_ruins_182"
+    },
+    "tile=183": {
+      "model": "raid_den_plus:block/mega_arena_ruins_183"
+    },
+    "tile=184": {
+      "model": "raid_den_plus:block/mega_arena_ruins_184"
+    },
+    "tile=185": {
+      "model": "raid_den_plus:block/mega_arena_ruins_185"
+    },
+    "tile=186": {
+      "model": "raid_den_plus:block/mega_arena_ruins_186"
+    },
+    "tile=187": {
+      "model": "raid_den_plus:block/mega_arena_ruins_187"
+    },
+    "tile=188": {
+      "model": "raid_den_plus:block/mega_arena_ruins_188"
+    },
+    "tile=189": {
+      "model": "raid_den_plus:block/mega_arena_ruins_189"
+    },
+    "tile=190": {
+      "model": "raid_den_plus:block/mega_arena_ruins_190"
+    },
+    "tile=191": {
+      "model": "raid_den_plus:block/mega_arena_ruins_191"
+    },
+    "tile=192": {
+      "model": "raid_den_plus:block/mega_arena_ruins_192"
+    },
+    "tile=193": {
+      "model": "raid_den_plus:block/mega_arena_ruins_193"
+    },
+    "tile=194": {
+      "model": "raid_den_plus:block/mega_arena_ruins_194"
+    },
+    "tile=195": {
+      "model": "raid_den_plus:block/mega_arena_ruins_195"
+    },
+    "tile=196": {
+      "model": "raid_den_plus:block/mega_arena_ruins_196"
+    },
+    "tile=197": {
+      "model": "raid_den_plus:block/mega_arena_ruins_197"
+    },
+    "tile=198": {
+      "model": "raid_den_plus:block/mega_arena_ruins_198"
+    },
+    "tile=199": {
+      "model": "raid_den_plus:block/mega_arena_ruins_199"
+    },
+    "tile=200": {
+      "model": "raid_den_plus:block/mega_arena_ruins_200"
+    },
+    "tile=201": {
+      "model": "raid_den_plus:block/mega_arena_ruins_201"
+    },
+    "tile=202": {
+      "model": "raid_den_plus:block/mega_arena_ruins_202"
+    },
+    "tile=203": {
+      "model": "raid_den_plus:block/mega_arena_ruins_203"
+    }
+  }
+}

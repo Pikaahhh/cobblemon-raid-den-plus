@@ -8,8 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Runs compat.MaxPace.turnRead when Showdown's "|turn|" line is read, before Cobblemon's own turn dispatch. In a Max raid that is
- *  where the helpers' attacks and any held Dynamax shrink are played. Other battles with nothing held are untouched. */
+/** Runs MaxPace.turnRead when Showdown's "|turn|" line is read, before Cobblemon's own turn dispatch. */
 @Mixin(value = TurnInstruction.class, remap = false)
 public abstract class MaxPaceTurnMixin {
     @Inject(method = "invoke", at = @At("HEAD"), remap = false)

@@ -15,22 +15,23 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * A light fog inside the raid dens (SvRaidDensClient.type): terrain fog from SvDenRenderer.FOG_START to FOG_END blocks, fading to
- * a near-black in the walls' hue so the far plinths fall dark like the walls. It is measured as a sphere round the camera; terrain
- * fog's usual cylinder squashes it and draws flat bands across the den. The sky fog is left alone and fluids keep their own.
- */
+/** A light fog inside the raid dens: terrain fog from SvDenRenderer.FOG_START to FOG_END blocks, fading to a near-black in the walls' hue
+ * so the far plinths fall dark like the walls. */
 @Mixin(FogRenderer.class)
 public abstract class SvDenFogMixin {
-    @Shadow private static float fogRed;
-    @Shadow private static float fogGreen;
-    @Shadow private static float fogBlue;
+    @Shadow
+    private static float fogRed;
+    @Shadow
+    private static float fogGreen;
+    @Shadow
+    private static float fogBlue;
 
     @Inject(method = "setupFog", at = @At("RETURN"))
-    private static void raid_den_plus$denFog(Camera camera, FogRenderer.FogMode mode, float renderDistance, boolean thickFog, float partialTick,
-                                             CallbackInfo ci) {
+    private static void raid_den_plus$denFog(Camera camera, FogRenderer.FogMode mode, float renderDistance, boolean thickFog,
+            float partialTick, CallbackInfo ci) {
         String type = SvRaidDensClient.type();
-        if (mode != FogRenderer.FogMode.FOG_TERRAIN || type == null || camera.getFluidInCamera() != FogType.NONE || SvDenRenderer.fogOff) return;
+        if (mode != FogRenderer.FogMode.FOG_TERRAIN || type == null || camera.getFluidInCamera() != FogType.NONE || SvDenRenderer.fogOff)
+            return;
         if (SvDenRenderer.fogColour(type) < 0) return;
         RenderSystem.setShaderFogStart(SvRaidDensClient.max() ? SvDenRenderer.MAX_FOG_START : SvDenRenderer.FOG_START);
         RenderSystem.setShaderFogEnd(SvRaidDensClient.max() ? SvDenRenderer.MAX_FOG_END : SvDenRenderer.FOG_END);
@@ -38,8 +39,8 @@ public abstract class SvDenFogMixin {
     }
 
     @Inject(method = "setupColor", at = @At("RETURN"))
-    private static void raid_den_plus$denFogColour(Camera camera, float partialTick, ClientLevel level, int renderDistance, float darkenWorld,
-                                                   CallbackInfo ci) {
+    private static void raid_den_plus$denFogColour(Camera camera, float partialTick, ClientLevel level, int renderDistance,
+            float darkenWorld, CallbackInfo ci) {
         String type = SvRaidDensClient.type();
         if (type == null || camera.getFluidInCamera() != FogType.NONE) return;
         int rgb = SvDenRenderer.fogColour(type);

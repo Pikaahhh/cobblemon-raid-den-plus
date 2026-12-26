@@ -1,7 +1,5 @@
 package dev.raiddenplus.compat;
 
-import dev.raiddenplus.RaidDenPlus;
-
 import com.cobblemon.mod.common.api.pokemon.PokemonProperties;
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
 import com.cobblemon.mod.common.api.types.ElementalType;
@@ -10,6 +8,12 @@ import com.cobblemon.mod.common.pokemon.Species;
 import com.necro.raid.dens.common.blocks.entity.RaidCrystalBlockEntity;
 import com.necro.raid.dens.common.data.raid.RaidBoss;
 import com.necro.raid.dens.common.registry.CustomRaidRegistries;
+import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.megaden.MegaDens;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import org.jetbrains.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -19,16 +23,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.level.block.entity.BlockEntity;
-import org.jetbrains.annotations.Nullable;
 
-/**
- * Looks up a raid boss's own types and species for its den on the maps (maps.MapDens, maps.DenIcons). Our own bosses carry
- * the species in their id, read the same way as SvRaidTiers, because Raid Dens only loads a boss once it is asked for.
- * Other bosses are read once Raid Dens has loaded them. Types are Cobblemon's names in order and cached per id. When they
- * can't be found the list is empty and the den shows "Dynamax".
- */
+/** Looks up a raid boss's own types and species for its den on the maps. */
 public final class SvRaidBossTypes {
     private static final Pattern OURS = Pattern.compile("t([1-7])/(?:" + SvRaidStars.GMAX + ")?(.+)");
     private static final Map<ResourceLocation, List<String>> KNOWN = new ConcurrentHashMap<>();
@@ -37,10 +33,6 @@ public final class SvRaidBossTypes {
     private SvRaidBossTypes() {
     }
 
-    /**
-     * The boss's species id ("cobblemon:alakazam") and aspects, for its silhouette on the den's map card (maps.DenCard), or NONE
-     * when unknown. Read the same way as the types, without creating the Pokémon.
-     */
     public record Shape(String species, List<String> aspects) {
         public static final Shape NONE = new Shape("", List.of());
 
@@ -49,13 +41,10 @@ public final class SvRaidBossTypes {
         }
     }
 
-    /** Raid Dens' id for the boss in this crystal, or null with none: kept with the den's record while it is read loaded
-     *  (maps.DenRecords.boss), so its species and types can still be looked up for the map while it is far off. */
     public static @Nullable ResourceLocation id(@Nullable BlockEntity crystal) {
         return crystal instanceof RaidCrystalBlockEntity raidCrystal ? raidCrystal.getRaidBossLocation() : null;
     }
 
-    /** The species and aspects of this crystal's boss, or NONE. */
     public static Shape shape(@Nullable BlockEntity crystal) {
         if (!(crystal instanceof RaidCrystalBlockEntity raidCrystal)) return Shape.NONE;
         ResourceLocation id = raidCrystal.getRaidBossLocation();
@@ -66,7 +55,6 @@ public final class SvRaidBossTypes {
         return shape;
     }
 
-    /** The species and aspects of the boss with this Raid Dens id (such as a den's next boss, maps.DenRecords.Next), or NONE. */
     public static Shape shape(@Nullable ResourceLocation boss) {
         if (boss == null) return Shape.NONE;
         Shape known = SHAPES.get(boss);
@@ -75,9 +63,9 @@ public final class SvRaidBossTypes {
         Matcher ours = OURS.matcher(boss.getPath());
         if (boss.getNamespace().equals(RaidDenPlus.NAMESPACE) && ours.matches()) {
             FormData form = SvRaidTiers.formOf(ourSpecies(ours.group(2)));
-            // a G-Max boss (SvRaidStars.gmax) in its Gigantamax look on the den's card
             if (form != null) {
-                shape = new Shape(form.getSpecies().getResourceIdentifier().toString(), SvRaidStars.gmax(boss) ? List.of(MaxRaids.GMAX_LOOK) : form.getAspects());
+                shape = new Shape(form.getSpecies().getResourceIdentifier().toString(),
+                        SvRaidStars.gmax(boss) ? List.of(MaxRaids.GMAX_LOOK) : form.getAspects());
             }
         }
         if (shape == Shape.NONE) shape = shape(CustomRaidRegistries.RAID_REGISTRY.getRaidBoss(boss));
@@ -90,24 +78,21 @@ public final class SvRaidBossTypes {
         PokemonProperties props = raidBoss.getBossProperties();
         Species species = props == null ? null : species(props.getSpecies());
         if (species == null) return Shape.NONE;
-        Set<String> aspects = props.getAspects() == null ? new HashSet<>() : new HashSet<>(props.getAspects());
+        Set<String> aspects = aspects(raidBoss, props);
         if (Boolean.TRUE.equals(props.getGmaxFactor())) aspects.add(MaxRaids.GMAX_LOOK);
         return new Shape(species.getResourceIdentifier().toString(), List.copyOf(aspects));
     }
 
-    /** The types of this crystal's boss, or an empty list. */
     public static List<String> of(@Nullable BlockEntity crystal) {
         if (!(crystal instanceof RaidCrystalBlockEntity raidCrystal)) return List.of();
         ResourceLocation id = raidCrystal.getRaidBossLocation();
         List<String> types = of(id);
         if (!types.isEmpty() || id == null) return types;
-        // the crystal keeps its own RaidBoss once loaded, even when the registry can't supply it
         types = types(raidCrystal.getRaidBoss());
         if (!types.isEmpty()) KNOWN.put(id, types);
         return types;
     }
 
-    /** The types of the boss with this Raid Dens id (such as a den's next boss, maps.DenRecords.Next), or an empty list. */
     public static List<String> of(@Nullable ResourceLocation boss) {
         if (boss == null) return List.of();
         List<String> known = KNOWN.get(boss);
@@ -127,8 +112,18 @@ public final class SvRaidBossTypes {
         if (raidBoss == null) return List.of();
         PokemonProperties props = raidBoss.getBossProperties();
         if (props == null) return List.of();
-        Set<String> aspects = props.getAspects();
-        return types(species(props.getSpecies()), aspects == null ? Set.of() : aspects);
+        return types(species(props.getSpecies()), aspects(raidBoss, props));
+    }
+
+    private static Set<String> aspects(RaidBoss raidBoss, PokemonProperties props) {
+        if (MegaDens.is(raidBoss)) {
+            try {
+                return new HashSet<>(props.create().getAspects());
+            } catch (RuntimeException e) {
+                RaidDenPlus.LOGGER.warn("Couldn't make the Mega boss {} to read its form: {}", raidBoss.getId(), e.toString());
+            }
+        }
+        return props.getAspects() == null ? new HashSet<>() : new HashSet<>(props.getAspects());
     }
 
     private static List<String> types(@Nullable Species species, Set<String> aspects) {
@@ -142,7 +137,6 @@ public final class SvRaidBossTypes {
         return List.copyOf(types);
     }
 
-    /** The species in one of our ids' names: a 7 star one's form after an underscore (ogerpon_wellspring) left off. */
     private static String ourSpecies(String name) {
         int form = name.indexOf('_');
         return form < 0 ? name : name.substring(0, form);

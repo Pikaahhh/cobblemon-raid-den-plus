@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:excadrill"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "GROUND",
+  "raid_feature": "MEGA",
+  "mega_moves": ["earthquake", "ironhead", "rockslide", "xscissor", "poisonjab", "earthpower", "drillrun_boss", "dig_boss", "rockslide_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

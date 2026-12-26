@@ -1,0 +1,8 @@
+{
+  "parts": [
+    {
+      "effect": "area_makeitrain",
+      "before": 0.4
+    }
+  ]
+}

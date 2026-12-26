@@ -6,25 +6,20 @@ import net.minecraft.client.sounds.ChunkedSampleByteBuf;
 import net.minecraft.client.sounds.JOrbisAudioStream;
 import org.jetbrains.annotations.Nullable;
 
-import javax.sound.sampled.AudioFormat;
-import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import javax.sound.sampled.AudioFormat;
 
-/**
- * A looping music stream that plays its file from the start once and then repeats only the part between its loop points,
- * sample-exact. Vanilla's looping stream would replay the whole file. The raid themes in RaidMusic.LOOPS use it (LoopStreamMixin).
- * <p>At the seam, one pass runs fade frames past the loop end while the next fades in from the loop start, so the slightly
- * different Vorbis coding at the two places never clicks. Later passes reopen the file from memory and decode through the intro
- * without playing it. A file whose sample rate doesn't match its loop points is looped whole, with a warning.
- */
+/** A looping music stream that plays its file from the start once and then repeats only the part between its loop points, sample-exact. */
 public final class LoopStream implements AudioStream {
-    public record Loop(long start, long end, int fade, int rate) {}
+    public record Loop(long start, long end, int fade, int rate) {
+    }
 
     private static final int MAX_RESTARTS_PER_READ = 4;
-    private final BufferedInputStream input;
+    private final ByteArrayInputStream input;
     private final Loop loop;
     private final int channels;
     private final float[] tail;
@@ -32,32 +27,26 @@ public final class LoopStream implements AudioStream {
     private long position;
     private boolean repeating;
     private @Nullable ChunkedSampleByteBuf out;
-    /**
-     * The first frame heard of the first pass, and the nanoTime it was worked out at while it still has to catch up (0 otherwise).
-     */
     private long first;
     private long firstAsked;
-    /** The fade in of a stream that opens partway in, so it doesn't start with a click. */
     private static final double SOFT_SECONDS = 0.03;
 
     public LoopStream(InputStream in, Loop loop) throws IOException {
-        this.input = new BufferedInputStream(in);
-        this.input.mark(Integer.MAX_VALUE);
+        try (in) {
+            this.input = new ByteArrayInputStream(in.readAllBytes());
+        }
         this.decoder = new JOrbisAudioStream(unclosed());
         this.channels = decoder.getFormat().getChannels();
         int rate = Math.round(decoder.getFormat().getSampleRate());
         if (rate != loop.rate()) {
-            RaidDenPlus.LOGGER.warn("Music file is {} Hz but its loop points are for {} Hz, looping the whole file instead", rate, loop.rate());
+            RaidDenPlus.LOGGER.warn("Music file is {} Hz but its loop points are for {} Hz, looping the whole file instead", rate,
+                    loop.rate());
             loop = new Loop(0, Long.MAX_VALUE / 4, 0, rate);
         }
         this.loop = loop;
         this.tail = new float[loop.fade() * channels];
     }
 
-    /**
-     * Opens partway in, at the frame a clock had reached at nanoTime asked. Call it before the first read. Decoding up to the frame
-     * takes a moment, which catchUp makes up for.
-     */
     public void startAt(long frame, long asked) {
         if (frame <= 0 || frame >= loop.end()) return;
         first = frame;
@@ -116,7 +105,6 @@ public final class LoopStream implements AudioStream {
         }
     }
 
-    /** Moves the first frame on by the time since it was worked out, unless that runs past the loop's end. */
     private void catchUp() {
         long late = Math.max(0, Math.round((System.nanoTime() - firstAsked) / 1e9 * loop.rate()));
         firstAsked = 0;

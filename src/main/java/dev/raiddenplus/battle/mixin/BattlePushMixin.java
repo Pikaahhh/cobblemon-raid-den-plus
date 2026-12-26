@@ -7,8 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** A player held for a battle (BattleHold.locked) isn't pushed. Every push (entities, explosions,
- *  push(Vec3)) ends in push(x, y, z), so cancelling that one covers them all. */
+/** A player held for a battle isn't pushed. */
 @Mixin(Entity.class)
 public class BattlePushMixin {
     @Inject(method = "push(DDD)V", at = @At("HEAD"), cancellable = true)

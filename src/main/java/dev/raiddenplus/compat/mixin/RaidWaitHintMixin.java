@@ -11,11 +11,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Shows what a raider's locked menu in a shared raid battle is waiting for (compat.RaidTurnsClient.waitHint: the others' picks),
- *  one line under Cobblemon's "Press ` to move around." hint, in its place, size and opacity. */
+/** Shows what a raider's locked menu in a shared raid battle is waiting for, one line under Cobblemon's "Press ` to move around." hint, in
+ * its place, size and opacity. */
 @Mixin(value = BattleGUI.class, remap = false)
 public abstract class RaidWaitHintMixin {
-    // BattleGUI.render is Screen's, "method_25394" in the shipped jar, so both names are listed
     @Inject(method = {"render", "method_25394"}, at = @At("TAIL"))
     private void raid_den_plus$raidWaitHint(GuiGraphics context, int mouseX, int mouseY, float delta, CallbackInfo info) {
         MutableComponent hint = RaidTurnsClient.waitHint();

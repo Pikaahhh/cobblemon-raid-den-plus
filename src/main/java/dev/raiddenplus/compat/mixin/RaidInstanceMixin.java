@@ -9,31 +9,20 @@ import dev.raiddenplus.compat.SvRaidDens;
 import dev.raiddenplus.compat.SvRaidHud;
 import dev.raiddenplus.compat.SvRaidTera;
 import dev.raiddenplus.compat.SvRaidTimer;
+import dev.raiddenplus.megafight.MegaRaids;
 import net.minecraft.server.level.ServerPlayer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Hooks Raid Dens' RaidInstance (a raid's boss fight) for Tera raids (SvRaidTimer, SvRaidHud, SvRaidTera):
- * <ul>
- *   <li>addBattle: the first battle starts our timer, and the boss Terastallizes in every battle. A boss file's force_dynamax and
- *       dynamax or tera raid_feature are ignored in our dens.</li>
- *   <li>removePlayer: notes the Pokémon a faint took out, so the life it would cost (RaidSessionMixin on loseLife) costs time instead.</li>
- *   <li>stopInstance: a time-out failure waits for the out of time message.</li>
- *   <li>addToBossEvent: Raid Dens' boss and timer bars are hidden while our own bar is shown.</li>
- * </ul>
- * Max raids hand addBattle to MaxRaids instead.
- */
+/** Hooks Raid Dens' RaidInstance for our raids' timer, boss and shared HP. */
 @Mixin(value = RaidInstance.class, remap = false)
 public abstract class RaidInstanceMixin {
     private RaidInstance raid_den_plus$self() {
         return (RaidInstance) (Object) this;
     }
 
-    // In our dens the den decides Tera or Max, so Raid Dens' start of battle doesn't Dynamax or Terastallize the boss for its
-    // boss file's force_dynamax or raid_feature (SvRaidDens.feature).
     @ModifyExpressionValue(method = "addBattle", at = @At(value = "INVOKE", target = "Lcom/necro/raid/dens/common/data/raid/RaidBoss;getForceDynamax()Ljava/lang/Boolean;"))
     private Boolean raid_den_plus$noForcedDynamax(Boolean force) {
         return SvRaidAccess.ours(raid_den_plus$self()) ? Boolean.FALSE : force;
@@ -42,6 +31,16 @@ public abstract class RaidInstanceMixin {
     @ModifyExpressionValue(method = "addBattle", at = @At(value = "INVOKE", target = "Lcom/necro/raid/dens/common/data/raid/RaidBoss;getFeature()Ljava/lang/String;"))
     private String raid_den_plus$denFeature(String feature) {
         return SvRaidAccess.ours(raid_den_plus$self()) ? SvRaidDens.feature(feature) : feature;
+    }
+
+    @Inject(method = "addBattle", at = @At("HEAD"), cancellable = true)
+    private void raid_den_plus$noBattle(CallbackInfo info) {
+        if (MegaRaids.is(raid_den_plus$self()) && !MegaRaids.regular(raid_den_plus$self())) info.cancel();
+    }
+
+    @Inject(method = "initTimer", at = @At("HEAD"), cancellable = true)
+    private void raid_den_plus$noTimer(CallbackInfo info) {
+        if (MegaRaids.is(raid_den_plus$self())) info.cancel();
     }
 
     @Inject(method = "addBattle", at = @At("TAIL"))
@@ -57,7 +56,7 @@ public abstract class RaidInstanceMixin {
 
     @Inject(method = "stopInstance", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$svStop(boolean success, CallbackInfo info) {
-        if (SvRaidTimer.holdStop(raid_den_plus$self(), success)) info.cancel();
+        if (SvRaidTimer.holdStop(raid_den_plus$self(), success) || MegaRaids.holdsStop(raid_den_plus$self(), success)) info.cancel();
     }
 
     @Inject(method = "addToBossEvent", at = @At("HEAD"), cancellable = true)

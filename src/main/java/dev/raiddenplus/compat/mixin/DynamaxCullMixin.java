@@ -9,8 +9,7 @@ import net.minecraft.world.phys.AABB;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Stretches a Dynamaxed Pokémon's culling box up over its head, so Mega Showdown's clouds (mega.DynamaxCloud) stay drawn while
- *  only they are in view. Client only. */
+/** Stretches a Dynamaxed Pokémon's culling box up over its head, so Mega Showdown's clouds stay drawn while only they are in view. */
 @Mixin(EntityRenderer.class)
 public abstract class DynamaxCullMixin {
     @WrapOperation(method = "shouldRender", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getBoundingBoxForCulling()Lnet/minecraft/world/phys/AABB;"))

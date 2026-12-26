@@ -1,0 +1,16 @@
+{
+"gyroball":    {"name": "Gyro Ball", "num": 360, "type": "steel", "goes": "contact", "user": "rush", "spin": 6, "hit": 1.6},
+"metalburst":  {"name": "Metal Burst", "num": 368, "type": "steel", "goes": "rises", "hit": 1.5, "life": 0.6},
+"geargrind":   {"name": "Gear Grind", "num": 544, "type": "steel", "goes": "thrown", "v": 14},
+"anchorshot":  {"name": "Anchor Shot", "num": 677, "type": "steel", "goes": "thrown", "v": 14},
+"smartstrike": {"name": "Smart Strike", "num": 684, "type": "steel", "goes": "contact", "user": "rush", "hit": 1.8},
+"steelroller": {"name": "Steel Roller", "num": 798, "type": "steel", "goes": "contact", "user": "rush", "flip": 3, "hit": 1.7},
+"spinout":     {"name": "Spin Out", "num": 859, "type": "steel", "goes": "contact", "user": "rush", "flip": 3, "hit": 1.9},
+"hardpress":   {"name": "Hard Press", "num": 912, "type": "steel", "goes": "contact", "hit": 1.4},
+"mirrorshot":  {"name": "Mirror Shot", "num": 429, "type": "steel", "goes": "line", "life": 0.5},
+"meteormash":  {"name": "Meteor Mash", "num": 309, "type": "steel", "goes": "thrown", "v": 12},
+"autotomize":  {"name": "Autotomize", "num": 475, "type": "steel", "goes": "self", "user": "hop", "up": 0.35, "release": 1.0},
+"shiftgear":   {"name": "Shift Gear", "num": 508, "type": "steel", "goes": "self", "life": 2},
+"gearup":      {"name": "Gear Up", "num": 674, "type": "steel", "goes": "self", "life": 2},
+"shelter":     {"name": "Shelter", "num": 842, "type": "steel", "goes": "self", "life": 2}
+}

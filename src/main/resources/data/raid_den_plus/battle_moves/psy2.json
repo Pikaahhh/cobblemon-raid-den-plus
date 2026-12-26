@@ -1,0 +1,14 @@
+{
+"trick":       {"name": "Trick", "num": 271, "type": "psychic", "goes": "field", "release": 0.45, "life": 2.1, "grow": false},
+"roleplay":    {"name": "Role Play", "num": 272, "type": "psychic", "goes": "between", "way": "back", "v": 9},
+"magiccoat":   {"name": "Magic Coat", "num": 277, "type": "psychic", "goes": "self"},
+"skillswap":   {"name": "Skill Swap", "num": 285, "type": "psychic", "goes": "between", "way": "both", "v": 7, "release": 0.5, "later": 1.17},
+"imprison":    {"name": "Imprison", "num": 286, "type": "psychic", "goes": "self"},
+"miracleeye":  {"name": "Miracle Eye", "num": 357, "type": "psychic", "goes": "on"},
+"healingwish": {"name": "Healing Wish", "num": 361, "type": "psychic", "goes": "self", "hit": 1.3},
+"powertrick":  {"name": "Power Trick", "num": 379, "type": "psychic", "goes": "self", "hit": 1.3},
+"powerswap":   {"name": "Power Swap", "num": 384, "type": "psychic", "goes": "between", "way": "both", "v": 7, "release": 0.5, "later": 1.17},
+"guardswap":   {"name": "Guard Swap", "num": 385, "type": "psychic", "goes": "between", "way": "both", "v": 7, "release": 0.5, "later": 1.17},
+"allyswitch":  {"name": "Ally Switch", "num": 502, "type": "psychic", "goes": "ally", "release": 0.1, "life": 1.2},
+"magicpowder": {"name": "Magic Powder", "num": 750, "type": "psychic", "goes": "thrown", "v": 7}
+}

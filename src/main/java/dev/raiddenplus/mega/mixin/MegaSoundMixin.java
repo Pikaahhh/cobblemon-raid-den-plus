@@ -13,9 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Mega Showdown's sounds at a raid Pokémon (Mega Evolution, Terastallisation, Dynamax and the rest of its effects) go out through
- *  solo.BattleSounds: to everyone in that raid wherever they stand, and to those within range who are sent that Pokémon. Mega
- *  Showdown plays them itself everywhere else. */
+/** Mega Showdown's sounds at a raid Pokémon go out through BattleSounds. */
 @Mixin(value = SoundCodec.class, remap = false)
 public abstract class MegaSoundMixin {
     @Shadow

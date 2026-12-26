@@ -12,11 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * The camera for the raid's event and ending scenes (SvRaidFxClient.view), only while one plays. Priority 950 puts it after
- * RaidCameraMixin (900) on the same TAIL, so a scene wins over the raid's battle camera, and before default-priority camera
- * mixins from other mods.
- */
+/** The camera for the raid's event and ending scenes, only while one plays. */
 @Mixin(value = Camera.class, priority = 950)
 public abstract class RaidFxCameraMixin {
     @Shadow
@@ -26,7 +22,8 @@ public abstract class RaidFxCameraMixin {
     protected abstract void setRotation(float yRot, float xRot);
 
     @Inject(method = "setup", at = @At("TAIL"))
-    private void raid_den_plus$raidFx(BlockGetter level, Entity entity, boolean detached, boolean mirrored, float partialTick, CallbackInfo info) {
+    private void raid_den_plus$raidFx(BlockGetter level, Entity entity, boolean detached, boolean mirrored, float partialTick,
+            CallbackInfo info) {
         SvRaidFxClient.View view = SvRaidFxClient.view(partialTick);
         if (view == null) return;
         CutsceneHud.cameraTaken = true;

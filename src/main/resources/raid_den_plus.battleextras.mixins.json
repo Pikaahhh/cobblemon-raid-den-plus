@@ -1,0 +1,20 @@
+{
+  "required": false,
+  "package": "dev.raiddenplus.battleextras.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [],
+  "client": [
+    "ExtrasBallRowMixin",
+    "ExtrasBattleLogMixin",
+    "ExtrasFieldLabelMixin",
+    "ExtrasOverheadBarMixin",
+    "ExtrasPartyStripMixin",
+    "ExtrasSpeedButtonMixin",
+    "ExtrasStatStageMixin",
+    "ExtrasTilePlacementMixin",
+    "ExtrasTurnCounterMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

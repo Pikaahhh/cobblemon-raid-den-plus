@@ -1,6 +1,6 @@
 package dev.raiddenplus.battleanim.gestures;
 
-/** Arm angles set as whole values: moves the arm w of the way from where the stance has it to x, y, z (degrees). */
+/** Arm angles set as whole values, blended with where the stance has the arm. */
 final class Arms {
     private Arms() {
     }

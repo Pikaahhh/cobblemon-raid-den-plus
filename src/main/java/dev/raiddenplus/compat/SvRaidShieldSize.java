@@ -24,28 +24,19 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * Sizes the Tera shield's sphere to the boss as it is actually drawn, so the whole body and its Tera crown end up inside. In a
- * raid every visible cube of the posed model, and of Mega Showdown's crown on it, goes through the same matrices it is drawn
- * with (mixin.RaidShieldBodyMixin, RaidShieldModelMixin and RaidShieldCrownMixin, relative to PokemonRenderer.render's stack as
- * in battleanim.ModelFeet) and into a {@link SvRaidShieldFit}. Sampling runs every other tick while the boss isn't playing an
- * attack or other one-off animation, keeping the furthest reach over the last 10 to 20 seconds.
- * <p>
- * Once the shield is raised its size is held: it may grow for a wider idle pose, easing there and by at most {@link #MORE}, but
- * never shrinks until the next raise, so it doesn't pulse.
- */
+/** Sizes the Tera shield's sphere to the boss as it is actually drawn, so the whole body and its Tera crown end up inside. */
 public final class SvRaidShieldSize {
-    /** Ticks a bucket of reach is kept before it becomes the older one; the most a held sphere grows; how fast it eases (per second). */
     private static final long BUCKET = 200;
-    private static final double MORE = 1.25, EASE = 2.0;
-    /** The gap (blocks) left to the raiders' Pokémon's sides. */
+    private static final double MORE = 1.25;
+    private static final double EASE = 2.0;
     private static final double CLEAR = 0.25;
 
     private static final class Body {
-        SvRaidShieldFit now = new SvRaidShieldFit(), before = new SvRaidShieldFit();
-        long since, tick = -1;
+        SvRaidShieldFit now = new SvRaidShieldFit();
+        SvRaidShieldFit before = new SvRaidShieldFit();
+        long since;
+        long tick = -1;
         float scale;
-        // the held sphere
         double radius, middle, shownRadius, shownMiddle, first, near;
         boolean held, measured;
         long at;
@@ -53,10 +44,8 @@ public final class SvRaidShieldSize {
 
     private static final Map<Integer, Body> BODIES = new HashMap<>();
     private static WeakReference<Level> in = new WeakReference<>(null);
-    /** The boss PokemonRenderer.render is drawing, and the inverse of its stack's matrix at the start (its feet, unturned). */
     private static @Nullable PokemonEntity drawing;
     private static final Matrix4f AT_FEET = new Matrix4f();
-    /** How far from its upright axis its trunk goes (its hitbox, a little over). */
     private static double trunk;
 
     private SvRaidShieldSize() {
@@ -70,9 +59,6 @@ public final class SvRaidShieldSize {
         return BODIES.computeIfAbsent(boss.getId(), id -> new Body());
     }
 
-    // ------------------------------------------------------------------ measuring, as drawn
-
-    /** mixin.RaidShieldBodyMixin, PokemonRenderer.render's start. */
     public static void start(PokemonEntity entity, PoseStack stack) {
         drawing = null;
         if (entity.getOwnerUUID() != null || SvRaidDensClient.type() == null && !SvRaidShieldClient.about(entity.getId())) return;
@@ -98,12 +84,10 @@ public final class SvRaidShieldSize {
         AT_FEET.set(stack.last().pose()).invert();
     }
 
-    /** mixin.RaidShieldModelMixin, just before the posed model is drawn with this stack. */
     public static void model(@Nullable Object entity, PosableModel model, PoseStack stack) {
         if (drawing != null && entity == drawing) measure(model, stack, false);
     }
 
-    /** mixin.RaidShieldCrownMixin, just before Mega Showdown's crown is drawn on this Pokémon with this stack. */
     public static void crown(@Nullable Object entity, PosableModel model, PoseStack stack) {
         if (drawing != null && entity == drawing) measure(model, stack, true);
     }
@@ -122,7 +106,6 @@ public final class SvRaidShieldSize {
         }
     }
 
-    /** Every visible cube's corners under this part, walked the way ModelPart.render draws them. */
     private static void cubes(ModelPart part, PoseStack stack, SvRaidShieldFit fit, boolean crown, Vector3f v) {
         if (!part.visible) return;
         List<ModelPart.Cube> cubes = ((ModelPartCubesAccessor) (Object) part).raid_den_plus$cubes();
@@ -136,7 +119,7 @@ public final class SvRaidShieldSize {
             for (ModelPart.Cube cube : cubes) {
                 for (ModelPart.Polygon polygon : ((CubePolygonsAccessor) (Object) cube).raid_den_plus$polygons()) {
                     for (ModelPart.Vertex vertex : polygon.vertices) {
-                        m.transformPosition(vertex.pos.x() / 16f, vertex.pos.y() / 16f, vertex.pos.z() / 16f, v);   // model units to blocks
+                        m.transformPosition(vertex.pos.x() / 16f, vertex.pos.y() / 16f, vertex.pos.z() / 16f, v);
                         fit.add(v.x, v.y, v.z, crown, trunk);
                     }
                 }
@@ -148,9 +131,6 @@ public final class SvRaidShieldSize {
         stack.popPose();
     }
 
-    // ------------------------------------------------------------------ the sphere
-
-    /** The shield is going up round this entity: its size is worked out afresh and held from here. */
     static void raised(@Nullable Entity boss) {
         if (boss != null) body(boss).held = false;
     }
@@ -167,7 +147,7 @@ public final class SvRaidShieldSize {
         Body b = body(boss);
         long now = System.nanoTime();
         double dt = Math.min(0.1, Math.max(0, (now - b.at) / 1e9));
-        if (b.held && dt < 0.004) return b;   // asked again this frame
+        if (b.held && dt < 0.004) return b;
         b.at = now;
         SvRaidShieldFit fit = new SvRaidShieldFit();
         fit.add(b.before);
@@ -185,7 +165,6 @@ public final class SvRaidShieldSize {
             return b;
         }
         if (measured) {
-            // only grows, once the room round what's drawn is used up
             double needs = Math.min(fit.least(b.middle), Math.min(b.first * MORE, Math.max(b.first, b.near)));
             b.radius = Math.max(b.radius, needs);
         }
@@ -193,15 +172,14 @@ public final class SvRaidShieldSize {
         return b;
     }
 
-    /** Not drawn yet: its hitbox, with room for a crown. */
     private static void hitbox(SvRaidShieldFit fit, Entity boss) {
-        double h = SvRaidIntroClient.drawnHeight(boss), half = SvRaidIntroClient.drawnWidth(boss) * 0.6;
+        double h = SvRaidIntroClient.drawnHeight(boss);
+        double half = SvRaidIntroClient.drawnWidth(boss) * 0.6;
         fit.add(half, 0, 0, false, half);
         fit.add(half, h * 1.2, 0, false, half);
         fit.add(half * 0.5, h * 2.2, 0, true, half);
     }
 
-    /** The other Pokémon round the boss (the raiders'). */
     private static List<SvRaidShieldFit.Keep> keep(Entity boss) {
         List<SvRaidShieldFit.Keep> out = new ArrayList<>();
         Minecraft mc = Minecraft.getInstance();
@@ -217,11 +195,14 @@ public final class SvRaidShieldSize {
 
     private static void log(Entity boss, SvRaidShieldFit fit, double[] s, boolean measured) {
         Vec3 c = boss.position().add(0, s[0], 0);
-        RaidDenPlus.LOGGER.debug("Raid shield sphere: radius {}, centre {} ({} over the feet), boss top {}, crown top {}; {} ({} frames, {} out to the side, needs {} for all of it, nearest Pokémon {}); {}",
-                f(s[1]), f(c.x) + " " + f(c.y) + " " + f(c.z), f(s[0]), f(fit.bodyTop), Double.isNaN(fit.crownTop) ? "none" : f(fit.crownTop),
-                measured ? "measured as drawn" : "not drawn yet: from the hitbox", fit.frames, f(fit.wide), f(s[2]),
-                Double.isInfinite(s[3]) ? "none" : f(s[3]),
-                boss instanceof PokemonEntity p ? p.getPokemon().getSpecies().getName() + ", hitbox " + f(SvRaidIntroClient.drawnHeight(boss)) + " high" : boss.getId());
+        RaidDenPlus.LOGGER.debug(
+                "Raid shield sphere: radius {}, centre {} ({} over the feet), boss top {}, crown top {}; {} ({} frames, {} out to the side, needs {} for all of it, nearest Pokémon {}); {}",
+                f(s[1]), f(c.x) + " " + f(c.y) + " " + f(c.z), f(s[0]), f(fit.bodyTop),
+                Double.isNaN(fit.crownTop) ? "none" : f(fit.crownTop), measured ? "measured as drawn" : "not drawn yet: from the hitbox",
+                fit.frames, f(fit.wide), f(s[2]), Double.isInfinite(s[3]) ? "none" : f(s[3]),
+                boss instanceof PokemonEntity p
+                        ? p.getPokemon().getSpecies().getName() + ", hitbox " + f(SvRaidIntroClient.drawnHeight(boss)) + " high"
+                        : boss.getId());
     }
 
     private static String f(double v) {

@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Makes a boss report the raid's rolled Tera type while one is set (SvRaidTypes). */
+/** Makes a boss report the raid's rolled Tera type while one is set. */
 @Mixin(value = RaidBoss.class, remap = false)
 public abstract class RaidBossTypeMixin {
     @Inject(method = "getType", at = @At("HEAD"), cancellable = true)

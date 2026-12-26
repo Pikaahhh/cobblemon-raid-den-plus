@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 import java.util.Map;
 
-/** The channel each playing sound is on. RaidMusic starts a theme's clock when that channel plays. */
+/** The channel each playing sound is on. */
 @Mixin(SoundEngine.class)
 public interface SoundEngineAccessor {
     @Accessor("instanceToChannel")

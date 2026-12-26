@@ -13,11 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Gives a move tile whose move takes its user's Tera type (Tera Blast, Revelation Dance) that type's colour and icon, and tells the
- * move info panel above it (BattleTeraClient.tile). Runs before the tile draws, because Mega Showdown queues its panel at the end
- * of the same method. Only MoveTile is touched, not BattleMoveSelection, whose mousePrimaryClicked Mega Showdown overwrites.
- */
+/** Gives a move tile whose move takes its user's Tera type that type's colour and icon, and tells the move info panel above it. */
 @Mixin(value = BattleMoveSelection.MoveTile.class, remap = false)
 public abstract class BattleTeraTileMixin {
     @Shadow

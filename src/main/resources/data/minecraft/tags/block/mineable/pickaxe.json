@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    "raid_den_plus:mega_arena_roof",
+    "raid_den_plus:mega_arena_street",
+    "raid_den_plus:mega_arena_sewer",
+    "raid_den_plus:mega_arena_sea",
+    "raid_den_plus:mega_arena_lava",
+    "raid_den_plus:mega_arena_ruins",
+    "raid_den_plus:mega_arena_hollow",
+    "raid_den_plus:mega_arena_core"
+  ]
+}

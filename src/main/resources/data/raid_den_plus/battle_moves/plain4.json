@@ -1,0 +1,9 @@
+{
+"rage":        {"name": "Rage", "num": 99, "type": "normal", "goes": "contact"},
+"bide":        {"name": "Bide", "num": 117, "type": "normal", "goes": "contact", "user": "rush"},
+"naturalgift": {"name": "Natural Gift", "num": 363, "type": "normal", "goes": "thrown", "v": 10, "hit": 1.7},
+"feint":       {"name": "Feint", "num": 364, "type": "normal", "goes": "contact"},
+"lastresort":  {"name": "Last Resort", "num": 387, "type": "normal", "goes": "contact", "user": "rush", "hit": 1.4},
+"spitup":      {"name": "Spit Up", "num": 255, "type": "normal", "goes": "thrown", "from": "mouth", "v": 11, "hit": 1.4},
+"trumpcard":   {"name": "Trump Card", "num": 376, "type": "normal", "goes": "thrown", "v": 13, "hit": 1.3}
+}

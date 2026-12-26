@@ -3,7 +3,7 @@
   "id": "raid_den_plus",
   "version": "${version}",
   "name": "Cobblemon: Raid Den Plus",
-  "description": "Tera Raids and Max Raids for Cobblemon Raid Dens.",
+  "description": "Tera Raids, Max Raids and Rogue Mega Raids for Cobblemon Raid Dens.",
   "authors": [
     "Pikaahhh"
   ],
@@ -22,11 +22,13 @@
     "raid_den_plus.compat.mixins.json",
     "raid_den_plus.look.mixins.json",
     "raid_den_plus.maps.mixins.json",
+    "raid_den_plus.battleextras.mixins.json",
     "raid_den_plus.maxmove.mixins.json",
     "raid_den_plus.mega.mixins.json",
     "raid_den_plus.svraidwin.mixins.json",
     "raid_den_plus.battle.mixins.json",
-    "raid_den_plus.solo.mixins.json"
+    "raid_den_plus.solo.mixins.json",
+    "raid_den_plus.megafight.mixins.json"
   ],
   "depends": {
     "fabricloader": ">=0.16.0",

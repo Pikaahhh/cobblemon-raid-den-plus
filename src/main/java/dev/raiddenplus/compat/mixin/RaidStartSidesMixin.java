@@ -13,11 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
 
-/**
- * Fixes the sides of the state sent to a battle that joins a raid under way (side conditions, the boss's stat changes and
- * confusion). Raid Dens subtracts one from the side twice there, so the boss's went to the raider and the raiders' to side
- * -1, an error that silenced the battle. Sides here are 1 for the raiders and 2 for the boss.
- */
+/** Fixes the sides of the state sent to a battle that joins a raid under way. */
 @Mixin(targets = "com.necro.raid.dens.common.showdown.events.StartRaidShowdownEvent$Builder", remap = false)
 public abstract class RaidStartSidesMixin {
     private static final int BOSS = 2;

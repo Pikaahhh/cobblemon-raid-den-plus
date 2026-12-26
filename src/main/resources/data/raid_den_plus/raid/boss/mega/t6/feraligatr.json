@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:feraligatr"
+  },
+  "boss": {
+    "level": 90
+  },
+  "raid_tier": "TIER_SIX",
+  "raid_type": "WATER",
+  "raid_feature": "MEGA",
+  "mega_moves": ["liquidation", "crunch", "outrage", "whirlpool", "icebeam", "hydropump", "aquajet_boss", "hydropump_boss", "outrage_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

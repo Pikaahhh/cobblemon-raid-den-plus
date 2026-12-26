@@ -13,9 +13,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** In a raid den battle, puts Cobblemon's battle log at the bottom centre (compat.SvRaidBattleLayout) and leaves it out, not drawn
- *  and not clickable, while the moves are up where it would overlap them. renderWidget, mouseClicked and mouseDragged are Minecraft
- *  overrides, so their intermediary names are listed too. */
+/** In a raid den battle, puts Cobblemon's battle log at the bottom centre and leaves it out, not drawn and not clickable, while the moves
+ * are up where it would overlap them. */
 @Mixin(value = BattleMessagePane.class, remap = false)
 public class RaidBattleLogMixin {
     @Inject(method = "getAppropriateX", at = @At("HEAD"), cancellable = true)
@@ -40,7 +39,8 @@ public class RaidBattleLogMixin {
     }
 
     @Inject(method = {"mouseDragged", "method_25403"}, at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$hideDrag(double mouseX, double mouseY, int button, double dx, double dy, CallbackInfoReturnable<Boolean> info) {
+    private void raid_den_plus$hideDrag(double mouseX, double mouseY, int button, double dx, double dy,
+            CallbackInfoReturnable<Boolean> info) {
         if (raid_den_plus$hidden()) info.setReturnValue(false);
     }
 }

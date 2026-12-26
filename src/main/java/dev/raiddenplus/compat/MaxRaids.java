@@ -3,6 +3,7 @@ package dev.raiddenplus.compat;
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
 import com.cobblemon.mod.common.battles.pokemon.BattlePokemon;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import com.cobblemon.mod.common.pokemon.FormData;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.cobblemon.mod.common.pokemon.properties.AspectPropertyType;
 import com.github.yajatkaul.mega_showdown.utils.GlowHandler;
@@ -40,63 +41,47 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
-/**
- * Max Raid dens. A Max den is a Cobblemon Raid Dens crystal whose raid_type is Stellar, which Tera dens never use. The
- * lobby, helpers, battle, capture question and rewards are shared with Tera raids, and {@link #isMax} tells the two apart.
- * <p>One natural den in {@link #ONE_IN} is a Max den, decided by position so it works in existing worlds, as long as the 3
- * x 3 round the crystal is free. Dens saved as always Max (DenRecords.alwaysMax) skip both checks.
- * <p>The boss is Dynamaxed in Showdown for the whole raid, without the HP doubling since Raid Dens sets the raid's HP. As
- * in Sword, its damaging moves become Max Moves and its status moves stay as they are. A 6 star boss is Gigantamax
- * (SvRaidStars) and uses its G-Max Move. MaxStorm's storm and barrier replace the Tera raid's timer and shield.
- */
+/** Max Raid dens. */
 public final class MaxRaids {
     public static final String STELLAR = "stellar";
-    /** A Gigantamax boss's look: the aspect of Cobblemon's Gmax form (Mega Showdown's Gigantamax model). */
     public static final String GMAX_LOOK = "gmax";
-    /** One natural den in this many is a Max den. */
-    private static final int ONE_IN = 2;
-    /** The raid's HP relative to a Tera raid of the same stars, since a Max raid lasts ten turns instead of five minutes. */
+    private static final int LEFT_ONE_IN = 12;
     static final float HP = 0.55f;
     private static final Map<RaidInstance, Boolean> RAIDS = new WeakHashMap<>();
 
     public static void register() {
+        DenCommand.register();
         MaxStorm.register();
         MaxChance.register();
         RaidTurns.register();
+        RaidMaxCheer.register();
         MaxPace.register();
         RaidCam.register();
     }
 
-    /** Whether a crystal's state is a Max den's. */
     public static boolean isMax(BlockState state) {
         return value(state, "raid_type").equals(STELLAR);
     }
 
-    /** Whether a natural den at this position is a Max den; always the same for a given position. */
     public static boolean spot(BlockPos pos) {
         long h = pos.getX() * 0x9E3779B97F4A7C15L ^ pos.getZ() * 0xC2B2AE3D27D4EB4FL;
         h ^= h >>> 29;
         h *= 0xBF58476D1CE4E5B9L;
         h ^= h >>> 32;
-        return Math.floorMod(h, ONE_IN) == 0;
+        return (h & 1) == 0 || Math.floorMod(h >> 1, LEFT_ONE_IN / 2) != 0;
     }
 
-    /**
-     * Whether the den here will be a Max den at its next boss, used by MapDens to show inactive dens. False while the room
-     * round it isn't known yet.
-     */
     public static boolean planned(ServerLevel level, BlockPos pos, BlockState state) {
         DenRecords records = DenRecords.get(level);
         if (records.alwaysMax(pos)) return true;
         return spot(pos) && Boolean.TRUE.equals(room(level, records, pos, state));
     }
 
-    /** Whether a loaded crystal getting its boss is a Max den, or null while the room round it isn't known yet. */
     static @Nullable Boolean nextBoss(ServerLevel level, BlockPos pos, BlockState state) {
         DenRecords records = DenRecords.get(level);
         if (records.alwaysMax(pos)) return true;
         if (!spot(pos)) return false;
-        boolean decided = records.room(pos) != null;   // room() logs the result itself when it decides it now
+        boolean decided = records.room(pos) != null;
         Boolean room = room(level, records, pos, state);
         if (decided && Boolean.FALSE.equals(room)) {
             RaidDenPlus.LOGGER.debug("Den at {} is cramped: stays Tera", at(pos));
@@ -104,17 +89,11 @@ public final class MaxRaids {
         return room;
     }
 
-    /**
-     * Whether a boss picked for an unloaded den is a Max raid, judged without the chunk. was is the den's last seen raid
-     * type. Anything not yet known counts as a Tera den.
-     */
     public static boolean nextBossUnloaded(DenRecords records, BlockPos pos, String was) {
         if (records.alwaysMax(pos) || was.equals(STELLAR) && !spot(pos)) return true;
         return spot(pos) && Boolean.TRUE.equals(records.room(pos));
     }
 
-    /** For SvRaidCycle when a Max boss picked while the den was unloaded is given to it: whether it may stay Max. Only a natural Max
-     *  position without known free room may not. */
     static boolean mayStayMax(ServerLevel level, BlockPos pos, BlockState state) {
         DenRecords records = DenRecords.get(level);
         if (records.alwaysMax(pos) || !spot(pos)) return true;
@@ -124,36 +103,16 @@ public final class MaxRaids {
         return false;
     }
 
-    /**
-     * Whether an active Max crystal turns out to have no room round it. SvRaidCycle then gives it a new boss, which comes
-     * out Tera.
-     */
     static boolean crampedMax(ServerLevel level, DenRecords records, BlockPos pos, BlockState state) {
         if (!isMax(state) || !value(state, "is_active").equals("true") || records.alwaysMax(pos) || !spot(pos)) return false;
         return Boolean.FALSE.equals(room(level, records, pos, state));
     }
 
-    /** Called by SvRaidTypes and SvRaidCycle when the crystal has just turned Max for its new boss. Clears the plants and snow round
-     *  it, since they can grow back between bosses. */
     static void turnedMax(ServerLevel level, BlockPos pos) {
         int cleared = clear(level, pos);
         RaidDenPlus.LOGGER.debug("Den at {} turned Max (cleared {} plants)", at(pos), cleared);
     }
 
-    /**
-     * Whether a natural Max position's crystal has room for the den model: true when it fits, false when it would clip into blocks
-     * (the den then stays a Tera den), null while the 3 x 3 isn't all loaded. The model reaches from -0.65 to 1.70 blocks across the
-     * crystal's block each way and 0.51 up, so it fits in the 3 x 3 round the crystal at the crystal's level. Each of the 8 blocks
-     * round the crystal must be:
-     * <ul>
-     * <li>air or soft natural cover (soft()), which is cleared without drops whenever the den turns Max (clear());</li>
-     * <li>above ground (ground()), because the model's columns stand on the block below and would hang in the air over a drop or
-     *     water. Raid Dens asks the same of the block under its crystal.</li>
-     * </ul>
-     * Decided once, as soon as the area is loaded, and stored with the den (DenRecords.room) so the answer never changes whatever is
-     * built later. The client is sent the result (MapDens.Den.max) instead of working it out from chunks it may not have. If the den
-     * is already drawn as Max when room is found, its cover is cleared at once.
-     */
     static @Nullable Boolean room(ServerLevel level, DenRecords records, BlockPos pos, BlockState state) {
         Boolean known = records.room(pos);
         if (known != null) return known;
@@ -171,7 +130,6 @@ public final class MaxRaids {
         return why == null;
     }
 
-    /** Why the den model wouldn't fit round this crystal, or null when it would. */
     private static @Nullable String cramped(ServerLevel level, BlockPos pos) {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
@@ -186,31 +144,23 @@ public final class MaxRaids {
         return null;
     }
 
-    /**
-     * Air, or soft natural cover the den may replace: anything canBeReplaced allows (grass, ferns, dead bushes, snow layers, vines,
-     * glow lichen), the replaceable_by_trees tag, small mushrooms, flowers and saplings by tag, and a few the tags miss (snow of any
-     * depth, moss carpets, sugar cane, sweet berry bushes). Never anything holding a fluid, player-placed (persistent) leaves, or a
-     * block with collision other than leaves, snow and moss carpets.
-     */
     static boolean soft(BlockGetter level, BlockPos at, BlockState state) {
         if (state.isAir()) return true;
         if (!state.getFluidState().isEmpty()) return false;
         if (state.is(BlockTags.LEAVES)) return !state.hasProperty(LeavesBlock.PERSISTENT) || !state.getValue(LeavesBlock.PERSISTENT);
         if (state.is(Blocks.SNOW) || state.is(Blocks.MOSS_CARPET)) return true;
         if (!state.getCollisionShape(level, at).isEmpty()) return false;
-        return state.canBeReplaced() || state.is(BlockTags.REPLACEABLE_BY_TREES) || state.is(Blocks.BROWN_MUSHROOM) || state.is(Blocks.RED_MUSHROOM)
-                || state.is(BlockTags.FLOWERS) || state.is(BlockTags.SAPLINGS) || state.is(Blocks.SUGAR_CANE) || state.is(Blocks.SWEET_BERRY_BUSH);
+        return state.canBeReplaced() || state.is(BlockTags.REPLACEABLE_BY_TREES) || state.is(Blocks.BROWN_MUSHROOM)
+                || state.is(Blocks.RED_MUSHROOM) || state.is(BlockTags.FLOWERS) || state.is(BlockTags.SAPLINGS)
+                || state.is(Blocks.SUGAR_CANE) || state.is(Blocks.SWEET_BERRY_BUSH);
     }
 
-    /** Ground a den column may stand on: a sturdy top, or collision reaching at least 3/4 up (dirt paths, farmland). */
     private static boolean ground(BlockGetter level, BlockPos at, BlockState state) {
         if (state.isFaceSturdy(level, at, Direction.UP)) return true;
         VoxelShape shape = state.getCollisionShape(level, at);
         return !shape.isEmpty() && shape.max(Direction.Axis.Y) >= 0.75;
     }
 
-    /** Removes the soft cover in the 3 x 3 round a den's crystal without drops, including the top half of tall plants and the rest of
-     *  a sugar cane stalk. Does nothing unless the area is loaded. Returns how many of the 8 blocks were cleared. */
     static int clear(ServerLevel level, BlockPos pos) {
         if (!loaded(level, pos)) return 0;
         int cleared = 0;
@@ -222,7 +172,9 @@ public final class MaxRaids {
                 if (there.isAir() || !soft(level, at, there)) continue;
                 BlockPos top = at;
                 if (there.is(Blocks.SUGAR_CANE) || there.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) {
-                    while (top.getY() < at.getY() + 16 && level.getBlockState(top.above()).is(there.getBlock())) top = top.above();
+                    while (top.getY() < at.getY() + 16 && level.getBlockState(top.above()).is(there.getBlock())) {
+                        top = top.above();
+                    }
                 }
                 for (BlockPos p = top; p.getY() >= at.getY(); p = p.below()) {
                     level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS);
@@ -233,7 +185,6 @@ public final class MaxRaids {
         return cleared;
     }
 
-    /** Whether every chunk the 3 x 3 round the crystal touches is loaded, without loading any. */
     private static boolean loaded(ServerLevel level, BlockPos pos) {
         for (int dx = -1; dx <= 1; dx += 2) {
             for (int dz = -1; dz <= 1; dz += 2) {
@@ -251,14 +202,14 @@ public final class MaxRaids {
         return BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
     }
 
-    /** Whether this spot in the raid dimension is inside a Max den. Dens sit on a 2000-block grid, and a Max den's structure has an
-     *  amethyst block marker at a fixed offset from its centre. */
     public static boolean isMaxDen(Level level, Vec3 at) {
+        if (StandardDens.at(level, at)) return false;
+        String other = OtherDens.at(level, at);
+        if (other != null) return other.equals(STELLAR);
         BlockPos c = new BlockPos((int) Math.round(at.x / 2000) * 2000, 0, (int) Math.round(at.z / 2000) * 2000);
         return level.getBlockState(c.offset(0, -3, -15)).is(Blocks.AMETHYST_BLOCK);
     }
 
-    /** Whether a raid (Raid Dens' RaidInstance) is a Max raid. */
     public static boolean isMax(@Nullable RaidInstance raid) {
         if (raid == null) return false;
         Boolean known = RAIDS.get(raid);
@@ -270,7 +221,6 @@ public final class MaxRaids {
         return is;
     }
 
-    /** The Max raid this battle belongs to, or null when it isn't a Max raid battle. */
     public static @Nullable RaidInstance raidOf(PokemonBattle battle) {
         RaidInstance raid = RaidTurns.raidOf(battle);
         return isMax(raid) ? raid : null;
@@ -280,8 +230,6 @@ public final class MaxRaids {
         return isMax(SvRaidAccess.raidOf(player));
     }
 
-    /** Max raids have no cheers: returns true when this player's raid is a Max raid. what names where the cheer came from, for the
-     *  log. */
     public static boolean noCheer(ServerPlayer player, String what) {
         if (!in(player)) return false;
         RaidDenPlus.LOGGER.debug("Refused {}'s cheer ({}) in a Max raid", player.getName().getString(), what);
@@ -304,13 +252,6 @@ public final class MaxRaids {
             + "const g = this.dex.moves.get(pokemon.raidDenPlusGmax); if (m && m.category !== 'Status' && g.exists && g.type === m.type) return g; } "
             + "return max.apply(this, arguments); }; } })()";
 
-    /** Called by mixin.RaidInstanceMixin when a battle joins a Max raid. The boss is Dynamaxed in it by adding the dynamax volatile
-     *  directly: no battle line, no HP change, and it never wears off. While that volatile is on, Side.chooseMove turns every chosen
-     *  move into its Max Move through actions.getMaxMove, whoever picks it (Raid Dens' AI or RaidTurns). A status move would become Max
-     *  Guard, so while the boss's side is choosing, getMaxMove returns nothing for status moves and they are used as normal, as in
-     *  Sword. The request's maxMoves list (getDynamaxRequest, outside chooseMove) is left untouched. A boss with the Gigantamax Factor
-     *  is Gigantamaxed too: the Gmax species Cobblemon sends is set back to its base species, and getMaxMove gives its G-Max Move for a
-     *  damaging move of that Move's type. */
     public static void battleAdded(RaidInstance raid, PokemonBattle battle) {
         try {
             MaxStorm.battleAdded(raid);
@@ -328,61 +269,75 @@ public final class MaxRaids {
 
     private static final Set<PokemonEntity> GIANT = Collections.newSetFromMap(new WeakHashMap<>());
 
-    /** Called by SvRaidIntro.arrived before anything is placed: scales the boss up to giant size (giantScale()). Raid Dens' own sizing
-     *  leaves small Pokémon small. */
     static void giant(PokemonEntity boss) {
         if (!isMaxDen(boss.level(), boss.position()) || !GIANT.add(boss)) return;
         var mon = boss.getPokemon();
         float scale = giantScale(mon);
         if (scale <= 0) return;
-        float own = mon.getForm().getHitbox().height() * mon.getForm().getBaseScale();
+        FormData shown = shown(mon);
+        float own = shown.getHitbox().height() * shown.getBaseScale();
         mon.setScaleModifier(scale);
-        RaidDenPlus.LOGGER.debug("Max raid boss {} scaled to {} blocks tall ({}x)", mon.getSpecies().getName(), Math.round(own * scale * 10) / 10f, Math.round(scale * 100) / 100f);
+        RaidDenPlus.LOGGER.debug("Max raid boss {} scaled to {} blocks tall ({}x)", mon.getSpecies().getName(),
+                Math.round(own * scale * 10) / 10f, Math.round(scale * 100) / 100f);
     }
 
-    /** Dynamax size in a den, as in Sword, where every Dynamax Pokémon is roughly the same height whatever its own size: TALL blocks,
-     *  from the 13.3 m boss in the last shot of Sword's raid opening (ee326, frame 530) at MaxRaidOpening.RISE blocks per metre. Wide
-     *  Pokémon are kept to WIDEST across. Used for the boss (giant()) and for players' own Dynamax (arena.ArenaTransform.dynamax).
-     *  Returns 0 when the size isn't known. */
     public static float giantScale(Pokemon mon) {
-        var box = mon.getForm().getHitbox();
-        float own = box.height() * mon.getForm().getBaseScale(), wide = box.width() * mon.getForm().getBaseScale();
+        FormData form = shown(mon);
+        var box = form.getHitbox();
+        float own = box.height() * form.getBaseScale();
+        float wide = box.width() * form.getBaseScale();
         if (own <= 0) return 0;
-        // vary with the Pokédex height (1.5 m, Gengar's, gives exactly TALL), within VARY_LEAST to VARY_MOST of TALL; a model that
-        // spreads far wider than it is tall (Aerodactyl's wings, Onix's length; spread.json) is shrunk towards SPREAD_MOST of its height
-        float metres = mon.getForm().getHeight() / 10f;
+        float metres = (gmax(form) ? mon.getSpecies().getStandardForm() : form).getHeight() / 10f;
         float vary = metres <= 0 ? 1 : (float) Math.max(VARY_LEAST, Math.min(VARY_MOST, Math.sqrt(metres / 1.5)));
         float scale = TALL * vary / own;
         if (wide * scale > WIDEST) scale = WIDEST / wide;
-        Float spread = spread().get(mon.getSpecies().getName().toLowerCase(Locale.ROOT));
-        // never below SPREAD_LEAST, or very long models end up tiny
+        Float spread = spread().get(key(mon, form));
         if (spread != null && spread > SPREAD_MOST) scale *= Math.max(SPREAD_LEAST, SPREAD_MOST / spread);
         return scale;
     }
 
+    static FormData shown(Pokemon mon) {
+        if (mon.getGmaxFactor()) {
+            for (FormData form : mon.getSpecies().getForms()) {
+                if (gmax(form)) return form;
+            }
+        }
+        return mon.getForm();
+    }
+
+    private static boolean gmax(FormData form) {
+        return form.getAspects().contains(GMAX_LOOK);
+    }
+
+    private static String key(Pokemon mon, FormData form) {
+        String name = mon.getSpecies().getName().toLowerCase(Locale.ROOT);
+        return gmax(form) ? GMAX_LOOK + "_" + name : name;
+    }
+
     private static final Map<PokemonEntity, Float> DEN_SIZED = new WeakHashMap<>();
 
-    /** Called by arena.ArenaTransform: a player's Dynamaxed Pokémon in a Max den keeps the den's size instead of Mega Showdown's.
-     *  Mega Showdown's own growth may still be running and would reset it, so the size is held every tick while it has msd:dmax. */
     public static void holdDenSize(PokemonEntity mon, float size) {
         DEN_SIZED.put(mon, size);
     }
 
-    /** Called each server tick. */
     public static void tickDenSizes() {
         if (DEN_SIZED.isEmpty()) return;
         DEN_SIZED.entrySet().removeIf(e -> {
             PokemonEntity mon = e.getKey();
             if (mon == null || mon.isRemoved() || !mon.getPokemon().getAspects().contains("msd:dmax")) return true;
             if (Math.abs(mon.getPokemon().getScaleModifier() - e.getValue()) > 0.01f) {
-                RaidDenPlus.LOGGER.debug("Holding {}'s Dynamax at the den size {} (was {})", mon.getPokemon().getSpecies().getName(), e.getValue(), mon.getPokemon().getScaleModifier());
+                RaidDenPlus.LOGGER.debug("Holding {}'s Dynamax at the den size {} (was {})", mon.getPokemon().getSpecies().getName(),
+                        e.getValue(), mon.getPokemon().getScaleModifier());
                 mon.getPokemon().setScaleModifier(e.getValue());
             }
             return false;
         });
     }
 
-    private static final float VARY_LEAST = 0.7f, VARY_MOST = 1.3f, SPREAD_MOST = 1.6f, SPREAD_LEAST = 0.5f;
+    private static final float VARY_LEAST = 0.7f;
+    private static final float VARY_MOST = 1.3f;
+    private static final float SPREAD_MOST = 1.6f;
+    private static final float SPREAD_LEAST = 0.5f;
     private static Map<String, Float> spread;
 
     private static Map<String, Float> spread() {
@@ -390,13 +345,15 @@ public final class MaxRaids {
         return spread;
     }
 
-    /** A species-to-number table from data/raid_den_plus/max_raid/&lt;name&gt;.json in the jar; empty if it can't be read. */
     private static Map<String, Float> table(String name) {
         Map<String, Float> m = new HashMap<>();
         try (InputStream in = MaxRaids.class.getResourceAsStream("/data/raid_den_plus/max_raid/" + name + ".json")) {
             if (in != null) {
-                for (Map.Entry<String, JsonElement> e : JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject().entrySet())
+                for (Map.Entry<String, JsonElement> e : JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8))
+                        .getAsJsonObject()
+                        .entrySet()) {
                     m.put(e.getKey(), e.getValue().getAsFloat());
+                }
             }
         } catch (IOException | RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't read the Max raid {} table: {}", name, e.toString());
@@ -405,36 +362,16 @@ public final class MaxRaids {
         return m;
     }
 
-    private static final float TALL = (float) (13.3 * MaxRaidOpening.RISE), WIDEST = 20;
+    private static final float TALL = (float) (13.3 * MaxRaidOpening.RISE);
+    private static final float WIDEST = 20;
 
-    /**
-     * Keeps the gap between the raiders and a long boss's near end about the same as for any other boss. The den's player spot is
-     * moved back from the boss by however much further it reaches towards the raiders than a NORMAL_REACH boss. Everything is placed
-     * from that spot (SvRaidIntro.arrived: the line, the Pokémon, the battle positions and the intro camera; SvRaidHelpers: the
-     * helpers). The boss stays at the den's centre, where the storm, catch, win scenes and SvRaidDensClient.bossSpot expect it; the
-     * cameras frame the boss and Pokémon where they stand, so they follow.
-     * <ul>
-     * <li>Reach: how far the boss's model extends along the ground from its feet towards the raiders, up to 38 degrees either side
-     *     of straight ahead, in its rest pose (max_raid/reach.json), at its base scale and giant size. Models missing from the table use
-     *     their drawn half width. Across Cobblemon's species at giant size the median is 8.6 blocks (Pangoro 11.3, Snorlax 9.8,
-     *     Gyarados 14.4; Veluza 27.8, Eternatus 30.2).</li>
-     * <li>Room: the line moves back a step at a time only while every raider's line and battle positions, and a block behind each,
-     *     have free feet, head and ground, and stay within DEN_ROOM of the boss so nobody ends up past the den's barrier ring or in its
-     *     rocks. A very long boss keeps whatever nearness is left.</li>
-     * </ul>
-     * Decided once per boss, by whichever of the intro or the helpers asks first, so everyone in the raid gets the same spot.
-     */
     static final double NORMAL_REACH = 8.6;
     private static final double SPACING_STEP = 0.5;
-    /** The furthest any raider may stand from the boss: the den's barrier ring is 49 blocks out, less 2. This lets the room be judged
-     *  before the chunks out there are loaded. */
     private static final double DEN_ROOM = 47;
     private static final int SPACING_ORDERS = 4;
     private static final Map<PokemonEntity, Double> SPACED = new WeakHashMap<>();
     private static Map<String, Float> reachTable;
 
-    /** The player spot everyone in this raid is placed from: Raid Dens' RaidRegion player spot, moved back from a Max den's boss by
-     *  spacing(), or unchanged in other dens. */
     public static Vec3 spacedSpot(PokemonEntity boss, Vec3 spot) {
         double m = spacing(boss, spot);
         if (m <= 0) return spot;
@@ -444,17 +381,18 @@ public final class MaxRaids {
         return new Vec3(spot.x - f.x * m, spot.y, spot.z - f.z * m);
     }
 
-    /** How many blocks further back than usual the raiders' line stands from this boss; 0 in a Tera den. */
     static double spacing(PokemonEntity boss, Vec3 spot) {
         Double known = SPACED.get(boss);
         if (known != null) return known;
         if (!isMaxDen(boss.level(), boss.position())) return 0;
-        giant(boss);   // size it first: the helpers may ask before the intro has scaled it
+        giant(boss);
         Vec3 at = boss.position();
         Vec3 f = new Vec3(at.x - spot.x, 0, at.z - spot.z);
         if (f.lengthSqr() < 1e-6) return 0;
         f = f.normalize();
-        double reach = reach(boss), want = Math.max(0, reach - NORMAL_REACH), m = 0;
+        double reach = reach(boss);
+        double want = Math.max(0, reach - NORMAL_REACH);
+        double m = 0;
         for (double t = Math.min(SPACING_STEP, want); want > 0; t = Math.min(t + SPACING_STEP, want)) {
             if (!roomAt(boss.level(), new Vec3(spot.x - f.x * t, spot.y, spot.z - f.z * t), f, at)) break;
             m = t;
@@ -466,20 +404,20 @@ public final class MaxRaids {
         return m;
     }
 
-    /** The boss's reach towards the raiders in blocks: its model's (reach.json) at its base scale and size, or its drawn half width. */
     static double reach(PokemonEntity boss) {
         var mon = boss.getPokemon();
-        Float model = reachTable().get(mon.getSpecies().getName().toLowerCase(Locale.ROOT));
-        if (model == null) return SvRaidIntro.drawnHalf(boss);
-        return Math.max(model * mon.getForm().getBaseScale() * mon.getScaleModifier(), SvRaidIntro.drawnHalf(boss));
+        FormData form = shown(mon);
+        double size = form.getBaseScale() * mon.getScaleModifier();
+        double half = form.getHitbox().width() * size * 0.5;
+        Float model = reachTable().get(key(mon, form));
+        return model == null ? half : Math.max(model * size, half);
     }
 
-    /** Whether every raider's line and battle positions from this line spot, and a block behind each, are free to stand in. Checking
-     *  behind stops the line slipping between the barrier ring's blocks one step at a time. */
     private static boolean roomAt(Level level, Vec3 line, Vec3 f, Vec3 boss) {
         for (int order = 0; order < SPACING_ORDERS; order++) {
             if (!standable(level, SvRaidIntro.trainerSpot(line, f, boss, order), f, boss)
-                    || !standable(level, SvRaidIntro.battleTrainerSpot(line, f, boss, order), f, boss)) return false;
+                    || !standable(level, SvRaidIntro.battleTrainerSpot(line, f, boss, order), f, boss))
+                return false;
         }
         return true;
     }
@@ -490,7 +428,6 @@ public final class MaxRaids {
         return standable(level, at) && standable(level, behind);
     }
 
-    /** Free feet and head with ground below. Unloaded spots count as free; DEN_ROOM already keeps them inside the den. */
     private static boolean standable(Level level, Vec3 at) {
         BlockPos under = BlockPos.containing(at.x, at.y - 0.5, at.z);
         if (!level.isLoaded(under) || !level.isLoaded(under.above(2))) return true;
@@ -506,13 +443,10 @@ public final class MaxRaids {
         return Math.round(v * 10) / 10.0;
     }
 
-    /** Called as the raid's intro begins (SvRaidIntro.tera): gives the boss Mega Showdown's Dynamax clouds and red glow. A Gigantamax
-     *  boss (its Factor, and a Gmax form to show) gets its Gigantamax form instead (GMAX_LOOK; Cobblemon's battle-only Gmax form, which
-     *  Mega Showdown's G-Max models draw, clouds and all). */
     static void look(PokemonEntity boss) {
         try {
             Pokemon mon = boss.getPokemon();
-            boolean gmax = mon.getGmaxFactor() && mon.getSpecies().getForms().stream().anyMatch(f -> f.getAspects().contains(GMAX_LOOK));
+            boolean gmax = mon.getGmaxFactor() && gmax(shown(mon));
             AspectPropertyType.INSTANCE.fromString(gmax ? GMAX_LOOK : "msd:dmax").apply(mon);
             GlowHandler.applyDynamaxGlow(boss);
             RaidDenPlus.LOGGER.debug("{} given the {} look (form {})", mon.getSpecies().getName(), gmax ? "Gigantamax" : "Dynamax",

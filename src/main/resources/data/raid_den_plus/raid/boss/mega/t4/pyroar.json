@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:pyroar"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "FIRE",
+  "raid_feature": "MEGA",
+  "mega_moves": ["hypervoice", "fireblast", "flamethrower", "darkpulse", "crunch", "wildcharge", "roar_boss", "hypervoice_boss", "overheat_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

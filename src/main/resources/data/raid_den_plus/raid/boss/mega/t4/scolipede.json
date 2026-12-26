@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:scolipede"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "BUG",
+  "raid_feature": "MEGA",
+  "mega_moves": ["megahorn", "poisonjab", "earthquake", "rockslide", "xscissor", "sludgebomb", "pinmissile_boss", "toxicspikes_boss", "poisonjab_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

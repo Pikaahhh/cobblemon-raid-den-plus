@@ -8,8 +8,10 @@ import com.cobblemon.mod.common.api.events.CobblemonEvents;
 import com.cobblemon.mod.common.battles.BattleRegistry;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.arena.ArenaTransform;
-import dev.raiddenplus.compat.SvRaidHelpers;
 import dev.raiddenplus.battle.BattleHold;
+import dev.raiddenplus.compat.StandardDens;
+import dev.raiddenplus.compat.SvRaidHelpers;
+import dev.raiddenplus.megafight.MegaRaids;
 import kotlin.Unit;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -34,22 +36,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * Tells clients which entities are trainers in an ongoing battle, for BattleAnims. Cobblemon's client only knows the local player's
- * own battle, so every EVERY ticks the server walks the battles its players are in and collects each entity-backed actor that is a
- * player. Each player is sent the trainers in their level (one small Trainers payload) only when that list changes, so a client that
- * joins, changes dimension or walks up mid-battle gets it within a quarter of a second. A battle's start sends straight away
- * (BATTLE_STARTED_POST), ahead of its first send-outs. Send-outs and recalls need no packet, since every client sees Cobblemon's beam
- * modes on the Pokémon (BattleAnims.Hold).
- */
+/** Tells clients which entities are trainers in an ongoing battle, for BattleAnims. */
 public final class BattleTrainers {
     static final int EVERY = 5;
-    /** The namespace of Raid Dens' den dimensions. */
     private static final String RAID_DENS = "cobblemonraiddens";
     private static final Map<UUID, Trainers> SENT = new HashMap<>();
     private static MinecraftServer server;
 
-    /** The trainers' entity ids. */
     public record Trainers(int[] ids) implements CustomPacketPayload {
         public static final Type<Trainers> TYPE = new Type<>(RaidDenPlus.id("battle_trainers"));
         public static final StreamCodec<FriendlyByteBuf, Trainers> CODEC = StreamCodec.of((buf, t) -> buf.writeVarIntArray(t.ids),
@@ -67,7 +60,6 @@ public final class BattleTrainers {
 
     public static void register() {
         PayloadTypeRegistry.playS2C().register(Trainers.TYPE, Trainers.CODEC);
-        // the transformation holds and sequences
         ArenaTransform.init();
         ServerTickEvents.END_SERVER_TICK.register(BattleTrainers::tick);
         CobblemonEvents.BATTLE_STARTED_POST.subscribe(Priority.NORMAL, event -> {
@@ -100,7 +92,6 @@ public final class BattleTrainers {
                 trainers.add(entity);
             }
         }
-        // helper trainers (compat.SvRaidHelpers) battle without a player, so the loop above misses them
         trainers.addAll(SvRaidHelpers.trainers());
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             Trainers now = new Trainers(trainers.stream().filter(e -> e.level() == player.level()).mapToInt(LivingEntity::getId).toArray());
@@ -110,8 +101,6 @@ public final class BattleTrainers {
         }
     }
 
-    /** Whether every player in this battle is held in place for it (BattleHold.locked). Only those battles get our stances, throws and
-     *  gestures; in a battle the player can walk about in, Cobblemon's own send-outs play. */
     public static boolean held(PokemonBattle battle) {
         boolean any = false;
         for (BattleActor actor : battle.getActors()) {
@@ -122,14 +111,11 @@ public final class BattleTrainers {
         return any;
     }
 
-    /** Whether the entity stands in one of Raid Dens' den dimensions, where every Tera and Max raid battle is fought. Safe to call on
-     *  either side. */
     public static boolean inRaidDen(Entity entity) {
-        return inRaidDen(entity.level());
+        return inRaidDen(entity.level()) && !StandardDens.at(entity) && !MegaRaids.at(entity);
     }
 
-    /** Whether the level is one of Raid Dens' den dimensions. */
     public static boolean inRaidDen(Level level) {
-        return level.dimension().location().getNamespace().equals(RAID_DENS);
+        return level.dimension().location().getNamespace().equals(RAID_DENS) && !StandardDens.at(level, null) && !MegaRaids.at(level, null);
     }
 }

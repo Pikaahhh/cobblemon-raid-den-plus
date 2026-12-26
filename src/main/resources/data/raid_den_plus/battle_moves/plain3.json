@@ -1,0 +1,21 @@
+{
+"snore":        {"name": "Snore", "num": 173, "type": "normal", "goes": "thrown", "from": "mouth", "v": 7, "hit": 1.6},
+"uproar":       {"name": "Uproar", "num": 253, "type": "normal", "goes": "thrown", "from": "mouth", "v": 10},
+"round":        {"name": "Round", "num": 496, "type": "normal", "goes": "thrown", "from": "mouth", "v": 5.4, "hit": 2},
+"echoedvoice":  {"name": "Echoed Voice", "num": 497, "type": "normal", "goes": "thrown", "from": "mouth", "v": 8.5, "hit": 1.4},
+"wringout":     {"name": "Wring Out", "num": 378, "type": "normal", "goes": "contact", "hit": 1.65},
+"weatherball":  {"name": "Weather Ball", "num": 311, "type": "normal", "goes": "thrown", "v": 11, "hit": 2,
+                "looks": {"fire": "weatherball_fire", "water": "weatherball_water", "ice": "weatherball_ice", "rock": "weatherball_rock"}},
+"terrainpulse": {"name": "Terrain Pulse", "num": 805, "type": "normal", "goes": "thrown", "v": 9, "hit": 1.5,
+                 "looks": {"electric": "terrainpulse_electric", "grass": "terrainpulse_grass", "fairy": "terrainpulse_fairy", "psychic": "terrainpulse_psychic"}},
+"terablast":    {"name": "Tera Blast", "num": 851, "type": "normal", "goes": "line", "hit": 1.5, "life": 0.9,
+                 "looks": {"ground": {"goes": "rises", "hit": 1.6, "life": 1.1}, "ice": {"goes": "rises", "hit": 1.6, "life": 1.1},
+                           "rock": {"goes": "rises", "release": 1.2, "hit": 1.7}, "water": {"goes": "rises", "release": 1.2, "hit": 1.7},
+                           "fire": {"hit": 1.6, "life": 1.2}, "dragon": {"hit": 1.6, "life": 1.2}, "poison": {"goes": "rises", "hit": 1.6, "life": 1.2}, "ghost": {"goes": "thrown", "v": 7, "hit": 2.4},
+                           "fighting": {"goes": "thrown", "v": 20, "hit": 1.6}, "flying": {"goes": "thrown", "v": 16, "hit": 1.6}, "bug": {"goes": "thrown", "v": 24, "hit": 1.6},
+                           "steel": {"goes": "thrown", "v": 11, "hit": 2.1}, "dark": {"goes": "thrown", "v": 18, "hit": 1.6},
+                           "grass": {}, "electric": {"goes": "rises", "hit": 1.6, "life": 1.1}, "psychic": {"goes": "rises", "hit": 1.6, "life": 1.1}, "fairy": {"goes": "rises", "release": 1.0, "hit": 1.7, "life": 1.1},
+                           "stellar": {"goes": "rises", "release": 1.2, "hit": 1.7}}},
+"bloodmoon":    {"name": "Blood Moon", "num": 901, "type": "normal", "goes": "line", "hit": 2, "life": 1},
+"secretpower":  {"name": "Secret Power", "num": 290, "type": "normal", "goes": "contact"}
+}

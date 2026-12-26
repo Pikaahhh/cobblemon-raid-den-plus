@@ -8,10 +8,7 @@ import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.client.renderer.LightTexture;
 import org.spongepowered.asm.mixin.Mixin;
 
-/**
- * In a den with a shader pack, leaves the particles for compat.AfterPack to draw over the den's sky. Wraps the whole method
- * so Iris's own hooks are skipped too.
- */
+/** In a den with a shader pack, leaves the particles for AfterPack to draw over the den's sky. */
 @Mixin(ParticleEngine.class)
 public abstract class AfterPackParticlesMixin {
     @WrapMethod(method = "render")
