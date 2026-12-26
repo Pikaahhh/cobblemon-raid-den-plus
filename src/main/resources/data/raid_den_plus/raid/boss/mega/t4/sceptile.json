@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:sceptile"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "GRASS",
+  "raid_feature": "MEGA",
+  "mega_moves": ["dragonclaw", "energyball", "leafstorm", "xscissor", "dragonpulse", "outrage", "leafblade_boss", "leafstorm_boss", "dragonpulse_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

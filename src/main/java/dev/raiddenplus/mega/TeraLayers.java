@@ -1,12 +1,11 @@
 package dev.raiddenplus.mega;
 
 import com.cobblemon.mod.common.client.entity.PokemonClientDelegate;
-import net.minecraft.world.entity.Entity;
-import com.cobblemon.mod.common.client.render.models.blockbench.FloatingState;
-import com.cobblemon.mod.common.client.render.models.blockbench.PosableState;
 import com.cobblemon.mod.common.client.render.ModelLayer;
 import com.cobblemon.mod.common.client.render.ModelTextureSupplier;
+import com.cobblemon.mod.common.client.render.models.blockbench.FloatingState;
 import com.cobblemon.mod.common.client.render.models.blockbench.PosableModel;
+import com.cobblemon.mod.common.client.render.models.blockbench.PosableState;
 import com.github.yajatkaul.mega_showdown.config.MegaShowdownConfig;
 import com.github.yajatkaul.mega_showdown.render.renderTypes.MSDRenderTypes;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -17,6 +16,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.world.entity.Entity;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
@@ -25,18 +25,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Tera crystal on a Pokémon's model layers as well as its body. Mega Showdown only swaps the render type of the body draw, so the
- * layers Cobblemon's PosableModel.render draws afterwards (glowing eyes and markings, flames, gems, wings, liquid) kept their own
- * colours over the crystal. mixin.TeraLayersMixin asks swap() for each layer's render type. For a Terastallized Pokémon
- * (TeraCrown.aspect) every layer except a scrolling one (the crystal would stop the scroll) gets mega.TeraCrystal's see-through
- * variant on the layer's own texture, so faint layers such as auras and liquid membranes read as Tera too. With TeraCrystal off,
- * Mega Showdown's shader is used instead, except on a mostly faint texture (over FAINT_SHARE of its visible texels under half alpha),
- * which that shader would wipe out; those layers are left as they are.
- */
+/** Puts the Tera crystal look on a Pokémon's model layers as well as its body. */
 public final class TeraLayers {
-    /** The texture of the crystal layer swap() last handed out (render thread), null when the last one wasn't crystal. */
     private static @Nullable ResourceLocation crystalTexture;
+    private static @Nullable Entity lit;
     private static final PosableState BLANK = new FloatingState();
     static final float FAINT_SHARE = 0.25f;
     private static final Map<ResourceLocation, Boolean> SOLID = new ConcurrentHashMap<>();
@@ -45,21 +37,23 @@ public final class TeraLayers {
     private TeraLayers() {
     }
 
-    /** The texture of the crystal layer just handed out by swap(), or null. */
     public static @Nullable ResourceLocation crystalTexture() {
         return crystalTexture;
     }
 
-    /** The crystal render type for this layer of the model being drawn now (a Pokémon or its crown), or null to keep the layer's own. */
+    public static @Nullable Entity lit() {
+        return lit;
+    }
+
     public static @Nullable RenderType swap(PosableModel model, @Nullable ModelLayer layer) {
         crystalTexture = null;
+        lit = null;
         if (broken || layer == null || layer.getScrolling() != null) return null;
         PosableState state = model.getCurrentState();
         boolean crown = !(state instanceof PokemonClientDelegate);
         Entity entity = crown ? TeraCrown.crownEntity : ((PokemonClientDelegate) state).currentEntity;
-        // on a crown only its see-through layer (the Stellar crown's outer crystals) changes; its other layers stay Mega Showdown's
         if (entity == null || crown && !layer.getTranslucent()) return null;
-        if (state == null) state = BLANK;   // the crown's model has no state: PosableModel.render picks layer textures with a fresh one
+        if (state == null) state = BLANK;
         String aspect = TeraCrown.aspect(entity);
         if (aspect == null) return null;
         ModelTextureSupplier supplier = layer.getTexture();
@@ -68,13 +62,12 @@ public final class TeraLayers {
             if (MegaShowdownConfig.legacyTeraEffect) return null;
             ResourceLocation texture = supplier.invoke(state);
             if (texture == null) return null;
-            // a raid boss drawn white is white all over, layers included
-            if (SvRaidFxClient.crownWhite(entity) > 0.4f)
-                return RenderType.entityCutout(SvRaidIntroClient.whiteTexture(texture));
+            if (SvRaidFxClient.crownWhite(entity) > 0.4f) return RenderType.entityCutout(SvRaidIntroClient.whiteTexture(texture));
             if (TeraCrystal.on()) {
                 RenderType crystal = TeraCrystal.layerType(texture, aspect);
                 if (crystal != null) {
                     crystalTexture = texture;
+                    if (crown || layer.getTranslucent() && TeraCrown.species(entity, TeraCrown.TERAPAGOS)) lit = entity;
                     return crystal;
                 }
             }
@@ -91,7 +84,8 @@ public final class TeraLayers {
         Optional<Resource> found = Minecraft.getInstance().getResourceManager().getResource(texture);
         if (found.isEmpty()) return false;
         try (InputStream in = found.get().open(); NativeImage image = NativeImage.read(in)) {
-            long seen = 0, faint = 0;
+            long seen = 0;
+            long faint = 0;
             for (int y = 0; y < image.getHeight(); y++) {
                 for (int x = 0; x < image.getWidth(); x++) {
                     int alpha = image.getPixelRGBA(x, y) >>> 24;

@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:houndoom"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "DARK",
+  "raid_feature": "MEGA",
+  "mega_moves": ["flamethrower", "darkpulse", "fireblast", "sludgebomb", "crunch", "shadowball", "roar_boss", "darkpulse_boss", "firespin_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

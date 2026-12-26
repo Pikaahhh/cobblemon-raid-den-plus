@@ -1,0 +1,10 @@
+{
+"iceball":         {"name": "Ice Ball", "num": 301, "type": "ice", "goes": "thrown", "v": 9},
+"avalanche":       {"name": "Avalanche", "num": 419, "type": "ice", "goes": "rises", "hit": 1.6, "life": 0.6},
+"mountaingale":    {"name": "Mountain Gale", "num": 836, "type": "ice", "goes": "rises", "hit": 2.0, "life": 0.4},
+"icespinner":      {"name": "Ice Spinner", "num": 861, "type": "ice", "goes": "contact", "user": "rush", "spin": 5, "hit": 2.2},
+"hail":            {"name": "Hail", "num": 258, "type": "ice", "goes": "field", "life": 2},
+"auroraveil":      {"name": "Aurora Veil", "num": 694, "type": "ice", "goes": "field", "side": "own", "life": 2},
+"snowscape":       {"name": "Snowscape", "num": 883, "type": "ice", "goes": "field", "life": 2},
+"chillyreception": {"name": "Chilly Reception", "num": 881, "type": "ice", "goes": "self", "life": 2}
+}

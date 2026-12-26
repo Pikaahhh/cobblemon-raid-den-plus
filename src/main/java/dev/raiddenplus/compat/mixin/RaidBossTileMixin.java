@@ -10,14 +10,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Hides Cobblemon's info tile for the raid boss while our raid boss bar shows (SvRaidHudClient.hidesBossTile). The tile's
- *  animations still run, because they swap a new Pokémon into its slot. */
+/** Hides Cobblemon's info tile for the raid boss while our raid boss bar shows. */
 @Mixin(value = BattleOverlay.class, remap = false)
 public abstract class RaidBossTileMixin {
     @Inject(method = "drawTile", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$hideRaidBossTile(GuiGraphics context, float tickDelta, ActiveClientBattlePokemon pokemon,
-                                                    boolean left, int rank, PokedexEntryProgress dexState, boolean hasCommand,
-                                                    boolean isHovered, boolean isCompact, CallbackInfo ci) {
+    private void raid_den_plus$hideRaidBossTile(GuiGraphics context, float tickDelta, ActiveClientBattlePokemon pokemon, boolean left,
+            int rank, PokedexEntryProgress dexState, boolean hasCommand, boolean isHovered, boolean isCompact, CallbackInfo ci) {
         if (!left && SvRaidHudClient.hidesBossTile()) {
             pokemon.animate(tickDelta);
             ci.cancel();

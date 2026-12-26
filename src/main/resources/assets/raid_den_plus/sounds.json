@@ -533,5 +533,6697 @@
     "sounds": [
       "raid_den_plus:max_move/steelspike_shock"
     ]
+  },
+  "megafight.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "minecraft:entity.breeze.shoot",
+        "type": "event"
+      }
+    ]
+  },
+  "megafight.hit.layer": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "minecraft:entity.player.attack.strong",
+        "type": "event"
+      }
+    ]
+  },
+  "megafight.hit.layer_big": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "minecraft:entity.player.attack.crit",
+        "type": "event"
+      }
+    ]
+  },
+  "megafight.raid_start": {
+    "sounds": [
+      "raid_den_plus:megafight/raid_start"
+    ]
+  },
+  "megafight.boss.big_charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_roar"
+      }
+    ]
+  },
+  "megafight.boss.big_release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/hit_strong"
+      }
+    ]
+  },
+  "megafight.boss.defeat": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_defeat"
+      }
+    ]
+  },
+  "megafight.boss.down": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_down"
+      }
+    ]
+  },
+  "megafight.boss.heat_up": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_heatup"
+      }
+    ]
+  },
+  "megafight.boss.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/hit_mega"
+      }
+    ]
+  },
+  "megafight.boss.roar": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_mega_roar"
+      }
+    ]
+  },
+  "megafight.boss.stun": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_stun"
+      }
+    ]
+  },
+  "megafight.boss_charge.bug": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_bug"
+      }
+    ]
+  },
+  "megafight.boss_charge.dark": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_dark"
+      }
+    ]
+  },
+  "megafight.boss_charge.dragon": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_dragon"
+      }
+    ]
+  },
+  "megafight.boss_charge.electric": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_electric"
+      }
+    ]
+  },
+  "megafight.boss_charge.fairy": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_fairy"
+      }
+    ]
+  },
+  "megafight.boss_charge.fighting": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_fighting"
+      }
+    ]
+  },
+  "megafight.boss_charge.fire": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_fire"
+      }
+    ]
+  },
+  "megafight.boss_charge.flying": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_flying"
+      }
+    ]
+  },
+  "megafight.boss_charge.ghost": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_ghost"
+      }
+    ]
+  },
+  "megafight.boss_charge.grass": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_grass"
+      }
+    ]
+  },
+  "megafight.boss_charge.ground": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_ground"
+      }
+    ]
+  },
+  "megafight.boss_charge.ice": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_ice"
+      }
+    ]
+  },
+  "megafight.boss_charge.normal": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_normal"
+      }
+    ]
+  },
+  "megafight.boss_charge.poison": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_poison"
+      }
+    ]
+  },
+  "megafight.boss_charge.psychic": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_psychic"
+      }
+    ]
+  },
+  "megafight.boss_charge.rock": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_rock"
+      }
+    ]
+  },
+  "megafight.boss_charge.steel": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_steel"
+      }
+    ]
+  },
+  "megafight.boss_charge.water": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_charge_water"
+      }
+    ]
+  },
+  "megafight.charge.bug": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_bug"
+      }
+    ]
+  },
+  "megafight.charge.dark": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_dark"
+      }
+    ]
+  },
+  "megafight.charge.dragon": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_dragon"
+      }
+    ]
+  },
+  "megafight.charge.electric": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_electric"
+      }
+    ]
+  },
+  "megafight.charge.fairy": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_fairy"
+      }
+    ]
+  },
+  "megafight.charge.fighting": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_fighting"
+      }
+    ]
+  },
+  "megafight.charge.fire": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_fire"
+      }
+    ]
+  },
+  "megafight.charge.flying": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_flying"
+      }
+    ]
+  },
+  "megafight.charge.ghost": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_ghost"
+      }
+    ]
+  },
+  "megafight.charge.grass": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_grass"
+      }
+    ]
+  },
+  "megafight.charge.ground": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_ground"
+      }
+    ]
+  },
+  "megafight.charge.ice": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_ice"
+      }
+    ]
+  },
+  "megafight.charge.normal": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_normal"
+      }
+    ]
+  },
+  "megafight.charge.poison": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_poison"
+      }
+    ]
+  },
+  "megafight.charge.psychic": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_psychic"
+      }
+    ]
+  },
+  "megafight.charge.rock": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_rock"
+      }
+    ]
+  },
+  "megafight.charge.steel": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_steel"
+      }
+    ]
+  },
+  "megafight.charge.water": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/charge_water"
+      }
+    ]
+  },
+  "megafight.dodge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/dodge"
+      }
+    ]
+  },
+  "megafight.fight.entrance": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/entrance"
+      }
+    ]
+  },
+  "megafight.fight.lose": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/trainer_fall"
+      }
+    ]
+  },
+  "megafight.fight.start": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/boss_appear"
+      }
+    ]
+  },
+  "megafight.fight.win": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/fight_finish"
+      }
+    ]
+  },
+  "megafight.hit.blocked": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/hit_blocked"
+      }
+    ]
+  },
+  "megafight.hit.critical": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/hit_critical"
+      }
+    ]
+  },
+  "megafight.hit.normal": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/hit_normal"
+      }
+    ]
+  },
+  "megafight.hit.super": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/hit_strong"
+      }
+    ]
+  },
+  "megafight.hit.weak": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/hit_weak"
+      }
+    ]
+  },
+  "megafight.impact.bug": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_bug"
+      }
+    ]
+  },
+  "megafight.impact.dark": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_dark"
+      }
+    ]
+  },
+  "megafight.impact.dragon": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_dragon"
+      }
+    ]
+  },
+  "megafight.impact.electric": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_electric"
+      }
+    ]
+  },
+  "megafight.impact.fairy": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_fairy"
+      }
+    ]
+  },
+  "megafight.impact.fighting": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_fighting"
+      }
+    ]
+  },
+  "megafight.impact.fire": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_fire"
+      }
+    ]
+  },
+  "megafight.impact.flying": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_flying"
+      }
+    ]
+  },
+  "megafight.impact.ghost": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_ghost"
+      }
+    ]
+  },
+  "megafight.impact.grass": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_grass"
+      }
+    ]
+  },
+  "megafight.impact.ground": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_ground"
+      }
+    ]
+  },
+  "megafight.impact.ice": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_ice"
+      }
+    ]
+  },
+  "megafight.impact.normal": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_normal"
+      }
+    ]
+  },
+  "megafight.impact.poison": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_poison"
+      }
+    ]
+  },
+  "megafight.impact.psychic": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_psychic"
+      }
+    ]
+  },
+  "megafight.impact.rock": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_rock"
+      }
+    ]
+  },
+  "megafight.impact.steel": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_steel"
+      }
+    ]
+  },
+  "megafight.impact.water": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/impact_water"
+      }
+    ]
+  },
+  "megafight.lock_on": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/lock_on"
+      }
+    ]
+  },
+  "megafight.loop.aura": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/loop_aura"
+      }
+    ]
+  },
+  "megafight.loop.aura_heated": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/loop_aura_heated"
+      }
+    ]
+  },
+  "megafight.loop.stun": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/loop_stun"
+      }
+    ]
+  },
+  "megafight.mega.button": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/mega_button"
+      }
+    ]
+  },
+  "megafight.mega.done": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/mega_done"
+      }
+    ]
+  },
+  "megafight.mega.full": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/mega_full"
+      }
+    ]
+  },
+  "megafight.mega.revert": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/mega_revert"
+      }
+    ]
+  },
+  "megafight.mega.start": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/mega_evolve"
+      }
+    ]
+  },
+  "megafight.move.emw100.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0100_hit"
+      }
+    ]
+  },
+  "megafight.move.emw100.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0100_release"
+      }
+    ]
+  },
+  "megafight.move.emw109.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0109_hit"
+      }
+    ]
+  },
+  "megafight.move.emw109.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0109_release"
+      }
+    ]
+  },
+  "megafight.move.emw127.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0127_release"
+      }
+    ]
+  },
+  "megafight.move.emw14.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0014_release"
+      }
+    ]
+  },
+  "megafight.move.emw157.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0157_hit"
+      }
+    ]
+  },
+  "megafight.move.emw157.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0157_release"
+      }
+    ]
+  },
+  "megafight.move.emw163.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0163_release"
+      }
+    ]
+  },
+  "megafight.move.emw183.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0183_release"
+      }
+    ]
+  },
+  "megafight.move.emw188.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0188_hit"
+      }
+    ]
+  },
+  "megafight.move.emw188.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0188_release"
+      }
+    ]
+  },
+  "megafight.move.emw19.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0019_charge"
+      }
+    ]
+  },
+  "megafight.move.emw196.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0196_release"
+      }
+    ]
+  },
+  "megafight.move.emw200.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0200_release"
+      }
+    ]
+  },
+  "megafight.move.emw209.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0209_charge"
+      }
+    ]
+  },
+  "megafight.move.emw209.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0209_release"
+      }
+    ]
+  },
+  "megafight.move.emw22.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0022_release"
+      }
+    ]
+  },
+  "megafight.move.emw223.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0223_release"
+      }
+    ]
+  },
+  "megafight.move.emw225.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0225_release"
+      }
+    ]
+  },
+  "megafight.move.emw239.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0239_release"
+      }
+    ]
+  },
+  "megafight.move.emw242.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0242_release"
+      }
+    ]
+  },
+  "megafight.move.emw247.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0247_charge"
+      }
+    ]
+  },
+  "megafight.move.emw247.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0247_hit"
+      }
+    ]
+  },
+  "megafight.move.emw247.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0247_release"
+      }
+    ]
+  },
+  "megafight.move.emw250.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0250_release"
+      }
+    ]
+  },
+  "megafight.move.emw261.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0261_hit"
+      }
+    ]
+  },
+  "megafight.move.emw261.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0261_release"
+      }
+    ]
+  },
+  "megafight.move.emw268.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0268_charge"
+      }
+    ]
+  },
+  "megafight.move.emw280.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0280_release"
+      }
+    ]
+  },
+  "megafight.move.emw29.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0029_release"
+      }
+    ]
+  },
+  "megafight.move.emw304.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0304_release"
+      }
+    ]
+  },
+  "megafight.move.emw315.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0315_release"
+      }
+    ]
+  },
+  "megafight.move.emw328.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0328_charge"
+      }
+    ]
+  },
+  "megafight.move.emw328.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0328_release"
+      }
+    ]
+  },
+  "megafight.move.emw331.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0331_release"
+      }
+    ]
+  },
+  "megafight.move.emw332.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0332_release"
+      }
+    ]
+  },
+  "megafight.move.emw339.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0339_release"
+      }
+    ]
+  },
+  "megafight.move.emw340.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0340_release"
+      }
+    ]
+  },
+  "megafight.move.emw352.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0352_release"
+      }
+    ]
+  },
+  "megafight.move.emw36.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0036_charge"
+      }
+    ]
+  },
+  "megafight.move.emw36.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0036_release"
+      }
+    ]
+  },
+  "megafight.move.emw370.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0370_charge"
+      }
+    ]
+  },
+  "megafight.move.emw370.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0370_release"
+      }
+    ]
+  },
+  "megafight.move.emw38.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0038_charge"
+      }
+    ]
+  },
+  "megafight.move.emw38.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0038_hit"
+      }
+    ]
+  },
+  "megafight.move.emw38.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0038_release"
+      }
+    ]
+  },
+  "megafight.move.emw398.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0398_release"
+      }
+    ]
+  },
+  "megafight.move.emw399.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0399_charge"
+      }
+    ]
+  },
+  "megafight.move.emw403.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0403_release"
+      }
+    ]
+  },
+  "megafight.move.emw406.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0406_release"
+      }
+    ]
+  },
+  "megafight.move.emw407.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0407_release"
+      }
+    ]
+  },
+  "megafight.move.emw411.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0411_charge"
+      }
+    ]
+  },
+  "megafight.move.emw411.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0411_hit"
+      }
+    ]
+  },
+  "megafight.move.emw411.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0411_release"
+      }
+    ]
+  },
+  "megafight.move.emw413.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0413_charge"
+      }
+    ]
+  },
+  "megafight.move.emw413.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0413_release"
+      }
+    ]
+  },
+  "megafight.move.emw414.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0414_charge"
+      }
+    ]
+  },
+  "megafight.move.emw416.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0416_release"
+      }
+    ]
+  },
+  "megafight.move.emw42.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0042_release"
+      }
+    ]
+  },
+  "megafight.move.emw421.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0421_release"
+      }
+    ]
+  },
+  "megafight.move.emw425.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0425_release"
+      }
+    ]
+  },
+  "megafight.move.emw428.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0428_release"
+      }
+    ]
+  },
+  "megafight.move.emw430.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0430_charge"
+      }
+    ]
+  },
+  "megafight.move.emw430.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0430_release"
+      }
+    ]
+  },
+  "megafight.move.emw434.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0434_hit"
+      }
+    ]
+  },
+  "megafight.move.emw434.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0434_release"
+      }
+    ]
+  },
+  "megafight.move.emw435.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0435_release"
+      }
+    ]
+  },
+  "megafight.move.emw436.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0436_charge"
+      }
+    ]
+  },
+  "megafight.move.emw436.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0436_hit"
+      }
+    ]
+  },
+  "megafight.move.emw436.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0436_release"
+      }
+    ]
+  },
+  "megafight.move.emw438.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0438_release"
+      }
+    ]
+  },
+  "megafight.move.emw44.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0044_release"
+      }
+    ]
+  },
+  "megafight.move.emw442.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0442_release"
+      }
+    ]
+  },
+  "megafight.move.emw444.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0444_release"
+      }
+    ]
+  },
+  "megafight.move.emw453.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0453_hit"
+      }
+    ]
+  },
+  "megafight.move.emw453.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0453_release"
+      }
+    ]
+  },
+  "megafight.move.emw463.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0463_release"
+      }
+    ]
+  },
+  "megafight.move.emw482.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0482_release"
+      }
+    ]
+  },
+  "megafight.move.emw523.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0523_release"
+      }
+    ]
+  },
+  "megafight.move.emw527.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0527_release"
+      }
+    ]
+  },
+  "megafight.move.emw528.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0528_charge"
+      }
+    ]
+  },
+  "megafight.move.emw528.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0528_release"
+      }
+    ]
+  },
+  "megafight.move.emw53.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0053_charge"
+      }
+    ]
+  },
+  "megafight.move.emw53.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0053_release"
+      }
+    ]
+  },
+  "megafight.move.emw542.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0542_release"
+      }
+    ]
+  },
+  "megafight.move.emw556.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0556_release"
+      }
+    ]
+  },
+  "megafight.move.emw56.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0056_charge"
+      }
+    ]
+  },
+  "megafight.move.emw56.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0056_release"
+      }
+    ]
+  },
+  "megafight.move.emw560.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0560_charge"
+      }
+    ]
+  },
+  "megafight.move.emw560.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0560_release"
+      }
+    ]
+  },
+  "megafight.move.emw566.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0566_release"
+      }
+    ]
+  },
+  "megafight.move.emw58.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0058_charge"
+      }
+    ]
+  },
+  "megafight.move.emw58.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0058_release"
+      }
+    ]
+  },
+  "megafight.move.emw583.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0583_release"
+      }
+    ]
+  },
+  "megafight.move.emw585.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0585_charge"
+      }
+    ]
+  },
+  "megafight.move.emw585.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0585_release"
+      }
+    ]
+  },
+  "megafight.move.emw59.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0059_release"
+      }
+    ]
+  },
+  "megafight.move.emw60.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0060_release"
+      }
+    ]
+  },
+  "megafight.move.emw605.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0605_hit"
+      }
+    ]
+  },
+  "megafight.move.emw605.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0605_release"
+      }
+    ]
+  },
+  "megafight.move.emw612.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0612_release"
+      }
+    ]
+  },
+  "megafight.move.emw620.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0620_hit"
+      }
+    ]
+  },
+  "megafight.move.emw620.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0620_release"
+      }
+    ]
+  },
+  "megafight.move.emw63.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0063_charge"
+      }
+    ]
+  },
+  "megafight.move.emw63.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0063_hit"
+      }
+    ]
+  },
+  "megafight.move.emw63.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0063_release"
+      }
+    ]
+  },
+  "megafight.move.emw679.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0679_release"
+      }
+    ]
+  },
+  "megafight.move.emw721.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0721_charge"
+      }
+    ]
+  },
+  "megafight.move.emw721.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0721_release"
+      }
+    ]
+  },
+  "megafight.move.emw73.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0073_hit"
+      }
+    ]
+  },
+  "megafight.move.emw73.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0073_release"
+      }
+    ]
+  },
+  "megafight.move.emw76.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0076_charge"
+      }
+    ]
+  },
+  "megafight.move.emw76.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0076_release"
+      }
+    ]
+  },
+  "megafight.move.emw784.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0784_release"
+      }
+    ]
+  },
+  "megafight.move.emw800.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0800_charge"
+      }
+    ]
+  },
+  "megafight.move.emw800.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0800_hit"
+      }
+    ]
+  },
+  "megafight.move.emw800.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0800_release"
+      }
+    ]
+  },
+  "megafight.move.emw814.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0814_release"
+      }
+    ]
+  },
+  "megafight.move.emw85.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0085_hit"
+      }
+    ]
+  },
+  "megafight.move.emw85.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0085_release"
+      }
+    ]
+  },
+  "megafight.move.emw87.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0087_hit"
+      }
+    ]
+  },
+  "megafight.move.emw87.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0087_release"
+      }
+    ]
+  },
+  "megafight.move.emw89.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0089_charge"
+      }
+    ]
+  },
+  "megafight.move.emw94.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0094_hit"
+      }
+    ]
+  },
+  "megafight.move.emw94.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0094_release"
+      }
+    ]
+  },
+  "megafight.move.emw98.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0098_charge"
+      }
+    ]
+  },
+  "megafight.move.ew100.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0100_hit"
+      }
+    ]
+  },
+  "megafight.move.ew100.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0100_release"
+      }
+    ]
+  },
+  "megafight.move.ew102.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0102_hit"
+      }
+    ]
+  },
+  "megafight.move.ew102.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0102_release"
+      }
+    ]
+  },
+  "megafight.move.ew103.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0103_release"
+      }
+    ]
+  },
+  "megafight.move.ew104.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0104_release"
+      }
+    ]
+  },
+  "megafight.move.ew105.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0105_charge"
+      }
+    ]
+  },
+  "megafight.move.ew106.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0106_charge"
+      }
+    ]
+  },
+  "megafight.move.ew108.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0108_release"
+      }
+    ]
+  },
+  "megafight.move.ew109.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0109_hit"
+      }
+    ]
+  },
+  "megafight.move.ew109.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0109_release"
+      }
+    ]
+  },
+  "megafight.move.ew113.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0113_release"
+      }
+    ]
+  },
+  "megafight.move.ew114.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0114_release"
+      }
+    ]
+  },
+  "megafight.move.ew115.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0115_release"
+      }
+    ]
+  },
+  "megafight.move.ew116.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0116_charge"
+      }
+    ]
+  },
+  "megafight.move.ew118.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0118_release"
+      }
+    ]
+  },
+  "megafight.move.ew120.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0120_charge"
+      }
+    ]
+  },
+  "megafight.move.ew120.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0120_hit"
+      }
+    ]
+  },
+  "megafight.move.ew122.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0122_hit"
+      }
+    ]
+  },
+  "megafight.move.ew126.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0126_charge"
+      }
+    ]
+  },
+  "megafight.move.ew126.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0126_hit"
+      }
+    ]
+  },
+  "megafight.move.ew126.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0126_release"
+      }
+    ]
+  },
+  "megafight.move.ew127.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0127_release"
+      }
+    ]
+  },
+  "megafight.move.ew129.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0129_release"
+      }
+    ]
+  },
+  "megafight.move.ew13.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0013_charge"
+      }
+    ]
+  },
+  "megafight.move.ew13.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0013_release"
+      }
+    ]
+  },
+  "megafight.move.ew130.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0130_charge"
+      }
+    ]
+  },
+  "megafight.move.ew130.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0130_hit"
+      }
+    ]
+  },
+  "megafight.move.ew130.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0130_release"
+      }
+    ]
+  },
+  "megafight.move.ew133.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0133_release"
+      }
+    ]
+  },
+  "megafight.move.ew137.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0137_release"
+      }
+    ]
+  },
+  "megafight.move.ew138.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0138_hit"
+      }
+    ]
+  },
+  "megafight.move.ew138.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0138_release"
+      }
+    ]
+  },
+  "megafight.move.ew14.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0014_release"
+      }
+    ]
+  },
+  "megafight.move.ew141.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0141_hit"
+      }
+    ]
+  },
+  "megafight.move.ew141.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0141_release"
+      }
+    ]
+  },
+  "megafight.move.ew143.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0143_charge"
+      }
+    ]
+  },
+  "megafight.move.ew143.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0143_hit"
+      }
+    ]
+  },
+  "megafight.move.ew143.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0143_release"
+      }
+    ]
+  },
+  "megafight.move.ew147.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0147_release"
+      }
+    ]
+  },
+  "megafight.move.ew150.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0150_release"
+      }
+    ]
+  },
+  "megafight.move.ew151.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0151_release"
+      }
+    ]
+  },
+  "megafight.move.ew153.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0153_charge"
+      }
+    ]
+  },
+  "megafight.move.ew153.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0153_release"
+      }
+    ]
+  },
+  "megafight.move.ew155.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0155_hit"
+      }
+    ]
+  },
+  "megafight.move.ew155.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0155_release"
+      }
+    ]
+  },
+  "megafight.move.ew157.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0157_release"
+      }
+    ]
+  },
+  "megafight.move.ew16.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0016_release"
+      }
+    ]
+  },
+  "megafight.move.ew160.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0160_charge"
+      }
+    ]
+  },
+  "megafight.move.ew161.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0161_release"
+      }
+    ]
+  },
+  "megafight.move.ew162.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0162_release"
+      }
+    ]
+  },
+  "megafight.move.ew163.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0163_release"
+      }
+    ]
+  },
+  "megafight.move.ew164.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0164_hit"
+      }
+    ]
+  },
+  "megafight.move.ew164.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0164_release"
+      }
+    ]
+  },
+  "megafight.move.ew17.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0017_release"
+      }
+    ]
+  },
+  "megafight.move.ew172.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0172_charge"
+      }
+    ]
+  },
+  "megafight.move.ew172.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0172_release"
+      }
+    ]
+  },
+  "megafight.move.ew174.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0174_release"
+      }
+    ]
+  },
+  "megafight.move.ew176.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0176_charge"
+      }
+    ]
+  },
+  "megafight.move.ew176.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0176_release"
+      }
+    ]
+  },
+  "megafight.move.ew18.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0018_release"
+      }
+    ]
+  },
+  "megafight.move.ew182.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0182_release"
+      }
+    ]
+  },
+  "megafight.move.ew183.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0183_release"
+      }
+    ]
+  },
+  "megafight.move.ew188.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0188_charge"
+      }
+    ]
+  },
+  "megafight.move.ew188.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0188_release"
+      }
+    ]
+  },
+  "megafight.move.ew19.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0019_release"
+      }
+    ]
+  },
+  "megafight.move.ew191.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0191_hit"
+      }
+    ]
+  },
+  "megafight.move.ew191.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0191_release"
+      }
+    ]
+  },
+  "megafight.move.ew192.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0192_charge"
+      }
+    ]
+  },
+  "megafight.move.ew192.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0192_release"
+      }
+    ]
+  },
+  "megafight.move.ew195.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0195_release"
+      }
+    ]
+  },
+  "megafight.move.ew196.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0196_release"
+      }
+    ]
+  },
+  "megafight.move.ew197.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0197_charge"
+      }
+    ]
+  },
+  "megafight.move.ew200.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0200_release"
+      }
+    ]
+  },
+  "megafight.move.ew202.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0202_hit"
+      }
+    ]
+  },
+  "megafight.move.ew202.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0202_release"
+      }
+    ]
+  },
+  "megafight.move.ew203.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0203_charge"
+      }
+    ]
+  },
+  "megafight.move.ew204.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0204_hit"
+      }
+    ]
+  },
+  "megafight.move.ew204.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0204_release"
+      }
+    ]
+  },
+  "megafight.move.ew205.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0205_charge"
+      }
+    ]
+  },
+  "megafight.move.ew205.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0205_release"
+      }
+    ]
+  },
+  "megafight.move.ew206.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0206_release"
+      }
+    ]
+  },
+  "megafight.move.ew207.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0207_release"
+      }
+    ]
+  },
+  "megafight.move.ew209.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0209_hit"
+      }
+    ]
+  },
+  "megafight.move.ew209.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0209_release"
+      }
+    ]
+  },
+  "megafight.move.ew211.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0211_release"
+      }
+    ]
+  },
+  "megafight.move.ew219.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0219_release"
+      }
+    ]
+  },
+  "megafight.move.ew22.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0022_release"
+      }
+    ]
+  },
+  "megafight.move.ew223.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0223_release"
+      }
+    ]
+  },
+  "megafight.move.ew224.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0224_charge"
+      }
+    ]
+  },
+  "megafight.move.ew224.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0224_release"
+      }
+    ]
+  },
+  "megafight.move.ew225.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0225_hit"
+      }
+    ]
+  },
+  "megafight.move.ew225.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0225_release"
+      }
+    ]
+  },
+  "megafight.move.ew231.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0231_release"
+      }
+    ]
+  },
+  "megafight.move.ew232.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0232_release"
+      }
+    ]
+  },
+  "megafight.move.ew234.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0234_release"
+      }
+    ]
+  },
+  "megafight.move.ew235.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0235_release"
+      }
+    ]
+  },
+  "megafight.move.ew236.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0236_release"
+      }
+    ]
+  },
+  "megafight.move.ew239.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0239_release"
+      }
+    ]
+  },
+  "megafight.move.ew242.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0242_release"
+      }
+    ]
+  },
+  "megafight.move.ew245.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0245_release"
+      }
+    ]
+  },
+  "megafight.move.ew246.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0246_charge"
+      }
+    ]
+  },
+  "megafight.move.ew246.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0246_release"
+      }
+    ]
+  },
+  "megafight.move.ew247.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0247_charge"
+      }
+    ]
+  },
+  "megafight.move.ew247.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0247_hit"
+      }
+    ]
+  },
+  "megafight.move.ew247.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0247_release"
+      }
+    ]
+  },
+  "megafight.move.ew248.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0248_charge"
+      }
+    ]
+  },
+  "megafight.move.ew248.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0248_release"
+      }
+    ]
+  },
+  "megafight.move.ew249.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0249_release"
+      }
+    ]
+  },
+  "megafight.move.ew250.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0250_release"
+      }
+    ]
+  },
+  "megafight.move.ew252.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0252_release"
+      }
+    ]
+  },
+  "megafight.move.ew257.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0257_charge"
+      }
+    ]
+  },
+  "megafight.move.ew257.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0257_release"
+      }
+    ]
+  },
+  "megafight.move.ew259.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0259_release"
+      }
+    ]
+  },
+  "megafight.move.ew261.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0261_hit"
+      }
+    ]
+  },
+  "megafight.move.ew261.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0261_release"
+      }
+    ]
+  },
+  "megafight.move.ew263.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0263_release"
+      }
+    ]
+  },
+  "megafight.move.ew268.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0268_charge"
+      }
+    ]
+  },
+  "megafight.move.ew268.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0268_release"
+      }
+    ]
+  },
+  "megafight.move.ew269.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0269_release"
+      }
+    ]
+  },
+  "megafight.move.ew273.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0273_release"
+      }
+    ]
+  },
+  "megafight.move.ew280.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0280_release"
+      }
+    ]
+  },
+  "megafight.move.ew282.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0282_release"
+      }
+    ]
+  },
+  "megafight.move.ew29.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0029_release"
+      }
+    ]
+  },
+  "megafight.move.ew295.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0295_charge"
+      }
+    ]
+  },
+  "megafight.move.ew295.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0295_release"
+      }
+    ]
+  },
+  "megafight.move.ew296.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0296_charge"
+      }
+    ]
+  },
+  "megafight.move.ew296.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0296_hit"
+      }
+    ]
+  },
+  "megafight.move.ew296.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0296_release"
+      }
+    ]
+  },
+  "megafight.move.ew297.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0297_release"
+      }
+    ]
+  },
+  "megafight.move.ew299.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0299_release"
+      }
+    ]
+  },
+  "megafight.move.ew304.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0304_hit"
+      }
+    ]
+  },
+  "megafight.move.ew304.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0304_release"
+      }
+    ]
+  },
+  "megafight.move.ew305.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0305_release"
+      }
+    ]
+  },
+  "megafight.move.ew307.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0307_charge"
+      }
+    ]
+  },
+  "megafight.move.ew307.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0307_release"
+      }
+    ]
+  },
+  "megafight.move.ew308.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0308_charge"
+      }
+    ]
+  },
+  "megafight.move.ew308.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0308_release"
+      }
+    ]
+  },
+  "megafight.move.ew313.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0313_release"
+      }
+    ]
+  },
+  "megafight.move.ew315.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0315_release"
+      }
+    ]
+  },
+  "megafight.move.ew317.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0317_hit"
+      }
+    ]
+  },
+  "megafight.move.ew317.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0317_release"
+      }
+    ]
+  },
+  "megafight.move.ew318.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0318_release"
+      }
+    ]
+  },
+  "megafight.move.ew319.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0319_release"
+      }
+    ]
+  },
+  "megafight.move.ew325.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0325_release"
+      }
+    ]
+  },
+  "megafight.move.ew328.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0328_release"
+      }
+    ]
+  },
+  "megafight.move.ew329.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0329_release"
+      }
+    ]
+  },
+  "megafight.move.ew33.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0033_release"
+      }
+    ]
+  },
+  "megafight.move.ew330.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0330_charge"
+      }
+    ]
+  },
+  "megafight.move.ew330.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0330_release"
+      }
+    ]
+  },
+  "megafight.move.ew331.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0331_release"
+      }
+    ]
+  },
+  "megafight.move.ew332.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0332_release"
+      }
+    ]
+  },
+  "megafight.move.ew333.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0333_release"
+      }
+    ]
+  },
+  "megafight.move.ew334.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0334_release"
+      }
+    ]
+  },
+  "megafight.move.ew338.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0338_release"
+      }
+    ]
+  },
+  "megafight.move.ew339.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0339_release"
+      }
+    ]
+  },
+  "megafight.move.ew34.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0034_release"
+      }
+    ]
+  },
+  "megafight.move.ew340.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0340_release"
+      }
+    ]
+  },
+  "megafight.move.ew341.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0341_hit"
+      }
+    ]
+  },
+  "megafight.move.ew341.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0341_release"
+      }
+    ]
+  },
+  "megafight.move.ew344.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0344_charge"
+      }
+    ]
+  },
+  "megafight.move.ew344.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0344_release"
+      }
+    ]
+  },
+  "megafight.move.ew345.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0345_release"
+      }
+    ]
+  },
+  "megafight.move.ew347.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0347_release"
+      }
+    ]
+  },
+  "megafight.move.ew348.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0348_release"
+      }
+    ]
+  },
+  "megafight.move.ew350.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0350_release"
+      }
+    ]
+  },
+  "megafight.move.ew352.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0352_release"
+      }
+    ]
+  },
+  "megafight.move.ew36.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0036_release"
+      }
+    ]
+  },
+  "megafight.move.ew369.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0369_release"
+      }
+    ]
+  },
+  "megafight.move.ew370.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0370_release"
+      }
+    ]
+  },
+  "megafight.move.ew377.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0377_release"
+      }
+    ]
+  },
+  "megafight.move.ew38.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0038_charge"
+      }
+    ]
+  },
+  "megafight.move.ew38.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0038_release"
+      }
+    ]
+  },
+  "megafight.move.ew39.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0039_release"
+      }
+    ]
+  },
+  "megafight.move.ew390.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0390_hit"
+      }
+    ]
+  },
+  "megafight.move.ew392.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0392_release"
+      }
+    ]
+  },
+  "megafight.move.ew394.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0394_charge"
+      }
+    ]
+  },
+  "megafight.move.ew394.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0394_release"
+      }
+    ]
+  },
+  "megafight.move.ew396.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0396_charge"
+      }
+    ]
+  },
+  "megafight.move.ew396.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0396_release"
+      }
+    ]
+  },
+  "megafight.move.ew398.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0398_release"
+      }
+    ]
+  },
+  "megafight.move.ew399.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0399_charge"
+      }
+    ]
+  },
+  "megafight.move.ew399.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0399_release"
+      }
+    ]
+  },
+  "megafight.move.ew4.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0004_release"
+      }
+    ]
+  },
+  "megafight.move.ew40.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0040_release"
+      }
+    ]
+  },
+  "megafight.move.ew400.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0400_release"
+      }
+    ]
+  },
+  "megafight.move.ew402.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0402_release"
+      }
+    ]
+  },
+  "megafight.move.ew403.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0403_release"
+      }
+    ]
+  },
+  "megafight.move.ew404.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0404_release"
+      }
+    ]
+  },
+  "megafight.move.ew405.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0405_charge"
+      }
+    ]
+  },
+  "megafight.move.ew405.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0405_release"
+      }
+    ]
+  },
+  "megafight.move.ew406.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0406_charge"
+      }
+    ]
+  },
+  "megafight.move.ew406.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0406_release"
+      }
+    ]
+  },
+  "megafight.move.ew407.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0407_release"
+      }
+    ]
+  },
+  "megafight.move.ew408.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0408_charge"
+      }
+    ]
+  },
+  "megafight.move.ew408.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0408_release"
+      }
+    ]
+  },
+  "megafight.move.ew409.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0409_hit"
+      }
+    ]
+  },
+  "megafight.move.ew409.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0409_release"
+      }
+    ]
+  },
+  "megafight.move.ew410.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0410_release"
+      }
+    ]
+  },
+  "megafight.move.ew411.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0411_charge"
+      }
+    ]
+  },
+  "megafight.move.ew411.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0411_release"
+      }
+    ]
+  },
+  "megafight.move.ew412.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0412_charge"
+      }
+    ]
+  },
+  "megafight.move.ew412.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0412_hit"
+      }
+    ]
+  },
+  "megafight.move.ew412.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0412_release"
+      }
+    ]
+  },
+  "megafight.move.ew413.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0413_hit"
+      }
+    ]
+  },
+  "megafight.move.ew413.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0413_release"
+      }
+    ]
+  },
+  "megafight.move.ew414.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0414_charge"
+      }
+    ]
+  },
+  "megafight.move.ew416.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0416_release"
+      }
+    ]
+  },
+  "megafight.move.ew417.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0417_release"
+      }
+    ]
+  },
+  "megafight.move.ew418.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0418_release"
+      }
+    ]
+  },
+  "megafight.move.ew42.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0042_release"
+      }
+    ]
+  },
+  "megafight.move.ew420.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0420_hit"
+      }
+    ]
+  },
+  "megafight.move.ew420.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0420_release"
+      }
+    ]
+  },
+  "megafight.move.ew421.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0421_release"
+      }
+    ]
+  },
+  "megafight.move.ew422.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0422_release"
+      }
+    ]
+  },
+  "megafight.move.ew423.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0423_release"
+      }
+    ]
+  },
+  "megafight.move.ew424.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0424_release"
+      }
+    ]
+  },
+  "megafight.move.ew425.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0425_release"
+      }
+    ]
+  },
+  "megafight.move.ew427.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0427_release"
+      }
+    ]
+  },
+  "megafight.move.ew428.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0428_release"
+      }
+    ]
+  },
+  "megafight.move.ew43.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0043_release"
+      }
+    ]
+  },
+  "megafight.move.ew430.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0430_charge"
+      }
+    ]
+  },
+  "megafight.move.ew430.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0430_release"
+      }
+    ]
+  },
+  "megafight.move.ew434.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0434_charge"
+      }
+    ]
+  },
+  "megafight.move.ew434.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0434_hit"
+      }
+    ]
+  },
+  "megafight.move.ew434.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0434_release"
+      }
+    ]
+  },
+  "megafight.move.ew435.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0435_release"
+      }
+    ]
+  },
+  "megafight.move.ew436.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0436_release"
+      }
+    ]
+  },
+  "megafight.move.ew437.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0437_release"
+      }
+    ]
+  },
+  "megafight.move.ew438.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0438_release"
+      }
+    ]
+  },
+  "megafight.move.ew44.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0044_release"
+      }
+    ]
+  },
+  "megafight.move.ew441.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0441_charge"
+      }
+    ]
+  },
+  "megafight.move.ew441.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0441_hit"
+      }
+    ]
+  },
+  "megafight.move.ew441.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0441_release"
+      }
+    ]
+  },
+  "megafight.move.ew442.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0442_release"
+      }
+    ]
+  },
+  "megafight.move.ew443.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0443_release"
+      }
+    ]
+  },
+  "megafight.move.ew444.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0444_release"
+      }
+    ]
+  },
+  "megafight.move.ew446.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0446_release"
+      }
+    ]
+  },
+  "megafight.move.ew45.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0045_release"
+      }
+    ]
+  },
+  "megafight.move.ew451.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0451_charge"
+      }
+    ]
+  },
+  "megafight.move.ew451.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0451_release"
+      }
+    ]
+  },
+  "megafight.move.ew452.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0452_release"
+      }
+    ]
+  },
+  "megafight.move.ew453.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0453_release"
+      }
+    ]
+  },
+  "megafight.move.ew457.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0457_charge"
+      }
+    ]
+  },
+  "megafight.move.ew457.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0457_hit"
+      }
+    ]
+  },
+  "megafight.move.ew457.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0457_release"
+      }
+    ]
+  },
+  "megafight.move.ew458.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0458_release"
+      }
+    ]
+  },
+  "megafight.move.ew46.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0046_release"
+      }
+    ]
+  },
+  "megafight.move.ew463.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0463_release"
+      }
+    ]
+  },
+  "megafight.move.ew464.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0464_charge"
+      }
+    ]
+  },
+  "megafight.move.ew464.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0464_release"
+      }
+    ]
+  },
+  "megafight.move.ew466.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0466_release"
+      }
+    ]
+  },
+  "megafight.move.ew47.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0047_release"
+      }
+    ]
+  },
+  "megafight.move.ew473.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0473_charge"
+      }
+    ]
+  },
+  "megafight.move.ew473.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0473_hit"
+      }
+    ]
+  },
+  "megafight.move.ew473.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0473_release"
+      }
+    ]
+  },
+  "megafight.move.ew48.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0048_release"
+      }
+    ]
+  },
+  "megafight.move.ew480.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0480_release"
+      }
+    ]
+  },
+  "megafight.move.ew482.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0482_release"
+      }
+    ]
+  },
+  "megafight.move.ew484.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0484_release"
+      }
+    ]
+  },
+  "megafight.move.ew488.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0488_charge"
+      }
+    ]
+  },
+  "megafight.move.ew488.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0488_release"
+      }
+    ]
+  },
+  "megafight.move.ew490.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0490_release"
+      }
+    ]
+  },
+  "megafight.move.ew491.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0491_charge"
+      }
+    ]
+  },
+  "megafight.move.ew491.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0491_release"
+      }
+    ]
+  },
+  "megafight.move.ew503.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0503_hit"
+      }
+    ]
+  },
+  "megafight.move.ew503.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0503_release"
+      }
+    ]
+  },
+  "megafight.move.ew509.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0509_hit"
+      }
+    ]
+  },
+  "megafight.move.ew52.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0052_release"
+      }
+    ]
+  },
+  "megafight.move.ew521.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0521_release"
+      }
+    ]
+  },
+  "megafight.move.ew523.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0523_release"
+      }
+    ]
+  },
+  "megafight.move.ew524.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0524_release"
+      }
+    ]
+  },
+  "megafight.move.ew526.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0526_charge"
+      }
+    ]
+  },
+  "megafight.move.ew527.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0527_release"
+      }
+    ]
+  },
+  "megafight.move.ew528.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0528_charge"
+      }
+    ]
+  },
+  "megafight.move.ew528.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0528_hit"
+      }
+    ]
+  },
+  "megafight.move.ew528.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0528_release"
+      }
+    ]
+  },
+  "megafight.move.ew529.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0529_hit"
+      }
+    ]
+  },
+  "megafight.move.ew529.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0529_release"
+      }
+    ]
+  },
+  "megafight.move.ew53.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0053_charge"
+      }
+    ]
+  },
+  "megafight.move.ew53.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0053_hit"
+      }
+    ]
+  },
+  "megafight.move.ew53.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0053_release"
+      }
+    ]
+  },
+  "megafight.move.ew530.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0530_release"
+      }
+    ]
+  },
+  "megafight.move.ew532.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0532_hit"
+      }
+    ]
+  },
+  "megafight.move.ew532.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0532_release"
+      }
+    ]
+  },
+  "megafight.move.ew533.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0533_charge"
+      }
+    ]
+  },
+  "megafight.move.ew533.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0533_hit"
+      }
+    ]
+  },
+  "megafight.move.ew533.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0533_release"
+      }
+    ]
+  },
+  "megafight.move.ew535.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0535_release"
+      }
+    ]
+  },
+  "megafight.move.ew538.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0538_hit"
+      }
+    ]
+  },
+  "megafight.move.ew54.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0054_release"
+      }
+    ]
+  },
+  "megafight.move.ew540.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0540_charge"
+      }
+    ]
+  },
+  "megafight.move.ew540.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0540_release"
+      }
+    ]
+  },
+  "megafight.move.ew542.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0542_charge"
+      }
+    ]
+  },
+  "megafight.move.ew542.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0542_release"
+      }
+    ]
+  },
+  "megafight.move.ew546.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0546_charge"
+      }
+    ]
+  },
+  "megafight.move.ew546.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0546_hit"
+      }
+    ]
+  },
+  "megafight.move.ew546.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0546_release"
+      }
+    ]
+  },
+  "megafight.move.ew547.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0547_release"
+      }
+    ]
+  },
+  "megafight.move.ew548.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0548_charge"
+      }
+    ]
+  },
+  "megafight.move.ew548.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0548_hit"
+      }
+    ]
+  },
+  "megafight.move.ew548.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0548_release"
+      }
+    ]
+  },
+  "megafight.move.ew55.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0055_release"
+      }
+    ]
+  },
+  "megafight.move.ew555.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0555_release"
+      }
+    ]
+  },
+  "megafight.move.ew556.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0556_hit"
+      }
+    ]
+  },
+  "megafight.move.ew556.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0556_release"
+      }
+    ]
+  },
+  "megafight.move.ew56.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0056_charge"
+      }
+    ]
+  },
+  "megafight.move.ew56.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0056_hit"
+      }
+    ]
+  },
+  "megafight.move.ew56.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0056_release"
+      }
+    ]
+  },
+  "megafight.move.ew560.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0560_release"
+      }
+    ]
+  },
+  "megafight.move.ew564.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0564_release"
+      }
+    ]
+  },
+  "megafight.move.ew566.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0566_release"
+      }
+    ]
+  },
+  "megafight.move.ew567.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0567_release"
+      }
+    ]
+  },
+  "megafight.move.ew57.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0057_charge"
+      }
+    ]
+  },
+  "megafight.move.ew57.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0057_release"
+      }
+    ]
+  },
+  "megafight.move.ew570.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0570_hit"
+      }
+    ]
+  },
+  "megafight.move.ew570.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0570_release"
+      }
+    ]
+  },
+  "megafight.move.ew571.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0571_release"
+      }
+    ]
+  },
+  "megafight.move.ew573.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0573_release"
+      }
+    ]
+  },
+  "megafight.move.ew574.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0574_release"
+      }
+    ]
+  },
+  "megafight.move.ew575.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0575_charge"
+      }
+    ]
+  },
+  "megafight.move.ew575.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0575_release"
+      }
+    ]
+  },
+  "megafight.move.ew576.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0576_release"
+      }
+    ]
+  },
+  "megafight.move.ew577.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0577_hit"
+      }
+    ]
+  },
+  "megafight.move.ew577.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0577_release"
+      }
+    ]
+  },
+  "megafight.move.ew58.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0058_charge"
+      }
+    ]
+  },
+  "megafight.move.ew58.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0058_release"
+      }
+    ]
+  },
+  "megafight.move.ew583.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0583_release"
+      }
+    ]
+  },
+  "megafight.move.ew584.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0584_release"
+      }
+    ]
+  },
+  "megafight.move.ew585.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0585_charge"
+      }
+    ]
+  },
+  "megafight.move.ew585.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0585_release"
+      }
+    ]
+  },
+  "megafight.move.ew586.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0586_charge"
+      }
+    ]
+  },
+  "megafight.move.ew59.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0059_release"
+      }
+    ]
+  },
+  "megafight.move.ew591.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0591_hit"
+      }
+    ]
+  },
+  "megafight.move.ew591.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0591_release"
+      }
+    ]
+  },
+  "megafight.move.ew592.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0592_hit"
+      }
+    ]
+  },
+  "megafight.move.ew592.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0592_release"
+      }
+    ]
+  },
+  "megafight.move.ew593.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0593_hit"
+      }
+    ]
+  },
+  "megafight.move.ew593.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0593_release"
+      }
+    ]
+  },
+  "megafight.move.ew594.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0594_release"
+      }
+    ]
+  },
+  "megafight.move.ew595.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0595_charge"
+      }
+    ]
+  },
+  "megafight.move.ew595.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0595_hit"
+      }
+    ]
+  },
+  "megafight.move.ew595.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0595_release"
+      }
+    ]
+  },
+  "megafight.move.ew596.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0596_release"
+      }
+    ]
+  },
+  "megafight.move.ew598.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0598_release"
+      }
+    ]
+  },
+  "megafight.move.ew6.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0006_hit"
+      }
+    ]
+  },
+  "megafight.move.ew6.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0006_release"
+      }
+    ]
+  },
+  "megafight.move.ew60.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0060_release"
+      }
+    ]
+  },
+  "megafight.move.ew601.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0601_charge"
+      }
+    ]
+  },
+  "megafight.move.ew605.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0605_release"
+      }
+    ]
+  },
+  "megafight.move.ew609.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0609_release"
+      }
+    ]
+  },
+  "megafight.move.ew61.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0061_charge"
+      }
+    ]
+  },
+  "megafight.move.ew61.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0061_release"
+      }
+    ]
+  },
+  "megafight.move.ew611.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0611_hit"
+      }
+    ]
+  },
+  "megafight.move.ew612.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0612_release"
+      }
+    ]
+  },
+  "megafight.move.ew613.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0613_charge"
+      }
+    ]
+  },
+  "megafight.move.ew613.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0613_release"
+      }
+    ]
+  },
+  "megafight.move.ew614.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0614_release"
+      }
+    ]
+  },
+  "megafight.move.ew615.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0615_charge"
+      }
+    ]
+  },
+  "megafight.move.ew615.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0615_release"
+      }
+    ]
+  },
+  "megafight.move.ew616.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0616_charge"
+      }
+    ]
+  },
+  "megafight.move.ew616.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0616_release"
+      }
+    ]
+  },
+  "megafight.move.ew617.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0617_charge"
+      }
+    ]
+  },
+  "megafight.move.ew617.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0617_hit"
+      }
+    ]
+  },
+  "megafight.move.ew617.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0617_release"
+      }
+    ]
+  },
+  "megafight.move.ew618.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0618_charge"
+      }
+    ]
+  },
+  "megafight.move.ew618.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0618_release"
+      }
+    ]
+  },
+  "megafight.move.ew619.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0619_charge"
+      }
+    ]
+  },
+  "megafight.move.ew619.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0619_release"
+      }
+    ]
+  },
+  "megafight.move.ew620.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0620_hit"
+      }
+    ]
+  },
+  "megafight.move.ew620.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0620_release"
+      }
+    ]
+  },
+  "megafight.move.ew621.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0621_release"
+      }
+    ]
+  },
+  "megafight.move.ew63.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0063_charge"
+      }
+    ]
+  },
+  "megafight.move.ew63.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0063_release"
+      }
+    ]
+  },
+  "megafight.move.ew64.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0064_release"
+      }
+    ]
+  },
+  "megafight.move.ew659.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0659_charge"
+      }
+    ]
+  },
+  "megafight.move.ew660.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0660_release"
+      }
+    ]
+  },
+  "megafight.move.ew665.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0665_release"
+      }
+    ]
+  },
+  "megafight.move.ew669.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0669_charge"
+      }
+    ]
+  },
+  "megafight.move.ew669.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0669_release"
+      }
+    ]
+  },
+  "megafight.move.ew670.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0670_release"
+      }
+    ]
+  },
+  "megafight.move.ew679.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0679_hit"
+      }
+    ]
+  },
+  "megafight.move.ew679.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0679_release"
+      }
+    ]
+  },
+  "megafight.move.ew687.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0687_charge"
+      }
+    ]
+  },
+  "megafight.move.ew687.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0687_hit"
+      }
+    ]
+  },
+  "megafight.move.ew687.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0687_release"
+      }
+    ]
+  },
+  "megafight.move.ew693.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0693_hit"
+      }
+    ]
+  },
+  "megafight.move.ew693.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0693_release"
+      }
+    ]
+  },
+  "megafight.move.ew7.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0007_release"
+      }
+    ]
+  },
+  "megafight.move.ew705.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0705_charge"
+      }
+    ]
+  },
+  "megafight.move.ew705.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0705_hit"
+      }
+    ]
+  },
+  "megafight.move.ew705.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0705_release"
+      }
+    ]
+  },
+  "megafight.move.ew706.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0706_release"
+      }
+    ]
+  },
+  "megafight.move.ew708.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0708_hit"
+      }
+    ]
+  },
+  "megafight.move.ew708.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0708_release"
+      }
+    ]
+  },
+  "megafight.move.ew71.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0071_release"
+      }
+    ]
+  },
+  "megafight.move.ew710.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0710_release"
+      }
+    ]
+  },
+  "megafight.move.ew712.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0712_release"
+      }
+    ]
+  },
+  "megafight.move.ew721.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0721_charge"
+      }
+    ]
+  },
+  "megafight.move.ew721.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0721_release"
+      }
+    ]
+  },
+  "megafight.move.ew73.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0073_hit"
+      }
+    ]
+  },
+  "megafight.move.ew73.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0073_release"
+      }
+    ]
+  },
+  "megafight.move.ew74.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0074_release"
+      }
+    ]
+  },
+  "megafight.move.ew742.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0742_hit"
+      }
+    ]
+  },
+  "megafight.move.ew742.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0742_release"
+      }
+    ]
+  },
+  "megafight.move.ew748.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0748_release"
+      }
+    ]
+  },
+  "megafight.move.ew75.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0075_release"
+      }
+    ]
+  },
+  "megafight.move.ew753.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0753_hit"
+      }
+    ]
+  },
+  "megafight.move.ew753.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0753_release"
+      }
+    ]
+  },
+  "megafight.move.ew76.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0076_charge"
+      }
+    ]
+  },
+  "megafight.move.ew76.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0076_release"
+      }
+    ]
+  },
+  "megafight.move.ew77.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0077_release"
+      }
+    ]
+  },
+  "megafight.move.ew78.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0078_release"
+      }
+    ]
+  },
+  "megafight.move.ew783.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0783_hit"
+      }
+    ]
+  },
+  "megafight.move.ew783.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0783_release"
+      }
+    ]
+  },
+  "megafight.move.ew784.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0784_release"
+      }
+    ]
+  },
+  "megafight.move.ew786.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0786_charge"
+      }
+    ]
+  },
+  "megafight.move.ew786.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0786_hit"
+      }
+    ]
+  },
+  "megafight.move.ew786.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0786_release"
+      }
+    ]
+  },
+  "megafight.move.ew79.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0079_release"
+      }
+    ]
+  },
+  "megafight.move.ew794.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0794_charge"
+      }
+    ]
+  },
+  "megafight.move.ew794.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0794_hit"
+      }
+    ]
+  },
+  "megafight.move.ew794.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0794_release"
+      }
+    ]
+  },
+  "megafight.move.ew796.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0796_charge"
+      }
+    ]
+  },
+  "megafight.move.ew796.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0796_hit"
+      }
+    ]
+  },
+  "megafight.move.ew796.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0796_release"
+      }
+    ]
+  },
+  "megafight.move.ew799.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0799_hit"
+      }
+    ]
+  },
+  "megafight.move.ew799.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0799_release"
+      }
+    ]
+  },
+  "megafight.move.ew8.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0008_release"
+      }
+    ]
+  },
+  "megafight.move.ew80.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0080_release"
+      }
+    ]
+  },
+  "megafight.move.ew800.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0800_charge"
+      }
+    ]
+  },
+  "megafight.move.ew800.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0800_hit"
+      }
+    ]
+  },
+  "megafight.move.ew800.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0800_release"
+      }
+    ]
+  },
+  "megafight.move.ew81.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0081_hit"
+      }
+    ]
+  },
+  "megafight.move.ew81.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0081_release"
+      }
+    ]
+  },
+  "megafight.move.ew812.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0812_release"
+      }
+    ]
+  },
+  "megafight.move.ew813.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0813_release"
+      }
+    ]
+  },
+  "megafight.move.ew814.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0814_release"
+      }
+    ]
+  },
+  "megafight.move.ew815.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0815_charge"
+      }
+    ]
+  },
+  "megafight.move.ew815.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0815_hit"
+      }
+    ]
+  },
+  "megafight.move.ew815.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0815_release"
+      }
+    ]
+  },
+  "megafight.move.ew83.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0083_release"
+      }
+    ]
+  },
+  "megafight.move.ew830.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0830_release"
+      }
+    ]
+  },
+  "megafight.move.ew839.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0839_release"
+      }
+    ]
+  },
+  "megafight.move.ew84.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0084_release"
+      }
+    ]
+  },
+  "megafight.move.ew85.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0085_release"
+      }
+    ]
+  },
+  "megafight.move.ew854.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0854_release"
+      }
+    ]
+  },
+  "megafight.move.ew856.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0856_release"
+      }
+    ]
+  },
+  "megafight.move.ew858.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0858_charge"
+      }
+    ]
+  },
+  "megafight.move.ew858.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0858_release"
+      }
+    ]
+  },
+  "megafight.move.ew86.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0086_release"
+      }
+    ]
+  },
+  "megafight.move.ew862.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0862_hit"
+      }
+    ]
+  },
+  "megafight.move.ew862.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0862_release"
+      }
+    ]
+  },
+  "megafight.move.ew864.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0864_hit"
+      }
+    ]
+  },
+  "megafight.move.ew864.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0864_release"
+      }
+    ]
+  },
+  "megafight.move.ew866.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0866_release"
+      }
+    ]
+  },
+  "megafight.move.ew87.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0087_hit"
+      }
+    ]
+  },
+  "megafight.move.ew87.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0087_release"
+      }
+    ]
+  },
+  "megafight.move.ew874.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0874_charge"
+      }
+    ]
+  },
+  "megafight.move.ew874.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0874_release"
+      }
+    ]
+  },
+  "megafight.move.ew88.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0088_release"
+      }
+    ]
+  },
+  "megafight.move.ew880.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0880_charge"
+      }
+    ]
+  },
+  "megafight.move.ew880.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0880_release"
+      }
+    ]
+  },
+  "megafight.move.ew885.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0885_charge"
+      }
+    ]
+  },
+  "megafight.move.ew885.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0885_hit"
+      }
+    ]
+  },
+  "megafight.move.ew885.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0885_release"
+      }
+    ]
+  },
+  "megafight.move.ew886.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0886_charge"
+      }
+    ]
+  },
+  "megafight.move.ew886.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0886_release"
+      }
+    ]
+  },
+  "megafight.move.ew889.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0889_charge"
+      }
+    ]
+  },
+  "megafight.move.ew889.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0889_hit"
+      }
+    ]
+  },
+  "megafight.move.ew889.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0889_release"
+      }
+    ]
+  },
+  "megafight.move.ew89.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0089_charge"
+      }
+    ]
+  },
+  "megafight.move.ew890.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0890_charge"
+      }
+    ]
+  },
+  "megafight.move.ew890.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0890_hit"
+      }
+    ]
+  },
+  "megafight.move.ew890.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0890_release"
+      }
+    ]
+  },
+  "megafight.move.ew891.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0891_charge"
+      }
+    ]
+  },
+  "megafight.move.ew891.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0891_hit"
+      }
+    ]
+  },
+  "megafight.move.ew891.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0891_release"
+      }
+    ]
+  },
+  "megafight.move.ew893.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0893_release"
+      }
+    ]
+  },
+  "megafight.move.ew9.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0009_release"
+      }
+    ]
+  },
+  "megafight.move.ew90.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0090_release"
+      }
+    ]
+  },
+  "megafight.move.ew91.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0091_release"
+      }
+    ]
+  },
+  "megafight.move.ew92.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0092_release"
+      }
+    ]
+  },
+  "megafight.move.ew920.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0920_charge"
+      }
+    ]
+  },
+  "megafight.move.ew920.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0920_hit"
+      }
+    ]
+  },
+  "megafight.move.ew920.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0920_release"
+      }
+    ]
+  },
+  "megafight.move.ew93.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0093_release"
+      }
+    ]
+  },
+  "megafight.move.ew94.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0094_charge"
+      }
+    ]
+  },
+  "megafight.move.ew94.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0094_release"
+      }
+    ]
+  },
+  "megafight.move.ew95.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0095_release"
+      }
+    ]
+  },
+  "megafight.move.ew97.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0097_release"
+      }
+    ]
+  },
+  "megafight.move.ew98.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/ew0098_release"
+      }
+    ]
+  },
+  "megafight.move_denied": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/move_denied"
+      }
+    ]
+  },
+  "megafight.move_ready": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/move_ready"
+      }
+    ]
+  },
+  "megafight.move_select": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/move_select"
+      }
+    ]
+  },
+  "megafight.orb.drop": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/orb_drop"
+      }
+    ]
+  },
+  "megafight.orb.pickup": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/orb_pickup"
+      }
+    ]
+  },
+  "megafight.recall": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/recall"
+      }
+    ]
+  },
+  "megafight.send_out": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/send_out"
+      }
+    ]
+  },
+  "megafight.switch": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/switch"
+      }
+    ]
+  },
+  "megafight.trainer.fall": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/trainer_fall"
+      }
+    ]
+  },
+  "megafight.trainer.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/trainer_hit"
+      }
+    ]
+  },
+  "move.aurasphere.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:move/aurasphere_charge",
+        "volume": 1.0
+      }
+    ]
+  },
+  "move.aurasphere.actor": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:move/aurasphere_actor",
+        "volume": 0.8
+      }
+    ]
+  },
+  "move.aurasphere.target": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:move/aurasphere_target",
+        "volume": 1.2
+      }
+    ]
+  },
+  "move.discharge.actor": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:move/discharge_actor",
+        "volume": 0.8
+      }
+    ]
+  },
+  "move.discharge.spill": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:move/discharge_spill",
+        "volume": 0.8
+      }
+    ]
+  },
+  "move.earthquake.actor": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:move/earthquake_actor",
+        "volume": 0.8
+      }
+    ]
+  },
+  "move.earthquake.impact": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:move/earthquake_impact",
+        "volume": 0.8
+      }
+    ]
+  },
+  "move.makeitrain.target": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:move/makeitrain_target",
+        "volume": 0.8
+      }
+    ]
+  },
+  "move.bitterblade.target": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:move/bitterblade_target",
+        "volume": 0.8
+      }
+    ]
+  },
+  "move.bitterblade.impact": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:move/bitterblade_impact",
+        "volume": 6.0
+      }
+    ]
+  },
+  "move.generic.drain": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:move/drain",
+        "volume": 0.8
+      }
+    ]
+  },
+  "move.generic.heal": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:move/heal",
+        "volume": 0.8
+      }
+    ]
+  },
+  "battle.mega_raid": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:battle/mega_raid",
+        "stream": true
+      }
+    ]
+  },
+  "battle.mega_raid_win": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:battle/mega_raid_win",
+        "stream": true
+      }
+    ]
+  },
+  "battle.mega_stone": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:battle/mega_stone",
+        "stream": true
+      }
+    ]
+  },
+  "battle.mega_stone_forms": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:battle/mega_stone_forms",
+        "stream": true
+      }
+    ]
+  },
+  "megafight.stone.light": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/stone_light"
+      }
+    ]
+  },
+  "megafight.stone.forms": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/stone_forms"
+      }
+    ]
+  },
+  "megafight.stone.comes": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/stone_comes"
+      }
+    ]
+  },
+  "megafight.move.emw150.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0150_release"
+      }
+    ]
+  },
+  "megafight.move.emw245.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0245_release"
+      }
+    ]
+  },
+  "megafight.move.emw614.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0614_release"
+      }
+    ]
+  },
+  "megafight.move.emw615.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0615_charge"
+      }
+    ]
+  },
+  "megafight.move.emw615.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0615_release"
+      }
+    ]
+  },
+  "megafight.move.emw616.charge": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0616_charge"
+      }
+    ]
+  },
+  "megafight.move.emw616.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0616_release"
+      }
+    ]
+  },
+  "megafight.move.emw687.hit": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0687_hit"
+      }
+    ]
+  },
+  "megafight.move.emw687.release": {
+    "replace": false,
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/moves/emw0687_release"
+      }
+    ]
+  },
+  "cry.abomasnow_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/abomasnow_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.absol_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/absol_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.absol_mega_z": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/absol_mega_z",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.aerodactyl_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/aerodactyl_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.aggron_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/aggron_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.alakazam_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/alakazam_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.altaria_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/altaria_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.ampharos_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/ampharos_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.audino_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/audino_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.banette_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/banette_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.barbaracle_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/barbaracle_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.baxcalibur_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/baxcalibur_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.beedrill_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/beedrill_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.blastoise_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/blastoise_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.blaziken_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/blaziken_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.camerupt_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/camerupt_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.chandelure_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/chandelure_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.charizard_mega_x": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/charizard_mega_x",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.charizard_mega_y": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/charizard_mega_y",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.chesnaught_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/chesnaught_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.chimecho_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/chimecho_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.clefable_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/clefable_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.crabominable_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/crabominable_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.darkrai_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/darkrai_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.delphox_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/delphox_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.diancie_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/diancie_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.dragalge_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/dragalge_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.dragonite_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/dragonite_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.drampa_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/drampa_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.eelektross_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/eelektross_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.emboar_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/emboar_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.excadrill_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/excadrill_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.falinks_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/falinks_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.feraligatr_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/feraligatr_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.floette_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/floette_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.froslass_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/froslass_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.gallade_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/gallade_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.garchomp_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/garchomp_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.garchomp_mega_z": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/garchomp_mega_z",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.gardevoir_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/gardevoir_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.gengar_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/gengar_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.glalie_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/glalie_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.golisopod_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/golisopod_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.golurk_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/golurk_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.greninja_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/greninja_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.groudon_primal": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/groudon_primal",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.gyarados_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/gyarados_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.hawlucha_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/hawlucha_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.heatran_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/heatran_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.heracross_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/heracross_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.houndoom_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/houndoom_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.kangaskhan_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/kangaskhan_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.kyogre_primal": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/kyogre_primal",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.latias_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/latias_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.latios_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/latios_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.lopunny_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/lopunny_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.lucario_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/lucario_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.lucario_mega_z": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/lucario_mega_z",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.magearna_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/magearna_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.malamar_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/malamar_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.manectric_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/manectric_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.mawile_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/mawile_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.medicham_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/medicham_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.meganium_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/meganium_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.meowstic_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/meowstic_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.metagross_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/metagross_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.mewtwo_mega_x": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/mewtwo_mega_x",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.mewtwo_mega_y": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/mewtwo_mega_y",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.pidgeot_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/pidgeot_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.pinsir_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/pinsir_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.pyroar_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/pyroar_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.raichu_mega_x": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/raichu_mega_x",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.raichu_mega_y": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/raichu_mega_y",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.rayquaza_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/rayquaza_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.sableye_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/sableye_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.salamence_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/salamence_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.sceptile_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/sceptile_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.scizor_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/scizor_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.scolipede_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/scolipede_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.scovillain_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/scovillain_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.scrafty_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/scrafty_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.sharpedo_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/sharpedo_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.skarmory_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/skarmory_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.slowbro_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/slowbro_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.staraptor_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/staraptor_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.starmie_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/starmie_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.steelix_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/steelix_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.swampert_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/swampert_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.tyranitar_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/tyranitar_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.venusaur_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/venusaur_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.victreebel_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/victreebel_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.zeraora_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/zeraora_mega",
+        "volume": 0.8
+      }
+    ]
+  },
+  "cry.zygarde_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/zygarde_mega",
+        "volume": 0.8
+      }
+    ]
   }
 }

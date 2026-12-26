@@ -1,0 +1,17 @@
+{
+"barrage":        {"name": "Barrage", "num": 140, "type": "normal", "goes": "thrown", "v": 7.5, "n": 3, "every": 0.26, "spread": 0.5},
+"spikecannon":    {"name": "Spike Cannon", "num": 131, "type": "normal", "goes": "thrown", "v": 18, "n": 3, "every": 0.18, "spread": 0.5},
+"flail":          {"name": "Flail", "num": 175, "type": "normal", "goes": "contact", "user": "hop", "feet": "stay"},
+"rapidspin":      {"name": "Rapid Spin", "num": 229, "type": "normal", "goes": "contact", "user": "spin", "spin": 6},
+"smellingsalts":  {"name": "Smelling Salts", "num": 265, "type": "normal", "goes": "contact"},
+"endeavor":       {"name": "Endeavor", "num": 283, "type": "normal", "goes": "contact", "n": 3, "every": 0.24},
+"covet":          {"name": "Covet", "num": 343, "type": "normal", "goes": "contact", "hit": 1.5},
+"rockclimb":      {"name": "Rock Climb", "num": 431, "type": "normal", "goes": "contact", "user": "rush", "hit": 1.5},
+"chipaway":       {"name": "Chip Away", "num": 498, "type": "normal", "goes": "contact"},
+"retaliate":      {"name": "Retaliate", "num": 514, "type": "normal", "goes": "contact", "user": "dash"},
+"headcharge":     {"name": "Head Charge", "num": 543, "type": "normal", "goes": "contact", "user": "dash", "hit": 1.5},
+"holdback":       {"name": "Hold Back", "num": 610, "type": "normal", "goes": "contact"},
+"populationbomb": {"name": "Population Bomb", "num": 860, "type": "normal", "goes": "contact", "n": 5, "every": 0.16},
+"ragingbull":     {"name": "Raging Bull", "num": 873, "type": "normal", "goes": "contact", "user": "rush", "hit": 1.6,
+                "looks": {"fighting": "ragingbull_fighting", "fire": "ragingbull_fire", "water": "ragingbull_water"}}
+}

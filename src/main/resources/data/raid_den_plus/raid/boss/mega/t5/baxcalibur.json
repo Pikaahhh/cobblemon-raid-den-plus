@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:baxcalibur"
+  },
+  "boss": {
+    "level": 75
+  },
+  "raid_tier": "TIER_FIVE",
+  "raid_type": "DRAGON",
+  "raid_feature": "MEGA",
+  "mega_moves": ["glaiverush", "iciclecrash", "dragonclaw", "earthquake", "iceshard", "outrage", "freezedry_boss", "iciclecrash_boss", "dragonrush_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

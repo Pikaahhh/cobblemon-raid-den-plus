@@ -1,0 +1,9 @@
+{
+  "as_is": true,
+  "parts": [
+    {
+      "effect": "area_blizzard",
+      "least": 2
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:abomasnow"
+  },
+  "boss": {
+    "level": 75
+  },
+  "raid_tier": "TIER_FIVE",
+  "raid_type": "GRASS",
+  "raid_feature": "MEGA",
+  "mega_moves": ["woodhammer", "icepunch", "earthquake", "energyball", "icebeam", "leafstorm", "blizzard_boss", "leafstorm_boss", "leechseed_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

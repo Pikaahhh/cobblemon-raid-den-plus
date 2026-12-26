@@ -7,6 +7,7 @@ import com.cobblemon.mod.common.client.gui.battle.BattleGUI;
 import com.cobblemon.mod.common.client.gui.battle.subscreen.BattleActionSelection;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.megafight.MegaDuelClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -18,11 +19,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * Client side of a shared raid battle (RaidTurns). Tracks what this player's locked battle menu is waiting for, so
- * RaidWaitHintMixin can show a waiting line. It also answers the server when asked whether the move menu is still there,
- * and keeps picks matched to the battle's current request (mixin.RaidPickMenuMixin).
- */
+/** Client side of a shared raid battle. */
 public final class RaidTurnsClient {
     static final String WAITING = "raid_den_plus.raid.waiting_picks";
     private static volatile int waiting;
@@ -33,7 +30,8 @@ public final class RaidTurnsClient {
     static void register() {
         Packets.onClient(RaidTurns.Wait.TYPE, payload -> {
             waiting = payload.state();
-            RaidDenPlus.LOGGER.debug("Raid battle menu: {}", payload.state() == RaidTurns.Wait.PICKS ? "waiting for the others" : "not waiting");
+            RaidDenPlus.LOGGER.debug("Raid battle menu: {}",
+                    payload.state() == RaidTurns.Wait.PICKS ? "waiting for the others" : "not waiting");
         });
         Packets.onClient(RaidTurns.MenuAsk.TYPE, payload -> {
             String lost = lost(payload.battle());
@@ -43,7 +41,6 @@ public final class RaidTurnsClient {
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> waiting = RaidTurns.Wait.NONE);
     }
 
-    /** Why this player can't pick in this battle, or "" when their menu is open or only hidden. */
     private static String lost(UUID id) {
         ClientBattle battle = CobblemonClient.INSTANCE.getBattle();
         if (battle == null) return "no battle on this client";
@@ -58,31 +55,32 @@ public final class RaidTurnsClient {
         return open == null ? "no menu drawn yet" : open.getClass().getSimpleName();
     }
 
-    /**
-     * The request a pick should answer. If the given one is out of date, the battle's current request for the same Pokémon
-     * is used.
-     */
     public static SingleActionRequest current(SingleActionRequest request) {
         ClientBattle battle = CobblemonClient.INSTANCE.getBattle();
-        if (battle == null || request == null || SvRaidDensClient.type() == null) return request;
+        if (battle == null || request == null || SvRaidDensClient.type() == null && !MegaDuelClient.on()) return request;
         SingleActionRequest now = current(battle.getPendingActionRequests(), request);
-        if (now != request) RaidDenPlus.LOGGER.debug("Raid pick came from an outdated menu, moved to the current request");
+        if (now != request) {
+            RaidDenPlus.LOGGER.debug("Raid pick came from an outdated menu, moved to the current request");
+        }
         return now;
     }
 
     static SingleActionRequest current(List<SingleActionRequest> pending, SingleActionRequest request) {
-        for (SingleActionRequest each : pending) if (each == request) return request;
+        for (SingleActionRequest each : pending) {
+            if (each == request) return request;
+        }
         for (SingleActionRequest each : pending) {
             if (each.getResponse() == null && each.getActivePokemon() == request.getActivePokemon()) return each;
         }
         return request;
     }
 
-    /** Logs a pick (mixin.RaidPickSentMixin). Cobblemon sends the turn once every request has its answer. */
     public static void picked(ClientBattle battle) {
-        if (SvRaidDensClient.type() == null) return;
+        if (SvRaidDensClient.type() == null && !MegaDuelClient.on()) return;
         int open = 0;
-        for (SingleActionRequest each : battle.getPendingActionRequests()) if (each.getResponse() == null) open++;
+        for (SingleActionRequest each : battle.getPendingActionRequests()) {
+            if (each.getResponse() == null) open++;
+        }
         RaidDenPlus.LOGGER.debug("Raid pick in battle {}: {}, {}", shortened(battle.getBattleId()),
                 battle.getPendingActionRequests().stream().map(each -> RaidTurns.said(each.getResponse())).toList(),
                 open == 0 ? "sent" : "NOT sent, " + open + " request(s) still to answer");

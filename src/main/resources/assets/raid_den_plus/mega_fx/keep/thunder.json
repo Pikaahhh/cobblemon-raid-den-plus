@@ -1,0 +1,15 @@
+{
+  "timed": true,
+  "parts": [
+    {
+      "effect": "area_thunder_cloud",
+      "before": 1.7
+    },
+    {
+      "effect": "area_thunder"
+    },
+    {
+      "effect": "area_thunder_scorch"
+    }
+  ]
+}

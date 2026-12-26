@@ -1,0 +1,9 @@
+{
+"venomdrench":   {"name": "Venom Drench", "num": 599, "type": "poison", "goes": "thrown", "v": 7},
+"banefulbunker": {"name": "Baneful Bunker", "num": 661, "type": "poison", "goes": "self", "life": 1.6},
+"toxicthread":   {"name": "Toxic Thread", "num": 672, "type": "poison", "goes": "thrown", "v": 12},
+"purify":        {"name": "Purify", "num": 685, "type": "poison", "goes": "thrown", "v": 7},
+"coil":          {"name": "Coil", "num": 489, "type": "poison", "goes": "self", "life": 1.4},
+"gastroacid":    {"name": "Gastro Acid", "num": 380, "type": "poison", "goes": "thrown", "v": 8},
+"corrosivegas":  {"name": "Corrosive Gas", "num": 810, "type": "poison", "goes": "around", "hit": 1.5, "life": 0.8}
+}

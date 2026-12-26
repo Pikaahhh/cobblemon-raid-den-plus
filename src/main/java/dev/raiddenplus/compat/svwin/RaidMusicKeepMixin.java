@@ -7,11 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Keeps the raid's music going between its battles. Raid Dens ends the battle when the player is knocked out and starts a new one
- * after the revival, and Cobblemon stops the battle music at each end; while the raid goes on (SvRaidFxClient.raidMusicHeld) that
- * stop is skipped.
- */
+/** Keeps the raid's music going between its battles. */
 @Mixin(value = BattleMusicController.class, remap = false)
 public abstract class RaidMusicKeepMixin {
     @Inject(method = "endMusic", at = @At("HEAD"), cancellable = true)

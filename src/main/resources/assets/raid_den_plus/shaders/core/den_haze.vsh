@@ -1,6 +1,6 @@
 #version 150
 
-// A full-screen quad, for den_haze and scene_depth.
+// The haze low over a Max den's floor.
 
 in vec3 Position;
 

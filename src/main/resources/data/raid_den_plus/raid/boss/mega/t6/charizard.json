@@ -1,0 +1,20 @@
+{
+  "pokemon": {
+    "species": "cobblemon:charizard"
+  },
+  "boss": {
+    "level": 90,
+    "custom_properties": [
+      {
+        "name": "mega_evolution",
+        "value": "mega_x"
+      }
+    ]
+  },
+  "raid_tier": "TIER_SIX",
+  "raid_type": "FIRE",
+  "raid_feature": "MEGA",
+  "mega_moves": ["flamethrower", "airslash", "dragonclaw", "heatwave", "hurricane", "dragonpulse", "flareblitz_boss", "dragonrush_boss", "outrage_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

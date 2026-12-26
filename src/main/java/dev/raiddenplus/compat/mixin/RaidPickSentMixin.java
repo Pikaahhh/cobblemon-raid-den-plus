@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Logs this player's pick in a raid as it is sent, or why it isn't (RaidTurnsClient.picked). */
+/** Logs this player's pick in a raid as it is sent, or why it isn't. */
 @Mixin(value = ClientBattle.class, remap = false)
 public abstract class RaidPickSentMixin {
     @Inject(method = "checkForFinishedChoosing", at = @At("HEAD"))

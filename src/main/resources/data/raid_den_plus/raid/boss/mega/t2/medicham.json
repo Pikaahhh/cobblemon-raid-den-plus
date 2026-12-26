@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:medicham"
+  },
+  "boss": {
+    "level": 20
+  },
+  "raid_tier": "TIER_TWO",
+  "raid_type": "FIGHTING",
+  "raid_feature": "MEGA",
+  "mega_moves": ["dynamicpunch", "zenheadbutt", "icepunch", "firepunch", "thunderpunch", "closecombat", "calmmind_boss", "psychocut_boss", "dynamicpunch_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

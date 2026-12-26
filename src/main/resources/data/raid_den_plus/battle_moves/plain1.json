@@ -1,0 +1,16 @@
+{
+"bind":       {"name": "Bind", "num": 20, "type": "normal", "goes": "contact", "hit": 1.5},
+"slam":       {"name": "Slam", "num": 21, "type": "normal", "goes": "contact", "user": "spin", "spin": 0.5, "feet": "stay", "release": 1.05, "hit": 1.4, "art": "slamtail"},
+"megakick":   {"name": "Mega Kick", "num": 25, "type": "normal", "goes": "contact"},
+"furyattack": {"name": "Fury Attack", "num": 31, "type": "normal", "goes": "contact", "n": 3, "every": 0.24},
+"wrap":       {"name": "Wrap", "num": 35, "type": "normal", "goes": "contact", "hit": 1.7},
+"thrash":     {"name": "Thrash", "num": 37, "type": "normal", "goes": "contact"},
+"strength":   {"name": "Strength", "num": 70, "type": "normal", "goes": "contact"},
+"constrict":  {"name": "Constrict", "num": 132, "type": "normal", "goes": "contact", "hit": 2},
+"dizzypunch": {"name": "Dizzy Punch", "num": 146, "type": "normal", "goes": "contact", "n": 2, "every": 0.36},
+"furyswipes": {"name": "Fury Swipes", "num": 154, "type": "normal", "goes": "contact", "n": 3, "every": 0.24},
+"crushclaw":  {"name": "Crush Claw", "num": 306, "type": "normal", "goes": "contact"},
+"crushgrip":  {"name": "Crush Grip", "num": 462, "type": "normal", "goes": "contact", "hit": 1.3},
+"tailslap":   {"name": "Tail Slap", "num": 541, "type": "normal", "goes": "contact", "n": 3, "every": 0.26},
+"hyperdrill": {"name": "Hyper Drill", "num": 887, "type": "normal", "goes": "thrown", "v": 8, "hit": 2.0}
+}

@@ -10,11 +10,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
-/**
- * Hides entities from players who shouldn't see them after a won raid (SvRaidWin.hiddenFrom): the real boss from each player who
- * sees their own copy, and a ball thrown at a copy from everyone but the thrower. This is where vanilla decides whether to send
- * an entity to a player, the same spot solo.mixin.TrackedEntityMixin uses.
- */
+/** Hides entities from players who shouldn't see them after a won raid. */
 @Mixin(targets = "net.minecraft.server.level.ChunkMap$TrackedEntity")
 public abstract class RaidWinTrackedMixin {
     @Shadow

@@ -76,3 +76,8 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.release = 21
 }
+
+// The licences of what's copied in ask for their notices to go with the mod.
+jar {
+    from('CREDITS.md') { into 'META-INF' }
+}

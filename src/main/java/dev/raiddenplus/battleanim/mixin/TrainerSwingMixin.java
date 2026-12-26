@@ -8,8 +8,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Removes the vanilla arm swing from a trainer we pose or are about to pose (BattleAnims.quietSwing), so Cobblemon's default throw
- *  doesn't flash up at the start of a battle. The swing reaches the model's attackTime through LivingEntityRenderer.getAttackAnim. */
+/** Removes the vanilla arm swing from a trainer we pose or are about to pose, so Cobblemon's default throw doesn't flash up at the start of
+ * a battle. */
 @Mixin(LivingEntityRenderer.class)
 public abstract class TrainerSwingMixin {
     @Inject(method = "getAttackAnim(Lnet/minecraft/world/entity/LivingEntity;F)F", at = @At("HEAD"), cancellable = true)

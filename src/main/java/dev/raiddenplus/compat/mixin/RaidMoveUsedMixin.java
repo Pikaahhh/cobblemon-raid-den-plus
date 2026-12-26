@@ -10,11 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Charges a raider's Tera Orb when a move is read from Showdown (SvRaidShield.moved). This has to happen as the line is
- * read, not when the move plays, so the charge counts before the next turn's request decides the Tera button. Also queues
- * the gap between moves in Max raids (MaxPace.moveRead) and passes a helper's move on to the raid (SvRaidHelpers.moveUsed).
- */
+/** Charges a raider's Tera Orb when a move is read from Showdown. */
 @Mixin(value = MoveInstruction.class, remap = false)
 public abstract class RaidMoveUsedMixin {
     @Inject(method = "invoke(Lcom/cobblemon/mod/common/api/battles/model/PokemonBattle;)V", at = @At("HEAD"))

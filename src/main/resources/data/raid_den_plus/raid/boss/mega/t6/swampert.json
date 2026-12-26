@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:swampert"
+  },
+  "boss": {
+    "level": 90
+  },
+  "raid_tier": "TIER_SIX",
+  "raid_type": "WATER",
+  "raid_feature": "MEGA",
+  "mega_moves": ["waterfall", "earthquake", "outrage", "icepunch", "hydropump", "liquidation", "rockslide_boss", "earthquake_boss", "hydropump_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

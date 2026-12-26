@@ -25,23 +25,12 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Data-driven dialogue for the raids' lines. Each conversation's script is data/raid_den_plus/dialogue/&lt;scene&gt;.json (the raids
- * use sv_raid.json for the capture question and energy lines), loaded as datapack data and reloaded with /reload. start sends a node as
- * the talk box's line (Talks: the speaker, the words, the answers, and the style from data/raid_den_plus/dialogue_style or the
- * built-in normal and plain).
- *
- * <p>A node's "say" is a lang key, or several for one box each; a key starting with "." is prefixed with the script's "lang". Args can
- * be "player" (the player's name), "$name" (a value registered from code with value), "@key" (another lang key), "keybind:&lt;key&gt;"
- * or "=text" (as written). A node's "options" are the answers (id and label), which go back to the code that handles them (Talks).
- * Speakers are roles the caller fills (Roles: a HelperNpc, or a fixed entity id and name, as the raids' "nobody").
- */
+/** Data-driven dialogue for the raids' lines. */
 public final class Dialogue {
     public interface Val {
         Object get(Ctx ctx);
     }
 
-    /** Who says a role's lines: a HelperNpc, or a fixed entity id and name (nobody). */
     public record Speaker(HelperNpc person, int entity, Component name) {
         int id() {
             return person != null ? person.getId() : entity;
@@ -75,7 +64,6 @@ public final class Dialogue {
         }
     }
 
-    /** What a value is given: the player, the scene, the roles and the scene's own object (data). */
     public static final class Ctx {
         public final ServerPlayer player;
         public final String scene;
@@ -118,22 +106,23 @@ public final class Dialogue {
     private Dialogue() {
     }
 
-    /** A value a script can name ("$name" in args). */
     public static void value(String name, Val val) {
         VALUES.put(name, val);
     }
 
-    /** Registers the scripts and styles as datapack data, and the talk box's payloads. */
     public static void register() {
         Talks.register();
-        NeoForge.EVENT_BUS.addListener(AddReloadListenerEvent.class, event -> event.addListener((ResourceManagerReloadListener) Dialogue::load));
+        NeoForge.EVENT_BUS.addListener(AddReloadListenerEvent.class,
+                event -> event.addListener((ResourceManagerReloadListener) Dialogue::load));
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> SESSIONS.remove(event.getEntity().getUUID()));
     }
 
     private static void load(ResourceManager manager) {
         Map<String, Script> loaded = new HashMap<>();
         Map<String, DialogueStyle> loadedStyles = new HashMap<>();
-        for (Map.Entry<ResourceLocation, Resource> e : manager.listResources("dialogue_style", id -> id.getNamespace().equals(RaidDenPlus.NAMESPACE) && id.getPath().endsWith(".json")).entrySet()) {
+        for (Map.Entry<ResourceLocation, Resource> e : manager
+                .listResources("dialogue_style", id -> id.getNamespace().equals(RaidDenPlus.NAMESPACE) && id.getPath().endsWith(".json"))
+                .entrySet()) {
             String name = name(e.getKey(), "dialogue_style");
             try (Reader in = e.getValue().openAsReader()) {
                 loadedStyles.put(name, DialogueStyle.read(name, JsonParser.parseReader(in).getAsJsonObject()));
@@ -141,7 +130,9 @@ public final class Dialogue {
                 RaidDenPlus.LOGGER.error("Couldn't read dialogue style {}", e.getKey(), ex);
             }
         }
-        for (Map.Entry<ResourceLocation, Resource> e : manager.listResources("dialogue", id -> id.getNamespace().equals(RaidDenPlus.NAMESPACE) && id.getPath().endsWith(".json")).entrySet()) {
+        for (Map.Entry<ResourceLocation, Resource> e : manager
+                .listResources("dialogue", id -> id.getNamespace().equals(RaidDenPlus.NAMESPACE) && id.getPath().endsWith(".json"))
+                .entrySet()) {
             String name = name(e.getKey(), "dialogue");
             try (Reader in = e.getValue().openAsReader()) {
                 Script script = read(name, JsonParser.parseReader(in).getAsJsonObject());
@@ -184,9 +175,15 @@ public final class Dialogue {
 
     private static List<Say> says(JsonElement json, List<String> args) {
         List<Say> out = new ArrayList<>();
-        if (json.isJsonPrimitive()) out.add(new Say(json.getAsString(), args));
-        else if (json.isJsonObject()) out.add(say(json.getAsJsonObject()));
-        else for (JsonElement each : json.getAsJsonArray()) out.add(each.isJsonPrimitive() ? new Say(each.getAsString(), List.of()) : say(each.getAsJsonObject()));
+        if (json.isJsonPrimitive()) {
+            out.add(new Say(json.getAsString(), args));
+        } else if (json.isJsonObject()) {
+            out.add(say(json.getAsJsonObject()));
+        } else {
+            for (JsonElement each : json.getAsJsonArray()) {
+                out.add(each.isJsonPrimitive() ? new Say(each.getAsString(), List.of()) : say(each.getAsJsonObject()));
+            }
+        }
         return out;
     }
 
@@ -196,8 +193,13 @@ public final class Dialogue {
 
     private static List<String> strings(JsonElement json) {
         List<String> out = new ArrayList<>();
-        if (json.isJsonPrimitive()) out.add(json.getAsString());
-        else for (JsonElement each : json.getAsJsonArray()) out.add(each.getAsString());
+        if (json.isJsonPrimitive()) {
+            out.add(json.getAsString());
+        } else {
+            for (JsonElement each : json.getAsJsonArray()) {
+                out.add(each.getAsString());
+            }
+        }
         return out;
     }
 
@@ -215,7 +217,6 @@ public final class Dialogue {
         start(player, scene, node, roles, null);
     }
 
-    /** Sends this node of the scene's script to the player as a talk box line. */
     public static void start(ServerPlayer player, String scene, String node, Roles roles, Object data) {
         Script script = scripts.get(scene);
         if (script == null) {
@@ -241,14 +242,18 @@ public final class Dialogue {
             line.append(component(ctx, script, n.say().get(i)));
         }
         List<Talks.Option> options = new ArrayList<>();
-        for (Opt o : n.options()) options.add(new Talks.Option(o.id(), o.label() == null ? Component.empty() : component(ctx, script, o.label())));
+        for (Opt o : n.options()) {
+            options.add(new Talks.Option(o.id(), o.label() == null ? Component.empty() : component(ctx, script, o.label())));
+        }
         Talks.line(player, speaker.id(), speaker.shown(), n.say().size() == 1 ? component(ctx, script, n.say().getFirst()) : line, options,
                 style(n.style() != null ? n.style() : script.style()));
-        if (!options.isEmpty()) SESSIONS.put(player.getUUID(), new Session(scene, node, roles, data));
-        else SESSIONS.remove(player.getUUID());
+        if (!options.isEmpty()) {
+            SESSIONS.put(player.getUUID(), new Session(scene, node, roles, data));
+        } else {
+            SESSIONS.remove(player.getUUID());
+        }
     }
 
-    /** The node the player's open talk is on in this scene, or null. */
     public static String current(ServerPlayer player, String scene) {
         Session session = SESSIONS.get(player.getUUID());
         return session != null && session.scene().equals(scene) ? session.node() : null;
@@ -260,7 +265,9 @@ public final class Dialogue {
 
     private static MutableComponent component(Ctx ctx, Script script, Say say) {
         Object[] args = new Object[say.args().size()];
-        for (int i = 0; i < args.length; i++) args[i] = arg(ctx, script, say.args().get(i));
+        for (int i = 0; i < args.length; i++) {
+            args[i] = arg(ctx, script, say.args().get(i));
+        }
         return Component.translatable(script.key(say.key()), args);
     }
 

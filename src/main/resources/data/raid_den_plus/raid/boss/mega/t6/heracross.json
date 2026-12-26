@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:heracross"
+  },
+  "boss": {
+    "level": 90
+  },
+  "raid_tier": "TIER_SIX",
+  "raid_type": "BUG",
+  "raid_feature": "MEGA",
+  "mega_moves": ["megahorn", "closecombat", "stoneedge", "rockblast", "nightslash", "earthquake", "bulkup_boss", "pinmissile_boss", "rockblast_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

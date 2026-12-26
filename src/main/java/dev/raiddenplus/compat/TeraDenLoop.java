@@ -29,21 +29,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * The active Tera dens near each player that loop Scarlet's crystal sound (TeraDenLoopClient): every den on the maps' list
- * (maps.DenRecords) in the player's dimension within RANGE whose chunk is loaded, whose crystal is active and not a Max den, with no
- * raid on. Sent every second when it changed.
- */
+/** The active Tera dens near each player that loop Scarlet's crystal sound. */
 public final class TeraDenLoop {
-    /** How near a den is sent (its loop is heard to about 12 blocks). */
     private static final double RANGE = 48;
     private static final Map<UUID, Dens> SENT = new HashMap<>();
 
-    /** Server to client: the Tera dens that loop near this player, in this dimension. */
     public record Dens(ResourceLocation dimension, List<BlockPos> dens) implements CustomPacketPayload {
         public static final Type<Dens> TYPE = new Type<>(RaidDenPlus.id("tera_den_loop"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Dens> CODEC = StreamCodec.composite(
-                ResourceLocation.STREAM_CODEC, Dens::dimension, BlockPos.STREAM_CODEC.apply(ByteBufCodecs.list()), Dens::dens, Dens::new);
+        public static final StreamCodec<RegistryFriendlyByteBuf, Dens> CODEC = StreamCodec.composite(ResourceLocation.STREAM_CODEC,
+                Dens::dimension, BlockPos.STREAM_CODEC.apply(ByteBufCodecs.list()), Dens::dens, Dens::new);
 
         public Dens {
             dens = List.copyOf(dens);
@@ -61,7 +55,11 @@ public final class TeraDenLoop {
     public static void register() {
         Packets.toClient(Dens.TYPE, Dens.CODEC);
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> {
-            if (event.getServer().getTickCount() % 20 == 7) for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) sync(player);
+            if (event.getServer().getTickCount() % 20 == 7) {
+                for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
+                    sync(player);
+                }
+            }
         });
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> SENT.remove(event.getEntity().getUUID()));
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> SENT.clear());
@@ -76,7 +74,8 @@ public final class TeraDenLoop {
             if (!each.active() || !each.in(level.dimension()) || pos.distToCenterSqr(player.position()) > RANGE * RANGE) continue;
             if (level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) continue;
             BlockState state = level.getBlockState(pos);
-            if (state.getBlock() instanceof RaidCrystalBlock && active(state) && !MaxRaids.isMax(state) && !busy(level.getBlockEntity(pos))) {
+            if (state.getBlock() instanceof RaidCrystalBlock && active(state) && !MaxRaids.isMax(state)
+                    && !busy(level.getBlockEntity(pos))) {
                 dens.add(pos.immutable());
             }
         }
@@ -91,7 +90,6 @@ public final class TeraDenLoop {
         return p != null && "true".equals(String.valueOf(state.getValue(p)));
     }
 
-    /** Whether a raid is on at this crystal. */
     private static boolean busy(BlockEntity crystal) {
         return crystal instanceof RaidCrystalBlockEntity raidCrystal && raidCrystal.isInProgress();
     }

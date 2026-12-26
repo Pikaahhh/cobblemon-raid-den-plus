@@ -1,0 +1,17 @@
+{
+"boneclub":        {"name": "Bone Club", "num": 125, "type": "ground", "goes": "thrown", "v": 7, "hit": 1.5},
+"bonerush":        {"name": "Bone Rush", "num": 198, "type": "ground", "goes": "contact", "hit": 1.2},
+"magnitude":       {"name": "Magnitude", "num": 222, "type": "ground", "goes": "around", "user": "hop", "up": 0.7, "hit": 1.3, "life": 1.3},
+"highhorsepower":  {"name": "High Horsepower", "num": 667, "type": "ground", "goes": "contact", "user": "rush", "hit": 1.5},
+"stompingtantrum": {"name": "Stomping Tantrum", "num": 707, "type": "ground", "goes": "around", "user": "hop", "up": 1.3, "hit": 1.9, "life": 0.8},
+"headlongrush":    {"name": "Headlong Rush", "num": 838, "type": "ground", "goes": "contact", "user": "rush", "hit": 1.7},
+"mudslap":         {"name": "Mud-Slap", "num": 189, "type": "ground", "goes": "thrown", "v": 8, "hit": 1.3},
+"rototiller":      {"name": "Rototiller", "num": 563, "type": "ground", "goes": "field", "life": 1.7},
+"rockwrecker":     {"name": "Rock Wrecker", "num": 439, "type": "rock", "goes": "thrown", "v": 8, "release": 1.6, "hit": 2.4},
+"smackdown":       {"name": "Smack Down", "num": 479, "type": "rock", "goes": "thrown", "v": 14, "hit": 1.2},
+"accelerock":      {"name": "Accelerock", "num": 709, "type": "rock", "goes": "contact", "user": "dash", "hit": 1.2},
+"sandstorm":       {"name": "Sandstorm", "num": 201, "type": "rock", "goes": "field", "life": 2.0, "release": 1.1},
+"rockpolish":      {"name": "Rock Polish", "num": 397, "type": "rock", "goes": "self", "release": 0.7, "life": 1.0},
+"wideguard":       {"name": "Wide Guard", "num": 469, "type": "rock", "goes": "self", "side": "own", "release": 0.7, "life": 1.5},
+"tarshot":         {"name": "Tar Shot", "num": 749, "type": "rock", "goes": "thrown", "v": 6, "hit": 1.5}
+}

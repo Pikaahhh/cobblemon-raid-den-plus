@@ -13,18 +13,18 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.util.Locale;
 
-/**
- * Dev builds: /graphics sets Minecraft's graphics mode, and with Iris installed /shaderpack switches packs by part of the
- * file name, or turns them off with "off".
- */
+/** Dev builds: /graphics sets Minecraft's graphics mode, and with Iris installed /shaderpack switches packs by part of the file name, or
+ * turns them off with "off". */
 final class ShaderPacksDev {
-    private ShaderPacksDev() {}
+    private ShaderPacksDev() {
+    }
 
     static void register() {
         DevClientCommands.register(dispatcher -> {
             var graphics = Commands.literal("graphics");
-            for (GraphicsStatus to : GraphicsStatus.values())
+            for (GraphicsStatus to : GraphicsStatus.values()) {
                 graphics.then(Commands.literal(to.name().toLowerCase(Locale.ROOT)).executes(c -> graphics(c.getSource(), to)));
+            }
             dispatcher.register(graphics);
         });
         if (!ShaderPacks.IRIS) return;

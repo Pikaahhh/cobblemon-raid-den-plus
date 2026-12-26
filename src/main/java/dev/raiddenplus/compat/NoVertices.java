@@ -6,7 +6,8 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 final class NoVertices implements VertexConsumer {
     static final NoVertices INSTANCE = new NoVertices();
 
-    private NoVertices() {}
+    private NoVertices() {
+    }
 
     @Override
     public void addVertex(float x, float y, float z, int colour, float u, float v, int overlay, int light, float nx, float ny, float nz) {

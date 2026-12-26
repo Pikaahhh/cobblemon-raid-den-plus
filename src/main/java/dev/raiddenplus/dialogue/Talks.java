@@ -15,32 +15,23 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.List;
 
-/**
- * The talk box's network side. The server sends a line (Talk: the speaker, the line, the answers and the style) and TalkScreen shows
- * it. The answer comes back as Answer: the option picked, LEFT when the box was closed without one, or STALE when the client dropped it.
- * The raids' lines ask nothing, so an answer is only logged.
- */
+/** The talk box's network side. */
 public final class Talks {
-    public static final String LEFT = "left", CLOSE = "close";
-    /** A box the client dropped as stale (from another world): no scene is told it closed. */
+    public static final String LEFT = "left";
+    public static final String CLOSE = "close";
     public static final String STALE = "stale";
 
     public record Option(String id, Component label) {
-        static final StreamCodec<RegistryFriendlyByteBuf, Option> CODEC = StreamCodec.composite(
-                ByteBufCodecs.STRING_UTF8, Option::id,
-                ComponentSerialization.STREAM_CODEC, Option::label,
-                Option::new);
+        static final StreamCodec<RegistryFriendlyByteBuf, Option> CODEC = StreamCodec.composite(ByteBufCodecs.STRING_UTF8, Option::id,
+                ComponentSerialization.STREAM_CODEC, Option::label, Option::new);
     }
 
-    public record Talk(int entity, Component name, Component line, List<Option> options, DialogueStyle style) implements CustomPacketPayload {
+    public record Talk(int entity, Component name, Component line, List<Option> options, DialogueStyle style)
+            implements CustomPacketPayload {
         public static final Type<Talk> TYPE = new Type<>(RaidDenPlus.id("talk"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Talk> CODEC = StreamCodec.composite(
-                ByteBufCodecs.VAR_INT, Talk::entity,
-                ComponentSerialization.STREAM_CODEC, Talk::name,
-                ComponentSerialization.STREAM_CODEC, Talk::line,
-                Option.CODEC.apply(ByteBufCodecs.list()), Talk::options,
-                DialogueStyle.CODEC.cast(), Talk::style,
-                Talk::new);
+        public static final StreamCodec<RegistryFriendlyByteBuf, Talk> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Talk::entity,
+                ComponentSerialization.STREAM_CODEC, Talk::name, ComponentSerialization.STREAM_CODEC, Talk::line,
+                Option.CODEC.apply(ByteBufCodecs.list()), Talk::options, DialogueStyle.CODEC.cast(), Talk::style, Talk::new);
 
         public Talk(int entity, Component name, Component line, List<Option> options) {
             this(entity, name, line, options, DialogueStyle.NORMAL);
@@ -54,10 +45,8 @@ public final class Talks {
 
     public record Answer(int entity, String option) implements CustomPacketPayload {
         public static final Type<Answer> TYPE = new Type<>(RaidDenPlus.id("answer"));
-        public static final StreamCodec<ByteBuf, Answer> CODEC = StreamCodec.composite(
-                ByteBufCodecs.VAR_INT, Answer::entity,
-                ByteBufCodecs.STRING_UTF8, Answer::option,
-                Answer::new);
+        public static final StreamCodec<ByteBuf, Answer> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Answer::entity,
+                ByteBufCodecs.STRING_UTF8, Answer::option, Answer::new);
 
         @Override
         public Type<Answer> type() {
@@ -68,14 +57,12 @@ public final class Talks {
     private Talks() {
     }
 
-    /** Main init (both sides): the payloads and the answers' receiver. */
     public static void register() {
         Packets.toClient(Talk.TYPE, Talk.CODEC);
         Packets.toServer(Answer.TYPE, Answer.CODEC);
         Packets.onServer(Answer.TYPE, (payload, player) -> answer(player, payload));
     }
 
-    /** A line to this player (dialogue.Dialogue sends every one). */
     public static void line(ServerPlayer player, int entity, Component name, Component line, List<Option> options, DialogueStyle style) {
         if (!Packets.canSend(player, Talk.TYPE)) {
             RaidDenPlus.LOGGER.warn("Can't send a talk box to {}: the mod isn't on their client", player.getName().getString());
@@ -91,6 +78,7 @@ public final class Talks {
             return;
         }
         if (option.equals(LEFT) || option.equals(CLOSE)) return;
-        RaidDenPlus.LOGGER.warn("{} answered {} to entity {}, but nothing handles that answer", player.getName().getString(), option, payload.entity());
+        RaidDenPlus.LOGGER.warn("{} answered {} to entity {}, but nothing handles that answer", player.getName().getString(), option,
+                payload.entity());
     }
 }

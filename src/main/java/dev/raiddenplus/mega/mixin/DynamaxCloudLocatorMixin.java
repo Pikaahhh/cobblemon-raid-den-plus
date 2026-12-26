@@ -11,12 +11,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Works out mega.DynamaxCloud's clouds locator for a Dynamaxed Pokémon right after Cobblemon's own locators, from the same pose
- *  stack. */
+/** Works out DynamaxCloud's clouds locator for a Dynamaxed Pokémon right after Cobblemon's own locators, from the same pose stack. */
 @Mixin(value = PosableModel.class, remap = false)
 public abstract class DynamaxCloudLocatorMixin {
-    @Inject(method = "updateLocators",
-            at = @At("RETURN"), remap = false)
+    @Inject(method = "updateLocators", at = @At("RETURN"), remap = false)
     private void raid_den_plus$dynamaxCloud(Entity entity, PosableState state, CallbackInfo info, @Local PoseStack matrixStack) {
         DynamaxCloud.updated((PosableModel) (Object) this, entity, state, matrixStack);
     }

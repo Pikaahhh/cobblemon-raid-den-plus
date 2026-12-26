@@ -10,11 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Opens the Tera Raid lobby (SvRaidLobby) where Raid Dens would start a raid at a crystal. Raid Dens has already run its own checks
- * by then (crystal active, not cleared by this player, player not in a raid, den empty). The lobby later starts the raid through
- * this same method. The crystal's type context set by RaidStartTypeMixin is cleared when the start is held.
- */
+/** Opens our raid lobby when a crystal is used. */
 @Mixin(value = RaidCrystalBlock.class, remap = false)
 public abstract class RaidLobbyMixin {
     @Inject(method = "startRaid", at = @At("HEAD"), cancellable = true)

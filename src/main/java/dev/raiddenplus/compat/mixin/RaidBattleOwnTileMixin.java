@@ -9,13 +9,12 @@ import dev.raiddenplus.compat.SvRaidBattleLayout;
 import net.minecraft.client.gui.GuiGraphics;
 import org.spongepowered.asm.mixin.Mixin;
 
-/** In a raid den battle, moves the player's own Pokémon tile (Cobblemon's, left side) to the bottom left as in Scarlet and Violet
- *  (compat.SvRaidBattleLayout). The boss's tile is handled by RaidBossTileMixin. */
+/** In a raid den battle, moves the player's own Pokémon tile to the bottom left as in Scarlet and Violet. */
 @Mixin(value = BattleOverlay.class, remap = false)
 public class RaidBattleOwnTileMixin {
     @WrapMethod(method = "drawTile")
-    private void raid_den_plus$ownBottomLeft(GuiGraphics context, float partialTicks, ActiveClientBattlePokemon pokemon, boolean left, int rank,
-                                                 PokedexEntryProgress dex, boolean hasCommand, boolean hovered, boolean compact, Operation<Void> original) {
+    private void raid_den_plus$ownBottomLeft(GuiGraphics context, float partialTicks, ActiveClientBattlePokemon pokemon, boolean left,
+            int rank, PokedexEntryProgress dex, boolean hasCommand, boolean hovered, boolean compact, Operation<Void> original) {
         if (!left || !SvRaidBattleLayout.active()) {
             original.call(context, partialTicks, pokemon, left, rank, dex, hasCommand, hovered, compact);
             return;

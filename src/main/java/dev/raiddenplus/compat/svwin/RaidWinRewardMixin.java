@@ -10,10 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Hands Raid Dens' reward for a raid won in one of our dens (its catch overlay and raid pouch, RewardHandler.sendRewardMessage)
- * to SvRaidWin, along with the reward Pokémon Raid Dens rolled.
- */
+/** Hands Raid Dens' reward for a raid won in one of our dens to SvRaidWin, along with the reward Pokémon Raid Dens rolled. */
 @Mixin(value = RewardHandler.class, remap = false)
 public abstract class RaidWinRewardMixin {
     @Shadow

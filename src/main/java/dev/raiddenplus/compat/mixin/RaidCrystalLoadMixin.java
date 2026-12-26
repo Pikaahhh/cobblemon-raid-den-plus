@@ -13,10 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 
 import java.util.Map;
 
-/**
- * Tells maps.MapDens about each block entity added to a server chunk, whether loaded, placed or generated, so it can record the raid
- * crystals.
- */
+/** Tells MapDens about each raid crystal added to a server chunk. */
 @Mixin(LevelChunk.class)
 public abstract class RaidCrystalLoadMixin {
     @Shadow

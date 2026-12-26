@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:pidgeot"
+  },
+  "boss": {
+    "level": 75
+  },
+  "raid_tier": "TIER_FIVE",
+  "raid_type": "NORMAL",
+  "raid_feature": "MEGA",
+  "mega_moves": ["hurricane", "heatwave", "airslash", "bravebird", "steelwing", "doubleedge", "twister_boss", "hurricane_boss", "bravebird_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

@@ -17,13 +17,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Map;
 
-/** solo.BattleSoundsClient on the sound engine: a raid sound is marked as it starts (play), heard from the camera as from a few blocks
- *  away (its reach, getAttenuationDistance), at its own volume under Master alone (calculateVolume, at the start and each tick or
- *  slider change after), and given a channel when all are taken (the handle join). */
+/** Lets BattleSoundsClient change how raid sounds are played. */
 @Mixin(SoundEngine.class)
 public abstract class BattleSoundEngineMixin {
-    @Shadow @Final private ChannelAccess channelAccess;
-    @Shadow @Final private Map<SoundInstance, ChannelAccess.ChannelHandle> instanceToChannel;
+    @Shadow
+    @Final
+    private ChannelAccess channelAccess;
+    @Shadow
+    @Final
+    private Map<SoundInstance, ChannelAccess.ChannelHandle> instanceToChannel;
 
     @Shadow
     public abstract void stop(SoundInstance sound);
@@ -38,8 +40,7 @@ public abstract class BattleSoundEngineMixin {
         return BattleSoundsClient.ours(sound) ? BattleSoundsClient.reach(sound, reach) : reach;
     }
 
-    @ModifyExpressionValue(method = "play", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/sounds/SoundEngine;calculateVolume(FLnet/minecraft/sounds/SoundSource;)F"))
+    @ModifyExpressionValue(method = "play", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/sounds/SoundEngine;calculateVolume(FLnet/minecraft/sounds/SoundSource;)F"))
     private float raid_den_plus$battleVolume(float volume, @Local(argsOnly = true) SoundInstance sound) {
         return BattleSoundsClient.ours(sound) ? BattleSoundsClient.volume(sound.getVolume()) : volume;
     }

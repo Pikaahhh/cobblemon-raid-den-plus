@@ -1,0 +1,79 @@
+{
+  "timeline": [
+    {
+      "type": "add_holds",
+      "holds": [
+        "effects"
+      ]
+    },
+    {
+      "type": "animation",
+      "animation": [
+        "acidspray",
+        "spray",
+        "special"
+      ],
+      "delay": 0.2
+    },
+    {
+      "type": "entity_particles",
+      "entityCondition": "q.entity.is_user == true",
+      "effect": "cobblemon:acidspray_actorfling",
+      "locators": [
+        "special",
+        "target"
+      ],
+      "targetLocators": [
+        "target"
+      ]
+    },
+    {
+      "type": "entity_particles",
+      "entityCondition": "q.entity.is_user == true",
+      "effect": "raid_den_plus:area_acidspray_ball",
+      "locators": [
+        "special",
+        "target"
+      ],
+      "targetLocators": [
+        "target"
+      ]
+    },
+    {
+      "type": "entity_molang",
+      "entityCondition": "q.entity.is_user == true",
+      "expressions": [
+        "q.sound('move.acidspray.actor');"
+      ]
+    },
+    {
+      "type": "pause",
+      "pause": 0.45
+    },
+    {
+      "type": "entity_particles",
+      "entityCondition": "q.entity.is_user == false && q.missed(q.entity.uuid) == false",
+      "effect": "cobblemon:acidspray_target",
+      "locators": [
+        "target"
+      ]
+    },
+    {
+      "type": "entity_molang",
+      "entityCondition": "q.entity.is_user == false && q.missed(q.entity.uuid) == false",
+      "expressions": [
+        "q.sound('move.acidspray.target');"
+      ]
+    },
+    {
+      "type": "remove_holds",
+      "holds": [
+        "effects"
+      ]
+    },
+    {
+      "type": "pause",
+      "pause": 0.5
+    }
+  ]
+}

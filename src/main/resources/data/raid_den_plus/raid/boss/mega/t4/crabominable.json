@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:crabominable"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "FIGHTING",
+  "raid_feature": "MEGA",
+  "mega_moves": ["closecombat", "icehammer", "icepunch", "stoneedge", "earthquake", "drainpunch", "crabhammer_boss", "closecombat_boss", "blizzard_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

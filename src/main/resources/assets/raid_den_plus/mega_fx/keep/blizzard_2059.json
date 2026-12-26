@@ -1,0 +1,11 @@
+{
+  "as_is": true,
+  "parts": [
+    {
+      "effect": "area_blizzard_storm"
+    },
+    {
+      "effect": "area_blizzard"
+    }
+  ]
+}

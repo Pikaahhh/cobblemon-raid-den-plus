@@ -1,14 +1,10 @@
 #version 150
 
-// The Max den's cave and fog (compat.MaxDenRenderer): position_tex_color with the place from the camera and in the den's own frame
-// (its raid region's grid point, 2000 blocks apart, the boss in the middle).
+// The walls, floor and lights of a Max den.
 
 uniform mat4 ModelViewMat;
 uniform mat4 ProjMat;
-// the camera from its raid region's grid point (compat.RaidRender sets it)
 uniform vec3 DenCamera;
-// what the vertices are moved by to be camera-relative: the den's offset for the parts kept in the den's frame (compat.BakedMesh),
-// zero for the rest
 uniform vec3 DenOffset;
 
 in vec3 Position;

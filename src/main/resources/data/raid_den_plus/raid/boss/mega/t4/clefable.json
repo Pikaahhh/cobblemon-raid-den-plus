@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:clefable"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "FAIRY",
+  "raid_feature": "MEGA",
+  "mega_moves": ["moonblast", "playrough", "flamethrower", "icebeam", "thunderbolt", "psychic", "metronome_boss", "moonblast_boss", "charm_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

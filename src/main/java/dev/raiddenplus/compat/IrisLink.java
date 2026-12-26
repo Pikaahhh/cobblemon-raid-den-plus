@@ -14,18 +14,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
 
-/**
- * The only class that touches Iris, never loaded without it (ShaderPacks.IRIS). Only the pack and shadow checks are in
- * Iris's public API. Anything else is caught if it fails, and that feature is skipped.
- */
+/** The only class that touches Iris, never loaded without it. */
 final class IrisLink {
-    /** The options of packs with built-in upscaling: the two that turn it on and the one with the scale. */
-    private static final List<String[]> SCALES = List.of(new String[] {"TAA", "TAAU", "TAAU_RENDER_SCALE"},   // Photon
-            new String[] {"TAA", "TAA_UPSCALING", "SCALE_FACTOR"});   // Bliss
+    private static final List<String[]> SCALES = List.of(new String[]{"TAA", "TAAU", "TAAU_RENDER_SCALE"},
+            new String[]{"TAA", "TAA_UPSCALING", "SCALE_FACTOR"});
     private static @Nullable ShaderPack scaled;
     private static float scale = 1;
 
-    private IrisLink() {}
+    private IrisLink() {
+    }
 
     static boolean packOn() {
         return IrisApi.getInstance().isShaderPackInUse();
@@ -35,10 +32,6 @@ final class IrisLink {
         return IrisApi.getInstance().isRenderingShadowPass();
     }
 
-    /**
-     * The share of the window's size the pack renders at, or 1 without upscaling. The depth fills that share from the
-     * bottom left corner.
-     */
     static float renderScale() {
         try {
             ShaderPack pack = Iris.getCurrentPack().orElse(null);
@@ -63,16 +56,13 @@ final class IrisLink {
         return options.getBooleanOptions().containsKey(name) && values.getBooleanValueOrDefault(name);
     }
 
-    /**
-     * Dev builds: switches to the first pack whose file name contains this text, or turns packs off for null. Returns the
-     * pack in use.
-     */
     static String use(@Nullable String wanted) throws IOException {
         if (wanted == null) {
             IrisApi.getInstance().getConfig().setShadersEnabledAndApply(false);
             return "off";
         }
-        String key = plain(wanted), found = null;
+        String key = plain(wanted);
+        String found = null;
         try (Stream<Path> files = Files.list(Iris.getShaderpacksDirectory())) {
             for (Path p : (Iterable<Path>) files.sorted()::iterator) {
                 String name = p.getFileName().toString();

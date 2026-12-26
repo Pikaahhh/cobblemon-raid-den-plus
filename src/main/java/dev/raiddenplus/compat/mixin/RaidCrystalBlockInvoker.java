@@ -8,7 +8,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-/** Raid Dens' own start of a raid at a crystal, with all its checks (used by SvRaidLobby once everyone is ready). */
+/** Raid Dens' own start of a raid at a crystal, with all its checks. */
 @Mixin(value = RaidCrystalBlock.class, remap = false)
 public interface RaidCrystalBlockInvoker {
     @Invoker("startOrJoinRaid")

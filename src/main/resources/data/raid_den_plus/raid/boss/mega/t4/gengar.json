@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:gengar"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "GHOST",
+  "raid_feature": "MEGA",
+  "mega_moves": ["shadowball", "sludgebomb", "darkpulse", "thunderbolt", "focusblast", "sludgewave", "curse_boss", "phantomforce_boss", "hypnosis_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

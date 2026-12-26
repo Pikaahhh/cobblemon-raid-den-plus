@@ -18,15 +18,8 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 
-/**
- * Registers extra slabs and stairs for the Scarlet/Violet raid dens, for blocks the den is built from that have none of their own
- * (such as Cobblemon's type gem blocks). The list is data/raid_den_plus/sv_den_shapes.txt, one
- * "slab|stairs path base texture" per line. The blocks are only placed by structures: no items or loot, and stone's strength and
- * sound since the raid dimension isn't mined. The base block is only used for its texture, so other mods' blocks don't need to be
- * registered first.
- */
+/** Registers extra slabs and stairs for the Scarlet/Violet raid dens, for blocks the den is built from that have none of their own. */
 public final class SvDenShapes {
-
     public static void register(IEventBus modBus) {
         modBus.addListener(RegisterEvent.class, event -> event.register(Registries.BLOCK, SvDenShapes::blocks));
         if (DevBuild.on()) SvDenDev.register();

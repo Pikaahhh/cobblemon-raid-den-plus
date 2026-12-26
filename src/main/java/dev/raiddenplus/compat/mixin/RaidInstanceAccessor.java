@@ -25,7 +25,6 @@ public interface RaidInstanceAccessor {
     @Accessor("currentHealth")
     void raid_den_plus$setCurrentHealth(float health);
 
-    /** Each player's cheers and catch rate. */
     @Accessor("playerMap")
     Map<UUID, RaidInstance.RaidPlayer> raid_den_plus$getPlayerMap();
 }

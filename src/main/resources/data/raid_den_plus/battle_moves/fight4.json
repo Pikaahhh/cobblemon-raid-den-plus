@@ -1,0 +1,7 @@
+{
+"finalgambit":  {"name": "Final Gambit", "num": 515, "type": "fighting", "goes": "thrown", "v": 6, "hit": 2.4},
+"quickguard":   {"name": "Quick Guard", "num": 501, "type": "fighting", "goes": "self", "side": "own"},
+"matblock":     {"name": "Mat Block", "num": 561, "type": "fighting", "goes": "field", "side": "own"},
+"coaching":     {"name": "Coaching", "num": 811, "type": "fighting", "goes": "ally", "from": "mouth"},
+"victorydance": {"name": "Victory Dance", "num": 837, "type": "fighting", "goes": "self", "user": "spin", "spin": 3}
+}

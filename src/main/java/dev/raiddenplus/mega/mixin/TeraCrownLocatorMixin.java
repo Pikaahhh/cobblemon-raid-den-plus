@@ -11,12 +11,11 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Adds mega.TeraCrown's stand-in "head" locator for a Terastallized Pokémon, worked out right after Cobblemon's own locators from
- *  the same pose stack so any offset already applied to it carries over. */
+/** Adds TeraCrown's stand-in "head" locator for a Terastallized Pokémon, worked out right after Cobblemon's own locators from the same pose
+ * stack so any offset already applied to it carries over. */
 @Mixin(value = PosableModel.class, remap = false)
 public abstract class TeraCrownLocatorMixin {
-    @Inject(method = "updateLocators",
-            at = @At("RETURN"), remap = false)
+    @Inject(method = "updateLocators", at = @At("RETURN"), remap = false)
     private void raid_den_plus$teraCrown(Entity entity, PosableState state, CallbackInfo info, @Local PoseStack matrixStack) {
         TeraCrown.updated((PosableModel) (Object) this, entity, state, matrixStack);
     }

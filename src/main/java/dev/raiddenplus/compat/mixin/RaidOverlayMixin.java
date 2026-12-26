@@ -11,8 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
 
-/** Stops Raid Dens' raid box (its title, Leave button and battle log) drawing or taking clicks during a raid battle in our dens,
- *  where only our boss bar and timer show (compat.SvRaidHudClient.hidesRaidBox). */
+/** Stops Raid Dens' raid box drawing or taking clicks during a raid battle in our dens, where only our boss bar and timer show. */
 @Mixin(value = RaidOverlay.class, remap = false)
 public abstract class RaidOverlayMixin {
     @Inject(method = "render", at = @At("HEAD"), cancellable = true)

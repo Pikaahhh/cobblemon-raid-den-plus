@@ -7,8 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** The battle hold (BattleHold.lock) takes the player's speed to zero, and vanilla narrows the view with speed the way slowness does.
- *  While held, the player keeps their own FOV. */
+/** Keeps the view from narrowing while the battle hold has the player's speed at zero. */
 @Mixin(AbstractClientPlayer.class)
 public class BattleFovMixin {
     @Inject(method = "getFieldOfViewModifier", at = @At("HEAD"), cancellable = true)

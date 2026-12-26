@@ -9,13 +9,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Stops Raid Dens' tier music (cobblemonraiddens:battle.raid.*, an empty sound event here) from taking over in the dens: a raid's
- * next battle keeps the raid theme playing, or starts it again if it stopped (SvRaidFxClient.raidMusicPacket).
- */
+/** Stops Raid Dens' tier music from taking over in the dens: a raid's next battle keeps the raid theme playing, or starts it again if it
+ * stopped. */
 @Mixin(value = BattleMusicHandler.class, remap = false)
 public class RaidMusicPacketMixin {
-    // the full descriptor leaves out the bridge method
     @Inject(method = "handle(Lcom/cobblemon/mod/common/net/messages/client/battle/BattleMusicPacket;Lnet/minecraft/client/Minecraft;)V", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$raidTheme(BattleMusicPacket packet, Minecraft client, CallbackInfo info) {
         if (SvRaidFxClient.raidMusicPacket(packet.getMusic())) info.cancel();

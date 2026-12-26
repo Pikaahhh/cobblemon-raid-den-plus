@@ -3,10 +3,10 @@ package dev.raiddenplus.compat;
 import com.cobblemon.mod.common.api.Priority;
 import com.cobblemon.mod.common.api.events.CobblemonEvents;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
-import com.necro.raid.dens.common.raids.RaidInstance;
 import com.necro.raid.dens.common.util.IRaidAccessor;
 import com.necro.raid.dens.common.util.RaidUtils;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.megafight.MegaFightTags;
 import dev.raiddenplus.solo.SoloEntities;
 import kotlin.Unit;
 import net.minecraft.core.BlockPos;
@@ -32,32 +32,15 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 
-/**
- * Raid bosses never outlive their raid in the raid dimension.
- * <p>
- * A won raid in one of our dens keeps its boss standing (SvRaidWin: no faint, no closeInstance explosion or discard), and Raid Dens saves
- * its bosses like any wild Pokémon. Region clears (Raid Dens' clearRegion, SvRaidDenClear) look for entities straight away, but a
- * chunk's entities load from entity storage a few ticks after its blocks. Once a region's chunks have unloaded, a clear finds
- * nothing, and the old boss would load back in beside the next one fought there.
- * <ul>
- * <li>Won bosses: SvRaidWin.stopped hands over every boss it keeps standing. Once no player of its win is still in the den (each
- *     pressed Next, logged out or left) the boss is discarded.</li>
- * <li>Not saved: a raid boss nobody owns, or a player's copy, in the raid dimension is never written to the save
- *     (POKEMON_ENTITY_SAVE_TO_WORLD, cancelled), so a chunk unloading or a server stopping mid-raid leaves nothing behind. Raid Dens
- *     keeps a running raid's region loaded and keeps no raid over a restart, so nothing is lost.</li>
- * <li>Load guard: a raid boss loaded from a save in the raid dimension is looked at LOAD_CHECK ticks later, and goes
- *     unless it is the boss of a raid running now (the very entity) or of a win still going on.</li>
- * <li>After a den's clear (SvRaidDenClear) its box is watched for WATCH_TICKS, and each of its chunks is swept again once its entities
- *     have loaded, for the same leftovers the clear takes.</li>
- * </ul>
- * Never touched: anything owned, helpers and their Pokémon, the players' copies, anything in a battle, the boss of a running raid or of
- * a win still going on.
- */
+/** Raid bosses never outlive their raid in the raid dimension. */
 public final class SvRaidCleanup {
-    /** Ticks: from an entity loading to its check; between passes over won bosses and over watches; how long a den's box is watched. */
-    private static final int LOAD_CHECK = 20, KEPT_EVERY = 20, WATCH_EVERY = 10, WATCH_TICKS = 1200;
+    private static final int LOAD_CHECK = 20;
+    private static final int KEPT_EVERY = 20;
+    private static final int WATCH_EVERY = 10;
+    private static final int WATCH_TICKS = 1200;
 
-    private record Loaded(PokemonEntity entity, long due) {}
+    private record Loaded(PokemonEntity entity, long due) {
+    }
 
     private static final class Watch {
         final ServerLevel level;
@@ -90,12 +73,13 @@ public final class SvRaidCleanup {
     private static final Set<Entity> UNSAVED_LOGGED = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private static long tick;
 
-    private SvRaidCleanup() {}
+    private SvRaidCleanup() {
+    }
 
-    /** Called from SvRaidWin.register. */
     static void init() {
         NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, event -> {
-            if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof PokemonEntity pokemon && RaidUtils.isRaidDimension(level)) {
+            if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof PokemonEntity pokemon
+                    && RaidUtils.isRaidDimension(level)) {
                 LOADED.add(new Loaded(pokemon, tick + LOAD_CHECK));
             }
         });
@@ -109,34 +93,33 @@ public final class SvRaidCleanup {
             PokemonEntity entity = event.getPokemonEntity();
             if (unsaved(entity)) {
                 event.cancel();
-                if (UNSAVED_LOGGED.add(entity)) RaidDenPlus.LOGGER.debug("{} (entity {}) at {} isn't saved: a raid {} only lasts as long as its raid",
-                        name(entity), entity.getId(), entity.blockPosition().toShortString(), solo(entity) ? "boss's copy" : "boss");
+                if (UNSAVED_LOGGED.add(entity)) {
+                    RaidDenPlus.LOGGER.debug("{} (entity {}) at {} isn't saved: a raid {} only lasts as long as its raid", name(entity),
+                            entity.getId(), entity.blockPosition().toShortString(), solo(entity) ? "boss's copy" : "boss");
+                }
             }
             return Unit.INSTANCE;
         });
     }
 
-    /** Called from SvRaidWin.stopped: a won raid's boss, kept standing for the win; it goes once nobody of its win is left in the den. */
     static void kept(@Nullable PokemonEntity boss) {
         if (boss != null && !boss.isRemoved()) KEPT.add(boss);
     }
 
-    /** Called from SvRaidDenClear right after it has cleared a den's box: the box's chunks are swept again as their entities load. */
     static void watch(ServerLevel level, BlockPos at, AABB box) {
         WATCHES.removeIf(w -> w.level == level && w.at.equals(at));
         WATCHES.add(new Watch(level, at, box, tick + WATCH_TICKS));
     }
 
-    /** What a den's clear takes: a dropped item (when items is true), or a wild Pokémon nobody owns that isn't a helper's, a player's
-     *  copy, in a battle, or the boss of a running raid or of a win still going on. */
     static boolean stale(Entity e, boolean items) {
         if (e.isRemoved()) return false;
         if (e instanceof ItemEntity) return items;
-        if (!(e instanceof PokemonEntity p) || !unowned(p) || solo(p) || p.getTags().contains(SvRaidHelpers.TAG) || p.getBattleId() != null) return false;
+        if (!(e instanceof PokemonEntity p) || !unowned(p) || solo(p) || p.getTags().contains(SvRaidHelpers.TAG)
+                || p.getTags().contains(MegaFightTags.FIGHT) || p.getBattleId() != null)
+            return false;
         return !running(p);
     }
 
-    /** Discards an entity, with one log line giving the reason. */
     static void removed(Entity e, String why) {
         UUID id = e instanceof PokemonEntity p ? raidId(p) : null;
         RaidDenPlus.LOGGER.debug("{} (entity {}{}) at {} removed: {}", name(e), e.getId(),
@@ -171,7 +154,9 @@ public final class SvRaidCleanup {
             }
         }
         if (tick % WATCH_EVERY == 0 && !WATCHES.isEmpty()) {
-            for (Watch w : List.copyOf(WATCHES)) sweep(w);
+            for (Watch w : List.copyOf(WATCHES)) {
+                sweep(w);
+            }
         }
     }
 
@@ -198,20 +183,18 @@ public final class SvRaidCleanup {
         }
     }
 
-    /** In the raid dimension, a raid boss nobody owns or a player's copy: never saved. */
     private static boolean unsaved(@Nullable PokemonEntity entity) {
-        if (entity == null || entity.level().isClientSide() || !RaidUtils.isRaidDimension(entity.level())) return false;
+        if (entity == null || entity.level().isClientSide() || !RaidUtils.isRaidDimension(entity.level()) || StandardDens.at(entity))
+            return false;
         return solo(entity) || unowned(entity) && raidId(entity) != null;
     }
 
-    /** The boss of a raid running now (the very entity Raid Dens' RaidInstance holds), or of a win still going on (SvRaidWin). */
     private static boolean running(PokemonEntity p) {
         if (KEPT.contains(p) || SvRaidWin.inWin(p)) return true;
         try {
-            for (RaidInstance raid : SvRaidAccess.raids()) if (raid.getBossEntity() == p) return true;
-            return false;
+            return SvRaidAccess.isBoss(p);
         } catch (RuntimeException e) {
-            return true;   // can't tell, so leave it
+            return true;
         }
     }
 
@@ -235,7 +218,6 @@ public final class SvRaidCleanup {
         try {
             if (e instanceof PokemonEntity p && p.getPokemon() != null) return p.getPokemon().getSpecies().getName();
         } catch (RuntimeException ignored) {
-            // falls back to the entity's own name
         }
         return e.getName().getString();
     }

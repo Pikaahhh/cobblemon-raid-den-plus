@@ -19,18 +19,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Scarlet's Tera den loop (sounds/sv_raid/tera_den_loop.ogg) at every active Tera den with no raid on near this player, as the
- * server sends them (TeraDenLoop). Quiet background in the Blocks slider, at the den, fading with distance; started within START
- * blocks and stopped past STOP, or when the den no longer loops (a raid on, gone out). Forgotten on leaving the server.
- */
+/** Plays Scarlet's Tera den loop near active Tera dens. */
 public final class TeraDenLoopClient {
     private static final Set<BlockPos> DENS = ConcurrentHashMap.newKeySet();
     private static volatile ResourceLocation dimension;
-    private static final float VOLUME = 0.5f, HEARD = 12f;
+    private static final float VOLUME = 0.5f;
+    private static final float HEARD = 12f;
     private static final SoundEvent LOOP = SoundEvent.createFixedRangeEvent(RaidDenPlus.id("sv_raid.tera_den_loop"), HEARD);
-    private static final double START = HEARD + 2, STOP = HEARD + 6;
-    /** Ticks a loop may go unheard by the sound engine (dropped for a lack of channels) before it is started again. */
+    private static final double START = HEARD + 2;
+    private static final double STOP = HEARD + 6;
     private static final int LOST = 40;
     private static final Map<BlockPos, Loop> LOOPS = new HashMap<>();
 
@@ -50,7 +47,6 @@ public final class TeraDenLoopClient {
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> tick(Minecraft.getInstance()));
     }
 
-    /** Each looping den near this player playing its loop, once. */
     private static void tick(Minecraft mc) {
         if (mc.level == null || mc.player == null) {
             LOOPS.clear();
@@ -65,7 +61,6 @@ public final class TeraDenLoopClient {
         }
     }
 
-    /** Whether the Tera den at this place loops now (active, no raid on, in the world this player is in). */
     private static boolean loops(BlockPos pos) {
         if (DENS.isEmpty()) return false;
         ClientLevel level = Minecraft.getInstance().level;
@@ -96,7 +91,6 @@ public final class TeraDenLoopClient {
             if (player == null || !loops(den) || den.distToCenterSqr(player.position()) > STOP * STOP) stop();
         }
 
-        /** Given up as unheard: stopped, so it can be started again. */
         boolean lose() {
             stop();
             return true;

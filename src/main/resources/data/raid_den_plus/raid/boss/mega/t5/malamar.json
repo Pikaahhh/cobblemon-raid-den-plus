@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:malamar"
+  },
+  "boss": {
+    "level": 75
+  },
+  "raid_tier": "TIER_FIVE",
+  "raid_type": "DARK",
+  "raid_feature": "MEGA",
+  "mega_moves": ["psychocut", "nightslash", "liquidation", "psychic", "rockslide", "darkpulse", "hypnosis_boss", "psychocut_boss", "reflect_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

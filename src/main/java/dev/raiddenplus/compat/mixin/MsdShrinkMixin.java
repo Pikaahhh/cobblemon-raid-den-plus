@@ -10,9 +10,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Plays Mega Showdown's Dynamax shrink (MaxGimmick.startGradualScalingDown, static: its ScalingData from the Dynamax size to
- *  "orignal_size" over 60 ticks, a bipush 60) as Sword's end in a Max den: everyone near is told as it starts (arena.DynamaxShrink
- *  .starts), and it takes arena.DynamaxShrink.TICKS. Elsewhere it keeps Mega Showdown's 60. */
+/** Plays Mega Showdown's Dynamax shrink as Sword's end in a Max den: everyone near is told as it starts, and it takes
+ * DynamaxShrink.TICKS. */
 @Mixin(value = MaxGimmick.class, remap = false)
 public abstract class MsdShrinkMixin {
     @Inject(method = "startGradualScalingDown", at = @At("HEAD"), remap = false)

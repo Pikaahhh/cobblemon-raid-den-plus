@@ -12,11 +12,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
-/**
- * Changes what a hit does to a raid's shared HP (RaidInstance.syncHealth). A helper's hit is scaled first
- * (SvRaidHelpers.damage), then every hit goes through the Tera shield (SvRaidShield.damage). A helper's hit isn't recorded
- * as a player's damage, since Raid Dens would credit it to the raid's first player.
- */
+/** Changes what a hit does to a raid's shared HP. */
 @Mixin(value = RaidInstance.class, remap = false)
 public abstract class RaidShieldMixin {
     @ModifyVariable(method = "syncHealth", at = @At("HEAD"), argsOnly = true, ordinal = 0)
@@ -26,7 +22,8 @@ public abstract class RaidShieldMixin {
     }
 
     @WrapOperation(method = "syncHealth", at = @At(value = "INVOKE", target = "Lcom/necro/raid/dens/common/raids/RaidSession$DamageRecord;addDamage(F)V"))
-    private void raid_den_plus$noCredit(RaidSession.DamageRecord record, float damage, Operation<Void> original, @Local(argsOnly = true) PokemonBattle battle) {
+    private void raid_den_plus$noCredit(RaidSession.DamageRecord record, float damage, Operation<Void> original,
+            @Local(argsOnly = true) PokemonBattle battle) {
         if (!SvRaidHelpers.helps(battle)) original.call(record, damage);
     }
 }

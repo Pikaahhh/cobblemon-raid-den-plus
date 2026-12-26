@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:audino"
+  },
+  "boss": {
+    "level": 35
+  },
+  "raid_tier": "TIER_THREE",
+  "raid_type": "NORMAL",
+  "raid_feature": "MEGA",
+  "mega_moves": ["hypervoice", "dazzlinggleam", "doubleedge", "flamethrower", "thunderbolt", "icebeam", "wish_boss", "dazzlinggleam_boss", "hypervoice_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

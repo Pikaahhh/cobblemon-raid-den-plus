@@ -5,20 +5,14 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
-/**
- * The points in a level frame where the mod draws.
- * <ul>
- * <li>start: just after the sky, before terrain and entities.</li>
- * <li>beforeEntities: after the solid and cutout terrain. The camera's rotation is only in the event's model-view matrix here,
- *     not on RenderSystem's model-view stack.</li>
- * <li>afterEntities: right after the entities, with the camera's rotation on the model-view stack.</li>
- * <li>end: after the whole level, before the hand.</li>
- * </ul>
- * Shader packs also send their shadow map's terrain through these stages. Nothing is drawn for those.
- */
+/** The points in a level frame where the mod draws. */
 public final class RenderStages {
+    private static final List<Consumer<RenderLevelStageEvent>> LAST = new CopyOnWriteArrayList<>();
+
     private RenderStages() {
     }
 
@@ -34,9 +28,18 @@ public final class RenderStages {
         afterEntities(EventPriority.NORMAL, draw);
     }
 
-    /** The afterEntities point with a priority, to draw before or after the normal draws there. */
     public static void afterEntities(EventPriority priority, Consumer<RenderLevelStageEvent> draw) {
         at(RenderLevelStageEvent.Stage.AFTER_ENTITIES, priority, draw);
+    }
+
+    public static void last(Consumer<RenderLevelStageEvent> draw) {
+        LAST.add(draw);
+    }
+
+    public static void drawLast(RenderLevelStageEvent event) {
+        for (Consumer<RenderLevelStageEvent> draw : LAST) {
+            draw.accept(event);
+        }
     }
 
     public static void end(Consumer<RenderLevelStageEvent> draw) {

@@ -1,0 +1,15 @@
+{
+"spiritbreak":    {"name": "Spirit Break", "num": 789, "type": "fairy", "goes": "contact", "user": "rush"},
+"strangesteam":   {"name": "Strange Steam", "num": 790, "type": "fairy", "goes": "line", "life": 0.8, "hit": 1.2, "release": 0.8},
+"mistyexplosion": {"name": "Misty Explosion", "num": 802, "type": "fairy", "goes": "around", "release": 1.1, "hit": 1.45, "life": 1.4},
+"alluringvoice":  {"name": "Alluring Voice", "num": 914, "type": "fairy", "goes": "rises", "hit": 1.75},
+"sweetkiss":      {"name": "Sweet Kiss", "num": 186, "type": "fairy", "goes": "on", "release": 1.1, "life": 1},
+"craftyshield":   {"name": "Crafty Shield", "num": 578, "type": "fairy", "goes": "self", "release": 0.8, "life": 1.2},
+"flowershield":   {"name": "Flower Shield", "num": 579, "type": "fairy", "goes": "field", "release": 1.05, "life": 1.3},
+"mistyterrain":   {"name": "Misty Terrain", "num": 581, "type": "fairy", "goes": "field", "life": 2.4},
+"fairylock":      {"name": "Fairy Lock", "num": 587, "type": "fairy", "goes": "on", "release": 2.0, "hit": 2.05, "life": 0.8},
+"aromaticmist":   {"name": "Aromatic Mist", "num": 597, "type": "fairy", "goes": "ally", "release": 1.4, "hit": 1.45, "life": 1},
+"babydolleyes":   {"name": "Baby-Doll Eyes", "num": 608, "type": "fairy", "goes": "on", "release": 1.25, "hit": 1.3, "life": 0.8},
+"floralhealing":  {"name": "Floral Healing", "num": 666, "type": "fairy", "goes": "ally", "release": 1.4, "hit": 1.45, "life": 1.2},
+"decorate":       {"name": "Decorate", "num": 777, "type": "fairy", "goes": "ally", "release": 1.85, "hit": 1.9, "life": 1.3}
+}

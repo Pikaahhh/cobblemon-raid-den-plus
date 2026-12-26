@@ -11,8 +11,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Shows what a raider's locked menu in a shared raid battle is waiting for (compat.RaidTurnsClient.waitHint: the others' picks),
- *  one line under Cobblemon's "Press ` to move around." hint, in its place, size and opacity. */
+/** Shows what a raider's locked menu in a shared raid battle is waiting for, one line under Cobblemon's "Press ` to move around." hint, in
+ * its place, size and opacity. */
 @Mixin(value = BattleGUI.class, remap = false)
 public abstract class RaidWaitHintMixin {
     @Inject(method = "render", at = @At("TAIL"))

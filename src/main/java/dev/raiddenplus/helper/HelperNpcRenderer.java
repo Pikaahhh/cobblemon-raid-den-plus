@@ -15,20 +15,13 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import org.jetbrains.annotations.Nullable;
 
-/**
- * Draws a HelperNpc in a plain Cobblemon trainer look (HelperNpc.Look): the player model with wide or slim arms at a player's
- * 0.9375 scale, with the look's skin. Cobblemon's standard trainer skin is a 64x128 sheet, so it gets its own wide model baked for that
- * height (same UVs). No name tag.
- *
- * <p>pose: the hook battleanim sets to give a helper in a raid battle its battle stance, throw and recall, run on the model after its
- * own animation each frame. While it's unset the model stays as animated.
- */
+/** Draws a HelperNpc in a plain Cobblemon trainer look: the player model with wide or slim arms at a player's 0.9375 scale, with the look's
+ * skin. */
 public class HelperNpcRenderer extends HumanoidMobRenderer<HelperNpc, PlayerModel<HelperNpc>> {
     public static final ModelLayerLocation WIDE = new ModelLayerLocation(RaidDenPlus.id("raid_helper"), "wide");
     public static final ModelLayerLocation SLIM = new ModelLayerLocation(RaidDenPlus.id("raid_helper"), "slim");
     public static final ModelLayerLocation TALL = new ModelLayerLocation(RaidDenPlus.id("raid_helper"), "trainer");
 
-    /** Poses a HelperNpc's model after its own animation (partial: the frame's partial tick). Returns whether it moved any part. */
     @FunctionalInterface
     public interface Pose {
         boolean pose(PlayerModel<HelperNpc> model, HelperNpc person, float partial);
@@ -49,14 +42,14 @@ public class HelperNpcRenderer extends HumanoidMobRenderer<HelperNpc, PlayerMode
         this.tall = new Model(context.bakeLayer(TALL), false);
     }
 
-    /** The client's init: the model layers and the renderer. */
     public static void register(IEventBus modBus) {
         modBus.addListener(EntityRenderersEvent.RegisterLayerDefinitions.class, event -> {
             event.registerLayerDefinition(WIDE, () -> LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, false), 64, 64));
             event.registerLayerDefinition(SLIM, () -> LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, true), 64, 64));
             event.registerLayerDefinition(TALL, () -> LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, false), 64, 128));
         });
-        modBus.addListener(EntityRenderersEvent.RegisterRenderers.class, event -> event.registerEntityRenderer(HelperNpc.TYPE.get(), HelperNpcRenderer::new));
+        modBus.addListener(EntityRenderersEvent.RegisterRenderers.class,
+                event -> event.registerEntityRenderer(HelperNpc.TYPE.get(), HelperNpcRenderer::new));
     }
 
     @Override
@@ -81,15 +74,14 @@ public class HelperNpcRenderer extends HumanoidMobRenderer<HelperNpc, PlayerMode
         return false;
     }
 
-    /** The player model with the pose hook after its own animation. The sleeves, jacket, trousers and hat are separate parts that
-     *  setupAnim copies from the arms, body, legs and head, so after a pose they are copied again. */
     private static final class Model extends PlayerModel<HelperNpc> {
         Model(ModelPart root, boolean slim) {
             super(root, slim);
         }
 
         @Override
-        public void setupAnim(HelperNpc person, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch) {
+        public void setupAnim(HelperNpc person, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw,
+                float headPitch) {
             super.setupAnim(person, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
             Pose hook = pose;
             if (hook == null) return;

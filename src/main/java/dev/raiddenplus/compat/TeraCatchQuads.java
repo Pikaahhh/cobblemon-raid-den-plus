@@ -6,13 +6,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/**
- * Collects one frame of the Tera catch's quads (TeraCatchFx) and returns them in runs of one texture: the solid ones, then
- * the see-through ones far to near, then the glowing ones.
- */
+/** Collects one frame of the Tera catch's quads and returns them in runs of one texture. */
 final class TeraCatchQuads implements TeraCatchFx.Sink {
-    /** One quad, as Sink.quad takes it. */
-    record Quad(String texture, boolean glow, Vec3 a, Vec3 b, Vec3 c, Vec3 d, float u0, float v0, float u1, float v1, int argb, double far) {
+    record Quad(String texture, boolean glow, Vec3 a, Vec3 b, Vec3 c, Vec3 d, float u0, float v0, float u1, float v1, int argb,
+            double far) {
     }
 
     interface Layer {
@@ -32,8 +29,12 @@ final class TeraCatchQuads implements TeraCatchFx.Sink {
     }
 
     void layers(Layer out) {
-        List<Quad> solid = new ArrayList<>(), clear = new ArrayList<>(), light = new ArrayList<>();
-        for (Quad q : all) (q.glow ? light : q.argb >>> 24 == 255 ? solid : clear).add(q);
+        List<Quad> solid = new ArrayList<>();
+        List<Quad> clear = new ArrayList<>();
+        List<Quad> light = new ArrayList<>();
+        for (Quad q : all) {
+            (q.glow ? light : q.argb >>> 24 == 255 ? solid : clear).add(q);
+        }
         solid.sort(Comparator.comparing(Quad::texture));
         clear.sort(Comparator.comparingDouble(Quad::far).reversed());
         light.sort(Comparator.comparing(Quad::texture));

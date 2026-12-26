@@ -32,39 +32,27 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 import java.util.Random;
 
-/**
- * A person standing in the world for the raids: the solo raids' helper trainers (compat.SvRaidHelpers, kind "sv_raid_helper"). They
- * wear plain Cobblemon trainer looks: the skin of Cobblemon's standard trainer NPC (cobblemon:textures/npcs/standard/trainer.png, a
- * 64x128 sheet) or one of Minecraft's default player skins, wide or slim, as Cobblemon's player-model NPCs wear. HelperNpcRenderer
- * draws them on the player model. A Look is that texture and whether its arms are slim; lookText and lookFrom write and read it as one
- * string ("texture|slim" or "texture|wide"), which is how the raids pass a helper's look around.
- *
- * <p>posted puts one at a spot facing a way. Each has a kind and a shown name (no name tag over them), and can be made
- * unsaved. SoloEntities can show one to a single player. They're invulnerable, never pushed, never despawn and ignore
- * clicks, and with no AI (the helpers' setNoAi) they just stand where the raid holds them.
- */
+/** A person standing in the world for the raids: the solo raids' helper trainers. */
 public class HelperNpc extends PathfinderMob {
     private static final String DEFAULT_KIND = "folk";
     private static final EntityDataAccessor<String> KIND = SynchedEntityData.defineId(HelperNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> LOOK = SynchedEntityData.defineId(HelperNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> NAME = SynchedEntityData.defineId(HelperNpc.class, EntityDataSerializers.STRING);
-    private static final DeferredRegister<EntityType<?>> ENTITY_TYPES = DeferredRegister.create(Registries.ENTITY_TYPE, RaidDenPlus.NAMESPACE);
+    private static final DeferredRegister<EntityType<?>> ENTITY_TYPES = DeferredRegister.create(Registries.ENTITY_TYPE,
+            RaidDenPlus.NAMESPACE);
     public static final DeferredHolder<EntityType<?>, EntityType<HelperNpc>> TYPE = ENTITY_TYPES.register("raid_helper",
-            () -> EntityType.Builder.<HelperNpc>of(HelperNpc::new, MobCategory.MISC).sized(0.6f, 1.8f).clientTrackingRange(10)
+            () -> EntityType.Builder.<HelperNpc>of(HelperNpc::new, MobCategory.MISC)
+                    .sized(0.6f, 1.8f)
+                    .clientTrackingRange(10)
                     .build(RaidDenPlus.id("raid_helper").toString()));
 
-    /** Cobblemon's standard trainer NPC's skin (its 64x128 sheet: the player model's layout in the top half). */
-    public static final ResourceLocation COBBLEMON_TRAINER = ResourceLocation.fromNamespaceAndPath("cobblemon", "textures/npcs/standard/trainer.png");
-    /** Minecraft's default player skins, which Cobblemon's player-model NPCs wear. Each comes wide and slim. */
+    public static final ResourceLocation COBBLEMON_TRAINER = ResourceLocation.fromNamespaceAndPath("cobblemon",
+            "textures/npcs/standard/trainer.png");
     private static final List<String> SKINS = List.of("alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri");
 
-    /**
-     * A helper's look: the skin texture and whether the arms are slim. NONE draws as Cobblemon's trainer.
-     */
     public record Look(ResourceLocation texture, boolean slim) {
         public static final Look NONE = new Look(COBBLEMON_TRAINER, false);
 
-        /** Whether the texture is Cobblemon's 64x128 trainer sheet (HelperNpcRenderer draws it with its own UV height). */
         public boolean tall() {
             return COBBLEMON_TRAINER.equals(texture);
         }
@@ -79,14 +67,16 @@ public class HelperNpc extends PathfinderMob {
         setInvulnerable(true);
     }
 
-    /** Registers the entity type and its attributes. */
     public static void register(IEventBus modBus) {
         ENTITY_TYPES.register(modBus);
         modBus.addListener(EntityAttributeCreationEvent.class, event -> event.put(TYPE.get(), attributes().build()));
     }
 
     private static AttributeSupplier.Builder attributes() {
-        return Mob.createMobAttributes().add(Attributes.MAX_HEALTH, 20.0).add(Attributes.MOVEMENT_SPEED, 0.5).add(Attributes.FOLLOW_RANGE, 64.0);
+        return Mob.createMobAttributes()
+                .add(Attributes.MAX_HEALTH, 20.0)
+                .add(Attributes.MOVEMENT_SPEED, 0.5)
+                .add(Attributes.FOLLOW_RANGE, 64.0);
     }
 
     @Override
@@ -97,7 +87,6 @@ public class HelperNpc extends PathfinderMob {
         builder.define(NAME, "");
     }
 
-    /** Creates someone at a spot facing yaw. The caller adds them to the world. */
     public static @Nullable HelperNpc posted(ServerLevel level, String kind, Look worn, String name, Vec3 at, float yaw) {
         HelperNpc person = TYPE.get().create(level);
         if (person == null) return null;
@@ -110,12 +99,10 @@ public class HelperNpc extends PathfinderMob {
         return person;
     }
 
-    /** A look as one string ("texture|slim" or "texture|wide"). */
     public static String lookText(Look look) {
         return look.texture() + "|" + (look.slim() ? "slim" : "wide");
     }
 
-    /** A look as lookText wrote it, or NONE for an empty or damaged string. */
     public static Look lookFrom(String text) {
         if (text == null) return Look.NONE;
         int bar = text.lastIndexOf('|');
@@ -124,8 +111,6 @@ public class HelperNpc extends PathfinderMob {
         return texture == null ? Look.NONE : new Look(texture, text.substring(bar + 1).equals("slim"));
     }
 
-    /** A plain Cobblemon trainer look for a helper, the same for the same seed: Cobblemon's standard trainer or a default player skin,
-     *  with slim arms for a girl. */
     public static Look trainerLook(long seed, boolean girl) {
         Random random = new Random(seed);
         int pick = random.nextInt(SKINS.size() + (girl ? 0 : 1));
@@ -154,7 +139,6 @@ public class HelperNpc extends PathfinderMob {
         return name.isEmpty() ? Component.translatable("entity.raid_den_plus." + kind()) : Component.literal(name);
     }
 
-    /** Never written to the world. Helpers are added again for every raid. */
     public void unsaved() {
         unsaved = true;
     }

@@ -2,9 +2,13 @@ package dev.raiddenplus;
 
 import dev.raiddenplus.battleanim.BattleTrainers;
 import dev.raiddenplus.battleheal.BattleHeal;
+import dev.raiddenplus.block.MegaArenaBlocks;
+import dev.raiddenplus.bodyacts.BodyActsDev;
 import dev.raiddenplus.compat.BattleTera;
 import dev.raiddenplus.compat.MaxRaids;
+import dev.raiddenplus.compat.OtherDens;
 import dev.raiddenplus.compat.RaidGimmicks;
+import dev.raiddenplus.compat.StandardDens;
 import dev.raiddenplus.compat.SvDenShapes;
 import dev.raiddenplus.compat.SvRaidHelpers;
 import dev.raiddenplus.compat.SvRaidHud;
@@ -23,6 +27,8 @@ import dev.raiddenplus.helper.HelperNpc;
 import dev.raiddenplus.maps.MapDens;
 import dev.raiddenplus.maxmove.MaxMoves;
 import dev.raiddenplus.mega.TeraShow;
+import dev.raiddenplus.megaden.MegaDens;
+import dev.raiddenplus.megafight.MegaFights;
 import dev.raiddenplus.solo.SoloEntities;
 import dev.raiddenplus.solo.TrackingHold;
 import net.minecraft.resources.ResourceLocation;
@@ -31,11 +37,7 @@ import net.neoforged.fml.common.Mod;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Cobblemon: Raid Den Plus adds Tera (Scarlet/Violet) and Max (Sword/Shield) raids to Cobblemon Raid Dens. The main entrypoint: the
- * config, the helpers' entity and the raid dialogue first, then each system in turn. Test commands register only in a dev build
- * (DevBuild). The client half starts from RaidDenPlusClient once this is done.
- */
+/** The mod's entrypoint. */
 @Mod(RaidDenPlus.NAMESPACE)
 public final class RaidDenPlus {
     public static final String NAMESPACE = "raid_den_plus";
@@ -58,8 +60,11 @@ public final class RaidDenPlus {
         SoloEntities.register();
         TrackingHold.register();
         MapDens.register();
+        StandardDens.register();
+        OtherDens.register();
         if (DevBuild.on()) TeraShow.register();
         SvDenShapes.register(modBus);
+        MegaArenaBlocks.register(modBus);
         SvRaidIntro.register();
         SvRaidTypes.register();
         MaxRaids.register();
@@ -75,9 +80,11 @@ public final class RaidDenPlus {
         SvRaidNoItems.register();
         MaxMoves.register();
         BattleTrainers.register();
+        MegaFights.register();
+        if (DevBuild.on()) BodyActsDev.register();
+        MegaDens.register();
     }
 
-    /** The mod's event bus, where registration events are posted. */
     public static IEventBus modBus() {
         return modBus;
     }

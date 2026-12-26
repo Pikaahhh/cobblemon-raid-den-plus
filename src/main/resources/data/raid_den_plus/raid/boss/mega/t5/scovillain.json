@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:scovillain"
+  },
+  "boss": {
+    "level": 75
+  },
+  "raid_tier": "TIER_FIVE",
+  "raid_type": "GRASS",
+  "raid_feature": "MEGA",
+  "mega_moves": ["energyball", "fireblast", "crunch", "seedbomb", "leafstorm", "overheat", "flamethrower_boss", "overheat_boss", "leechseed_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

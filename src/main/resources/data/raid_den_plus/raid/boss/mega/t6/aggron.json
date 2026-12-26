@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:aggron"
+  },
+  "boss": {
+    "level": 90
+  },
+  "raid_tier": "TIER_SIX",
+  "raid_type": "STEEL",
+  "raid_feature": "MEGA",
+  "mega_moves": ["headsmash", "heavyslam", "irontail", "stoneedge", "outrage", "thunderpunch", "earthquake_boss", "stoneedge_boss", "ironhead_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

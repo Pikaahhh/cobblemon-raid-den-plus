@@ -5,6 +5,8 @@ import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.necro.raid.dens.common.raids.RaidInstance;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.dev.DevCommands;
+import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,38 +24,28 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 
-/**
- * Sword's Max Raid storm for Max dens (MaxRaids), in place of the Tera raid's timer and shield. The raid ends after TURNS turns,
- * counted for whichever player has had the most (a new battle after a faint keeps counting), or after FAINTS knocked-out Pokémon,
- * helpers' included, as with Sword's NPC partners. Raid Dens' own timer holds what's left, so SvRaidTimer ends the raid as if out of
- * time, and the HUD's second bar shows it. Sword's warning lines appear as the storm grows. A Max raid has no barrier: the raiders
- * are sent the Tera shield's state with no pieces.
- */
+/** Sword's Max Raid storm for Max dens, in place of the Tera raid's timer and shield. */
 final class MaxStorm {
-    static final int TURNS = 10, FAINTS = 4;
-    /** Raid Dens' timer for a full bar, in ticks. */
+    static final int TURNS = 10;
+    static final int FAINTS = 4;
     private static final int FULL = 2000;
     private static final int CHECK = 4;
-    /** Stand-in turns this many ticks apart or less count as one, for when several raiders wait at once. */
     private static final int STAND_IN_SAME = 20;
-    /** How far through the storm each warning line appears. */
     private static final float[] LINES_AT = {0.3f, 0.6f, 0.8f};
     private static final String KEY = "raid_den_plus.max_raid.";
 
     private static final class Raid {
         int gone, faints, lines;
-        /** Stand-in turns so far, and the tick of the last. */
         int stood;
         long stoodAt = -1000;
-        /** Per player: turns used in their finished battles, their current battle, and its turns. */
         final Map<UUID, Integer> before = new HashMap<>();
         final Map<UUID, PokemonBattle> battle = new HashMap<>();
         final Map<UUID, Integer> turn = new HashMap<>();
-        /** Finished battles whose last turn has been counted. */
         final Set<PokemonBattle> counted = Collections.newSetFromMap(new WeakHashMap<>());
     }
 
     private static final Map<RaidInstance, Raid> RAIDS = new WeakHashMap<>();
+    private static boolean held;
     private static final Map<UUID, SvRaidShield.State> SENT = new HashMap<>();
     private static long now;
 
@@ -66,20 +58,30 @@ final class MaxStorm {
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             RAIDS.clear();
             SENT.clear();
+            held = false;
         });
+        DevCommands.register(dev -> dev.then(Commands.literal("raidstorm")
+                .then(Commands.literal("hold").executes(c -> hold(true)))
+                .then(Commands.literal("free").executes(c -> hold(false)))));
+    }
+
+    private static int hold(boolean on) {
+        held = on;
+        RaidDenPlus.LOGGER.debug("Max raids {}", on ? "never run out of turns or faints" : "run out of turns and faints");
+        return 1;
     }
 
     private static Raid of(RaidInstance raid) {
         return RAIDS.computeIfAbsent(raid, k -> new Raid());
     }
 
-    /** Called for the raid's first battle: sets up its timer, which tick() then controls, and scales its HP. */
     static void battleAdded(RaidInstance raid) {
         if (SvRaidAccess.maxTime(raid) > 0) return;
         SvRaidAccess.initTimer(raid, FULL / 20);
         SvRaidAccess.scaleHealth(raid, MaxRaids.HP);
         of(raid);
-        RaidDenPlus.LOGGER.debug("Max raid of {} stars: {} turns, {} faints, {} HP", SvRaidAccess.stars(raid), TURNS, FAINTS, Math.round(SvRaidAccess.maxHealth(raid)));
+        RaidDenPlus.LOGGER.debug("Max raid of {} stars: {} turns, {} faints, {} HP", SvRaidAccess.stars(raid), TURNS, FAINTS,
+                Math.round(SvRaidAccess.maxHealth(raid)));
     }
 
     private static void tick(MinecraftServer server) {
@@ -87,7 +89,8 @@ final class MaxStorm {
         Set<UUID> inOne = new HashSet<>();
         for (RaidInstance raid : SvRaidAccess.raids()) {
             try {
-                if (!MaxRaids.isMax(raid) || !SvRaidAccess.active(raid) || SvRaidTimer.outOfTime(raid) || SvRaidAccess.maxTime(raid) <= 0) continue;
+                if (!MaxRaids.isMax(raid) || !SvRaidAccess.active(raid) || SvRaidTimer.outOfTime(raid) || SvRaidAccess.maxTime(raid) <= 0)
+                    continue;
                 Raid r = of(raid);
                 count(raid, r);
                 SvRaidAccess.setTime(raid, left(r));
@@ -107,22 +110,37 @@ final class MaxStorm {
         }
     }
 
-    /** How far through the storm the raid is, 0 to 1. */
     private static float gone(Raid r) {
-        return Math.min(1, Math.max(r.gone / (float) TURNS, r.faints / (float) FAINTS));
+        return Math.min(held ? 0.95f : 1, Math.max(r.gone / (float) TURNS, r.faints / (float) FAINTS));
     }
 
-    /** The time to give Raid Dens' timer: what's left of the bar. 0 blows everyone out. */
     private static int left(Raid r) {
         float gone = gone(r);
         return gone >= 1 ? 0 : Math.max(20, Math.round(FULL * (1 - gone)));
     }
 
-    /** Counts the raid's turns: the most any player has had across their finished battles and the current one. A running battle
-     *  counts the turns it has finished (its turn number less the one being chosen). A finished battle also counts its last turn,
-     *  which was played out (the boss's move and the knock-out); otherwise a lone raider's faint would give them a free turn. */
+    static void count(RaidInstance raid) {
+        count(raid, of(raid));
+    }
+
     private static void count(RaidInstance raid, Raid r) {
         List<PokemonBattle> battles = SvRaidAccess.battles(raid);
+        if (RaidTurns.sharing(raid)) {
+            for (PokemonBattle over : r.battle.values()) {
+                if (over.getEnded()) r.counted.add(over);
+            }
+            for (ServerPlayer player : SvRaidAccess.players(raid)) {
+                for (PokemonBattle battle : battles) {
+                    if (battle.getEnded() || battle.getActor(player) == null) continue;
+                    int had = Math.max(0, battle.getTurn() - 1);
+                    r.battle.put(player.getUUID(), battle);
+                    r.turn.put(player.getUUID(), had);
+                    r.before.put(player.getUUID(), r.gone - had);
+                }
+            }
+            grow(raid, r);
+            return;
+        }
         for (Map.Entry<UUID, PokemonBattle> was : r.battle.entrySet()) {
             PokemonBattle over = was.getValue();
             if (over == null || !over.getEnded() || !r.counted.add(over)) continue;
@@ -139,7 +157,9 @@ final class MaxStorm {
         for (ServerPlayer player : SvRaidAccess.players(raid)) {
             UUID id = player.getUUID();
             PokemonBattle on = null;
-            for (PokemonBattle battle : battles) if (!battle.getEnded() && battle.getActor(player) != null) on = battle;
+            for (PokemonBattle battle : battles) {
+                if (!battle.getEnded() && battle.getActor(player) != null) on = battle;
+            }
             if (on == null) continue;
             if (r.battle.get(id) != on) {
                 r.before.merge(id, r.turn.getOrDefault(id, 0), Integer::sum);
@@ -160,16 +180,30 @@ final class MaxStorm {
         return r == null ? 0 : r.gone;
     }
 
-    /** The turns passed for revivals: the turns used plus the stand-in ones. */
+    static void roundOver(RaidInstance raid) {
+        Raid r = of(raid);
+        r.gone++;
+        RaidDenPlus.LOGGER.debug("Max raid turn {} of {}, boss at {}%", r.gone, TURNS, Math.round(SvRaidAccess.hp(raid) * 100));
+    }
+
+    static int turn(RaidInstance raid, PokemonBattle battle, int own) {
+        Raid r = of(raid);
+        if (RaidTurns.sharing(raid)) return r.gone + (RaidTurns.playing(raid) && !RaidTurns.shared(battle) ? 2 : 1);
+        for (Map.Entry<UUID, PokemonBattle> each : r.battle.entrySet()) {
+            if (each.getValue() == battle) return r.before.getOrDefault(each.getKey(), 0) + own;
+        }
+        return r.gone + own;
+    }
+
     static int passed(RaidInstance raid) {
         Raid r = RAIDS.get(raid);
         return r == null ? 0 : r.gone + r.stood;
     }
 
-    /**
-     * Counts a turn that passed with every raider knocked out. It brings revivals closer but doesn't use up one of the
-     * raid's TURNS.
-     */
+    static int back(RaidInstance raid) {
+        return passed(raid) + (RaidTurns.sharing(raid) && !RaidTurns.playing(raid) ? 1 : 2);
+    }
+
     static void standIn(RaidInstance raid, String why) {
         Raid r = of(raid);
         if (now - r.stoodAt < STAND_IN_SAME) return;
@@ -178,7 +212,6 @@ final class MaxStorm {
         RaidDenPlus.LOGGER.debug("Max raid: a stand-in turn ({}; {} so far)", why, r.stood);
     }
 
-    /** Called when a player's or helper's Pokémon faints. */
     static void fainted(RaidInstance raid) {
         Raid r = of(raid);
         r.faints++;
@@ -187,14 +220,16 @@ final class MaxStorm {
     }
 
     private static void grow(RaidInstance raid, Raid r) {
+        if (!MaxRaids.isMax(raid)) return;
         int lines = 0;
-        for (float at : LINES_AT) if (gone(r) >= at) lines++;
+        for (float at : LINES_AT) {
+            if (gone(r) >= at) lines++;
+        }
         if (lines <= r.lines || gone(r) >= 1) return;
         r.lines = lines;
         SvRaidShield.say(raid, Component.translatable(KEY + "storm_" + lines));
     }
 
-    /** Sends the Tera shield's packet with no barrier pieces, so the raiders' HUD shows a Max raid's bars. */
     private static void sync(ServerPlayer player, RaidInstance raid) {
         PokemonEntity boss = SvRaidAccess.boss(raid);
         SvRaidShield.State state = new SvRaidShield.State(0, 0, 1, false, boss == null ? -1 : boss.getId());

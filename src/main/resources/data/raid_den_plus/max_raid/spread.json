@@ -595,5 +595,10 @@
 "zorocean": 1.98,
 "zubat_female": 1.6,
 "zubat_male": 1.6,
-"zygarde_hydro": 1.65
+"zygarde_hydro": 1.65,
+  "gmax_centiskorch": 3.2, "gmax_kingler": 4.1,
+  "gmax_corviknight": 1.8,
+  "gmax_lapras": 1.85,
+  "gmax_butterfree": 1.73,
+  "gmax_garbodor": 1.72
 }

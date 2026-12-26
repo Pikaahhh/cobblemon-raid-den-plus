@@ -9,10 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Hides Cobblemon's party overlay during the raid's scenes. Cobblemon draws it from its own hook rather than as a HUD layer, so its
- * render is cancelled here.
- */
+/** No Cobblemon party overlay over the raid's scenes. */
 @Mixin(value = PartyOverlay.class, remap = false)
 public abstract class RaidFxPartyMixin {
     @Inject(method = "render", at = @At("HEAD"), cancellable = true)

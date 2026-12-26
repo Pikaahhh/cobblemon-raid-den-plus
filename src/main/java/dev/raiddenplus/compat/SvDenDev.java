@@ -28,33 +28,32 @@ import java.io.InputStream;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Dev-build command for looking round a raid den without a raid. {@code svden <type>} places that type's den structure
- * (data/raid_den_plus/structure/raid_den/sv_&lt;type&gt;.nbt) at a grid point of Raid Dens' raid dimension far from any real raid
- * (DEV_GRID) and puts you on the players' spot facing the boss's plinth. Running it again with another type swaps the den in place.
- * {@code svden spot boss|line|side|final} moves you to fixed viewpoints: the battle side view, the trainer line's and the final shot's.
- */
+/** Dev-build command for looking round a raid den without a raid. */
 final class SvDenDev {
-    private static final ResourceKey<Level> RAID = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse("cobblemonraiddens:raid_dimension"));
+    private static final ResourceKey<Level> RAID = ResourceKey.create(Registries.DIMENSION,
+            ResourceLocation.parse("cobblemonraiddens:raid_dimension"));
     private static final BlockPos DEV_GRID = new BlockPos(-2000 * 300, 0, 2000 * 300);
-    /** A second grid point ("/crd dev svden &lt;type&gt; second"), so two dens can stand at once. */
     private static final BlockPos SECOND_GRID = DEV_GRID.offset(2000, 0, 0);
     private static final List<String> KINDS = List.of("normal", "fighting", "flying", "poison", "ground", "rock", "bug", "ghost", "steel",
             "fire", "water", "grass", "electric", "psychic", "ice", "dragon", "dark", "fairy", "stellar", "none");
 
-    private SvDenDev() {}
+    private SvDenDev() {
+    }
 
     static void register() {
+        DevCommands.register(dev -> dev.then(Commands.literal("svden")
+                .then(Commands.literal("spot").then(Commands.argument("where", StringArgumentType.word()).suggests((ctx, b) -> {
+                    for (String s : List.of("players", "boss", "line", "side", "final")) {
+                        b.suggest(s);
+                    }
+                    return b.buildFuture();
+                }).executes(SvDenDev::spot)))
+                .then(Commands.argument("type", StringArgumentType.word()).suggests((ctx, b) -> {
+                    KINDS.forEach(b::suggest);
+                    return b.buildFuture();
+                }).executes(ctx -> den(ctx, DEV_GRID)).then(Commands.literal("second").executes(ctx -> den(ctx, SECOND_GRID))))));
         DevCommands.register(dev -> dev
-                .then(Commands.literal("svden")
-                        .then(Commands.literal("spot").then(Commands.argument("where", StringArgumentType.word())
-                                .suggests((ctx, b) -> { for (String s : List.of("players", "boss", "line", "side", "final")) b.suggest(s); return b.buildFuture(); })
-                                .executes(SvDenDev::spot)))
-                        .then(Commands.argument("type", StringArgumentType.word())
-                                .suggests((ctx, b) -> { KINDS.forEach(b::suggest); return b.buildFuture(); })
-                                .executes(ctx -> den(ctx, DEV_GRID))
-                                .then(Commands.literal("second").executes(ctx -> den(ctx, SECOND_GRID))))));
-        DevCommands.register(dev -> dev.then(Commands.literal("wearheld").executes(ctx -> CarriedBalls.devWearHeld(ctx.getSource().getPlayerOrException()))));
+                .then(Commands.literal("wearheld").executes(ctx -> CarriedBalls.devWearHeld(ctx.getSource().getPlayerOrException()))));
     }
 
     private static int den(CommandContext<CommandSourceStack> ctx, BlockPos grid) {
@@ -78,29 +77,33 @@ final class SvDenDev {
             return 0;
         }
         BlockPos at = grid.offset((int) Math.round(offset[0]), (int) Math.round(offset[1]), (int) Math.round(offset[2]));
-        template.placeInWorld(level, at, at, new StructurePlaceSettings().setIgnoreEntities(true), RandomSource.create(0L), Block.UPDATE_CLIENTS);
+        template.placeInWorld(level, at, at, new StructurePlaceSettings().setIgnoreEntities(true), RandomSource.create(0L),
+                Block.UPDATE_CLIENTS);
         player.teleportTo(level, grid.getX() + 0.5, grid.getY(), grid.getZ() - 0.5, Set.<RelativeMovement>of(), 180f, 0f);
-        ctx.getSource().sendSuccess(() -> Component.literal("Scarlet/Violet den: " + type + " (look round; /crd dev svden spot boss|line|side|final)"), false);
+        ctx.getSource()
+                .sendSuccess(
+                        () -> Component.literal("Scarlet/Violet den: " + type + " (look round; /crd dev svden spot boss|line|side|final)"),
+                        false);
         return 1;
     }
 
-    /** Fixed viewpoints round the den. The boss's centre on the floor is the grid point + (0.5, 0, -14.5). */
     private static int spot(CommandContext<CommandSourceStack> ctx) {
         ServerPlayer player = ctx.getSource().getPlayer();
         if (player == null || player.level().dimension() != RAID) return 0;
-        double bx = DEV_GRID.getX() + 0.5, bz = DEV_GRID.getZ() - 14.5;
+        double bx = DEV_GRID.getX() + 0.5;
+        double bz = DEV_GRID.getZ() - 14.5;
         double[] p = switch (StringArgumentType.getString(ctx, "where")) {
-            case "boss" -> new double[]{bx, 1.0, bz + 3.5, 0, 0};                // in front of the boss on its plinth, looking out at the players' side
-            case "line" -> new double[]{bx, 0.0, bz + 4.3, 0, 0};                 // between the boss and the trainers' line, looking at it
-            case "side" -> new double[]{bx - 6.0, 1.8, bz + 25.0, 160, 6};        // the battle side view
-            case "final" -> new double[]{bx, 0.0, bz - 11.6, 0, -4};              // behind the boss, low, as the intro's last shot
-            default -> new double[]{bx, 0.0, bz + 14.0, 180, 0};                  // the players' spot
+            case "boss" -> new double[]{bx, 1.0, bz + 3.5, 0, 0};
+            case "line" -> new double[]{bx, 0.0, bz + 4.3, 0, 0};
+            case "side" -> new double[]{bx - 6.0, 1.8, bz + 25.0, 160, 6};
+            case "final" -> new double[]{bx, 0.0, bz - 11.6, 0, -4};
+            default -> new double[]{bx, 0.0, bz + 14.0, 180, 0};
         };
-        player.teleportTo((ServerLevel) player.level(), p[0], DEV_GRID.getY() + p[1], p[2], Set.<RelativeMovement>of(), (float) p[3], (float) p[4]);
+        player.teleportTo((ServerLevel) player.level(), p[0], DEV_GRID.getY() + p[1], p[2], Set.<RelativeMovement>of(), (float) p[3],
+                (float) p[4]);
         return 1;
     }
 
-    /** The template's corner relative to the grid point, read from the structure's raid_pois tag. */
     private static double[] offset(String type) {
         try (InputStream in = SvDenDev.class.getResourceAsStream("/data/raid_den_plus/structure/raid_den/sv_" + type + ".nbt")) {
             if (in == null) return null;

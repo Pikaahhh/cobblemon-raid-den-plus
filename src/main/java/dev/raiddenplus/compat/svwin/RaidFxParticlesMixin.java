@@ -18,11 +18,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.function.Predicate;
 
-/**
- * Keeps the world's particles near the boss out of the raid's scenes (SvRaidFxClient.dropsParticle), since up close to the camera
- * they show as big blocky squares. New ones aren't added, and ones already alive when the scene began are removed before the
- * frame is drawn; the boss's death poof comes the same tick the battle ends.
- */
+/** Keeps the world's particles near the boss out of the raid's scenes, since up close to the camera they show as big blocky squares. */
 @Mixin(ParticleEngine.class)
 public abstract class RaidFxParticlesMixin {
     @Shadow
@@ -34,11 +30,9 @@ public abstract class RaidFxParticlesMixin {
         if (SvRaidFxClient.dropsParticle(particle.getBoundingBox().getCenter())) info.cancel();
     }
 
-    // the overload the level renderer calls, once per particle pass
-    @Inject(method = "render(Lnet/minecraft/client/renderer/LightTexture;Lnet/minecraft/client/Camera;FLnet/minecraft/client/renderer/culling/Frustum;Ljava/util/function/Predicate;)V",
-            at = @At("HEAD"))
-    private void raid_den_plus$raidFxClear(LightTexture lightTexture, Camera camera, float partialTick, Frustum frustum, Predicate<ParticleRenderType> filter,
-                                           CallbackInfo info) {
+    @Inject(method = "render(Lnet/minecraft/client/renderer/LightTexture;Lnet/minecraft/client/Camera;FLnet/minecraft/client/renderer/culling/Frustum;Ljava/util/function/Predicate;)V", at = @At("HEAD"))
+    private void raid_den_plus$raidFxClear(LightTexture lightTexture, Camera camera, float partialTick, Frustum frustum,
+            Predicate<ParticleRenderType> filter, CallbackInfo info) {
         if (!SvRaidFxClient.playing()) return;
         for (Queue<Particle> group : particles.values()) {
             for (Particle p : group) {

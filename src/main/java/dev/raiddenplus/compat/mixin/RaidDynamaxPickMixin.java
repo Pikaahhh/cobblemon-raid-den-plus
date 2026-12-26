@@ -11,8 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
 
-/** Watches raiders' move choices: in a Max raid, choosing to Dynamax uses up the raid's one Dynamax (compat.MaxChance.picked).
- *  The choices themselves are not changed. */
+/** Watches raiders' move choices: in a Max raid, choosing to Dynamax uses up the raid's one Dynamax. */
 @Mixin(value = BattleActor.class, remap = false)
 public abstract class RaidDynamaxPickMixin {
     @Inject(method = "setActionResponses", at = @At("HEAD"))

@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:lopunny"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "NORMAL",
+  "raid_feature": "MEGA",
+  "mega_moves": ["playrough", "bounce", "icepunch", "thunderpunch", "firepunch", "closecombat", "charm_boss", "fakeout_boss", "bounce_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

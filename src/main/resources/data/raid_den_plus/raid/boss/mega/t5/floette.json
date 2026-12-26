@@ -1,0 +1,20 @@
+{
+  "pokemon": {
+    "species": "cobblemon:floette",
+    "custom_properties": [
+      {
+        "name": "flower",
+        "value": "eternal"
+      }
+    ]
+  },
+  "boss": {
+    "level": 75
+  },
+  "raid_tier": "TIER_FIVE",
+  "raid_type": "FAIRY",
+  "raid_feature": "MEGA",
+  "mega_moves": ["lightofruin_boss", "moonblast_boss", "wish_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

@@ -25,30 +25,12 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-/**
- * The real power of a Max Move or G-Max Move. Showdown's moves data gives every Max Move a placeholder base power of 10; in battle
- * it takes the base move's maxMove.basePower instead (sim/battle-actions.js getActiveMaxMove), except G-Max Drum Solo, Fireball and
- * Hydrosnipe, which keep their own 160. Cobblemon's move templates only carry the 10, so that is what the move screen and Mega
- * Showdown's move preview would show.
- * <p>The power is worked out as Showdown does:
- * <ul>
- * <li>Use the move's own maxMove.basePower where Showdown's moves data lists one (about 50 moves: Low Kick, multi-hit and
- *     fixed-damage moves and so on). It is read once from the moves.js the game's Showdown actually runs: Mega Showdown's, which its
- *     ShowdownPatcher copies over showdown/data/moves.js, or else the one in Cobblemon's showdown.zip.</li>
- * <li>For every other move, Showdown derives maxMove when it loads the move (sim/dex-moves.js) from its base power and type; powerFor
- *     does the same, using the base power, type and category from Cobblemon's template.</li>
- * <li>Status moves become Max Guard, which has no power, and are left alone.</li>
- * </ul>
- * Plain Java, usable on either side.
- */
+/** The real power of a Max Move or G-Max Move. */
 public final class MaxPower {
-    /** The G-Max Moves that keep their own power whatever the base move (sim/battle-actions.js getActiveMaxMove). */
     private static final Set<String> OWN_POWER = Set.of("gmaxdrumsolo", "gmaxfireball", "gmaxhydrosnipe");
     private static final String MEGA_SHOWDOWN_MOVES = "assets/mega_showdown/showdown/moves.js";
     private static final String COBBLEMON_SHOWDOWN = "data/cobblemon/showdown.zip";
     private static final String ZIP_MOVES = "data/moves.js";
-    /** A move's key line in moves.js ("  absorb: {" or "  \"10000000voltthunderbolt\": {") and its maxMove line
-     *  ("    maxMove: { basePower: 130 },"). */
     private static final Pattern KEY = Pattern.compile("^  (?:\"([^\"]+)\"|([A-Za-z0-9_$]+)): \\{\\s*$");
     private static final Pattern MAX = Pattern.compile("^    maxMove: \\{ basePower: (\\d+) \\}");
     private static @Nullable Map<String, Integer> written;
@@ -56,10 +38,6 @@ public final class MaxPower {
     private MaxPower() {
     }
 
-    /**
-     * The power a Max or G-Max Move (Showdown id, such as "maxgeyser") has when made from this base move (such as "hydropump"), or -1
-     * when it has none to show (Max Guard from a status move) or the move isn't known.
-     */
     public static int of(String baseMove, String maxMove) {
         String max = id(maxMove);
         if (OWN_POWER.contains(max)) {
@@ -73,7 +51,6 @@ public final class MaxPower {
         return power != null ? power : powerFor(base.getPower(), base.getElementalType().getName());
     }
 
-    /** A damaging move's Max Move power when its data doesn't list one, as in sim/dex-moves.js (Fighting and Poison use lower steps). */
     static int powerFor(double basePower, String type) {
         if (basePower <= 0) return 100;
         String t = type.toLowerCase(Locale.ROOT);
@@ -99,7 +76,6 @@ public final class MaxPower {
         return name == null ? "" : name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
     }
 
-    /** A file in a mod's jar, or empty if the mod or the file is missing. */
     private static Optional<Path> modFile(String mod, String path) {
         IModFileInfo file = ModList.get().getModFileById(mod);
         if (file == null) return Optional.empty();
@@ -107,7 +83,6 @@ public final class MaxPower {
         return Files.exists(found) ? Optional.of(found) : Optional.empty();
     }
 
-    /** The maxMove powers listed in Showdown's moves data, by move id. */
     private static synchronized Map<String, Integer> written() {
         if (written != null) return written;
         Map<String, Integer> out = new HashMap<>();
@@ -123,7 +98,7 @@ public final class MaxPower {
                 Optional<Path> zip = modFile("cobblemon", COBBLEMON_SHOWDOWN);
                 if (zip.isPresent()) {
                     try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip.get()))) {
-                        for (ZipEntry entry; (entry = in.getNextEntry()) != null; ) {
+                        for (ZipEntry entry; (entry = in.getNextEntry()) != null;) {
                             if (!entry.getName().equals(ZIP_MOVES)) continue;
                             read(in, out);
                             from = "Cobblemon's showdown.zip";
@@ -143,7 +118,7 @@ public final class MaxPower {
     private static void read(InputStream in, Map<String, Integer> out) throws IOException {
         BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
         String move = null;
-        for (String line; (line = reader.readLine()) != null; ) {
+        for (String line; (line = reader.readLine()) != null;) {
             Matcher key = KEY.matcher(line);
             if (key.find()) {
                 move = id(key.group(1) != null ? key.group(1) : key.group(2));

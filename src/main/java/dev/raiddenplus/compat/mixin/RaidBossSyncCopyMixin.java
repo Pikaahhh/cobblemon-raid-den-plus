@@ -14,13 +14,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
-/**
- * Works around a race in Raid Dens' boss sync packet. The packet is built from RaidRegistry.getCache(), a live view of a cache that
- * loads and expires bosses on other threads, but it is written later on the network thread. A boss loaded or expired between
- * writing the count and the entries leaves the count wrong, and the joining client is kicked with "Failed to decode packet ...
- * raid_boss_sync". We copy the registry when the packet is made and build the display aspects there where we can (writeEntry
- * still builds any that fail). On the client the packet already holds a plain list with display species set, so nothing changes.
- */
+/** Works around a race in Raid Dens' boss sync packet. */
 @Mixin(value = RaidBossSyncPacket.class, remap = false)
 public abstract class RaidBossSyncCopyMixin {
     @Shadow
@@ -36,7 +30,6 @@ public abstract class RaidBossSyncCopyMixin {
             try {
                 boss.createDisplayAspects();
             } catch (RuntimeException ignored) {
-                // writeEntry builds it instead
             }
         }
         this.registry = copy;

@@ -1,0 +1,13 @@
+{
+"dragontail":     {"name": "Dragon Tail", "num": 525, "type": "dragon", "goes": "contact", "user": "rush", "spin": 0.5, "hit": 1.4},
+"dragonhammer":   {"name": "Dragon Hammer", "num": 692, "type": "dragon", "goes": "rises", "hit": 2.1, "life": 0.8},
+"clangingscales": {"name": "Clanging Scales", "num": 691, "type": "dragon", "goes": "wave", "v": 7, "hit": 1.5},
+"dynamaxcannon":  {"name": "Dynamax Cannon", "num": 744, "type": "dragon", "goes": "line", "life": 1.3, "hit": 2.2},
+"eternabeam":     {"name": "Eternabeam", "num": 795, "type": "dragon", "goes": "rises", "hit": 2.6, "life": 1.5},
+"dragonenergy":   {"name": "Dragon Energy", "num": 820, "type": "dragon", "goes": "contact", "hit": 1.9, "life": 0.6},
+"ficklebeam":     {"name": "Fickle Beam", "num": 907, "type": "dragon", "goes": "line", "life": 0.8, "hit": 1.3,
+                   "looks": {"allout": {"hit": 1.75, "life": 1.15}}},
+"dragondance":    {"name": "Dragon Dance", "num": 349, "type": "dragon", "goes": "self", "user": "spin", "release": 1.1, "life": 0.8},
+"clangoroussoul": {"name": "Clangorous Soul", "num": 775, "type": "dragon", "goes": "self", "release": 1.3, "life": 0.8},
+"dragoncheer":    {"name": "Dragon Cheer", "num": 913, "type": "dragon", "goes": "ally", "release": 1.2, "hit": 1.4, "life": 1.1}
+}

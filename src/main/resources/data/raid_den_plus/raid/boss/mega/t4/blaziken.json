@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:blaziken"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "FIRE",
+  "raid_feature": "MEGA",
+  "mega_moves": ["blazekick", "closecombat", "flareblitz", "bravebird", "thunderpunch", "stoneedge", "fireblast_boss", "flareblitz_boss", "closecombat_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

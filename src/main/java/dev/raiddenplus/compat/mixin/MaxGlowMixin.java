@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Turns off Mega Showdown's Dynamax outline glow in a Max den, where compat.MaxGlow draws a halo instead. Client only. */
+/** Turns off Mega Showdown's Dynamax outline glow in a Max den, where MaxGlow draws a halo instead. */
 @Mixin(Entity.class)
 public abstract class MaxGlowMixin {
     @Inject(method = "isCurrentlyGlowing", at = @At("RETURN"), cancellable = true)

@@ -8,10 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Keeps the requests of a helper's raid battle until they are answered (SvRaidHelperBattle.keeps). Raid Dens clears them
- * every ten seconds in a battle with no player, which can leave the battle stuck between two turns.
- */
+/** Keeps the requests of a helper's raid battle until they are answered. */
 @Mixin(value = BattleActor.class, remap = false)
 public abstract class RaidHelperRequestMixin {
     @Inject(method = "setRequest", at = @At("HEAD"), cancellable = true)

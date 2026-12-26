@@ -8,10 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Stops Raid Dens sending the cheer message for a cheer from our raid menu (SvRaidCheer). Ours goes out when the cheer's camera
- * shot starts, as in Scarlet and Violet, so without this the message would show twice.
- */
+/** Stops Raid Dens sending the cheer message for a cheer from our raid menu. */
 @Mixin(value = CheerInstruction.class, remap = false)
 public abstract class RaidCheerMessageMixin {
     @Inject(method = "invoke", at = @At("HEAD"), cancellable = true)

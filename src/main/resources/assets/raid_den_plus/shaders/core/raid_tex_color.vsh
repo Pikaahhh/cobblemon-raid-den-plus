@@ -1,6 +1,6 @@
 #version 150
 
-// The raid effects' position_tex_color (compat.RaidRender): vanilla's vertex shader.
+// Textured and coloured quads for the raid effects.
 
 in vec3 Position;
 in vec2 UV0;

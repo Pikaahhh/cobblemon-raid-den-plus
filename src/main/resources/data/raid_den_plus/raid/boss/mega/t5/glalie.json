@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:glalie"
+  },
+  "boss": {
+    "level": 75
+  },
+  "raid_tier": "TIER_FIVE",
+  "raid_type": "ICE",
+  "raid_feature": "MEGA",
+  "mega_moves": ["icebeam", "crunch", "freezedry", "earthquake", "bodyslam", "doubleedge", "iciclecrash_boss", "freezedry_boss", "spikes_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

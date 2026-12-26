@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:golurk"
+  },
+  "boss": {
+    "level": 75
+  },
+  "raid_tier": "TIER_FIVE",
+  "raid_type": "GROUND",
+  "raid_feature": "MEGA",
+  "mega_moves": ["earthquake", "shadowpunch", "dynamicpunch", "phantomforce", "stoneedge", "heavyslam", "bodyslam_boss", "earthquake_boss", "phantomforce_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

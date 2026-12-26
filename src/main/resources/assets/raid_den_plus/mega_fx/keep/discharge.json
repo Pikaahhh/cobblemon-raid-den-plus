@@ -1,0 +1,8 @@
+{
+  "parts": [
+    {
+      "effect": "area_discharge",
+      "every": 0.35
+    }
+  ]
+}

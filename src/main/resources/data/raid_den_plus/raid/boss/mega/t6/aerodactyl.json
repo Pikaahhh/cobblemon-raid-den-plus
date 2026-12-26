@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:aerodactyl"
+  },
+  "boss": {
+    "level": 90
+  },
+  "raid_tier": "TIER_SIX",
+  "raid_type": "ROCK",
+  "raid_feature": "MEGA",
+  "mega_moves": ["stoneedge", "crunch", "ironhead", "earthquake", "icefang", "dualwingbeat", "rockblast_boss", "fly_boss", "stoneedge_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

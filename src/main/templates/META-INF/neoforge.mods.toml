@@ -9,7 +9,7 @@ version = "${version}"
 displayName = "Cobblemon: Raid Den Plus"
 authors = "Pikaahhh"
 description = '''
-Tera Raids and Max Raids for Cobblemon Raid Dens.
+Tera Raids, Max Raids and Rogue Mega Raids for Cobblemon Raid Dens.
 '''
 
 [modproperties.raid_den_plus]
@@ -33,6 +33,10 @@ config = "raid_den_plus.svraidwin.mixins.json"
 config = "raid_den_plus.battle.mixins.json"
 [[mixins]]
 config = "raid_den_plus.solo.mixins.json"
+[[mixins]]
+config = "raid_den_plus.battleextras.mixins.json"
+[[mixins]]
+config = "raid_den_plus.megafight.mixins.json"
 
 [[dependencies.raid_den_plus]]
 modId = "neoforge"

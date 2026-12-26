@@ -1,0 +1,5 @@
+{
+"terastarstorm": {"name": "Tera Starstorm", "num": 906, "type": "normal", "goes": "rises", "release": 1.0, "hit": 2.4, "life": 0.9,
+                  "looks": {"stellar": {"release": 1.05, "hit": 3, "life": 1.4}}},
+"ivycudgel":     {"name": "Ivy Cudgel", "num": 904, "type": "grass", "goes": "rises", "user": "hop", "up": 0.9, "hit": 1.8, "life": 0.6, "looks": {"ogerpon": {"hit": 2.2}, "water": {"hit": 2.2}, "fire": {"hit": 2.2}, "rock": {"hit": 2.2}}}
+}

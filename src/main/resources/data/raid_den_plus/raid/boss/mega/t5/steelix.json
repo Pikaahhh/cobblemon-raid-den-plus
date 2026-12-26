@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:steelix"
+  },
+  "boss": {
+    "level": 75
+  },
+  "raid_tier": "TIER_FIVE",
+  "raid_type": "STEEL",
+  "raid_feature": "MEGA",
+  "mega_moves": ["irontail", "stoneedge", "crunch", "heavyslam", "earthquake", "thunderfang", "dig_boss", "rocktomb_boss", "sandtomb_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

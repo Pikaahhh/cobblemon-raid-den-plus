@@ -10,7 +10,9 @@
   "client": [
     "BallOpenMixin",
     "BeamModeHoldMixin",
+    "CapeWindMixin",
     "DynamaxHideMixin",
+    "ElytraPoseMixin",
     "HeldItemHideMixin",
     "PlayerPoseMixin",
     "RecallBallMixin",

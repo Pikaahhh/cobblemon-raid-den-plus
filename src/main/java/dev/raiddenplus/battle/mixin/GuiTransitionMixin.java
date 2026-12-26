@@ -1,8 +1,8 @@
 package dev.raiddenplus.battle.mixin;
 
 import com.llamalad7.mixinextras.sugar.Local;
-import dev.raiddenplus.compat.SvRaidHudClient;
 import dev.raiddenplus.battle.BattleTransition;
+import dev.raiddenplus.compat.SvRaidHudClient;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
@@ -11,9 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Draws the battle transition (BattleTransition) after the HUD and the screen so it covers both, then the raid's out of time white
- *  (SvRaidHudClient.drawFlash). The hook is in GameRenderer.render just before the toasts, so toasts stay on top. Z moves it in
- *  front of the screen but behind the toasts. */
+/** Draws the battle transition after the HUD and the screen so it covers both, then the raid's out of time white. */
 @Mixin(GameRenderer.class)
 public class GuiTransitionMixin {
     private static final float Z = 700f;

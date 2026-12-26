@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:alakazam"
+  },
+  "boss": {
+    "level": 90
+  },
+  "raid_tier": "TIER_SIX",
+  "raid_type": "PSYCHIC",
+  "raid_feature": "MEGA",
+  "mega_moves": ["psychic", "shadowball", "focusblast", "energyball", "dazzlinggleam", "psyshock", "teleport_boss", "psychic_boss", "futuresight_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

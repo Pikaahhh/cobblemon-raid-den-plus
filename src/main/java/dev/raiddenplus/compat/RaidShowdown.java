@@ -9,26 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * The Showdown side of a raid played as one shared battle (RaidTurns). Cobblemon's battle stream has no command for this,
- * so a script is evaluated into the default runner's JavaScript context (GraalShowdownService) and called by reflection,
- * since GraalVM isn't on the compile classpath. Everything runs on the server thread. Raid Dens already shares the boss's
- * HP and stat stages between battles, and its boss is always alone on p2.
- * <ul>
- * <li>attach adds a battle to a pool, keyed by the boss's uuid. Once both sides have chosen, it queues the turn's actions
- *     and holds.</li>
- * <li>step runs the next action across all held battles in Showdown's order, until one produces output. The end of the turn
- *     runs in every battle at once. A battle waiting for a mid-turn choice reports wait.</li>
- * <li>finish ends the turn of every battle whose queue is empty.</li>
- * <li>together runs the boss's next move in every held battle at once. Its own stat changes only count in the first,
- *     because Raid Dens copies them to the rest (BoostInstructionMixin).</li>
- * <li>release lets a pool's battles run their own turns again, and detach does the same for one battle.</li>
- * <li>lost tells when a battle has ended in Showdown or its output has stopped being read (RaidBattleWatch).</li>
- * <li>target, score, best, rate, types and hits work out what moves would do, for the boss's and the helpers' choices.</li>
- * </ul>
- * The boss's own |-damage| and |-heal| lines are removed after each action, as Raid Dens does at the end of a normal
- * turn.
- */
+/** The Showdown side of a raid played as one shared battle. */
 public final class RaidShowdown {
     private static final String HOOK = """
             (function () {
@@ -48,7 +29,29 @@ public final class RaidShowdown {
                 return null;
               };
               const stateOf = b => b.ended ? 'ended' : !b.midTurn ? 'idle' : !b.raidDenPlusHeld ? 'wait' : b.queue.peek() ? 'held' : 'done';
+              const SCREENS = ['reflect', 'lightscreen'];
+              const putUp = function (b, screen, turns) {
+                const side = b.sides[0], p = foeOf(b);
+                if (!p) return;
+                if (!side.sideConditions[screen]) side.sideConditions[screen] = { id: screen, target: side, source: p, sourceSlot: p.getSlot(), duration: turns };
+                b.raidDenPlusCheered = b.raidDenPlusCheered || {};
+                b.raidDenPlusCheered[screen] = true;
+              };
+              const screensDown = function (b) {
+                if (!b.raidDenPlusCheered) return;
+                for (let i = b.sentLogPos; i < b.log.length; i++) {
+                  if (!b.log[i].startsWith('|-sideend|p1')) continue;
+                  const what = b.toID(String(b.log[i].split('|')[3]).replace('move:', '')), screen = SCREENS.find(id => id === what);
+                  if (!screen || !b.raidDenPlusCheered[screen]) continue;
+                  for (const [, o] of battles(b.raidDenPlusPool)) {
+                    if (!o.raidDenPlusCheered || !o.raidDenPlusCheered[screen]) continue;
+                    o.raidDenPlusCheered[screen] = false;
+                    if (o !== b) delete o.sides[0].sideConditions[screen];
+                  }
+                }
+              };
               const quiet = function (b) {
+                screensDown(b);
                 let damaged = false;
                 for (let i = b.sentLogPos; i < b.log.length - 2; i++) {
                   if (b.log[i] === '|split|p2' && b.log[i + 1].startsWith('|-damage|p2a:') && b.log[i + 2].startsWith('|-damage|p2a:')) {
@@ -177,7 +180,49 @@ public final class RaidShowdown {
                   b.raidDenPlusPool = id;
                   b.raidDenPlusFree = false;
                   hold(b);
+                  for (const [, o] of battles(id)) {
+                    for (const screen of SCREENS) {
+                      const up = o !== b && o.raidDenPlusCheered && o.raidDenPlusCheered[screen] && o.sides[0].sideConditions[screen];
+                      if (up) putUp(b, screen, up.duration);
+                    }
+                  }
                   return 'ok';
+                },
+                cheer(id, what, ask) {
+                  const [kind, stat, stages] = String(what).split(':');
+                  const list = battles(id).filter(([, b]) => foeOf(b)).map(([, b]) => b);
+                  if (SCREENS.includes(kind)) {
+                    if (!list.length || list.some(b => b.sides[0].sideConditions[kind])) return '0';
+                    if (ask) return String(list.length);
+                    const first = list[0];
+                    if (!first.sides[0].addSideCondition(kind, foeOf(first))) return '0';
+                    const turns = first.sides[0].sideConditions[kind].duration = 5;
+                    for (const b of list) putUp(b, kind, turns);
+                    first.sendUpdates();
+                    return String(list.length);
+                  }
+                  let n = 0;
+                  for (const b of list) {
+                    const p = foeOf(b);
+                    if (kind === 'heal') {
+                      if (p.hp >= p.maxhp) continue;
+                      if (!ask && p.heal(p.maxhp)) b.add('-heal', p, p.getHealth);
+                    } else if (kind === 'status') {
+                      if (!p.status) continue;
+                      if (!ask) p.cureStatus();
+                    } else if (stat === 'crit') {
+                      const had = p.volatiles['raiddenpluscheercrit'];
+                      if (had && had.layers >= 3) continue;
+                      if (!ask && p.addVolatile('raiddenpluscheercrit', p)) b.add('-start', p, 'move: Focus Energy');
+                    } else {
+                      if (!(p.boosts[stat] < 6)) continue;
+                      const by = ask ? 0 : p.boostBy({ [stat]: Number(stages) });
+                      if (by) b.add('-boost', p, stat, by, '[raidcheer] 1');
+                    }
+                    n++;
+                    if (!ask) b.sendUpdates();
+                  }
+                  return String(n);
                 },
                 status(id) {
                   return battles(id).map(([bid, b]) => bid + '=' + stateOf(b) + '=' + b.turn + (b.raidDenPlusError ? '=error' : '')).join(';');
@@ -374,19 +419,16 @@ public final class RaidShowdown {
         return hook() != null;
     }
 
-    /** Whether the hook had to be installed again since the last call, because Showdown was reloaded. */
     public static boolean reinstalled() {
         Object before = installedFor;
         hook();
         return installedFor != before;
     }
 
-    /** Adds this running battle to the pool; it is held from its next go. False when Showdown doesn't have it or it has no boss. */
     public static boolean attach(String battleId, String pool) {
         return "ok".equals(call("attach", battleId, pool));
     }
 
-    /** The state of each of the pool's battles: battle id to [id, idle|wait|held|done|ended, turn, optional error]. */
     public static Map<String, String[]> status(String pool) {
         Map<String, String[]> out = new LinkedHashMap<>();
         String text = call("status", pool);
@@ -402,12 +444,10 @@ public final class RaidShowdown {
         return text("error", battleId);
     }
 
-    /** Runs the round's next action, and any silent ones before it, across the pool's held battles. Returns what ran. */
     public static String step(String pool) {
         return text("step", pool);
     }
 
-    /** Ends the round in every battle whose queue is empty. Returns how many. */
     public static int finish(String pool) {
         return number(call("finish", pool));
     }
@@ -416,41 +456,43 @@ public final class RaidShowdown {
         call("together", pool, spread);
     }
 
-    /**
-     * What is wrong with a battle that is still on here: "gone" (Showdown doesn't have it), "ended" (over there), "unread 3" (its reader had
-     * ended with 3 messages waiting, which are read now), or "" for nothing. To be asked between ticks, when a battle with a reader has
-     * nothing waiting.
-     */
+    static int cheer(String pool, String what, boolean ask) {
+        return number(call("cheer", pool, what, ask));
+    }
+
+    static String knockOut(String battleId) {
+        return String.valueOf(run("(() => { const s = battleMap.get('" + battleId
+                + "'), b = s && s.battle; const p = b && b.sides[0].active[0]; "
+                + "if (!p || p.fainted) return 'nothing to knock out'; p.faint(); b.faintMessages(); b.sendUpdates(); return p.name; })()"));
+    }
+
+    static String hurt(List<String> battleIds) {
+        return String.valueOf(run("'" + String.join(",", battleIds)
+                + "'.split(',').map(id => { const s = battleMap.get(id), b = s && s.battle; "
+                + "const p = b && b.sides[0].active[0]; if (!p || p.fainted) return '-'; p.damage(Math.floor(p.hp / 2)); b.add('-damage', p, p.getHealth); "
+                + "p.setStatus('brn', p, null, true); b.sendUpdates(); return p.name; }).join(', ')"));
+    }
+
     static String lost(String battleId) {
         return text("lost", battleId);
     }
 
-    /** Lets this one battle run its own turns again, out of its pool (an ended battle, or one RaidTurns' net takes out). */
     public static void detach(String battleId) {
         call("detach", battleId);
     }
 
-    /** Lets the pool's battles run their own turns again. Returns how many there were. */
     public static int release(String pool) {
         return number(call("release", pool));
     }
 
-    /** A move's Showdown target and category ("allAdjacentFoes/Special"), or "" when it isn't known. */
     public static String target(String moveId) {
         return text("target", moveId);
     }
 
-    /** Which of these moves (ids, comma-separated) of the raider's side of this battle would hurt the boss most on average, and the share of
-     *  the boss's own max HP it would take ("thunderbolt/0.31"), or "" when none would do any. plain: as if no stat had been changed. */
     static String best(String battleId, String moveIds, boolean plain) {
         return text("best", battleId, moveIds, plain);
     }
 
-    /**
-     * What each of these moves would do to the boss now, by its types at this moment: the share of its own max HP an attack would take, 0 for
-     * one it is immune to or any other status move, and -1 for a status move that can't work on it, or a weather that would help it or be no
-     * help to the raiders (counted over all of the raid's battles).
-     */
     static Map<String, Double> rate(String battleId, List<String> moveIds) {
         Map<String, Double> out = new LinkedHashMap<>();
         if (moveIds.isEmpty()) return out;
@@ -461,23 +503,21 @@ public final class RaidShowdown {
         return out;
     }
 
-    /** The boss's types in this battle now, as Showdown has them ("Fairy", "Fire/Flying"), or "". */
     static String types(String battleId) {
         return text("types", battleId);
     }
 
-    /** How well each of these moves does against a Pokémon of these types: 0 for a status move or no effect, else 0.25 to 4. Null when Showdown
-     *  can't say. */
     static double @Nullable [] hits(List<String> moveIds, List<String> types) {
         if (moveIds.isEmpty() || types.isEmpty()) return null;
         String[] said = text("hits", String.join(",", moveIds), String.join("/", types)).split(",");
         if (said.length != moveIds.size()) return null;
         double[] out = new double[said.length];
-        for (int i = 0; i < out.length; i++) out[i] = decimal(said[i]);
+        for (int i = 0; i < out.length; i++) {
+            out[i] = decimal(said[i]);
+        }
         return out;
     }
 
-    /** Runs a script in Showdown's own context and gives what it returns as text, or null when it can't (SvRaidHelperSim). */
     static @Nullable String run(String script) {
         if (hook() == null) return null;
         try {
@@ -533,7 +573,10 @@ public final class RaidShowdown {
                 try {
                     getContext = service.getClass().getMethod("getContext");
                 } catch (NoSuchMethodException e) {
-                    if (!warned) RaidDenPlus.LOGGER.warn("Showdown runner {} has no script context: raids stay one battle each", service.getClass().getName());
+                    if (!warned) {
+                        RaidDenPlus.LOGGER.warn("Showdown runner {} has no script context: raids stay one battle each",
+                                service.getClass().getName());
+                    }
                     warned = true;
                     return null;
                 }

@@ -1,0 +1,5 @@
+{
+"multiattack": {"name": "Multi-Attack", "num": 718, "type": "normal", "goes": "contact", "user": "rush", "hit": 1.9,
+                "looks": {"fire": {}, "water": {}, "grass": {}, "electric": {}, "ice": {}, "fighting": {}, "poison": {}, "ground": {}, "flying": {},
+                          "psychic": {}, "bug": {}, "rock": {}, "ghost": {}, "dragon": {}, "dark": {}, "steel": {}, "fairy": {}}}
+}

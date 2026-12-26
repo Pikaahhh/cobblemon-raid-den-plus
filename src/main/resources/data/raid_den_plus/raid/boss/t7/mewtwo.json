@@ -21,7 +21,7 @@
   "raid_tier": "TIER_SEVEN",
   "raid_type": "PSYCHIC",
   "raid_feature": "TERA",
-  "loot_table": "raid_den_plus:raid/legendary/tera",
+  "loot_table": {"id": "raid_den_plus:raid/legendary/tera", "replace": true},
   "weight": 1.0,
   "script": {
     "join:1": [

@@ -16,19 +16,11 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-/**
- * Restarts raid battles that have stalled, so a raider always gets their move menu back. Every EVERY ticks, each raid
- * battle with nothing playing is checked:
- * <ul>
- * <li>Output from Showdown that never reached the battle is read.</li>
- * <li>A battle that has ended in Showdown but not here is restarted after OVER ticks.</li>
- * <li>A player's battle that hasn't asked for a move for SILENT ticks is restarted, unless it is in a shared round, which
- *     RaidTurns watches.</li>
- * </ul>
- */
+/** Restarts raid battles that have stalled, so a raider always gets their move menu back. */
 final class RaidBattleWatch {
-    private static final int EVERY = 10, OVER = 60, SILENT = 300;
-    /** When each battle was first seen stalled. */
+    private static final int EVERY = 10;
+    private static final int OVER = 60;
+    private static final int SILENT = 300;
     private static final Map<PokemonBattle, Long> SINCE = new WeakHashMap<>();
     private static long now;
 
@@ -44,7 +36,8 @@ final class RaidBattleWatch {
         if (++now % EVERY != 0) return;
         for (RaidInstance raid : new ArrayList<>(SvRaidAccess.raids())) {
             if (!SvRaidAccess.ours(raid) || !SvRaidAccess.active(raid) || SvRaidAccess.finished(raid) || SvRaidAccess.hp(raid) <= 0
-                    || SvRaidTimer.outOfTime(raid)) continue;
+                    || SvRaidTimer.outOfTime(raid))
+                continue;
             for (PokemonBattle battle : new ArrayList<>(SvRaidAccess.battles(raid))) {
                 try {
                     look(raid, battle);
@@ -74,10 +67,10 @@ final class RaidBattleWatch {
         Long since = SINCE.putIfAbsent(battle, now);
         if (since == null || now - since < (over ? OVER : SILENT)) return;
         SINCE.remove(battle);
-        startOver(raid, battle, over ? "over in Showdown (" + lost + ") with its end never shown" : "no turn asked for in " + SILENT / 20 + " s");
+        startOver(raid, battle,
+                over ? "over in Showdown (" + lost + ") with its end never shown" : "no turn asked for in " + SILENT / 20 + " s");
     }
 
-    /** Restarts a player's or helper's battle. */
     static void startOver(RaidInstance raid, PokemonBattle battle, String why) {
         SvRaidHelperBattle helper = SvRaidHelperBattle.of(battle);
         if (helper != null) {
@@ -92,7 +85,9 @@ final class RaidBattleWatch {
     }
 
     private static @Nullable PlayerBattleActor player(PokemonBattle battle) {
-        for (BattleActor actor : battle.getSide1().getActors()) if (actor instanceof PlayerBattleActor player) return player;
+        for (BattleActor actor : battle.getSide1().getActors()) {
+            if (actor instanceof PlayerBattleActor player) return player;
+        }
         return null;
     }
 

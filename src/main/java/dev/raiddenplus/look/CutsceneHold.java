@@ -1,16 +1,16 @@
 package dev.raiddenplus.look;
 
-/**
- * CutsceneHud's timing in plain Java, so it can be tested without the game. It counts client ticks, remembers the last tick a scene
- * was on, and decides when a held toast or chat line may go. hidden: a scene is on, or was LINGER ticks ago or less, so a hand-over to
- * the next scene never shows the HUD. holding: hidden plus RELEASE_AFTER ticks. After that held toasts go one every TOAST_EVERY ticks
- * and chat lines one every LINE_EVERY, both starting on the first tick past holding.
- */
+/** CutsceneHud's timing in plain Java, so it can be tested without the game. */
 final class CutsceneHold {
-    static final int LINGER = 12, RELEASE_AFTER = 8, TOAST_EVERY = 12, LINE_EVERY = 5;
-    long ticks, lastScene = -1000, nextToast, nextLine;
+    static final int LINGER = 12;
+    static final int RELEASE_AFTER = 8;
+    static final int TOAST_EVERY = 12;
+    static final int LINE_EVERY = 5;
+    long ticks;
+    long lastScene = -1000;
+    long nextToast;
+    long nextLine;
 
-    /** A scene is on now. */
     void on() {
         lastScene = ticks;
     }
@@ -23,7 +23,6 @@ final class CutsceneHold {
         return scene || ticks - lastScene <= LINGER + RELEASE_AFTER;
     }
 
-    /** The first tick past holding: both queues start going. */
     boolean releaseStarts() {
         boolean first = ticks - lastScene == LINGER + RELEASE_AFTER + 1;
         if (first) nextToast = nextLine = ticks;

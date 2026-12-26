@@ -1,0 +1,7 @@
+{
+"visegrip":   {"name": "Vise Grip", "num": 11, "type": "normal", "goes": "rises", "hit": 1.3},
+"guillotine": {"name": "Guillotine", "num": 12, "type": "normal", "goes": "contact", "hit": 2.4},
+"cut":        {"name": "Cut", "num": 15, "type": "normal", "goes": "contact", "hit": 1.2},
+"megapunch":  {"name": "Mega Punch", "num": 5, "type": "normal", "goes": "contact", "hit": 1.2},
+"doubleslap": {"name": "Double Slap", "num": 3, "type": "normal", "goes": "contact", "n": 2, "every": 0.4, "hit": 1.2}
+}

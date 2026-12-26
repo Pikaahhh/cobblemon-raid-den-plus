@@ -29,33 +29,21 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.Locale;
 
-/**
- * Server half of the Max Raid capture scene. When a player throws a ball at their copy of the boss in a Max den,
- * Cobblemon's ball is removed and Sword's capture scene plays on their client (MaxCatchClient). A Tera den uses TeraCatch
- * instead.
- * <p>The result is decided as the ball leaves the hand, with Cobblemon's own catch logic, so every
- * POKE_BALL_CAPTURE_CALCULATED listener still applies. The shakes follow Sword: three on a success, one on a critical
- * capture and up to three on a failure. The Pokémon is given once the scene has played.
- */
+/** Server half of the Max Raid capture scene. */
 public final class MaxCatch {
-    /** eg_hokaku_01_nage's cuts (frames at 60 a second): the ball's close-up from the giant's side, the giant drawn in, the ball on the
-     *  ground, and the end (eg_hokaku_01_nage_cam_04 is 121 frames from 695). */
-    public static final int CUT2 = 399, CUT3 = 509, CUT4 = 695, NAGE_END = 816;
-    /** Lengths of the shake cameras eg_hokaku_02_yure01, _03_yure02 and _04_yure03. */
+    public static final int CUT2 = 399;
+    public static final int CUT3 = 509;
+    public static final int CUT4 = 695;
+    public static final int NAGE_END = 816;
     public static final int[] SHAKE = {159, 161, 179};
-    /** The eg_hokaku_01_nage frame where the giant ball leaves the hand (nage_04). Sword's own frames run from here. */
     public static final int RELEASE = 348;
-    /** The frame the throw press maps to. Before the release the player plays the Dynamax gesture (battleanim.gestures.DynamaxGesture)
-     *  from GRIP_ON, skipping its recall: the ball grows in both hands and is thrown two-handed, letting go at RELEASE. So the press
-     *  sits (DynamaxGesture.RELEASE - GRIP_ON) seconds before RELEASE. frames() and ticks() count from here. */
     public static final int START = RELEASE - (int) ((DynamaxGesture.RELEASE - DynamaxGesture.GRIP_ON) * 60 + 0.5);
-    public static final int SUCCESS = 201, FAILURE = 122;
-    /** Extra server ticks to wait, to cover the payload's trip to the client. */
+    public static final int SUCCESS = 201;
+    public static final int FAILURE = 122;
     private static final int SLACK = 4;
 
-    /** Server to client: play the capture scene on the player's copy of the boss (entity) with this ball, shakes and result. from is
-     *  where the ball left the hand; preview marks a dev command run, where nothing depends on the result. */
-    public record Play(int entity, String ball, Vec3 from, int shakes, boolean success, boolean critical, boolean preview) implements CustomPacketPayload {
+    public record Play(int entity, String ball, Vec3 from, int shakes, boolean success, boolean critical, boolean preview)
+            implements CustomPacketPayload {
         public static final Type<Play> TYPE = new Type<>(RaidDenPlus.id("max_catch"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Play> CODEC = StreamCodec.of((buf, p) -> {
             buf.writeVarInt(p.entity);
@@ -67,8 +55,8 @@ public final class MaxCatch {
             buf.writeBoolean(p.success);
             buf.writeBoolean(p.critical);
             buf.writeBoolean(p.preview);
-        }, buf -> new Play(buf.readVarInt(), buf.readUtf(), new Vec3(buf.readDouble(), buf.readDouble(), buf.readDouble()), buf.readVarInt(),
-                buf.readBoolean(), buf.readBoolean(), buf.readBoolean()));
+        }, buf -> new Play(buf.readVarInt(), buf.readUtf(), new Vec3(buf.readDouble(), buf.readDouble(), buf.readDouble()),
+                buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -83,31 +71,27 @@ public final class MaxCatch {
         Packets.toClient(Play.TYPE, Play.CODEC);
     }
 
-    /** The scene's length in frames from START: the throw, each shake and the result. */
     public static int frames(int shakes, boolean success) {
         int f = NAGE_END - START;
-        for (int i = 0; i < Math.min(3, Math.max(0, shakes)); i++) f += SHAKE[i];
+        for (int i = 0; i < Math.min(3, Math.max(0, shakes)); i++) {
+            f += SHAKE[i];
+        }
         return f + (success ? SUCCESS : FAILURE);
     }
 
-    /** The scene's length in server ticks. */
     static int ticks(int shakes, boolean success) {
         return (int) Math.ceil(frames(shakes, success) / 3.0) + SLACK;
     }
 
-    /** The shakes to show: three on a success (one on a critical capture), otherwise as many as it shook, at most three. */
     static int shakes(CaptureContext result) {
         if (result.isSuccessfulCapture()) return result.isCriticalCapture() ? 1 : 3;
         return Math.max(0, Math.min(3, result.getNumberOfShakes()));
     }
 
-    /** Whether a raid boss at this spot stood in a Max den. */
     static boolean on(Level level, Vec3 at) {
         return MaxRaids.isMaxDen(level, at);
     }
 
-    /** Runs Cobblemon's catch logic as EmptyPokeBallEntity.beginCapture does: the configured capture calculator, then
-     *  POKE_BALL_CAPTURE_CALCULATED so listeners such as SvRaidWin's sure catch can change the result. */
     static CaptureContext result(ServerPlayer player, EmptyPokeBallEntity ball, PokemonEntity target) {
         ball.setCapturingPokemon(target);
         CaptureContext result = Cobblemon.INSTANCE.getConfig().getCaptureCalculator().processCapture(player, ball, target);
@@ -116,20 +100,19 @@ public final class MaxCatch {
         return event.getCaptureResult();
     }
 
-    /** Starts the scene on this player's client. */
     static void send(ServerPlayer player, PokemonEntity target, String ball, Vec3 from, CaptureContext result, boolean preview) {
         int shakes = shakes(result);
-        PacketDistributor.sendToPlayer(player, new Play(target.getId(), ball, from, shakes, result.isSuccessfulCapture(), result.isCriticalCapture(), preview));
+        PacketDistributor.sendToPlayer(player,
+                new Play(target.getId(), ball, from, shakes, result.isSuccessfulCapture(), result.isCriticalCapture(), preview));
         RaidDenPlus.LOGGER.debug("Max catch for {} on {} ({}): {} shake(s), {}{}, {} frames ({} s){}", player.getName().getString(),
                 target.getPokemon().getSpecies().getName(), ball, shakes, result.isSuccessfulCapture() ? "caught" : "breaks free",
                 result.isCriticalCapture() ? " (critical)" : "", frames(shakes, result.isSuccessfulCapture()),
                 String.format(Locale.ROOT, "%.1f", frames(shakes, result.isSuccessfulCapture()) / 60.0), preview ? " (preview)" : "");
     }
 
-    /** Dev command maxcatch [success|fail]: plays the scene on the caller's raid copy, else the tallest Pokémon within 48 blocks, else
-     *  the nearest, using the ball in hand (or a Poké Ball). Nothing is caught. */
     static LiteralArgumentBuilder<CommandSourceStack> command() {
-        return Commands.literal("maxcatch").executes(ctx -> dev(ctx, true))
+        return Commands.literal("maxcatch")
+                .executes(ctx -> dev(ctx, true))
                 .then(Commands.literal("success").executes(ctx -> dev(ctx, true)))
                 .then(Commands.literal("fail").executes(ctx -> dev(ctx, false)));
     }
@@ -140,11 +123,13 @@ public final class MaxCatch {
         PokemonEntity copy = SvRaidWin.copyOf(player.getUUID());
         PokemonEntity best = copy;
         if (best == null) {
-            double tallest = 0, nearest = Double.MAX_VALUE;
+            double tallest = 0;
+            double nearest = Double.MAX_VALUE;
             PokemonEntity near = null;
             for (PokemonEntity e : player.level().getEntitiesOfClass(PokemonEntity.class, player.getBoundingBox().inflate(48))) {
                 if (player.getUUID().equals(e.getOwnerUUID())) continue;
-                double h = e.getPokemon().getForm().getHitbox().height() * e.getPokemon().getForm().getBaseScale() * e.getPokemon().getScaleModifier();
+                double h = e.getPokemon().getForm().getHitbox().height() * e.getPokemon().getForm().getBaseScale()
+                        * e.getPokemon().getScaleModifier();
                 if (h >= 4 && h > tallest) {
                     tallest = h;
                     best = e;
@@ -162,7 +147,8 @@ public final class MaxCatch {
             return 0;
         }
         ItemStack held = player.getItemInHand(InteractionHand.MAIN_HAND);
-        ResourceLocation ball = held.getItem() instanceof PokeBallItem item ? item.getPokeBall().getName() : PokeBalls.INSTANCE.getPOKE_BALL().getName();
+        ResourceLocation ball = held.getItem() instanceof PokeBallItem item ? item.getPokeBall().getName()
+                : PokeBalls.INSTANCE.getPOKE_BALL().getName();
         Vec3 from = player.getEyePosition().add(player.getLookAngle().scale(0.4));
         send(player, best, ball.toString(), from, success ? new CaptureContext(3, true, false) : new CaptureContext(2, false, false), true);
         String on = best.getPokemon().getSpecies().getName();

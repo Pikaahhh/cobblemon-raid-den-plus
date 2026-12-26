@@ -8,10 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * In 5 star and higher raids, makes the Tera button follow the raid's Tera Orb charge (SvRaidOrb). Runs after Mega Showdown's own
- * check before each battle request.
- */
+/** In 5 star and higher raids, makes the Tera button follow the raid's Tera Orb charge. */
 @Mixin(value = GimmickTurnCheck.class, remap = false)
 public abstract class RaidOrbMixin {
     @Inject(method = "check", at = @At("TAIL"))

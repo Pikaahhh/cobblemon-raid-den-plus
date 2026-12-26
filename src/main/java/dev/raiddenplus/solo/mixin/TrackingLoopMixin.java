@@ -9,10 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Marks vanilla's loops over tracked entities that can end a player's view of one (TrackingHold): the tracking tick, a player's
- * move, and a player leaving the level.
- */
+/** Marks vanilla's loops over tracked entities for TrackingHold. */
 @Mixin(ChunkMap.class)
 public abstract class TrackingLoopMixin {
     @Inject(method = "tick()V", at = @At("HEAD"))

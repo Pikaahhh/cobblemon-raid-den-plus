@@ -6,8 +6,8 @@ import dev.raiddenplus.RaidDenPlus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
@@ -16,29 +16,30 @@ import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
 import java.util.List;
 
-/**
- * Draws the raid dens (DenIcons) on Xaero's Minimap without making waypoints. mixin.XaeroMinimapDensMixin calls this right after the
- * minimap has drawn its own icons over the map (its "over map" element pass), and each den is placed with the minimap's own
- * translatePosition and that pass's rotation, zoom, size and shape, so it turns and zooms like the radar icons. Icons go through the
- * pass's GuiGraphics as blended quads at its icon scale x 0.6, the marked den (DenMark) 1.5x that and on top. Dens off the edge of
- * the minimap aren't drawn, and only those in the dimension the player and the minimap are in.
- * <p>
- * Xaero's Minimap is reached by reflection, so it isn't needed to build or run: the fields are looked up once and read once a pass,
- * and translatePosition goes through a method handle, so no argument is boxed.
- */
+/** Draws the raid dens on Xaero's Minimap without making waypoints. */
 public final class XaeroMinimapDens {
     private static final String OVER_MAP = "xaero.hud.minimap.element.render.over.MinimapElementOverMapRendererHandler";
     private static final float ICON = 0.6f;
     private static boolean failed;
     private static Class<?> overMap;
-    private static Field ps, pc, zoom, halfViewW, halfViewH, specW, specH, circle, optionalScale, partialTranslate;
+    private static Field ps;
+    private static Field pc;
+    private static Field zoom;
+    private static Field halfViewW;
+    private static Field halfViewH;
+    private static Field specW;
+    private static Field specH;
+    private static Field circle;
+    private static Field optionalScale;
+    private static Field partialTranslate;
     private static MethodHandle translate;
     private static int shownSpecW, shownSpecH, shownHalfW, shownHalfH;
     private static double shownPs, shownPc, shownZoom;
     private static boolean shownCircle;
     private static double[] shownPartial;
 
-    private XaeroMinimapDens() {}
+    private XaeroMinimapDens() {
+    }
 
     public static void render(Object handler, GuiGraphics graphics, Vec3 renderPos, ResourceKey<Level> shown) {
         List<MapDens.Den> dens = DenIcons.dens();
@@ -65,7 +66,9 @@ public final class XaeroMinimapDens {
             for (MapDens.Den den : dens) {
                 if (den.in(shown)) draw(graphics, stack, DenIcons.icon(den), den.pos(), renderPos, scale);
             }
-            if (markedDen != null && markedDen.in(shown)) draw(graphics, stack, DenIcons.marked(markedDen), markedDen.pos(), renderPos, scale * 1.5f);
+            if (markedDen != null && markedDen.in(shown)) {
+                draw(graphics, stack, DenIcons.marked(markedDen), markedDen.pos(), renderPos, scale * 1.5f);
+            }
         } catch (ReflectiveOperationException | RuntimeException e) {
             failed = true;
             RaidDenPlus.LOGGER.warn("Couldn't draw raid dens on Xaero's Minimap; leaving them off", e);
@@ -85,12 +88,10 @@ public final class XaeroMinimapDens {
         }
     }
 
-    /** The minimap's translatePosition: moves the pose to the spot and says whether it is off the minimap. It declares no checked
-     *  exception, so anything else it throws is passed on unchecked. */
     private static boolean outside(PoseStack stack, double dx, double dz, double[] partial) {
         try {
-            return (boolean) translate.invokeExact(stack, shownSpecW, shownSpecH, shownHalfW, shownHalfH, shownPs, shownPc, dx, dz, shownZoom,
-                    shownCircle, partial);
+            return (boolean) translate.invokeExact(stack, shownSpecW, shownSpecH, shownHalfW, shownHalfH, shownPs, shownPc, dx, dz,
+                    shownZoom, shownCircle, partial);
         } catch (RuntimeException | Error e) {
             throw e;
         } catch (Throwable e) {
@@ -110,8 +111,9 @@ public final class XaeroMinimapDens {
         circle = field("circle");
         optionalScale = field("optionalScale");
         partialTranslate = field("partialTranslate");
-        translate = MethodHandles.lookup().unreflect(overMap.getMethod("translatePosition", PoseStack.class, int.class, int.class, int.class, int.class,
-                double.class, double.class, double.class, double.class, double.class, boolean.class, double[].class));
+        translate = MethodHandles.lookup()
+                .unreflect(overMap.getMethod("translatePosition", PoseStack.class, int.class, int.class, int.class, int.class, double.class,
+                        double.class, double.class, double.class, double.class, boolean.class, double[].class));
     }
 
     private static Field field(String name) throws NoSuchFieldException {

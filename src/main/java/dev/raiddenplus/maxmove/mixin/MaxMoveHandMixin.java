@@ -7,8 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Hides the first-person hand while a Max Move's camera is on. The game stays in first person during the shots so the player's
- *  body isn't drawn, which would otherwise leave the hand in view (maxmove.MaxMovesClient). */
+/** Hides the first-person hand while a Max Move's camera is on. */
 @Mixin(GameRenderer.class)
 public abstract class MaxMoveHandMixin {
     @Inject(method = "renderItemInHand", at = @At("HEAD"), cancellable = true)

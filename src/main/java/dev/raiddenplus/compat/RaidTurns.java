@@ -27,7 +27,9 @@ import com.necro.raid.dens.common.util.IRaidBattle;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.dev.DevCommands;
+import dev.raiddenplus.megafight.MegaRaids;
 import io.netty.buffer.ByteBuf;
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.locale.Language;
@@ -58,49 +60,26 @@ import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 
-/**
- * Plays a Max raid with two or more raiders (helpers included) as one shared 4v1 battle. Raid Dens gives every raider their
- * own battle against the boss and shares only its HP and stat stages. This joins those battles so raiders wait for each
- * other and moves run in order. Tera raids are never shared, as in Scarlet and Violet. The Showdown side is RaidShowdown.
- * <ul>
- * <li>The boss doesn't choose when Showdown asks (RaidBossChoiceMixin). Once every raider has picked, it gets one attack
- *     for the round, aimed at a random raider as in Sword, and passes in the other battles. Spread moves hit everyone.</li>
- * <li>The round's actions run one at a time across all battles in Showdown's order. Each waits until every battle has
- *     finished showing the last one. A battle that needs a mid-round choice holds the others until it has it.</li>
- * <li>Each battle's log lines are copied to the others (RaidLogShareMixin) after ECHO_TICKS, unless they already showed
- *     there.</li>
- * <li>With every player knocked out, the helpers and the boss play rounds on, which bring the players' revival closer
- *     (MaxStorm.standIn).</li>
- * </ul>
- * A battle that ends leaves the pool on the next tick, and a revived raider's new one joins at the next round. With
- * one player left and no helpers, or after any Showdown error, the battles are released to run on their own
- * (RaidShowdown.release).
- * <p>A round that hasn't been decided after NET_TICKS is checked for battles that can't go on, which are restarted (net,
- * detach). Raiders still choosing are asked every MENU_TICKS whether they have their move menu, and only a lost one is sent
- * again, since a request sent to an open menu would leave it answering the old one.
- */
+/** Plays a raid with two or more raiders as one shared battle. */
 public final class RaidTurns {
-    static final int SETTLE_TICKS = 8, ECHO_TICKS = 30, AUTOPLAY_TICKS = 30;
-    /**
-     * How long a round waits before stalled battles are looked for, and how often a raider still choosing is asked about
-     * their menu.
-     */
-    static final int NET_TICKS = 200, MENU_TICKS = 600;
+    static final int SETTLE_TICKS = 8;
+    static final int ECHO_TICKS = 30;
+    static final int AUTOPLAY_TICKS = 30;
+    static final int NET_TICKS = 200;
+    static final int MENU_TICKS = 600;
     static final double STATUS_SCORE = 0.3;
     private static final Map<RaidInstance, Shared> RAIDS = new LinkedHashMap<>();
     private static final Map<PokemonBattle, Shared> BATTLES = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Set<AIBattleActor> WAITING = Collections.newSetFromMap(Collections.synchronizedMap(new WeakHashMap<>()));
-    /** Raids whose shared battle was released. They are never shared again; their battles run on their own to the end. */
     private static final Set<Object> CLOSED = Collections.newSetFromMap(new WeakHashMap<>());
     private static boolean solo, autoplay, quiet;
-    /** Dev command: makes a Max boss attack a player whenever one is up. */
     private static boolean aimPlayers;
     private static @Nullable UUID autoplayExcept;
     private static final Set<String> AUTOBATTLE = new HashSet<>();
 
-    /** Server to a raider: whether their locked battle menu is waiting for the others' picks (PICKS) or not (NONE). */
     public record Wait(int state) implements CustomPacketPayload {
-        public static final int NONE = 0, PICKS = 1;
+        public static final int NONE = 0;
+        public static final int PICKS = 1;
         public static final Type<Wait> TYPE = new Type<>(RaidDenPlus.id("raid_turn_wait"));
         public static final StreamCodec<ByteBuf, Wait> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Wait::state, Wait::new);
 
@@ -110,10 +89,10 @@ public final class RaidTurns {
         }
     }
 
-    /** Server to client: asks a raider who is still choosing whether they have their move menu. */
     public record MenuAsk(UUID battle) implements CustomPacketPayload {
         public static final Type<MenuAsk> TYPE = new Type<>(RaidDenPlus.id("raid_menu_ask"));
-        public static final StreamCodec<ByteBuf, MenuAsk> CODEC = StreamCodec.composite(UUIDUtil.STREAM_CODEC, MenuAsk::battle, MenuAsk::new);
+        public static final StreamCodec<ByteBuf, MenuAsk> CODEC = StreamCodec.composite(UUIDUtil.STREAM_CODEC, MenuAsk::battle,
+                MenuAsk::new);
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -121,7 +100,6 @@ public final class RaidTurns {
         }
     }
 
-    /** Client to server: whether the menu is lost, and what is on screen or missing, for the log. */
     public record MenuTold(UUID battle, boolean lost, String what) implements CustomPacketPayload {
         public static final Type<MenuTold> TYPE = new Type<>(RaidDenPlus.id("raid_menu_told"));
         public static final StreamCodec<ByteBuf, MenuTold> CODEC = StreamCodec.composite(UUIDUtil.STREAM_CODEC, MenuTold::battle,
@@ -133,7 +111,6 @@ public final class RaidTurns {
         }
     }
 
-    /** A raider in the shared battle. helper is null for a player. */
     private static final class Seat {
         final PokemonBattle battle;
         final BattleActor side;
@@ -157,7 +134,6 @@ public final class RaidTurns {
         final Component message;
         final String text;
         final int at;
-        /** Whether it was shown while the end of a round played. */
         final boolean ending;
         final Set<UUID> sentTo = new HashSet<>();
         boolean done;
@@ -172,23 +148,20 @@ public final class RaidTurns {
     }
 
     private static final class Shared {
-        /** Whether the finishing blow at 1 HP has been requested yet (only once). */
         boolean finishing;
         final RaidInstance raid;
         final String id;
         final String bossName;
         final Set<PokemonBattle> attached = Collections.newSetFromMap(new WeakHashMap<>());
-        /** Battles taken out by detach, which never join again. */
         final Set<PokemonBattle> dropped = Collections.newSetFromMap(new WeakHashMap<>());
         final List<Line> heard = new ArrayList<>();
         final Map<UUID, Integer> waitShown = new HashMap<>();
-        @Nullable UUID last;
+        @Nullable
+        UUID last;
         int ticks, idleTicks, rounds;
-        /** Ticks the round has waited to be decided (the net); reset whenever anything plays or a round is decided. */
         int stall;
-        /** Whether the end of the round is playing. */
+        boolean playing, bossMoved;
         boolean ending;
-        /** Whether every player was knocked out when this round was decided, leaving only helpers in it. */
         boolean stoodIn;
 
         Shared(RaidInstance raid, String id, String bossName) {
@@ -207,7 +180,9 @@ public final class RaidTurns {
         Packets.toServer(MenuTold.TYPE, MenuTold.CODEC);
         Packets.onServer(MenuTold.TYPE, (payload, player) -> menuTold(player, payload));
         String names = System.getProperty("raid_den_plus.raid.autobattle", "");
-        for (String n : names.split(",")) if (!n.isBlank()) AUTOBATTLE.add(n.trim().toLowerCase(Locale.ROOT));
+        for (String n : names.split(",")) {
+            if (!n.isBlank()) AUTOBATTLE.add(n.trim().toLowerCase(Locale.ROOT));
+        }
         if (!AUTOBATTLE.isEmpty()) RaidDenPlus.LOGGER.debug("The server picks for {} in raids", AUTOBATTLE);
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick(event.getServer()));
         RaidBattleWatch.register();
@@ -217,52 +192,40 @@ public final class RaidTurns {
             BATTLES.clear();
             WAITING.clear();
         });
-        DevCommands.register(dev -> dev
-                        .then(Commands.literal("raidturns")
-                                .executes(c -> {
-                                    c.getSource().sendSuccess(() -> Component.literal(describe()), false);
-                                    return 1;
-                                })
-                                .then(Commands.literal("solo")
-                                        .then(Commands.literal("on").executes(c -> {
-                                            solo = true;
-                                            c.getSource().sendSuccess(() -> Component.literal("Raids of one player are shared battles too (from the boss's next choice)"), false);
-                                            return 1;
-                                        }))
-                                        .then(Commands.literal("off").executes(c -> {
-                                            solo = false;
-                                            c.getSource().sendSuccess(() -> Component.literal("Raids of one player run as before"), false);
-                                            return 1;
-                                        })))
-                                .then(Commands.literal("aim")
-                                        .then(Commands.literal("on").executes(c -> {
-                                            aimPlayers = true;
-                                            c.getSource().sendSuccess(() -> Component.literal("Max bosses attack players before helpers"), false);
-                                            return 1;
-                                        }))
-                                        .then(Commands.literal("off").executes(c -> {
-                                            aimPlayers = false;
-                                            c.getSource().sendSuccess(() -> Component.literal("Max bosses attack anyone"), false);
-                                            return 1;
-                                        })))
-                                .then(Commands.literal("autoplay")
-                                        .then(Commands.literal("on").executes(c -> {
-                                            autoplay = true;
-                                            autoplayExcept = c.getSource().getPlayer() == null ? null : c.getSource().getPlayer().getUUID();
-                                            c.getSource().sendSuccess(() -> Component.literal("The server picks for every other raider"), false);
-                                            return 1;
-                                        }))
-                                        .then(Commands.literal("off").executes(c -> {
-                                            autoplay = false;
-                                            autoplayExcept = null;
-                                            c.getSource().sendSuccess(() -> Component.literal("Raiders pick for themselves"), false);
-                                            return 1;
-                                        })))));
+        DevCommands.register(dev -> dev.then(Commands.literal("raidturns").executes(c -> {
+            c.getSource().sendSuccess(() -> Component.literal(describe()), false);
+            return 1;
+        }).then(Commands.literal("solo").then(Commands.literal("on").executes(c -> {
+            solo = true;
+            c.getSource()
+                    .sendSuccess(() -> Component.literal("Raids of one player are shared battles too (from the boss's next choice)"),
+                            false);
+            return 1;
+        })).then(Commands.literal("off").executes(c -> {
+            solo = false;
+            c.getSource().sendSuccess(() -> Component.literal("Raids of one player run as before"), false);
+            return 1;
+        }))).then(Commands.literal("aim").then(Commands.literal("on").executes(c -> {
+            aimPlayers = true;
+            c.getSource().sendSuccess(() -> Component.literal("Max bosses attack players before helpers"), false);
+            return 1;
+        })).then(Commands.literal("off").executes(c -> {
+            aimPlayers = false;
+            c.getSource().sendSuccess(() -> Component.literal("Max bosses attack anyone"), false);
+            return 1;
+        }))).then(Commands.literal("autoplay").then(Commands.literal("on").executes(c -> {
+            autoplay = true;
+            autoplayExcept = c.getSource().getPlayer() == null ? null : c.getSource().getPlayer().getUUID();
+            c.getSource().sendSuccess(() -> Component.literal("The server picks for every other raider"), false);
+            return 1;
+        })).then(Commands.literal("off").executes(c -> {
+            autoplay = false;
+            autoplayExcept = null;
+            c.getSource().sendSuccess(() -> Component.literal("Raiders pick for themselves"), false);
+            return 1;
+        })))));
     }
 
-    // ------------------------------------------------------------------ the boss's choice (RaidBossChoiceMixin)
-
-    /** Whether this AI actor's choice is held for the raid's round; true means it doesn't choose now. */
     public static boolean holdChoice(AIBattleActor actor) {
         if (!(actor instanceof PokemonBattleActor)) return false;
         PokemonBattle battle;
@@ -271,7 +234,8 @@ public final class RaidTurns {
         } catch (RuntimeException e) {
             return false;
         }
-        if (battle == null || battle.getEnded() || battle.getSide2().getActors().length == 0 || battle.getSide2().getActors()[0] != actor) return false;
+        if (battle == null || battle.getEnded() || battle.getSide2().getActors().length == 0 || battle.getSide2().getActors()[0] != actor)
+            return false;
         RaidInstance raid = raidOf(battle);
         if (raid == null) return false;
         Shared s = shared(raid);
@@ -290,26 +254,30 @@ public final class RaidTurns {
         return true;
     }
 
+    public static boolean takesTurns(RaidInstance raid) {
+        return MegaRaids.regular(raid) || SvRaidAccess.ours(raid) && MaxRaids.isMax(raid);
+    }
+
     private static @Nullable Shared shared(RaidInstance raid) {
         Shared s = RAIDS.get(raid);
         if (s != null) return s;
-        if (CLOSED.contains(raid) || !SvRaidAccess.ours(raid) || SvRaidAccess.finished(raid)) return null;
+        if (CLOSED.contains(raid) || !SvRaidAccess.ours(raid) && !MegaRaids.regular(raid) || SvRaidAccess.finished(raid)) return null;
         int players = SvRaidAccess.players(raid).size();
         if (players < 2 && !solo && !SvRaidHelpers.in(raid)) return null;
         if (!RaidShowdown.available()) return null;
         PokemonEntity boss = SvRaidAccess.boss(raid);
         if (boss == null) return null;
-        // Max raids only: a Tera raid's battles stay each raider's own, so nobody's turn or Terastallisation waits for the others
-        if (!MaxRaids.isMax(raid)) return null;
+        if (!takesTurns(raid)) return null;
         s = new Shared(raid, boss.getPokemon().getUuid().toString(), boss.getPokemon().getSpecies().getName());
         RAIDS.put(raid, s);
-        RaidDenPlus.LOGGER.debug("{}: a shared battle for {} player(s){}, Max raid", s.bossName, players, SvRaidHelpers.in(raid) ? " and their helpers" : "");
+        RaidDenPlus.LOGGER.debug("{}: a shared battle for {} player(s){}, Max raid", s.bossName, players,
+                SvRaidHelpers.in(raid) ? " and their helpers" : "");
         return s;
     }
 
-    /** The raid a battle belongs to: its Raid Dens session's boss fight (IRaidBattle), or else found among the active raids. */
     public static @Nullable RaidInstance raidOf(PokemonBattle battle) {
         RaidSession session = ((IRaidBattle) battle).crd_getRaidSession();
+        if (StandardDens.is(session)) return null;
         RaidInstance raid = session == null ? null : session.getActive();
         if (raid != null) return raid;
         for (RaidInstance each : SvRaidAccess.raids()) {
@@ -318,19 +286,17 @@ public final class RaidTurns {
         return null;
     }
 
-    // ------------------------------------------------------------------ the log (RaidLogShareMixin)
-
-    /**
-     * Gives a battle log line a readable text when its key has no translation. Raid Dens builds some keys of its own for a
-     * raid boss: shared weather and conditions end in "run" where Cobblemon's end in "start", and damage and healing are
-     * named by their cause, which only some have a line for. The primal weathers have no Cobblemon text at all, so they use
-     * this mod's. Other lines are returned unchanged.
-     */
-    public static Component worded(Component line) {
+    public static Component worded(PokemonBattle battle, Component line) {
+        Component instead = lost(battle, line);
+        if (instead == null) instead = turn(battle, line);
+        if (instead != null) return instead;
         if (!(line.getContents() instanceof TranslatableContents t) || !t.getKey().startsWith(BATTLE_LINE)) return line;
         String key = t.getKey();
-        if (key.startsWith(BATTLE_LINE + "weather.") && key.endsWith(".run")) key = key.substring(0, key.length() - "run".length()) + "start";
-        else if (key.startsWith(BATTLE_LINE + "run.")) key = BATTLE_LINE + "start." + key.substring((BATTLE_LINE + "run.").length());
+        if (key.startsWith(BATTLE_LINE + "weather.") && key.endsWith(".run")) {
+            key = key.substring(0, key.length() - "run".length()) + "start";
+        } else if (key.startsWith(BATTLE_LINE + "run.")) {
+            key = BATTLE_LINE + "start." + key.substring((BATTLE_LINE + "run.").length());
+        }
         key = known(key);
         if (key.equals(t.getKey())) return line;
         MutableComponent out = Component.translatable(key, t.getArgs()).setStyle(line.getStyle());
@@ -339,30 +305,77 @@ public final class RaidTurns {
     }
 
     private static final String BATTLE_LINE = "cobblemon.battle.";
+    private static final String TURN = BATTLE_LINE + "turn";
 
-    /** This key, or its closest equivalent that has a translation. NeoForge loads every mod's English text on the server. */
+    public static boolean leftOut(PokemonBattle battle, Component line) {
+        if (!(line.getContents() instanceof TranslatableContents t) || !t.getKey().equals(TURN)) return false;
+        RaidInstance raid = RaidKnockouts.again(battle);
+        return raid != null && !takesTurns(raid);
+    }
+
+    private static @Nullable Component turn(PokemonBattle battle, Component line) {
+        if (!(line.getContents() instanceof TranslatableContents t) || !t.getKey().equals(TURN) || t.getArgs().length == 0
+                || !(t.getArgs()[0] instanceof Integer own))
+            return null;
+        RaidInstance raid = raidOf(battle);
+        if (raid == null || !takesTurns(raid)) return null;
+        int turn = MaxStorm.turn(raid, battle, own);
+        return turn == own ? null : Component.translatable(TURN, turn).setStyle(line.getStyle());
+    }
+
+    private static @Nullable Component lost(PokemonBattle battle, Component line) {
+        if (!(line.getContents() instanceof TranslatableContents t) || !t.getKey().equals(BATTLE_LINE + "win")
+                || battle.getPlayers().isEmpty())
+            return null;
+        RaidInstance raid = raidOf(battle);
+        if (raid == null || !SvRaidAccess.ours(raid) && !MegaRaids.regular(raid) || SvRaidAccess.hp(raid) <= 0) return null;
+        for (BattleActor side : battle.getSide1().getActors()) {
+            if (!(side instanceof PlayerBattleActor) || side.getPokemonList().stream().anyMatch(mon -> mon.getHealth() > 0)) continue;
+            return Component.translatable(BATTLE_LINE + "lose", side.getName()).withStyle(ChatFormatting.RED);
+        }
+        return null;
+    }
+
     private static String known(String key) {
         Language words = Language.getInstance();
         if (words.has(key) || !words.has(BATTLE_LINE + "damage.generic")) return key;
         String instead = key.startsWith(BATTLE_LINE + "damage.") ? BATTLE_LINE + "damage.generic"
                 : key.startsWith(BATTLE_LINE + "heal.") ? BATTLE_LINE + "heal.generic"
-                : "raid_den_plus.battle." + key.substring(BATTLE_LINE.length());
+                        : "raid_den_plus.battle." + key.substring(BATTLE_LINE.length());
         return words.has(instead) ? instead : key;
     }
 
-    /** Queues a line this battle showed so it is shown in the raid's other battles too. */
     public static void forward(PokemonBattle battle, Component message) {
-        if (quiet || BATTLES.isEmpty() || battle.getTurn() < 1) return;
-        // each battle shows its own "Turn N" (a revived raider's new battle counts from 1)
-        if (message.getContents() instanceof TranslatableContents t && t.getKey().startsWith("cobblemon.battle.turn")) return;
+        if (quiet || battle.getTurn() < 1) return;
+        if (message.getContents() instanceof TranslatableContents t && t.getKey().startsWith(TURN)) return;
         Shared s = BATTLES.get(battle);
-        if (s == null) return;
         Component lost = SvRaidHelperBattle.lost(battle, message);
-        s.heard.add(new Line(battle, lost != null ? lost : message, s.ticks, s.ending));
+        Component line = lost != null ? lost : message;
+        if (s == null) {
+            RaidKnockouts.relay(battle, line);
+        } else {
+            s.heard.add(new Line(battle, line, s.ticks, s.ending));
+        }
+    }
+
+    static void tell(RaidInstance raid, Component line, @Nullable ServerPlayer you, @Nullable Component yours) {
+        boolean was = quiet;
+        quiet = true;
+        try {
+            for (PokemonBattle battle : SvRaidAccess.battles(raid)) {
+                if (!battle.getEnded()) battle.broadcastChatMessage(line);
+            }
+        } finally {
+            quiet = was;
+        }
+        for (RaidKnockouts.Down down : RaidKnockouts.in(raid)) {
+            RaidKnockouts.send(down, you != null && yours != null && down.id.equals(you.getUUID()) ? yours : line);
+        }
     }
 
     private static void echo(Shared s, List<Seat> seats) {
         if (s.heard.isEmpty()) return;
+        List<RaidKnockouts.Down> down = RaidKnockouts.in(s.raid);
         boolean was = quiet;
         quiet = true;
         try {
@@ -370,9 +383,16 @@ public final class RaidTurns {
                 if (line.done || s.ticks - line.at < ECHO_TICKS || line.ending && s.ending && s.idleTicks == 0) continue;
                 line.done = true;
                 for (Seat t : seats) {
-                    if (t.battle == line.from || t.helper != null || echoed(s, t, line)) continue;
+                    if (t.battle == line.from || t.helper != null || echoed(s, t.battle, t.side.getUuid(), line)) continue;
                     t.side.sendMessage(line.message);
                     line.sentTo.add(t.side.getUuid());
+                }
+                for (RaidKnockouts.Down each : down) {
+                    if (each.battle == line.from || line.sentTo.contains(each.id) || echoed(s, each.battle, each.id, line)) continue;
+                    PokemonBattle on = BattleRegistry.getBattleByParticipatingPlayerId(each.id);
+                    if (on != null && on == line.from) continue;
+                    RaidKnockouts.send(each, line.message);
+                    line.sentTo.add(each.id);
                 }
             }
         } finally {
@@ -381,15 +401,15 @@ public final class RaidTurns {
         s.heard.removeIf(line -> line.done && s.ticks - line.at > 2 * ECHO_TICKS && !(line.ending && s.ending));
     }
 
-    private static boolean echoed(Shared s, Seat t, Line line) {
+    private static boolean echoed(Shared s, PokemonBattle battle, UUID raider, Line line) {
         for (Line other : s.heard) {
-            if (other == line || !other.text.equals(line.text) || Math.abs(other.at - line.at) > ECHO_TICKS && !(line.ending && other.ending)) continue;
-            if (other.from == t.battle || other.sentTo.contains(t.side.getUuid())) return true;
+            if (other == line || !other.text.equals(line.text)
+                    || Math.abs(other.at - line.at) > ECHO_TICKS && !(line.ending && other.ending))
+                continue;
+            if (other.from == battle || other.sentTo.contains(raider)) return true;
         }
         return false;
     }
-
-    // ------------------------------------------------------------------ the round
 
     private static void tick(MinecraftServer server) {
         if (RAIDS.isEmpty()) return;
@@ -419,7 +439,9 @@ public final class RaidTurns {
         }
         dropEnded(s);
         List<Seat> seats = seats(s);
-        for (Seat t : seats) if (t.helper != null) t.helper.mend();
+        for (Seat t : seats) {
+            if (t.helper != null) t.helper.mend();
+        }
         boolean idle = true;
         for (Seat t : seats) {
             if (busy(t)) idle = false;
@@ -427,7 +449,9 @@ public final class RaidTurns {
         s.idleTicks = idle ? s.idleTicks + 1 : 0;
         autoplay(s, seats);
         Map<String, String[]> states = RaidShowdown.status(s.id);
-        boolean held = false, choosing = false, done = false;
+        boolean held = false;
+        boolean choosing = false;
+        boolean done = false;
         for (Seat t : seats) {
             String[] state = states.get(t.id);
             if (state == null) continue;
@@ -453,21 +477,19 @@ public final class RaidTurns {
         showWaits(s, seats, !idle || held || choosing || done);
         echo(s, seats);
         if (!idle || held || choosing || done) s.stall = 0;
-        // Max raids wait 1.5 s after each action has played out before the next (MaxPace)
-        int settle = MaxRaids.isMax(s.raid) ? MaxPace.GAP_TICKS : SETTLE_TICKS;
+        if (s.playing && seats.isEmpty() && SvRaidAccess.health(s.raid) > 0) over(s, "nobody is left up");
+        int settle = takesTurns(s.raid) ? MaxPace.GAP_TICKS : SETTLE_TICKS;
         if (seats.isEmpty() || s.idleTicks < settle) return;
         if (SvRaidAccess.health(s.raid) <= 0) return;
         if (SvRaidAccess.health(s.raid) <= 1.5f && !s.finishing) {
-            // the boss is down to the pool's floor; finish it once every battle has played the last step
             for (Seat t : seats) {
-                if (t.side instanceof PlayerBattleActor p && SvRaidWin.finishAtOne(p.getEntity(), t.battle)) {
+                if (t.side instanceof PlayerBattleActor p && SvRaidWin.finishAtOne(s.raid, p.getEntity(), t.battle)) {
                     s.finishing = true;
                     return;
                 }
             }
-            // every player is knocked out, so any of them will do
             for (ServerPlayer player : SvRaidAccess.players(s.raid)) {
-                if (SvRaidWin.finishAtOne(player, seats.getFirst().battle)) {
+                if (SvRaidWin.finishAtOne(s.raid, player, seats.getFirst().battle)) {
                     s.finishing = true;
                     return;
                 }
@@ -476,30 +498,38 @@ public final class RaidTurns {
         }
         if (choosing) return;
         if (held) {
+            if (s.bossMoved && RaidMaxCheer.faintsNow(s.raid)) {
+                s.idleTicks = 0;
+                return;
+            }
             String step = RaidShowdown.step(s.id);
             s.idleTicks = 0;
             s.ending = step.contains(":residual");
-            RaidDenPlus.LOGGER.debug("{}: round {} step {} (boss {}/{} HP; {} s after the last action played out)", s.bossName, s.rounds + 1, step,
-                    Math.round(SvRaidAccess.health(s.raid)), Math.round(SvRaidAccess.maxHealth(s.raid)), settle / 20f);
+            if (step.contains(":move:") && step.contains(":boss")) s.bossMoved = true;
+            RaidDenPlus.LOGGER.debug("{}: round {} step {} (boss {}/{} HP; {} s after the last action played out)", s.bossName,
+                    s.rounds + 1, step, Math.round(SvRaidAccess.health(s.raid)), Math.round(SvRaidAccess.maxHealth(s.raid)), settle / 20f);
             return;
         }
         if (done) {
-            if (s.stoodIn) MaxStorm.standIn(s.raid, "a round with every player knocked out");
-            else MaxChance.roundOver(s.raid);
+            if (!s.stoodIn) MaxChance.roundOver(s.raid);
             int ended = RaidShowdown.finish(s.id);
-            s.ending = false;
-            s.rounds++;
             s.idleTicks = 0;
-            RaidDenPlus.LOGGER.debug("{}: round {} over in {} battle(s), the next one's choices sent (boss {}/{} HP)", s.bossName, s.rounds,
-                    ended, Math.round(SvRaidAccess.health(s.raid)), Math.round(SvRaidAccess.maxHealth(s.raid)));
+            over(s, "in " + ended + " battle(s), the next one's choices sent");
             return;
         }
-        // a revived Max raider's new battle is about to join this round, so wait for it (SvRaidTimer.rejoining, a few seconds at most)
         Set<UUID> seated = new HashSet<>();
-        for (Seat t : seats) seated.add(t.side.getUuid());
+        for (Seat t : seats) {
+            seated.add(t.side.getUuid());
+        }
         if (SvRaidTimer.rejoining(s.raid, seated)) return;
-        if (SvRaidHelpers.joining(s.raid)) return;   // a helper is on the way in, at the start or after a faint
+        if (SvRaidHelpers.joining(s.raid)) return;
+        if (RaidMaxCheer.hold(s.raid, s.id, seats.stream().map(t -> t.side).toList(), ready(seats))) {
+            s.stall = 0;
+            return;
+        }
         if (decide(s, seats)) {
+            s.playing = true;
+            s.bossMoved = false;
             s.stall = 0;
             return;
         }
@@ -507,8 +537,19 @@ public final class RaidTurns {
         if (s.stall >= NET_TICKS) net(s, seats, states);
     }
 
-    /** Takes battles of the shared battle that have ended (a faint, Run, a disconnect) out of it now, so nothing counts or waits on
-     *  them. */
+    private static void over(Shared s, String how) {
+        s.playing = s.ending = s.bossMoved = false;
+        s.rounds++;
+        if (takesTurns(s.raid)) MaxStorm.roundOver(s.raid);
+        RaidDenPlus.LOGGER.debug("{}: round {} over {} (boss {}/{} HP)", s.bossName, s.rounds, how, Math.round(SvRaidAccess.health(s.raid)),
+                Math.round(SvRaidAccess.maxHealth(s.raid)));
+        Component line = Component.translatable(TURN, MaxStorm.turns(s.raid) + 1).withStyle(ChatFormatting.AQUA);
+        for (RaidKnockouts.Down down : RaidKnockouts.in(s.raid)) {
+            ServerPlayer player = down.player();
+            if (player != null && SvRaidTimer.missesTurn(player)) RaidKnockouts.send(down, line);
+        }
+    }
+
     private static void dropEnded(Shared s) {
         if (s.attached.isEmpty()) return;
         for (PokemonBattle battle : new ArrayList<>(s.attached)) {
@@ -516,19 +557,15 @@ public final class RaidTurns {
             s.attached.remove(battle);
             BATTLES.remove(battle);
             RaidShowdown.detach(battle.getBattleId().toString());
-            RaidDenPlus.LOGGER.debug("{}: {}'s battle has ended and leaves the shared battle ({} left)", s.bossName, seatName(battle), s.attached.size());
+            RaidDenPlus.LOGGER.debug("{}: {}'s battle has ended and leaves the shared battle ({} left)", s.bossName, seatName(battle),
+                    s.attached.size());
         }
     }
 
-    /**
-     * Checks a round that has waited NET_TICKS to be decided. Battles that can't go on are restarted without holding up the
-     * others, and raiders still choosing are asked about their menu every MENU_TICKS.
-     */
     private static void net(Shared s, List<Seat> seats, Map<String, String[]> states) {
         boolean allPicked = true;
         for (Seat t : seats) {
             String[] state = states.get(t.id);
-            // (no state at all for any battle: Showdown's call failed, nothing to go on)
             if (state == null && !states.isEmpty() || state != null && "ended".equals(state[1])) {
                 detach(s, t, state == null ? "not in Showdown's shared pool any more" : "over in Showdown");
                 continue;
@@ -536,19 +573,17 @@ public final class RaidTurns {
             if (picked(t)) continue;
             allPicked = false;
             if (t.helper != null) {
-                // without a request it can never move
                 if (!t.helper.side.asked()) detach(s, t, "a helper with no request to pick from");
                 continue;
             }
             ShowdownActionRequest request = t.side.getRequest();
             if (!t.side.getMustChoose() && t.side.getResponses().isEmpty()) {
-                // no choice asked of them and none given: nothing they do can count
                 if (request != null && !request.getWait()) {
                     t.side.setMustChoose(true);
                     t.side.sendUpdate(new BattleQueueRequestPacket(request));
                     t.side.sendUpdate(new BattleMakeChoicePacket());
-                    RaidDenPlus.LOGGER.warn("Raid {}: round {}: {} had no choice asked of them after {} s, so they were asked again", s.bossName, s.rounds + 1,
-                            t.name, s.stall / 20);
+                    RaidDenPlus.LOGGER.warn("Raid {}: round {}: {} had no choice asked of them after {} s, so they were asked again",
+                            s.bossName, s.rounds + 1, t.name, s.stall / 20);
                 } else {
                     detach(s, t, "no request to pick from (" + (request == null ? "none" : "a wait") + ")");
                 }
@@ -566,19 +601,18 @@ public final class RaidTurns {
         for (Seat t : seats) {
             if (t.battle.getEnded() || !s.attached.contains(t.battle) || bossReady(t)) continue;
             ShowdownActionRequest request = t.boss.getRequest();
-            if (t.boss.getMustChoose() && request != null && !request.getWait() && request.getActive() != null && !request.getActive().isEmpty()
-                    && !t.boss.getActivePokemon().isEmpty() && request.getForceSwitch().stream().noneMatch(b -> b)) {
-                // a boss asked for its choice whose hold was lost: held again, so the round is decided on the next tick
+            if (t.boss.getMustChoose() && request != null && !request.getWait() && request.getActive() != null
+                    && !request.getActive().isEmpty() && !t.boss.getActivePokemon().isEmpty()
+                    && request.getForceSwitch().stream().noneMatch(b -> b)) {
                 WAITING.add(t.boss);
-                RaidDenPlus.LOGGER.warn("Raid {}: round {}: every raider picked {} s ago but {}'s boss wasn't held, so it is held again", s.bossName, s.rounds + 1,
-                        s.stall / 20, t.name);
+                RaidDenPlus.LOGGER.warn("Raid {}: round {}: every raider picked {} s ago but {}'s boss wasn't held, so it is held again",
+                        s.bossName, s.rounds + 1, s.stall / 20, t.name);
             } else {
                 detach(s, t, "every raider picked " + s.stall / 20 + " s ago but its boss has no choice to make");
             }
         }
     }
 
-    /** Handles a raider's answer about their menu. Only a lost menu is sent again. */
     private static void menuTold(ServerPlayer player, MenuTold told) {
         String who = player.getName().getString();
         if (!told.lost()) {
@@ -596,9 +630,6 @@ public final class RaidTurns {
         RaidDenPlus.LOGGER.debug("{}'s move menu is lost ({}): sent again", who, told.what());
     }
 
-    // ------------------------------------------------------------------ picks, for the log (RaidPickReceivedMixin)
-
-    /** Whether the battle was asking for a choice when the pick being read arrived. */
     private static boolean asking;
 
     public static void received(ServerPlayer player, UUID id, List<ShowdownActionResponse> picks) {
@@ -607,15 +638,17 @@ public final class RaidTurns {
         PokemonBattle battle = BattleRegistry.getBattle(id);
         BattleActor actor = battle == null ? null : battle.getActor(player);
         asking = actor != null && actor.getMustChoose();
-        String who = player.getName().getString(), in = id.toString().substring(0, 8);
+        String who = player.getName().getString();
+        String in = id.toString().substring(0, 8);
         List<String> what = picks.stream().map(RaidTurns::said).toList();
         if (asking) {
             RaidDenPlus.LOGGER.debug("{}'s pick received in battle {}, turn {}: {}", who, in, battle.getTurn(), what);
             return;
         }
         PokemonBattle now = BattleRegistry.getBattleByParticipatingPlayer(player);
-        RaidDenPlus.LOGGER.debug("{}'s pick refused in battle {}: {} ({})", who, in, what, battle == null ? "no such battle; theirs is "
-                + (now == null ? "none" : now.getBattleId().toString().substring(0, 8)) : actor == null ? "they aren't in it" : "it isn't asking them");
+        RaidDenPlus.LOGGER.debug("{}'s pick refused in battle {}: {} ({})", who, in, what,
+                battle == null ? "no such battle; theirs is " + (now == null ? "none" : now.getBattleId().toString().substring(0, 8))
+                        : actor == null ? "they aren't in it" : "it isn't asking them");
     }
 
     public static void answered(ServerPlayer player, UUID id) {
@@ -624,21 +657,19 @@ public final class RaidTurns {
         PokemonBattle battle = BattleRegistry.getBattle(id);
         BattleActor actor = battle == null ? null : battle.getActor(player);
         if (actor == null) return;
-        RaidDenPlus.LOGGER.debug("{}'s pick {}", player.getName().getString(), actor.getMustChoose() ? "refused: not a choice they have; they are asked again"
-                : actor.getResponses().isEmpty() ? "taken and sent" : "taken");
+        RaidDenPlus.LOGGER.debug("{}'s pick {}", player.getName().getString(),
+                actor.getMustChoose() ? "refused: not a choice they have; they are asked again"
+                        : actor.getResponses().isEmpty() ? "taken and sent" : "taken");
     }
 
     static String said(@Nullable ShowdownActionResponse pick) {
         if (pick == null) return "nothing";
-        if (pick instanceof MoveActionResponse move) return move.getMoveName() + (move.getTargetPnx() == null ? "" : " at " + move.getTargetPnx())
-                + (move.getGimmickID() == null ? "" : " with " + move.getGimmickID());
+        if (pick instanceof MoveActionResponse move)
+            return move.getMoveName() + (move.getTargetPnx() == null ? "" : " at " + move.getTargetPnx())
+                    + (move.getGimmickID() == null ? "" : " with " + move.getGimmickID());
         return pick.getClass().getSimpleName();
     }
 
-    /**
-     * Takes a battle that can't go on out of the shared battle. It restarts and joins a later round
-     * (RaidBattleWatch.startOver).
-     */
     private static void detach(Shared s, Seat t, String why) {
         s.attached.remove(t.battle);
         s.dropped.add(t.battle);
@@ -650,20 +681,23 @@ public final class RaidTurns {
             if (Packets.canSend(player, Wait.TYPE)) PacketDistributor.sendToPlayer(player, new Wait(Wait.NONE));
         }
         s.stall = 0;
-        RaidDenPlus.LOGGER.warn("Raid {}: round {}: {}'s battle left the shared battle ({}), {} remaining", s.bossName, s.rounds + 1, t.name, why,
-                s.attached.size());
+        RaidDenPlus.LOGGER.warn("Raid {}: round {}: {}'s battle left the shared battle ({}), {} remaining", s.bossName, s.rounds + 1,
+                t.name, why, s.attached.size());
         RaidBattleWatch.startOver(s.raid, t.battle, why);
     }
 
-    /** The raid's battles in the shared battle that are still running, leaving out any whose player or boss can't be found. */
     private static List<Seat> seats(Shared s) {
         List<Seat> out = new ArrayList<>();
         for (PokemonBattle battle : SvRaidAccess.battles(s.raid)) {
             if (battle.getEnded() || !s.attached.contains(battle)) continue;
             BattleActor side = null;
             AIBattleActor boss = null;
-            for (BattleActor a : battle.getSide1().getActors()) if (a instanceof PlayerBattleActor || a instanceof SvRaidHelperActor) side = a;
-            for (BattleActor a : battle.getSide2().getActors()) if (a instanceof AIBattleActor b) boss = b;
+            for (BattleActor a : battle.getSide1().getActors()) {
+                if (a instanceof PlayerBattleActor || a instanceof SvRaidHelperActor) side = a;
+            }
+            for (BattleActor a : battle.getSide2().getActors()) {
+                if (a instanceof AIBattleActor b) boss = b;
+            }
             if (side != null && boss != null) out.add(new Seat(battle, side, boss));
         }
         return out;
@@ -693,22 +727,24 @@ public final class RaidTurns {
 
     private static void showWaits(Shared s, List<Seat> seats, boolean playing) {
         for (Seat t : seats) {
-            int state = !playing && picked(t) && seats.stream().anyMatch(o -> o != t && !picked(o)) ? Wait.PICKS : Wait.NONE;
+            boolean choosing = seats.stream().anyMatch(o -> o != t && !picked(o)) || RaidMaxCheer.choosing(s.raid);
+            int state = !playing && picked(t) && choosing ? Wait.PICKS : Wait.NONE;
             if (s.waitShown.getOrDefault(t.side.getUuid(), Wait.NONE) == state) continue;
             ServerPlayer player = t.battle.getPlayers().isEmpty() ? null : t.battle.getPlayers().getFirst();
             if (player == null || !Packets.canSend(player, Wait.TYPE)) continue;
             PacketDistributor.sendToPlayer(player, new Wait(state));
             s.waitShown.put(t.side.getUuid(), state);
-            RaidDenPlus.LOGGER.debug("{}: {}'s menu: {}", s.bossName, t.name, state == Wait.PICKS ? "waiting for the others to pick" : "no waiting line");
+            RaidDenPlus.LOGGER.debug("{}: {}'s menu: {}", s.bossName, t.name,
+                    state == Wait.PICKS ? "waiting for the others to pick" : "no waiting line");
         }
     }
 
-    /** Decides the round's boss action once every raider has picked and every boss waits. Returns whether it was decided. */
+    private static boolean ready(List<Seat> seats) {
+        return !seats.isEmpty() && seats.stream().allMatch(t -> bossReady(t) && picked(t));
+    }
+
     private static boolean decide(Shared s, List<Seat> seats) {
-        if (seats.isEmpty()) return false;
-        for (Seat t : seats) {
-            if (!bossReady(t) || !picked(t)) return false;
-        }
+        if (!ready(seats)) return false;
         int from = -1;
         for (int i = 0; i < seats.size(); i++) {
             if (seats.get(i).side.getUuid().equals(s.last)) from = i;
@@ -717,7 +753,7 @@ public final class RaidTurns {
         ShowdownActionResponse bestPlan = PassActionResponse.INSTANCE;
         double bestScore = -1;
         StringBuilder scores = new StringBuilder();
-        boolean max = MaxRaids.isMax(s.raid);
+        boolean max = takesTurns(s.raid);
         List<Seat> movers = new ArrayList<>();
         Map<Seat, ShowdownActionResponse> plans = new LinkedHashMap<>();
         for (int step = 1; step <= seats.size(); step++) {
@@ -740,7 +776,6 @@ public final class RaidTurns {
             }
         }
         if (max && !movers.isEmpty()) {
-            // in a Max raid the boss attacks one random raider each round, so a raider isn't always hit; a spread move still hits everyone
             List<Seat> aimed = movers.stream().filter(t -> aimPlayers && t.helper == null).toList();
             if (aimed.isEmpty()) aimed = movers;
             best = aimed.get(ThreadLocalRandom.current().nextInt(aimed.size()));
@@ -752,37 +787,52 @@ public final class RaidTurns {
             List<String> missed = new ArrayList<>();
             for (Seat t : seats) {
                 ShowdownActionResponse use = t == best ? bestPlan : use(t, move.getMoveName());
-                if (use != null) uses.put(t, use);
-                else missed.add(t.name);
+                if (use != null) {
+                    uses.put(t, use);
+                } else {
+                    missed.add(t.name);
+                }
             }
             RaidShowdown.together(s.id, uses.size() > 1);
-            for (Seat t : seats) choose(t, uses.getOrDefault(t, PassActionResponse.INSTANCE));
+            for (Seat t : seats) {
+                choose(t, uses.getOrDefault(t, PassActionResponse.INSTANCE));
+            }
             s.last = best.side.getUuid();
             if (max) {
-                RaidDenPlus.LOGGER.debug("{}: round {}: the boss uses spread move {} on every raider's Pokémon at once ({} of {} battles{}; {})", s.bossName,
-                        s.rounds + 1, move.getMoveName(), uses.size(), seats.size(),
-                        missed.isEmpty() ? "" : ", can't use it in " + missed, scores.toString().trim());
+                RaidDenPlus.LOGGER.debug(
+                        "{}: round {}: the boss uses spread move {} on every raider's Pokémon at once ({} of {} battles{}; {})", s.bossName,
+                        s.rounds + 1, move.getMoveName(), uses.size(), seats.size(), missed.isEmpty() ? "" : ", can't use it in " + missed,
+                        scores.toString().trim());
             } else {
                 RaidDenPlus.LOGGER.debug("{}: round {}: the boss uses {} on every raider ({} battles; {})", s.bossName, s.rounds + 1,
                         move.getMoveName(), uses.size(), scores.toString().trim());
             }
             return true;
         }
-        for (Seat t : seats) choose(t, t == best ? bestPlan : PassActionResponse.INSTANCE);
+        Seat second = secondAttack(s, movers, best);
+        for (Seat t : seats) {
+            choose(t, t == best || t == second ? plans.get(t) : PassActionResponse.INSTANCE);
+        }
         if (best != null) s.last = best.side.getUuid();
-        RaidDenPlus.LOGGER.debug("{}: round {}: every raider has picked; the boss attacks {}{} with {} ({})", s.bossName, s.rounds + 1, max ? "(picked at random) " : "",
-                best == null ? "nobody" : best.name, bestPlan instanceof MoveActionResponse move ? move.getMoveName() : "nothing", scores.toString().trim());
+        RaidDenPlus.LOGGER.debug("{}: round {}: every raider has picked; the boss attacks {}{} with {} ({})", s.bossName, s.rounds + 1,
+                max ? "(picked at random) " : "", best == null ? "nobody" : best.name,
+                bestPlan instanceof MoveActionResponse move ? move.getMoveName() : "nothing", scores.toString().trim());
         return true;
     }
 
-    /** What the raid AI would do in this battle, or the boss's first usable move if it can't tell. */
+    private static @Nullable Seat secondAttack(Shared s, List<Seat> movers, @Nullable Seat first) {
+        if (first == null || movers.size() < 3 || !MegaRaids.regular(s.raid)) return null;
+        List<Seat> others = movers.stream().filter(t -> t != first).toList();
+        return others.get(ThreadLocalRandom.current().nextInt(others.size()));
+    }
+
     private static ShowdownActionResponse plan(Seat t) {
         ShowdownActionRequest request = t.boss.getRequest();
         if (request == null) return PassActionResponse.INSTANCE;
         ShowdownActionResponse chosen = null;
         try {
-            List<ShowdownActionResponse> all = request.iterate(t.boss.getActivePokemon(),
-                    (active, moveset, forceSwitch) -> t.boss.getBattleAI().choose(active, t.battle, t.boss.getSide(), moveset, forceSwitch));
+            List<ShowdownActionResponse> all = request.iterate(t.boss.getActivePokemon(), (active, moveset,
+                    forceSwitch) -> t.boss.getBattleAI().choose(active, t.battle, t.boss.getSide(), moveset, forceSwitch));
             if (!all.isEmpty()) chosen = all.getFirst();
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("The raid AI failed to choose in {}'s battle, using the boss's first usable move", t.name, e);
@@ -805,10 +855,10 @@ public final class RaidTurns {
         return foes.isEmpty() ? null : foes.getFirst().getPNX();
     }
 
-    /** The same move in another battle, if the boss can use it there. */
     private static @Nullable ShowdownActionResponse use(Seat t, String move) {
         ShowdownActionRequest request = t.boss.getRequest();
-        ShowdownMoveset moveset = request == null || request.getActive() == null || request.getActive().isEmpty() ? null : request.getActive().getFirst();
+        ShowdownMoveset moveset = request == null || request.getActive() == null || request.getActive().isEmpty() ? null
+                : request.getActive().getFirst();
         if (moveset == null) return null;
         for (InBattleMove known : moveset.getMoves()) {
             if (known.getId().equals(move) && known.canBeUsed()) return new MoveActionResponse(move, null, null);
@@ -832,6 +882,11 @@ public final class RaidTurns {
         if (t.helper != null) t.helper.go();
     }
 
+    static boolean autoplays(ServerPlayer player) {
+        return autoplay && !player.getUUID().equals(autoplayExcept)
+                || AUTOBATTLE.contains(player.getName().getString().toLowerCase(Locale.ROOT));
+    }
+
     private static void autoplay(Shared s, List<Seat> seats) {
         if (s.idleTicks < AUTOPLAY_TICKS || !autoplay && AUTOBATTLE.isEmpty()) return;
         for (Seat t : seats) {
@@ -845,7 +900,8 @@ public final class RaidTurns {
                     ShowdownActionResponse response = ai.choose(active, t.battle, t.side.getSide(), moveset, forceSwitch);
                     if (forceSwitch && response instanceof PassActionResponse) return new DefaultActionResponse();
                     return response instanceof MoveActionResponse move && move.getGimmickID() != null
-                            ? new MoveActionResponse(move.getMoveName(), move.getTargetPnx(), null) : response;
+                            ? new MoveActionResponse(move.getMoveName(), move.getTargetPnx(), null)
+                            : response;
                 });
                 t.side.setActionResponses(responses);
                 RaidDenPlus.LOGGER.debug("{}: autoplay picked {} for {}", s.bossName, responses, t.name);
@@ -858,6 +914,7 @@ public final class RaidTurns {
     private static void close(Shared s, String why) {
         RAIDS.remove(s.raid);
         CLOSED.add(s.raid);
+        RaidMaxCheer.over(s.raid, why);
         int let = RaidShowdown.release(s.id);
         for (PokemonBattle battle : s.attached) {
             BATTLES.remove(battle);
@@ -879,15 +936,11 @@ public final class RaidTurns {
         }
         s.attached.clear();
         s.dropped.clear();
-        RaidDenPlus.LOGGER.debug("{}: the shared battle is over after {} round(s) ({}); {} battle(s) run by themselves", s.bossName, s.rounds, why, Math.max(0, let));
+        RaidDenPlus.LOGGER.debug("{}: the shared battle is over after {} round(s) ({}); {} battle(s) run by themselves", s.bossName,
+                s.rounds, why, Math.max(0, let));
     }
 
-    /**
-     * Called when Showdown sends a raider's or helper's move (SvRaidShield.moved). In a Max raid outside a shared round,
-     * shows the move's line in the raid's other battles. A shared round's log already reaches every battle.
-     */
-    static void allyMoved(PokemonBattle battle, BattlePokemon user,
-                          MoveInstruction move) {
+    static void allyMoved(PokemonBattle battle, BattlePokemon user, MoveInstruction move) {
         if (shared(battle) || move.getMove() == null) return;
         RaidInstance raid = raidOf(battle);
         if (raid == null || !SvRaidAccess.ours(raid) || !MaxRaids.isMax(raid)) return;
@@ -898,22 +951,33 @@ public final class RaidTurns {
         try {
             for (PokemonBattle other : SvRaidAccess.battles(raid)) {
                 if (other == battle || other.getEnded()) continue;
-                if (line == null) line = Component.translatable("cobblemon.battle.used_move", user.getName(), move.getMove().getDisplayName());
+                if (line == null) {
+                    line = Component.translatable("cobblemon.battle.used_move", user.getName(), move.getMove().getDisplayName());
+                }
                 other.broadcastChatMessage(line);
                 told++;
             }
         } finally {
             quiet = was;
         }
-        if (told > 0) RaidDenPlus.LOGGER.debug("Showed \"{}\" in {} other raid battle log(s)", line.getString(), told);
+        if (told > 0) {
+            RaidDenPlus.LOGGER.debug("Showed \"{}\" in {} other raid battle log(s)", line.getString(), told);
+        }
     }
 
-    /** Whether this battle is played as part of a shared raid battle now. */
     public static boolean shared(PokemonBattle battle) {
         return BATTLES.containsKey(battle);
     }
 
-    /** How many shared rounds a raid has finished, or 0 for none or when it isn't a shared battle. */
+    static boolean sharing(RaidInstance raid) {
+        return RAIDS.containsKey(raid);
+    }
+
+    static boolean playing(RaidInstance raid) {
+        Shared s = RAIDS.get(raid);
+        return s != null && s.playing;
+    }
+
     static int rounds(RaidInstance raid) {
         Shared s = RAIDS.get(raid);
         return s == null ? 0 : s.rounds;
@@ -924,10 +988,19 @@ public final class RaidTurns {
         StringBuilder out = new StringBuilder();
         for (Shared s : RAIDS.values()) {
             Map<String, String[]> states = RaidShowdown.status(s.id);
-            out.append(s.bossName).append(": round ").append(s.rounds + 1).append(s.stall > 0 ? " (waiting " + s.stall / 20 + " s)" : "").append(", ");
+            out.append(s.bossName)
+                    .append(": round ")
+                    .append(s.rounds + 1)
+                    .append(s.stall > 0 ? " (waiting " + s.stall / 20 + " s)" : "")
+                    .append(", ");
             for (Seat t : seats(s)) {
                 String[] state = states.get(t.id);
-                out.append(t.name).append('=').append(state == null ? "?" : state[1]).append(picked(t) ? " picked" : "").append(WAITING.contains(t.boss) ? " boss-waiting" : "").append("; ");
+                out.append(t.name)
+                        .append('=')
+                        .append(state == null ? "?" : state[1])
+                        .append(picked(t) ? " picked" : "")
+                        .append(WAITING.contains(t.boss) ? " boss-waiting" : "")
+                        .append("; ");
             }
             out.append('\n');
         }

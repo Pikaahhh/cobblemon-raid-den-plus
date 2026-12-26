@@ -1,9 +1,9 @@
 #version 150
 
-// Scales the world's depth up to the whole window, for shader packs that render at a lower resolution (compat.AfterPack).
+// Copies the scene's depth.
 
-uniform sampler2D Sampler0;   // the depth as the pack left it
-uniform float Scale;          // the share of the window the pack renders at
+uniform sampler2D Sampler0;
+uniform float Scale;
 
 in vec2 place;
 

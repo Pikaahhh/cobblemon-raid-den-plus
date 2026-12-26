@@ -10,10 +10,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Draws the raid's hand-off white (SvRaidHandoff) after the HUD and any screen, just before the toasts, so it covers both and the
- * level loading behind them.
- */
+/** Draws the raid's hand-off white after the HUD and any screen, just before the toasts, so it covers both and the level loading behind
+ * them. */
 @Mixin(GameRenderer.class)
 public class RaidHandoffMixin {
     @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;getToasts()Lnet/minecraft/client/gui/components/toasts/ToastComponent;"))

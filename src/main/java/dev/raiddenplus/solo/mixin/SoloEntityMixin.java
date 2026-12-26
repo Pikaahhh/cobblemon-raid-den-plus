@@ -18,9 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.UUID;
 
-/** Lets any entity be sent to one player only (SoloEntities, kept in memory). Such a copy is never saved, and the sounds it makes itself
- *  (steps, ambient, hurt: Entity.playSound) go to that player alone. A raid Pokémon's own sounds go out through solo.BattleSounds
- *  instead (everyone in its raid hears them, wherever they stand). */
+/** Lets any entity be sent to one player only. */
 @Mixin(Entity.class)
 public abstract class SoloEntityMixin implements SoloTag {
     @Unique
@@ -54,7 +52,7 @@ public abstract class SoloEntityMixin implements SoloTag {
         if (self.isSilent() || !(level.getPlayerByUUID(raid_den_plus$solo) instanceof ServerPlayer player)) return;
         double range = sound.getRange(volume);
         if (player.distanceToSqr(self) > range * range) return;
-        player.connection.send(new ClientboundSoundPacket(BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound), self.getSoundSource(), self.getX(), self.getY(), self.getZ(),
-                volume, pitch, level.getRandom().nextLong()));
+        player.connection.send(new ClientboundSoundPacket(BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound), self.getSoundSource(),
+                self.getX(), self.getY(), self.getZ(), volume, pitch, level.getRandom().nextLong()));
     }
 }

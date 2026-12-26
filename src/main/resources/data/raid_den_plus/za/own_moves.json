@@ -1,0 +1,4 @@
+{
+  "meteormash": {"id": 309, "name": "Meteor Mash", "cat": "physical", "type": 8, "dmg": 1, "pow": 90, "rt": {"charge": 25, "loop": 20, "rmax": 99.0, "recast": 10.0, "hit": 100, "loc": "origin"}, "atk": [{"iv": 10.0, "b": [{"life": 0.4, "r": 3.3}]}]},
+  "crabhammer": {"id": 152, "name": "Crabhammer", "cat": "physical", "type": 10, "dmg": 1, "pow": 100, "rt": {"charge": 25, "loop": 20, "rmax": 99.0, "recast": 10.0, "hit": 100, "loc": "origin"}, "atk": [{"iv": 10.0, "b": [{"life": 0.4, "r": 2.6}]}]}
+}

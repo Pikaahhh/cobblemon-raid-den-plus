@@ -13,8 +13,7 @@ import net.neoforged.neoforge.items.ItemStackHandler;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Poké Balls in a worn Traveler's Backpack. CarriedBalls reads the ones carried in the inventory itself, and only loads this class
- *  when the mod is installed. */
+/** Poké Balls in Traveler's Backpack backpacks: the one worn on the back and any carried in the inventory. */
 final class TravelersBackpackBalls {
     private TravelersBackpackBalls() {
     }
@@ -27,18 +26,17 @@ final class TravelersBackpackBalls {
         return AttachmentUtils.isWearingBackpack(player);
     }
 
-    /** A ball in the worn backpack (read only), or null. Works on either side. */
     static ItemStack find(Player player) {
         ItemStack backpack = worn(player);
         if (backpack.isEmpty()) return null;
         BackpackContainerContents contents = backpack.get(ModDataComponents.BACKPACK_CONTAINER.get());
         if (contents == null) return null;
-        for (ItemStack stack : contents.getItems()) if (stack.getItem() instanceof PokeBallItem) return stack;
+        for (ItemStack stack : contents.getItems()) {
+            if (stack.getItem() instanceof PokeBallItem) return stack;
+        }
         return null;
     }
 
-    /** Takes one ball out of the worn backpack. This goes through the mod's live storage so the change is saved and synced, or through
-     *  the item's contents when there is no live storage. */
     static ItemStack take(Player player) {
         ItemStack backpack = worn(player);
         if (backpack.isEmpty()) return ItemStack.EMPTY;
@@ -54,7 +52,9 @@ final class TravelersBackpackBalls {
         BackpackContainerContents contents = backpack.get(ModDataComponents.BACKPACK_CONTAINER.get());
         if (contents == null) return ItemStack.EMPTY;
         List<ItemStack> items = new ArrayList<>();
-        for (ItemStack stack : contents.getItems()) items.add(stack.copy());
+        for (ItemStack stack : contents.getItems()) {
+            items.add(stack.copy());
+        }
         for (ItemStack stack : items) {
             if (!(stack.getItem() instanceof PokeBallItem)) continue;
             ItemStack ball = stack.split(1);

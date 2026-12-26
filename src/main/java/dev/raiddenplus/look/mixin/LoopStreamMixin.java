@@ -18,10 +18,7 @@ import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
-/**
- * Plays raid themes that have loop points (RaidMusic.loop) through LoopStream, so the intro plays once and then only the loop. A
- * resumed theme opens where its clock is (RaidMusic.opening).
- */
+/** Plays raid themes that have loop points through LoopStream, so the intro plays once and then only the loop. */
 @Mixin(SoundBufferLibrary.class)
 public abstract class LoopStreamMixin {
     @Shadow
@@ -29,7 +26,8 @@ public abstract class LoopStreamMixin {
     private ResourceProvider resourceManager;
 
     @Inject(method = "getStream", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$loop(ResourceLocation location, boolean looping, CallbackInfoReturnable<CompletableFuture<AudioStream>> cir) {
+    private void raid_den_plus$loop(ResourceLocation location, boolean looping,
+            CallbackInfoReturnable<CompletableFuture<AudioStream>> cir) {
         if (!looping) return;
         LoopStream.Loop loop = RaidMusic.loop(location);
         if (loop == null) return;

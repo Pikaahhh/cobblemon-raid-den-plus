@@ -4,7 +4,7 @@ import net.minecraft.client.model.geom.ModelPart;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-/** A model cube's faces, which are private: SvRaidShieldSize and TeraCrownSpot read their corners. */
+/** Reads a model cube's faces. */
 @Mixin(ModelPart.Cube.class)
 public interface CubePolygonsAccessor {
     @Accessor("polygons")

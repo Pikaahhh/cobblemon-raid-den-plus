@@ -9,19 +9,12 @@ import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/**
- * Stops Cobblemon's send-out particles for a send-out we throw, since SendOutFx plays its own as our ball opens. Cobblemon's ball-open
- * lambda sets ballDone, plays the send-out sounds, then spawns its particles at sendOutPosition + sendOutOffset unless sendOutPosition
- * is null. It reads sendOutPosition once, only for the particles, so returning null there drops the particles and keeps the sounds.
- */
+/** Stops Cobblemon's send-out particles for a send-out we throw, since SendOutFx plays its own as our ball opens. */
 @Mixin(value = PokemonClientDelegate.class, remap = false)
 public abstract class SendOutFxMixin {
-    /** A Kotlin lambda, whose name can change when Cobblemon edits onSyncedDataUpdated. A wrong name fails at start-up, so check it on
-     *  every Cobblemon update. */
     private static final String OPEN = "onSyncedDataUpdated$lambda$5";
 
-    @WrapOperation(method = OPEN, remap = false, at = @At(value = "FIELD", opcode = Opcodes.GETFIELD, remap = false,
-            target = "Lcom/cobblemon/mod/common/client/entity/PokemonClientDelegate;sendOutPosition"))
+    @WrapOperation(method = OPEN, remap = false, at = @At(value = "FIELD", opcode = Opcodes.GETFIELD, remap = false, target = "Lcom/cobblemon/mod/common/client/entity/PokemonClientDelegate;sendOutPosition"))
     private static Vec3 raid_den_plus$ourEffect(PokemonClientDelegate delegate, Operation<Vec3> original) {
         if (SendOutFx.ours(delegate)) return null;
         return original.call(delegate);

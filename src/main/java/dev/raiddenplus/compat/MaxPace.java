@@ -23,20 +23,9 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 
-/**
- * Paces Max raid battles, and holds back Dynamax shrinks until the end of the turn.
- * <p>Each action waits for the one before it to play out, then GAP_TICKS more. In a lone raider's battle the wait is queued
- * as Showdown's lines are read (moveRead). In a shared round RaidTurns does the waiting.
- * <p>Mega Showdown shrinks a Pokémon as soon as Showdown's "-end ... Dynamax" line is read, which would be during its last
- * Max Move. mixin.MsdDynamaxEndMixin holds that back (deferShrink), and the end of the turn plays each shrink with the raid
- * camera on it before the next menu appears (turnRead). If the battle ends instead, Mega Showdown's own revert does the
- * shrinking.
- */
+/** Paces Max raid battles, and holds back Dynamax shrinks until the end of the turn. */
 public final class MaxPace {
-    /** Ticks between one action's end and the next one's start. */
     public static final int GAP_TICKS = 30;
-    /** Mega Showdown's shrink (arena.DynamaxShrink.TICKS in our dens), then its shine and the Pokémon put back in front of its
-     *  trainer (arena.DynamaxBehind), the menu after that. */
     static final int SHRINK_TICKS = DynamaxShrink.TICKS + 20;
 
     private record Wait(CompletableFuture<Unit> done, long until) {
@@ -45,11 +34,9 @@ public final class MaxPace {
     private record Shrink(PokemonBattle battle, BattlePokemon pokemon) {
     }
 
-    /** A battle's turn and the pnx of the last mover read in it. */
     private record Moves(int turn, @Nullable String user) {
     }
 
-    /** The shrinks at the end of a turn, played in order. at is the tick the next may start. */
     private static final class End {
         final String key;
         final List<Shrink> steps = new ArrayList<>();
@@ -83,8 +70,12 @@ public final class MaxPace {
     static void register() {
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick());
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
-            for (Wait w : WAITS) w.done().complete(Unit.INSTANCE);
-            for (End e : ENDS.values()) e.done.complete(Unit.INSTANCE);
+            for (Wait w : WAITS) {
+                w.done().complete(Unit.INSTANCE);
+            }
+            for (End e : ENDS.values()) {
+                e.done.complete(Unit.INSTANCE);
+            }
             WAITS.clear();
             ENDS.clear();
             SHRINKS.clear();
@@ -92,8 +83,6 @@ public final class MaxPace {
         });
     }
 
-    /** Called by mixin.RaidMoveUsedMixin when a move is read from Showdown, before Cobblemon queues its dispatches. In a lone Max
-     *  raider's battle, every move after the turn's first gets a GAP_TICKS wait queued ahead of it. */
     public static void moveRead(MoveInstruction move, PokemonBattle battle) {
         try {
             if (MaxRaids.raidOf(battle) == null || RaidTurns.shared(battle)) return;
@@ -108,8 +97,8 @@ public final class MaxPace {
             battle.dispatchFuture(() -> {
                 CompletableFuture<Unit> done = new CompletableFuture<>();
                 WAITS.add(new Wait(done, now + GAP_TICKS));
-                RaidDenPlus.LOGGER.debug("Battle {} turn {}: waiting {} s before {} by {}",
-                        battle.getBattleId().toString().substring(0, 8), turn, GAP_TICKS / 20f, what, user);
+                RaidDenPlus.LOGGER.debug("Battle {} turn {}: waiting {} s before {} by {}", battle.getBattleId().toString().substring(0, 8),
+                        turn, GAP_TICKS / 20f, what, user);
                 return done;
             });
         } catch (RuntimeException e) {
@@ -117,18 +106,14 @@ public final class MaxPace {
         }
     }
 
-    /** Called by mixin.MsdDynamaxEndMixin when Mega Showdown is about to shrink a Pokémon whose Dynamax ended. Returns true to hold it
-     *  for the turn's end, which only happens in a Max raid. */
     public static boolean deferShrink(PokemonBattle battle, BattlePokemon pokemon) {
         if (releasing || battle == null || pokemon == null || battle.getEnded() || MaxRaids.raidOf(battle) == null) return false;
         SHRINKS.computeIfAbsent(battle, b -> new ArrayList<>()).add(new Shrink(battle, pokemon));
-        RaidDenPlus.LOGGER.debug("Battle {} turn {}: holding {}'s Dynamax shrink for the turn's end", battle.getBattleId().toString().substring(0, 8),
-                battle.getTurn(), pokemon.getName().getString());
+        RaidDenPlus.LOGGER.debug("Battle {} turn {}: holding {}'s Dynamax shrink for the turn's end",
+                battle.getBattleId().toString().substring(0, 8), battle.getTurn(), pokemon.getName().getString());
         return true;
     }
 
-    /** Called by mixin.MaxPaceTurnMixin when Showdown's "|turn|" line is read, before Cobblemon queues the next choices. Queues the
-     *  turn's end for a Max raid battle, or for a battle that still has a Dynamax end held. */
     public static void turnRead(PokemonBattle battle) {
         try {
             if (battle.getTurn() < 1) return;
@@ -147,7 +132,6 @@ public final class MaxPace {
 
     private static CompletableFuture<Unit> join(String key, PokemonBattle battle, boolean shared, int turn) {
         if (ENDED.contains(key)) {
-            // the shared round's end has already played and this battle arrived late: just play its own held shrinks
             List<Shrink> mine = SHRINKS.remove(battle);
             if (mine == null || mine.isEmpty()) return CompletableFuture.completedFuture(Unit.INSTANCE);
             End e = new End(key + " (late)");
@@ -165,7 +149,6 @@ public final class MaxPace {
         }
         if (!e.battles.contains(battle)) {
             e.battles.add(battle);
-            // a battle arriving after the end has begun adds its held shrinks to the steps
             List<Shrink> mine = e.started ? SHRINKS.remove(battle) : null;
             if (mine != null) e.steps.addAll(mine);
         }
@@ -180,8 +163,9 @@ public final class MaxPace {
             List<Shrink> mine = SHRINKS.remove(b);
             if (mine != null) e.steps.addAll(mine);
         }
-        if (e.steps.isEmpty()) e.at = now;   // nothing to play, so no gap before the menu
-        RaidDenPlus.LOGGER.debug("{}: turn end with {} shrink(s){}", e.key, e.steps.size(), e.steps.isEmpty() ? "" : ", " + GAP_TICKS / 20f + " s apart");
+        if (e.steps.isEmpty()) e.at = now;
+        RaidDenPlus.LOGGER.debug("{}: turn end with {} shrink(s){}", e.key, e.steps.size(),
+                e.steps.isEmpty() ? "" : ", " + GAP_TICKS / 20f + " s apart");
     }
 
     private static void tick() {
@@ -222,7 +206,6 @@ public final class MaxPace {
         }
     }
 
-    /** Plays one shrink and returns how many ticks it takes. */
     private static int run(End e, Shrink s) {
         Pokemon pokemon = s.pokemon().getEffectedPokemon();
         RaidCam.shrink(s.battle(), pokemon.getEntity());
@@ -239,8 +222,8 @@ public final class MaxPace {
             float own = pokemon.getPersistentData().getFloat("orignal_size");
             if (own > 0) pokemon.setScaleModifier(own);
         }
-        RaidDenPlus.LOGGER.debug("{}: step {} of {}: {} shrinks back ({})", e.key, e.index, e.steps.size(),
-                pokemon.getSpecies().getName(), out ? SHRINK_TICKS / 20f + " s" : "not out, size restored at once");
+        RaidDenPlus.LOGGER.debug("{}: step {} of {}: {} shrinks back ({})", e.key, e.index, e.steps.size(), pokemon.getSpecies().getName(),
+                out ? SHRINK_TICKS / 20f + " s" : "not out, size restored at once");
         return out ? SHRINK_TICKS : 0;
     }
 

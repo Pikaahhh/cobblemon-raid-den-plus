@@ -10,13 +10,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Logs each pick a raider sends, and why if it is refused (RaidTurns.received, answered). Cobblemon silently drops a pick
- * when its battle has gone or isn't asking.
- */
+/** Logs each pick a raider sends, and why if it is refused. */
 @Mixin(value = BattleSelectActionsHandler.class, remap = false)
 public abstract class RaidPickReceivedMixin {
-    // the full descriptor leaves out the bridge method
     private static final String HANDLE = "handle(Lcom/cobblemon/mod/common/net/messages/server/battle/BattleSelectActionsPacket;Lnet/minecraft/server/MinecraftServer;Lnet/minecraft/server/level/ServerPlayer;)V";
 
     @Inject(method = HANDLE, at = @At("HEAD"))

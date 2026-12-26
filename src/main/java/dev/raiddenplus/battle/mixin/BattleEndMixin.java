@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** A battle ending on the client goes through the battle transition (BattleTransition.battleEnded). */
+/** A battle ending on the client goes through the battle transition. */
 @Mixin(value = CobblemonClient.class, remap = false)
 public class BattleEndMixin {
     @Inject(method = "endBattle()V", at = @At("HEAD"))

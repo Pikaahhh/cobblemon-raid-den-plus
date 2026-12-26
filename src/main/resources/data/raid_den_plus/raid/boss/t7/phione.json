@@ -6,6 +6,6 @@
   "raid_tier": "TIER_SEVEN",
   "raid_type": "WATER",
   "raid_feature": "TERA",
-  "loot_table": "raid_den_plus:raid/legendary/tera",
+  "loot_table": {"id": "raid_den_plus:raid/legendary/tera", "replace": true},
   "weight": 1.0
 }

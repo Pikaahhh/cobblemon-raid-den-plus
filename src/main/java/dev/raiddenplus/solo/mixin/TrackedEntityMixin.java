@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Where vanilla decides whether a player is sent an entity: SoloEntities is asked too, so a solo copy goes to its own player only. */
+/** Sends a solo entity to its own player only. */
 @Mixin(targets = "net.minecraft.server.level.ChunkMap$TrackedEntity")
 public abstract class TrackedEntityMixin implements SoloTracked {
     @Shadow

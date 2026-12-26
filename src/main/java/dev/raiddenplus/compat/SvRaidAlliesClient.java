@@ -26,15 +26,16 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 
-/**
- * The raid's ally list (SvRaidAllies), drawn by SvRaidHudClient with its bars. Each ally gets Cobblemon's compact battle
- * tile at SCALE, stacked above the player's own with the first ally nearest and the trainer's name over it.
- */
+/** The raid's ally list, drawn by SvRaidHudClient with its bars. */
 public final class SvRaidAlliesClient {
-    /** Tile size and the gap between tiles; the trainer name's scale, line height and indent. The tiles sit at Cobblemon's own inset
-     *  from the screen edge. */
-    private static final float SCALE = 0.75f, TILE_H = BattleOverlay.COMPACT_TILE_HEIGHT * SCALE, GAP = 2, NAME_SCALE = 0.7f, NAME_H = 7, NAME_X = 7;
-    private static final float HP_EASE = 4f, HP_MIN = 0.15f;
+    private static final float SCALE = 0.75f;
+    private static final float TILE_H = BattleOverlay.COMPACT_TILE_HEIGHT * SCALE;
+    private static final float GAP = 2;
+    private static final float NAME_SCALE = 0.7f;
+    private static final float NAME_H = 7;
+    private static final float NAME_X = 7;
+    private static final float HP_EASE = 4f;
+    private static final float HP_MIN = 0.15f;
 
     private static final class Row {
         SvRaidAllies.Ally ally;
@@ -66,9 +67,12 @@ public final class SvRaidAlliesClient {
         List<Row> now = new ArrayList<>();
         for (SvRaidAllies.Ally ally : payload.allies()) {
             Row row = null;
-            for (Row old : rows) if (old.ally.id().equals(ally.id())) row = old;
-            if (row == null) row = new Row(ally);
-            else if (!row.ally.species().equals(ally.species())) {   // a different Pokémon: no easing from the old bar
+            for (Row old : rows) {
+                if (old.ally.id().equals(ally.id())) row = old;
+            }
+            if (row == null) {
+                row = new Row(ally);
+            } else if (!row.ally.species().equals(ally.species())) {
                 row.hp = ally.hp();
                 row.state = new FloatingState();
             }
@@ -76,12 +80,14 @@ public final class SvRaidAlliesClient {
             row.state.setCurrentAspects(new HashSet<>(ally.aspects()));
             now.add(row);
         }
-        if (now.size() != rows.size()) RaidDenPlus.LOGGER.debug("Raid allies shown: {}: {}", now.size(), now.stream().map(r -> r.ally.name() + " (" + r.ally.species() + ")").toList());
+        if (now.size() != rows.size()) {
+            RaidDenPlus.LOGGER.debug("Raid allies shown: {}: {}", now.size(),
+                    now.stream().map(r -> r.ally.name() + " (" + r.ally.species() + ")").toList());
+        }
         rows = now;
         sample = payload.sample();
     }
 
-    /** Called from SvRaidHudClient.render with its bars' alpha. */
     static void draw(GuiGraphics g, float alpha) {
         long frame = System.nanoTime();
         float dt = lastDraw == 0 ? 0f : (float) Math.min(0.1, (frame - lastDraw) / 1e9);
@@ -89,10 +95,13 @@ public final class SvRaidAlliesClient {
         if (sample) alpha = 1f;
         if (rows.isEmpty() || alpha < 0.05f) return;
         Minecraft mc = Minecraft.getInstance();
-        float partial = mc.getTimer().getGameTimeDeltaPartialTick(false), y = SvRaidBattleLayout.ownTop();
+        float partial = mc.getTimer().getGameTimeDeltaPartialTick(false);
+        float y = SvRaidBattleLayout.ownTop();
         for (Row row : rows) {
             SvRaidAllies.Ally ally = row.ally;
-            float target = Mth.clamp(ally.hp(), 0f, 1f), gap = target - row.hp, step = Math.max(HP_MIN, Math.abs(gap) * HP_EASE) * dt;
+            float target = Mth.clamp(ally.hp(), 0f, 1f);
+            float gap = target - row.hp;
+            float step = Math.max(HP_MIN, Math.abs(gap) * HP_EASE) * dt;
             row.hp = Math.abs(gap) <= step ? target : row.hp + Math.signum(gap) * step;
             ResourceLocation id = ResourceLocation.tryParse(ally.species());
             Species species = id == null || ally.species().isEmpty() ? null : PokemonSpecies.INSTANCE.getByIdentifier(id);
@@ -104,6 +113,10 @@ public final class SvRaidAlliesClient {
         }
     }
 
+    public static float top() {
+        return SvRaidBattleLayout.ownTop() - rows.size() * (GAP + TILE_H + NAME_H);
+    }
+
     private static void tile(GuiGraphics g, Row row, Species species, float y, float partial, float alpha) {
         SvRaidAllies.Ally ally = row.ally;
         MutableComponent mon = ally.nickname().isEmpty() ? species.getTranslatedName() : Component.literal(ally.nickname());
@@ -111,8 +124,9 @@ public final class SvRaidAlliesClient {
         g.pose().translate(BattleOverlay.HORIZONTAL_INSET, y, 0);
         g.pose().scale(SCALE, SCALE, 1);
         try {
-            CobblemonClient.INSTANCE.getBattleOverlay().drawBattleTile(g, 0f, 0f, partial, false, species, ally.level(), mon, gender(ally.gender()), status(ally.status()), row.state, null, alpha,
-                    null, 1, row.hp, false, false, true, null, false, PokedexEntryProgress.UNREGISTERED);
+            CobblemonClient.INSTANCE.getBattleOverlay()
+                    .drawBattleTile(g, 0f, 0f, partial, false, species, ally.level(), mon, gender(ally.gender()), status(ally.status()),
+                            row.state, null, alpha, null, 1, row.hp, false, false, true, null, false, PokedexEntryProgress.UNREGISTERED);
         } catch (RuntimeException failure) {
             if (!failed) RaidDenPlus.LOGGER.warn("Couldn't draw a raid ally's battle tile", failure);
             failed = true;

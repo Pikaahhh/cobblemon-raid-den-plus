@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:chimecho"
+  },
+  "boss": {
+    "level": 35
+  },
+  "raid_tier": "TIER_THREE",
+  "raid_type": "PSYCHIC",
+  "raid_feature": "MEGA",
+  "mega_moves": ["hypervoice", "psychic", "shadowball", "energyball", "dazzlinggleam", "psyshock", "boomburst_boss", "psychic_boss", "wish_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

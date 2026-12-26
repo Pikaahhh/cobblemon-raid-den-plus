@@ -1,0 +1,25 @@
+{
+  "parts": [
+    {
+      "effect": "area_explosion_fire"
+    },
+    {
+      "effect": "area_explosion_rings"
+    },
+    {
+      "effect": "area_explosion_release"
+    },
+    {
+      "effect": "area_explosion_ring"
+    },
+    {
+      "effect": "area_explosion_poof"
+    },
+    {
+      "effect": "area_explosion_smoke"
+    },
+    {
+      "effect": "area_explosion_scorch"
+    }
+  ]
+}

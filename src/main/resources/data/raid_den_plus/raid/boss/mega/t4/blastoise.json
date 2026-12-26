@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:blastoise"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "WATER",
+  "raid_feature": "MEGA",
+  "mega_moves": ["surf", "icebeam", "aurasphere", "darkpulse", "flashcannon", "dragonpulse", "hydropump_boss", "whirlpool_boss", "flashcannon_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

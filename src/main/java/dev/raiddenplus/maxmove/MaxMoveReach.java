@@ -14,25 +14,10 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * Measures how far a Max Move's user and targets reach out in the direction they face, from their models as drawn. A Pokémon's box is
- * often narrower than its model (Charizard's chest, arms and wings stick out past it), so an effect placed at the box's front would
- * sit inside the body. While a move plays, MaxMovesClient watches the user towards its target and each target towards the user.
- * compat.mixin.RaidGlowDrawMixin passes the model's vertex consumer to wrap(), and every vertex is measured along that direction from
- * the centre of the feet, keeping the furthest at each height. After SETTLE seconds of drawing the result is frozen, so a later lunge
- * in the attack animation doesn't move an effect already placed. MaxMoveFx.Body.reach carries it. Pokémon that haven't been measured
- * fall back to their box.
- * <p>The drawn size is measured too rather than taken from the hitbox: the top (the highest vertex over the feet, since a Dynamax
- * giant is drawn far bigger than its box) and the middle across the facing direction (halfway between its widest reach to each
- * side). Heights are kept in FINE steps up to RANGE times the height it was watched with, and grouped into BANDS bands of whatever
- * height its Body has when read (for the user, its drawn height; MaxMovesClient.body).
- */
+/** Measures how far a Max Move's user and targets reach out in the direction they face, from their models as drawn. */
 public final class MaxMoveReach {
-    /** Number of height bands measured. */
     static final int BANDS = 8;
-    /** How long a Pokémon is measured while drawn, in seconds, before the result is frozen. */
     static final double SETTLE = 0.25;
-    /** Fine height steps kept while measuring, over RANGE times the height it was watched with. */
     static final int FINE = 160;
     static final double RANGE = 10;
 
@@ -40,7 +25,9 @@ public final class MaxMoveReach {
         final double dx, dz, h, half;
         final String name;
         final double[] fine = new double[FINE];
-        double top = Double.NEGATIVE_INFINITY, left = Double.POSITIVE_INFINITY, right = Double.NEGATIVE_INFINITY;
+        double top = Double.NEGATIVE_INFINITY;
+        double left = Double.POSITIVE_INFINITY;
+        double right = Double.NEGATIVE_INFINITY;
         long first = -1;
         boolean held;
 
@@ -53,7 +40,6 @@ public final class MaxMoveReach {
             Arrays.fill(fine, Double.NaN);
         }
 
-        /** The fine steps put into BANDS bands of a height (what's over it in the top band). */
         double[] bands(double tall) {
             double[] out = new double[BANDS];
             Arrays.fill(out, Double.NaN);
@@ -70,7 +56,6 @@ public final class MaxMoveReach {
 
     private static final Map<Integer, Reach> REACH = new HashMap<>();
 
-    /** Starts measuring this Pokémon along the flat direction (dx, dz), any length; h is its drawn height and half its box's half width. */
     static void watch(Entity e, double dx, double dz, double h, double half) {
         double n = Math.sqrt(dx * dx + dz * dz);
         if (n < 1e-6) return;
@@ -85,21 +70,16 @@ public final class MaxMoveReach {
         REACH.clear();
     }
 
-    /** Its reach per band of the given height (its Body's; NaN where nothing is drawn), or null when it hasn't been measured. */
     static @Nullable double[] of(int entity, double tall) {
         Reach r = REACH.get(entity);
         return r == null || r.first < 0 ? null : r.bands(tall);
     }
 
-    /** Its drawn height over its feet (blocks), or NaN when it hasn't been measured. */
     static double top(int entity) {
         Reach r = REACH.get(entity);
         return r == null || r.first < 0 || !(r.top > 0) ? Double.NaN : r.top;
     }
 
-    /** Its drawn middle across (x, z): its feet moved sideways (square to the measured direction) to halfway between its widest reach
-     *  to each side, or its feet when it hasn't been measured. Nothing moves along the measured direction, since its reach is taken
-     *  from the centre of its feet. */
     static double[] middle(int entity, double x, double z) {
         Reach r = REACH.get(entity);
         if (r == null || r.first < 0 || r.right < r.left) return new double[]{x, z};
@@ -107,30 +87,30 @@ public final class MaxMoveReach {
         return new double[]{x - r.dz * across, z + r.dx * across};
     }
 
-    /** Called by compat.mixin.RaidGlowDrawMixin as a Pokémon's model is drawn; wraps its vertex consumer while it is being measured. */
     public static VertexConsumer wrap(Entity entity, PoseStack pose, VertexConsumer base) {
         if (REACH.isEmpty()) return base;
         Reach r = REACH.get(entity.getId());
         if (r == null || r.held) return base;
         long now = System.nanoTime();
-        if (r.first < 0) r.first = now;
-        else if ((now - r.first) / 1e9 > SETTLE) {
+        if (r.first < 0) {
+            r.first = now;
+        } else if ((now - r.first) / 1e9 > SETTLE) {
             r.held = true;
-            RaidDenPlus.LOGGER.debug("Measured front of {} by height band: {} (box half width {}); drawn {} tall (box {}), middle {} across",
-                    r.name, Arrays.stream(r.bands(r.top)).mapToObj(b -> Double.isNaN(b) ? "-" : String.format(Locale.ROOT, "%.2f", b)).toList(),
-                    String.format(Locale.ROOT, "%.2f", r.half), String.format(Locale.ROOT, "%.2f", r.top), String.format(Locale.ROOT, "%.2f", r.h),
-                    String.format(Locale.ROOT, "%.2f", (r.left + r.right) / 2));
+            RaidDenPlus.LOGGER.debug(
+                    "Measured front of {} by height band: {} (box half width {}); drawn {} tall (box {}), middle {} across", r.name,
+                    Arrays.stream(r.bands(r.top)).mapToObj(b -> Double.isNaN(b) ? "-" : String.format(Locale.ROOT, "%.2f", b)).toList(),
+                    String.format(Locale.ROOT, "%.2f", r.half), String.format(Locale.ROOT, "%.2f", r.top),
+                    String.format(Locale.ROOT, "%.2f", r.h), String.format(Locale.ROOT, "%.2f", (r.left + r.right) / 2));
             return base;
         }
         Minecraft mc = Minecraft.getInstance();
-        Vec3 feet = entity.getPosition(mc.getTimer().getGameTimeDeltaPartialTick(false)).subtract(mc.gameRenderer.getMainCamera().getPosition());
+        Vec3 feet = entity.getPosition(mc.getTimer().getGameTimeDeltaPartialTick(false))
+                .subtract(mc.gameRenderer.getMainCamera().getPosition());
         Vector3f o = pose.last().pose().getTranslation(new Vector3f());
-        // the pose is either camera-relative (the usual for entities, so subtract the feet) or already relative to the feet
         boolean cameraRoot = o.distanceSquared((float) feet.x, (float) feet.y, (float) feet.z) < o.lengthSquared();
         return new Measure(base, r, cameraRoot ? (float) -feet.x : 0, cameraRoot ? (float) -feet.y : 0, cameraRoot ? (float) -feet.z : 0);
     }
 
-    /** Passes everything through, measuring each vertex. */
     private static final class Measure implements VertexConsumer {
         private final VertexConsumer base;
         private final Reach r;
@@ -145,10 +125,13 @@ public final class MaxMoveReach {
         }
 
         private void see(float x, float y, float z) {
-            double px = x + ox, py = y + oy, pz = z + oz;
+            double px = x + ox;
+            double py = y + oy;
+            double pz = z + oz;
             int step = (int) Math.floor(py / (r.h * RANGE) * FINE);
             step = Math.max(0, Math.min(FINE - 1, step));
-            double d = px * r.dx + pz * r.dz, across = -px * r.dz + pz * r.dx;
+            double d = px * r.dx + pz * r.dz;
+            double across = -px * r.dz + pz * r.dx;
             if (Double.isNaN(r.fine[step]) || d > r.fine[step]) r.fine[step] = d;
             if (py > r.top) r.top = py;
             if (across < r.left) r.left = across;
@@ -156,7 +139,8 @@ public final class MaxMoveReach {
         }
 
         @Override
-        public void addVertex(float x, float y, float z, int color, float u, float v, int overlay, int light, float nx, float ny, float nz) {
+        public void addVertex(float x, float y, float z, int color, float u, float v, int overlay, int light, float nx, float ny,
+                float nz) {
             see(x, y, z);
             base.addVertex(x, y, z, color, u, v, overlay, light, nx, ny, nz);
         }

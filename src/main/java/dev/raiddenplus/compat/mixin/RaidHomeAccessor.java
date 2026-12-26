@@ -6,10 +6,7 @@ import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-/**
- * The home Raid Dens stores on a player (fields its own ServerPlayerMixin adds), read as stored: IRaidTeleporter's getters fall back
- * to the world spawn when none is set. Priority 1500 applies this after Raid Dens' mixin (default 1000), so the fields exist.
- */
+/** Reads the home Raid Dens stores on a player. */
 @Mixin(value = ServerPlayer.class, priority = 1500)
 public interface RaidHomeAccessor {
     @Accessor(value = "crd_homePos", remap = false)

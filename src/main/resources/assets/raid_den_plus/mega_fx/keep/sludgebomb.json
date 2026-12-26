@@ -1,0 +1,16 @@
+{
+  "parts": [
+    {
+      "effect": "area_sludgebomb"
+    },
+    {
+      "effect": "area_sludgebomb_dust"
+    },
+    {
+      "effect": "area_sludgebomb_bubbles"
+    }
+  ],
+  "scripted": [
+    2188
+  ]
+}

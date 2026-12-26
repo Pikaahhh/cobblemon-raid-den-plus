@@ -1,0 +1,12 @@
+{
+"hex":            {"name": "Hex", "num": 506, "type": "ghost", "goes": "contact", "hit": 2.2},
+"poltergeist":    {"name": "Poltergeist", "num": 809, "type": "ghost", "goes": "thrown", "v": 8, "release": 1.3, "hit": 2.0},
+"infernalparade": {"name": "Infernal Parade", "num": 844, "type": "ghost", "goes": "thrown", "v": 11, "n": 3, "every": 0.12, "spread": 0.4, "release": 1.5, "hit": 2.0},
+"spiritshackle":  {"name": "Spirit Shackle", "num": 662, "type": "ghost", "goes": "contact", "hit": 3.0},
+"bittermalice":   {"name": "Bitter Malice", "num": 841, "type": "ghost", "goes": "rises", "life": 1.1, "hit": 2.1},
+"astonish":       {"name": "Astonish", "num": 310, "type": "ghost", "goes": "contact", "hit": 1.5},
+"nightmare":      {"name": "Nightmare", "num": 171, "type": "ghost", "goes": "on", "life": 2.0},
+"spite":          {"name": "Spite", "num": 180, "type": "ghost", "goes": "on", "life": 1.6},
+"destinybond":    {"name": "Destiny Bond", "num": 194, "type": "ghost", "goes": "self", "life": 1.9},
+"grudge":         {"name": "Grudge", "num": 288, "type": "ghost", "goes": "self", "life": 1.6}
+}

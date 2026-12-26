@@ -1,0 +1,16 @@
+{
+  "as_is": true,
+  "parts": [
+    {
+      "effect": "area_crunch_edge",
+      "before": 0.2
+    },
+    {
+      "effect": "area_crunch",
+      "before": 0.2
+    },
+    {
+      "effect": "area_crunch_spark"
+    }
+  ]
+}

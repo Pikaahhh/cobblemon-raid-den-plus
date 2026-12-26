@@ -9,13 +9,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Keeps a level's tracked entities from changing while vanilla loops over them. Cobblemon's PokemonEntity.stopSeenByPlayer discards
- * a sent out Pokémon as soon as its owner stops seeing it, and vanilla calls that from inside ChunkMap's loops. The discard takes
- * the Pokémon out of the map being looped over, which can crash the server.
- * <p>TrackingLoopMixin marks those loops and TrackingPokemonMixin holds the call back during one. Held calls run as soon as the
- * loop is done, so the Pokémon still goes back to its ball in the same tick. Server thread only.
- */
+/** Keeps a level's tracked entities from changing while vanilla loops over them. */
 public final class TrackingHold {
     private record Held(PokemonEntity pokemon, ServerPlayer player) {
     }
@@ -28,7 +22,6 @@ public final class TrackingHold {
     }
 
     public static void register() {
-        // a loop that threw never reached its end
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> {
             loops = 0;
             run();
@@ -43,7 +36,6 @@ public final class TrackingHold {
         if (loops > 0 && --loops == 0) run();
     }
 
-    /** Whether this call is held until the loop is done (the mixin then cancels it). */
     public static boolean hold(PokemonEntity pokemon, ServerPlayer player) {
         if (loops == 0 || running) return false;
         HELD.add(new Held(pokemon, player));
@@ -61,7 +53,8 @@ public final class TrackingHold {
                 try {
                     held.pokemon.stopSeenByPlayer(held.player);
                 } catch (RuntimeException e) {
-                    RaidDenPlus.LOGGER.warn("Couldn't take back {} after its owner stopped seeing it", held.pokemon.getPokemon().getSpecies().getName(), e);
+                    RaidDenPlus.LOGGER.warn("Couldn't take back {} after its owner stopped seeing it",
+                            held.pokemon.getPokemon().getSpecies().getName(), e);
                 }
             }
         } finally {

@@ -1,0 +1,13 @@
+{
+"fly":            {"name": "Fly", "num": 19, "type": "flying", "goes": "contact", "user": "fly"},
+"bounce":         {"name": "Bounce", "num": 340, "type": "flying", "goes": "contact", "user": "fly", "lean": 0},
+"dig":            {"name": "Dig", "num": 91, "type": "ground", "goes": "contact", "user": "dig"},
+"phantomforce":   {"name": "Phantom Force", "num": 566, "type": "ghost", "goes": "contact", "user": "sink", "art": "phantomforce_pink"},
+"shadowforce":    {"name": "Shadow Force", "num": 467, "type": "ghost", "goes": "contact", "user": "sink"},
+"skyattack":      {"name": "Sky Attack", "num": 143, "type": "flying", "goes": "contact", "user": "rush", "up": 0.8, "waits": false, "hit": 2},
+"dragonascent":   {"name": "Dragon Ascent", "num": 620, "type": "flying", "goes": "contact", "user": "fly", "waits": false, "hit": 1.7},
+"flyingpress":    {"name": "Flying Press", "num": 560, "type": "fighting", "goes": "contact", "user": "leap", "lean": 1, "hit": 1.4},
+"hyperspacehole": {"name": "Hyperspace Hole", "num": 593, "type": "psychic", "goes": "contact", "user": "vanish", "hit": 1.5},
+"teleport":       {"name": "Teleport", "num": 100, "type": "psychic", "goes": "self", "user": "vanish", "release": 0.9},
+"shedtail":       {"name": "Shed Tail", "num": 880, "type": "normal", "goes": "self"}
+}

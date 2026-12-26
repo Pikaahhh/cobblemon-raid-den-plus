@@ -1,0 +1,14 @@
+{
+  "pokemon": {
+    "species": "cobblemon:skarmory"
+  },
+  "boss": {
+    "level": 45
+  },
+  "raid_tier": "TIER_FOUR",
+  "raid_type": "STEEL",
+  "raid_feature": "MEGA",
+  "mega_moves": ["steelwing", "ironhead", "airslash", "nightslash", "rockslide", "hurricane", "bravebird_boss", "spikes_boss", "ironhead_boss"],
+  "max_players": 4,
+  "weight": 1.0
+}

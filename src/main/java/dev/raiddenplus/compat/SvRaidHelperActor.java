@@ -37,18 +37,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * A helper trainer's side of their raid battle (SvRaidHelperBattle): an NPC actor backed by the trainer's entity, with one
- * Pokémon.
- * <p>Unlike Cobblemon's own AI actors it doesn't answer as soon as it is asked. SvRaidHelperBattle has it pick after a
- * short thinking time, or straight away in a shared round. The pick is held here until the turn is sent, because Raid Dens
- * regularly clears the responses and requests of a battle with no player in it.
- * <p>Moves come from Cobblemon's StrongBattleAI, checked against Showdown (RaidShowdown.rate) since the AI doesn't know
- * about Tera types. Much weaker attacks, moves that can't work and Raid Dens' blacklisted moves are replaced, and after
- * MOST_IDLE status moves in a row it attacks.
- */
+/** A helper trainer's side of their raid battle: an NPC actor backed by the trainer's entity, with one Pokémon. */
 final class SvRaidHelperActor extends AIBattleActor implements EntityBackedBattleActor<HelperNpc> {
-    static final int SKILL = 5, MOST_IDLE = 2;
+    static final int SKILL = 5;
+    static final int MOST_IDLE = 2;
     static final double CLOSE = 0.6;
     private final Brain brain;
     private final HelperNpc npc;
@@ -105,17 +97,14 @@ final class SvRaidHelperActor extends AIBattleActor implements EntityBackedBattl
         pick = null;
     }
 
-    /** Whether a choice is wanted and hasn't been sent yet. */
     boolean asked() {
         return asked != null;
     }
 
-    /** Whether this turn's move is picked. */
     boolean picked() {
         return asked != null && pick != null;
     }
 
-    /** Puts back a request Raid Dens cleared before it was answered. */
     void mend() {
         if (asked != null && getRequest() == null) setRequest(asked);
     }
@@ -134,7 +123,6 @@ final class SvRaidHelperActor extends AIBattleActor implements EntityBackedBattl
         pick = chosen != null ? chosen : PassActionResponse.INSTANCE;
     }
 
-    /** Hands the pick to the battle. SvRaidHelperBattle.go sends the turn. */
     void answer() {
         if (asked == null) return;
         decide();
@@ -150,10 +138,6 @@ final class SvRaidHelperActor extends AIBattleActor implements EntityBackedBattl
         }
     }
 
-    /**
-     * The share of the boss's max HP the helper's best move should take against its current types, allowing for accuracy
-     * but not stat changes. 0 when nothing would do damage.
-     */
     double strength() {
         List<String> moves = new ArrayList<>();
         getPokemonList().getFirst().getEffectedPokemon().getMoveSet().getMoves().forEach(move -> moves.add(move.getName()));
@@ -165,34 +149,32 @@ final class SvRaidHelperActor extends AIBattleActor implements EntityBackedBattl
         }
     }
 
-    /** Notes the result of this helper's move: whether the boss was immune, and whether it failed for another reason. */
     void seen(String move, boolean immune, boolean failed) {
         if (immune) brain.immune.add(move);
         brain.failed = failed ? move : null;
     }
 
-    /** The boss's types have changed, so moves it was immune to may work. */
     void typesChanged() {
         brain.immune.clear();
     }
 
     private static final class Brain implements BattleAI {
         private final StrongBattleAI strong = new StrongBattleAI(SKILL);
-        /** Moves the boss has been immune to, and the last move if it failed. */
         private final Set<String> immune = new HashSet<>();
         private @Nullable String failed;
         private int idle;
 
         @Override
-        public @NotNull ShowdownActionResponse choose(@NotNull ActiveBattlePokemon active, @NotNull PokemonBattle battle, @NotNull BattleSide side,
-                                                      @Nullable ShowdownMoveset moveset, boolean forceSwitch) {
-            if (moveset == null || forceSwitch) return PassActionResponse.INSTANCE;   // it only has one Pokémon
+        public @NotNull ShowdownActionResponse choose(@NotNull ActiveBattlePokemon active, @NotNull PokemonBattle battle,
+                @NotNull BattleSide side, @Nullable ShowdownMoveset moveset, boolean forceSwitch) {
+            if (moveset == null || forceSwitch) return PassActionResponse.INSTANCE;
             List<InBattleMove> usable = new ArrayList<>();
             for (InBattleMove move : moveset.getMoves()) {
                 if (move.canBeUsed() && (move.mustBeUsed() || !RaidUtils.isMoveBlacklisted(move.getId()))) usable.add(move);
             }
             if (usable.isEmpty()) return PassActionResponse.INSTANCE;
-            Map<String, Double> rates = RaidShowdown.rate(battle.getBattleId().toString(), usable.stream().map(InBattleMove::getId).toList());
+            Map<String, Double> rates = RaidShowdown.rate(battle.getBattleId().toString(),
+                    usable.stream().map(InBattleMove::getId).toList());
             if (!rates.isEmpty()) {
                 List<InBattleMove> working = usable.stream().filter(each -> each.mustBeUsed() || works(each, rates)).toList();
                 if (!working.isEmpty()) usable = working;
@@ -200,7 +182,9 @@ final class SvRaidHelperActor extends AIBattleActor implements EntityBackedBattl
             InBattleMove move = null;
             try {
                 if (strong.choose(active, battle, side, moveset, false) instanceof MoveActionResponse chosen) {
-                    for (InBattleMove each : usable) if (each.getId().equals(chosen.getMoveName())) move = each;
+                    for (InBattleMove each : usable) {
+                        if (each.getId().equals(chosen.getMoveName())) move = each;
+                    }
                 }
             } catch (RuntimeException e) {
                 RaidDenPlus.LOGGER.debug("Cobblemon's AI couldn't choose for a helper, using its best attack: {}", e.toString());
@@ -210,13 +194,14 @@ final class SvRaidHelperActor extends AIBattleActor implements EntityBackedBattl
                 double does = rates.getOrDefault(each.getId(), 0.0);
                 if (does > 0 && (best == null || does > rates.get(best.getId()))) best = each;
             }
-            if (best != null && (move == null || (status(move) ? idle >= MOST_IDLE : rates.getOrDefault(move.getId(), 0.0) < CLOSE * rates.get(best.getId())))) move = best;
+            if (best != null && (move == null
+                    || (status(move) ? idle >= MOST_IDLE : rates.getOrDefault(move.getId(), 0.0) < CLOSE * rates.get(best.getId()))))
+                move = best;
             if (move == null) move = usable.getFirst();
             idle = status(move) ? idle + 1 : 0;
             return new MoveActionResponse(move.getId(), target(active, move), null);
         }
 
-        /** Whether a move would do something: an attack that does damage, or a status move that can work. */
         private boolean works(InBattleMove move, Map<String, Double> rates) {
             String id = move.getId();
             if (immune.contains(id) || id.equals(failed)) return false;
@@ -234,12 +219,13 @@ final class SvRaidHelperActor extends AIBattleActor implements EntityBackedBattl
             return template != null && template.getDamageCategory() == DamageCategories.INSTANCE.getSTATUS();
         }
 
-        /** The slot to aim a move at, a foe if possible, or null for a move without a target. */
         private static @Nullable String target(ActiveBattlePokemon active, InBattleMove move) {
             if (move.mustBeUsed()) return null;
             List<? extends Targetable> targets = move.getTargets(active);
             if (targets == null || targets.isEmpty()) return null;
-            for (Targetable each : targets) if (!each.isAllied(active)) return ((ActiveBattlePokemon) each).getPNX();
+            for (Targetable each : targets) {
+                if (!each.isAllied(active)) return ((ActiveBattlePokemon) each).getPNX();
+            }
             return ((ActiveBattlePokemon) targets.getFirst()).getPNX();
         }
     }

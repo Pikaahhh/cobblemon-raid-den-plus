@@ -1,0 +1,436 @@
+{
+  "variants": {
+    "tile=0": {
+      "model": "raid_den_plus:block/mega_arena_sand_0"
+    },
+    "tile=1": {
+      "model": "raid_den_plus:block/mega_arena_sand_1"
+    },
+    "tile=2": {
+      "model": "raid_den_plus:block/mega_arena_sand_2"
+    },
+    "tile=3": {
+      "model": "raid_den_plus:block/mega_arena_sand_3"
+    },
+    "tile=4": {
+      "model": "raid_den_plus:block/mega_arena_sand_4"
+    },
+    "tile=5": {
+      "model": "raid_den_plus:block/mega_arena_sand_5"
+    },
+    "tile=6": {
+      "model": "raid_den_plus:block/mega_arena_sand_6"
+    },
+    "tile=7": {
+      "model": "raid_den_plus:block/mega_arena_sand_7"
+    },
+    "tile=8": {
+      "model": "raid_den_plus:block/mega_arena_sand_8"
+    },
+    "tile=9": {
+      "model": "raid_den_plus:block/mega_arena_sand_9"
+    },
+    "tile=10": {
+      "model": "raid_den_plus:block/mega_arena_sand_10"
+    },
+    "tile=11": {
+      "model": "raid_den_plus:block/mega_arena_sand_11"
+    },
+    "tile=12": {
+      "model": "raid_den_plus:block/mega_arena_sand_12"
+    },
+    "tile=13": {
+      "model": "raid_den_plus:block/mega_arena_sand_13"
+    },
+    "tile=14": {
+      "model": "raid_den_plus:block/mega_arena_sand_14"
+    },
+    "tile=15": {
+      "model": "raid_den_plus:block/mega_arena_sand_15"
+    },
+    "tile=16": {
+      "model": "raid_den_plus:block/mega_arena_sand_16"
+    },
+    "tile=17": {
+      "model": "raid_den_plus:block/mega_arena_sand_17"
+    },
+    "tile=18": {
+      "model": "raid_den_plus:block/mega_arena_sand_18"
+    },
+    "tile=19": {
+      "model": "raid_den_plus:block/mega_arena_sand_19"
+    },
+    "tile=20": {
+      "model": "raid_den_plus:block/mega_arena_sand_20"
+    },
+    "tile=21": {
+      "model": "raid_den_plus:block/mega_arena_sand_21"
+    },
+    "tile=22": {
+      "model": "raid_den_plus:block/mega_arena_sand_22"
+    },
+    "tile=23": {
+      "model": "raid_den_plus:block/mega_arena_sand_23"
+    },
+    "tile=24": {
+      "model": "raid_den_plus:block/mega_arena_sand_24"
+    },
+    "tile=25": {
+      "model": "raid_den_plus:block/mega_arena_sand_25"
+    },
+    "tile=26": {
+      "model": "raid_den_plus:block/mega_arena_sand_26"
+    },
+    "tile=27": {
+      "model": "raid_den_plus:block/mega_arena_sand_27"
+    },
+    "tile=28": {
+      "model": "raid_den_plus:block/mega_arena_sand_28"
+    },
+    "tile=29": {
+      "model": "raid_den_plus:block/mega_arena_sand_29"
+    },
+    "tile=30": {
+      "model": "raid_den_plus:block/mega_arena_sand_30"
+    },
+    "tile=31": {
+      "model": "raid_den_plus:block/mega_arena_sand_31"
+    },
+    "tile=32": {
+      "model": "raid_den_plus:block/mega_arena_sand_32"
+    },
+    "tile=33": {
+      "model": "raid_den_plus:block/mega_arena_sand_33"
+    },
+    "tile=34": {
+      "model": "raid_den_plus:block/mega_arena_sand_34"
+    },
+    "tile=35": {
+      "model": "raid_den_plus:block/mega_arena_sand_35"
+    },
+    "tile=36": {
+      "model": "raid_den_plus:block/mega_arena_sand_36"
+    },
+    "tile=37": {
+      "model": "raid_den_plus:block/mega_arena_sand_37"
+    },
+    "tile=38": {
+      "model": "raid_den_plus:block/mega_arena_sand_38"
+    },
+    "tile=39": {
+      "model": "raid_den_plus:block/mega_arena_sand_39"
+    },
+    "tile=40": {
+      "model": "raid_den_plus:block/mega_arena_sand_40"
+    },
+    "tile=41": {
+      "model": "raid_den_plus:block/mega_arena_sand_41"
+    },
+    "tile=42": {
+      "model": "raid_den_plus:block/mega_arena_sand_42"
+    },
+    "tile=43": {
+      "model": "raid_den_plus:block/mega_arena_sand_43"
+    },
+    "tile=44": {
+      "model": "raid_den_plus:block/mega_arena_sand_44"
+    },
+    "tile=45": {
+      "model": "raid_den_plus:block/mega_arena_sand_45"
+    },
+    "tile=46": {
+      "model": "raid_den_plus:block/mega_arena_sand_46"
+    },
+    "tile=47": {
+      "model": "raid_den_plus:block/mega_arena_sand_47"
+    },
+    "tile=48": {
+      "model": "raid_den_plus:block/mega_arena_sand_48"
+    },
+    "tile=49": {
+      "model": "raid_den_plus:block/mega_arena_sand_49"
+    },
+    "tile=50": {
+      "model": "raid_den_plus:block/mega_arena_sand_50"
+    },
+    "tile=51": {
+      "model": "raid_den_plus:block/mega_arena_sand_51"
+    },
+    "tile=52": {
+      "model": "raid_den_plus:block/mega_arena_sand_52"
+    },
+    "tile=53": {
+      "model": "raid_den_plus:block/mega_arena_sand_53"
+    },
+    "tile=54": {
+      "model": "raid_den_plus:block/mega_arena_sand_54"
+    },
+    "tile=55": {
+      "model": "raid_den_plus:block/mega_arena_sand_55"
+    },
+    "tile=56": {
+      "model": "raid_den_plus:block/mega_arena_sand_56"
+    },
+    "tile=57": {
+      "model": "raid_den_plus:block/mega_arena_sand_57"
+    },
+    "tile=58": {
+      "model": "raid_den_plus:block/mega_arena_sand_58"
+    },
+    "tile=59": {
+      "model": "raid_den_plus:block/mega_arena_sand_59"
+    },
+    "tile=60": {
+      "model": "raid_den_plus:block/mega_arena_sand_60"
+    },
+    "tile=61": {
+      "model": "raid_den_plus:block/mega_arena_sand_61"
+    },
+    "tile=62": {
+      "model": "raid_den_plus:block/mega_arena_sand_62"
+    },
+    "tile=63": {
+      "model": "raid_den_plus:block/mega_arena_sand_63"
+    },
+    "tile=64": {
+      "model": "raid_den_plus:block/mega_arena_sand_64"
+    },
+    "tile=65": {
+      "model": "raid_den_plus:block/mega_arena_sand_65"
+    },
+    "tile=66": {
+      "model": "raid_den_plus:block/mega_arena_sand_66"
+    },
+    "tile=67": {
+      "model": "raid_den_plus:block/mega_arena_sand_67"
+    },
+    "tile=68": {
+      "model": "raid_den_plus:block/mega_arena_sand_68"
+    },
+    "tile=69": {
+      "model": "raid_den_plus:block/mega_arena_sand_69"
+    },
+    "tile=70": {
+      "model": "raid_den_plus:block/mega_arena_sand_70"
+    },
+    "tile=71": {
+      "model": "raid_den_plus:block/mega_arena_sand_71"
+    },
+    "tile=72": {
+      "model": "raid_den_plus:block/mega_arena_sand_72"
+    },
+    "tile=73": {
+      "model": "raid_den_plus:block/mega_arena_sand_73"
+    },
+    "tile=74": {
+      "model": "raid_den_plus:block/mega_arena_sand_74"
+    },
+    "tile=75": {
+      "model": "raid_den_plus:block/mega_arena_sand_75"
+    },
+    "tile=76": {
+      "model": "raid_den_plus:block/mega_arena_sand_76"
+    },
+    "tile=77": {
+      "model": "raid_den_plus:block/mega_arena_sand_77"
+    },
+    "tile=78": {
+      "model": "raid_den_plus:block/mega_arena_sand_78"
+    },
+    "tile=79": {
+      "model": "raid_den_plus:block/mega_arena_sand_79"
+    },
+    "tile=80": {
+      "model": "raid_den_plus:block/mega_arena_sand_80"
+    },
+    "tile=81": {
+      "model": "raid_den_plus:block/mega_arena_sand_81"
+    },
+    "tile=82": {
+      "model": "raid_den_plus:block/mega_arena_sand_82"
+    },
+    "tile=83": {
+      "model": "raid_den_plus:block/mega_arena_sand_83"
+    },
+    "tile=84": {
+      "model": "raid_den_plus:block/mega_arena_sand_84"
+    },
+    "tile=85": {
+      "model": "raid_den_plus:block/mega_arena_sand_85"
+    },
+    "tile=86": {
+      "model": "raid_den_plus:block/mega_arena_sand_86"
+    },
+    "tile=87": {
+      "model": "raid_den_plus:block/mega_arena_sand_87"
+    },
+    "tile=88": {
+      "model": "raid_den_plus:block/mega_arena_sand_88"
+    },
+    "tile=89": {
+      "model": "raid_den_plus:block/mega_arena_sand_89"
+    },
+    "tile=90": {
+      "model": "raid_den_plus:block/mega_arena_sand_90"
+    },
+    "tile=91": {
+      "model": "raid_den_plus:block/mega_arena_sand_91"
+    },
+    "tile=92": {
+      "model": "raid_den_plus:block/mega_arena_sand_92"
+    },
+    "tile=93": {
+      "model": "raid_den_plus:block/mega_arena_sand_93"
+    },
+    "tile=94": {
+      "model": "raid_den_plus:block/mega_arena_sand_94"
+    },
+    "tile=95": {
+      "model": "raid_den_plus:block/mega_arena_sand_95"
+    },
+    "tile=96": {
+      "model": "raid_den_plus:block/mega_arena_sand_96"
+    },
+    "tile=97": {
+      "model": "raid_den_plus:block/mega_arena_sand_97"
+    },
+    "tile=98": {
+      "model": "raid_den_plus:block/mega_arena_sand_98"
+    },
+    "tile=99": {
+      "model": "raid_den_plus:block/mega_arena_sand_99"
+    },
+    "tile=100": {
+      "model": "raid_den_plus:block/mega_arena_sand_100"
+    },
+    "tile=101": {
+      "model": "raid_den_plus:block/mega_arena_sand_101"
+    },
+    "tile=102": {
+      "model": "raid_den_plus:block/mega_arena_sand_102"
+    },
+    "tile=103": {
+      "model": "raid_den_plus:block/mega_arena_sand_103"
+    },
+    "tile=104": {
+      "model": "raid_den_plus:block/mega_arena_sand_104"
+    },
+    "tile=105": {
+      "model": "raid_den_plus:block/mega_arena_sand_105"
+    },
+    "tile=106": {
+      "model": "raid_den_plus:block/mega_arena_sand_106"
+    },
+    "tile=107": {
+      "model": "raid_den_plus:block/mega_arena_sand_107"
+    },
+    "tile=108": {
+      "model": "raid_den_plus:block/mega_arena_sand_108"
+    },
+    "tile=109": {
+      "model": "raid_den_plus:block/mega_arena_sand_109"
+    },
+    "tile=110": {
+      "model": "raid_den_plus:block/mega_arena_sand_110"
+    },
+    "tile=111": {
+      "model": "raid_den_plus:block/mega_arena_sand_111"
+    },
+    "tile=112": {
+      "model": "raid_den_plus:block/mega_arena_sand_112"
+    },
+    "tile=113": {
+      "model": "raid_den_plus:block/mega_arena_sand_113"
+    },
+    "tile=114": {
+      "model": "raid_den_plus:block/mega_arena_sand_114"
+    },
+    "tile=115": {
+      "model": "raid_den_plus:block/mega_arena_sand_115"
+    },
+    "tile=116": {
+      "model": "raid_den_plus:block/mega_arena_sand_116"
+    },
+    "tile=117": {
+      "model": "raid_den_plus:block/mega_arena_sand_117"
+    },
+    "tile=118": {
+      "model": "raid_den_plus:block/mega_arena_sand_118"
+    },
+    "tile=119": {
+      "model": "raid_den_plus:block/mega_arena_sand_119"
+    },
+    "tile=120": {
+      "model": "raid_den_plus:block/mega_arena_sand_120"
+    },
+    "tile=121": {
+      "model": "raid_den_plus:block/mega_arena_sand_121"
+    },
+    "tile=122": {
+      "model": "raid_den_plus:block/mega_arena_sand_122"
+    },
+    "tile=123": {
+      "model": "raid_den_plus:block/mega_arena_sand_123"
+    },
+    "tile=124": {
+      "model": "raid_den_plus:block/mega_arena_sand_124"
+    },
+    "tile=125": {
+      "model": "raid_den_plus:block/mega_arena_sand_125"
+    },
+    "tile=126": {
+      "model": "raid_den_plus:block/mega_arena_sand_126"
+    },
+    "tile=127": {
+      "model": "raid_den_plus:block/mega_arena_sand_127"
+    },
+    "tile=128": {
+      "model": "raid_den_plus:block/mega_arena_sand_128"
+    },
+    "tile=129": {
+      "model": "raid_den_plus:block/mega_arena_sand_129"
+    },
+    "tile=130": {
+      "model": "raid_den_plus:block/mega_arena_sand_130"
+    },
+    "tile=131": {
+      "model": "raid_den_plus:block/mega_arena_sand_131"
+    },
+    "tile=132": {
+      "model": "raid_den_plus:block/mega_arena_sand_132"
+    },
+    "tile=133": {
+      "model": "raid_den_plus:block/mega_arena_sand_133"
+    },
+    "tile=134": {
+      "model": "raid_den_plus:block/mega_arena_sand_134"
+    },
+    "tile=135": {
+      "model": "raid_den_plus:block/mega_arena_sand_135"
+    },
+    "tile=136": {
+      "model": "raid_den_plus:block/mega_arena_sand_136"
+    },
+    "tile=137": {
+      "model": "raid_den_plus:block/mega_arena_sand_137"
+    },
+    "tile=138": {
+      "model": "raid_den_plus:block/mega_arena_sand_138"
+    },
+    "tile=139": {
+      "model": "raid_den_plus:block/mega_arena_sand_139"
+    },
+    "tile=140": {
+      "model": "raid_den_plus:block/mega_arena_sand_140"
+    },
+    "tile=141": {
+      "model": "raid_den_plus:block/mega_arena_sand_141"
+    },
+    "tile=142": {
+      "model": "raid_den_plus:block/mega_arena_sand_142"
+    },
+    "tile=143": {
+      "model": "raid_den_plus:block/mega_arena_sand_143"
+    }
+  }
+}
