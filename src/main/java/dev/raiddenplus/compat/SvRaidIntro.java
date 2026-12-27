@@ -825,7 +825,7 @@ public final class SvRaidIntro {
         }
         if (lead == null) {
             for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
-                if (pokemon != null && !pokemon.isFainted()) {
+                if (pokemon != null && !pokemon.isFainted() && !LevelCap.above(pokemon)) {
                     lead = pokemon;
                     break;
                 }
@@ -865,6 +865,12 @@ public final class SvRaidIntro {
         }
     }
 
+    private static boolean challenging;
+
+    public static boolean challenging() {
+        return challenging;
+    }
+
     private static @Nullable PokemonBattle challengeOnce(ServerPlayer player, Pending p, Pokemon lead) {
         RaidChallengePacket packet = new RaidChallengePacket(p.boss, lead.getUuid());
         Entity boss = player.level().getEntity(p.boss);
@@ -876,9 +882,11 @@ public final class SvRaidIntro {
             player.setYRot((float) Math.toDegrees(Math.atan2(-to.x, to.z)));
             player.setXRot((float) -Math.toDegrees(Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z))));
         }
+        challenging = true;
         try {
             packet.handle(player);
         } finally {
+            challenging = false;
             player.setYRot(yaw);
             player.setXRot(pitch);
             player.setYHeadRot(head);

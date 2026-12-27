@@ -1,8 +1,8 @@
 {
-"wickedblow":      {"name": "Wicked Blow", "num": 817, "type": "dark", "goes": "contact", "user": "rush", "hit": 1.8},
-"surgingstrikes":  {"name": "Surging Strikes", "num": 818, "type": "water", "goes": "contact", "user": "rush", "n": 3, "every": 0.36, "hit": 1.3},
-"glaciallance":    {"name": "Glacial Lance", "num": 824, "type": "ice", "goes": "falls", "high": 6, "v": 2.45, "life": 2.4, "hit": 3},
+"wickedblow":      {"name": "Wicked Blow", "num": 817, "type": "dark", "goes": "contact", "user": "rush", "hit": 1.8, "looks": {"urshifu": {"user": "lunge"}}},
+"surgingstrikes":  {"name": "Surging Strikes", "num": 818, "type": "water", "goes": "contact", "user": "rush", "n": 3, "every": 0.36, "hit": 1.3, "looks": {"urshifu": {"user": "lunge", "hangs": 0.13}}},
+"glaciallance":    {"name": "Glacial Lance", "num": 824, "type": "ice", "goes": "falls", "high": 6, "v": 2.45, "life": 2.4, "hit": 3, "looks": {"calyrexice": {}}},
 "astralbarrage":   {"name": "Astral Barrage", "num": 825, "type": "ghost", "goes": "falls", "high": 6, "v": 2.6, "life": 2.3, "hit": 3},
-"collisioncourse": {"name": "Collision Course", "num": 878, "type": "fighting", "goes": "contact", "user": "leap", "up": 3, "hit": 2},
-"electrodrift":    {"name": "Electro Drift", "num": 879, "type": "electric", "goes": "contact", "user": "dash", "hit": 2}
+"collisioncourse": {"name": "Collision Course", "num": 878, "type": "fighting", "goes": "contact", "user": "leap", "up": 3, "hit": 2, "looks": {"koraidon": {"user": "bound", "up": 2.6, "hangs": 1.003, "hit": 2.9}}},
+"electrodrift":    {"name": "Electro Drift", "num": 879, "type": "electric", "goes": "contact", "user": "dash", "hit": 2, "looks": {"miraidon": {"hit": 2.8}}}
 }

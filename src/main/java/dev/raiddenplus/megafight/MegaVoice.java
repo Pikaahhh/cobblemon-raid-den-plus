@@ -23,8 +23,7 @@ final class MegaVoice {
         }
         if (form == null) return null;
         String name = species + "_" + form;
-        boolean there = THERE.computeIfAbsent(name,
-                n -> MegaVoice.class.getResource("/assets/raid_den_plus/sounds/megafight/cry/" + n + ".ogg") != null);
+        boolean there = THERE.computeIfAbsent(name, n -> AddonFiles.has("/assets/raid_den_plus/sounds/megafight/cry/" + n + ".ogg"));
         return there ? RaidDenPlus.id("cry." + name) : null;
     }
 }

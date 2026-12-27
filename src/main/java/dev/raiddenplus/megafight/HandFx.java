@@ -6,6 +6,7 @@ import dev.raiddenplus.maxmove.MaxMoveFx.Painter;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.DoubleBinaryOperator;
 
 import static dev.raiddenplus.maxmove.MaxMoveFx.*;
 
@@ -73,6 +74,23 @@ final class HandFx {
         boolean left;
         private int rider;
         private double[] off;
+
+        private double bow;
+        private double bowed = 1;
+
+        void bows(double high, double time) {
+            bow = high;
+            bowed = time;
+        }
+
+        double above(double s) {
+            double k = s / bowed;
+            return bow == 0 ? 0 : k <= 1 ? 4 * bow * k * (1 - k) : Math.max(4 * bow * k * (1 - k), floor + 0.1 - from[1] - vel[1] * s);
+        }
+
+        double[] way(double s) {
+            return bow == 0 ? vel : new double[]{vel[0], vel[1] + 4 * bow * (1 - 2 * Math.max(0, Math.min(1, s / bowed))) / bowed, vel[2]};
+        }
 
         void rides(int who, double x, double y, double z) {
             rider = who;
@@ -146,6 +164,7 @@ final class HandFx {
             s.ray = ray;
             s.rider = rider;
             s.off = off;
+            s.bows(bow, bowed);
             return s;
         }
 
@@ -156,6 +175,7 @@ final class HandFx {
             s.ray = ray;
             s.rider = rider;
             s.off = off;
+            s.bows(bow, bowed);
             return s;
         }
 
@@ -170,7 +190,9 @@ final class HandFx {
 
         double[] pos(double s) {
             double k = Math.max(0, Math.min(s, spent >= 0 ? spent - at : life));
-            return add(from, mul(vel, k));
+            double[] at = add(from, mul(vel, k));
+            at[1] += above(k);
+            return at;
         }
 
         double reach(double s) {
@@ -193,6 +215,7 @@ final class HandFx {
         boolean physical;
         boolean shoots, beam;
         double[] mouth;
+        double[][] mouths;
         String from = "";
         double level = 0.5;
         final long seed;
@@ -201,11 +224,24 @@ final class HandFx {
         double release = -1;
         double loop;
         double dropped = -1;
+        double due = -1;
         Body user, target;
         double[] spot;
         double radius;
         double[] dashTo, dashFrom;
-        final double[][] seen = new double[10][];
+        double[][] dashVia;
+        final double[][] seen = new double[13][];
+
+        double[] field;
+        double[] door;
+        DoubleBinaryOperator floor;
+
+        boolean ordinary() {
+            return battle || staged && !fight;
+        }
+
+        double view;
+        double viewed = -1;
         double dashAt = -1;
         double dashFor;
         boolean beside;
@@ -348,7 +384,7 @@ final class HandFx {
 
     static void ready(Use u, double t, Painter p) {
         double shown = t - u.lead;
-        if (u.battle || u.staged && !u.fight || u.apart || shown < 0) return;
+        if (u.ordinary() || u.apart || shown < 0) return;
         if (u.user == null || u.back || u.stays && u.stand != null
                 && Math.abs(u.user.x() - u.stand.x()) + Math.abs(u.user.y() - u.stand.y()) + Math.abs(u.user.z() - u.stand.z()) > 0.5
                 || t < 0 || t > u.charge || (u.release >= 0 && t > u.release) || (u.dropped >= 0 && t > u.dropped))

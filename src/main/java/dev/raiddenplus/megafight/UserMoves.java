@@ -28,7 +28,7 @@ final class UserMoves {
         UserPath path(Entity user, @Nullable Entity target) {
             Body b = HandFxClient.body(user, 1);
             return UserPath.of(move, new Body(from.x, from.y, from.z, b.h(), b.w(), b.reach()),
-                    target == null ? null : HandFxClient.body(target, 1), hit, hit, UserPath.WHOLE, true);
+                    target == null ? null : HandFxClient.body(target, 1), hit, hit, UserPath.WHOLE, true, true, move.n());
         }
 
         double holds(double t, double ends) {
@@ -42,7 +42,8 @@ final class UserMoves {
     static void fights(Entity e, HandFx.Use u, @Nullable Entity target, double lunge) {
         BattleMove m = u.move.isEmpty() ? null : BattleMoveTable.get(u.move);
         if (m == null || !m.aimed()
-                || !(m.user().leaves() || m.user() == BattleMove.Moves.LEAP || m.user() == BattleMove.Moves.VANISH
+                || !(m.user().leaves() || m.user() == BattleMove.Moves.LEAP || m.user() == BattleMove.Moves.BOLT
+                        || m.user() == BattleMove.Moves.BOUND || m.user() == BattleMove.Moves.VANISH
                         || m.user() == BattleMove.Moves.SPIN && m.spin() != Math.rint(m.spin()))
                 || down(e) || DynamaxCloud.dynamaxed(e) || BodyActs.travels(e, u.move))
             return;
@@ -68,6 +69,7 @@ final class UserMoves {
         u.dashFor = path.dashFor;
         u.dashFrom = path.dashFrom;
         u.dashTo = path.dashTo;
+        u.dashVia = path.dashVia;
     }
 
     static void lunges(int id, HandFx.Use u, double hit) {

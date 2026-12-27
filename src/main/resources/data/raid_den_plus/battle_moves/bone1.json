@@ -1,0 +1,3 @@
+{
+"bonemerang": {"name": "Bonemerang", "num": 155, "type": "ground", "goes": "contact", "only": true, "n": 2, "every": 2.0, "looks": {"marowak": {}}}
+}

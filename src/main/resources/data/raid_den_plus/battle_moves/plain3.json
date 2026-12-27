@@ -16,6 +16,6 @@
                            "steel": {"goes": "thrown", "v": 11, "hit": 2.1}, "dark": {"goes": "thrown", "v": 18, "hit": 1.6},
                            "grass": {}, "electric": {"goes": "rises", "hit": 1.6, "life": 1.1}, "psychic": {"goes": "rises", "hit": 1.6, "life": 1.1}, "fairy": {"goes": "rises", "release": 1.0, "hit": 1.7, "life": 1.1},
                            "stellar": {"goes": "rises", "release": 1.2, "hit": 1.7}}},
-"bloodmoon":    {"name": "Blood Moon", "num": 901, "type": "normal", "goes": "line", "hit": 2, "life": 1},
+"bloodmoon":    {"name": "Blood Moon", "num": 901, "type": "normal", "goes": "line", "hit": 2, "life": 1, "looks": {"ursalunabloodmoon": {"release": 1.92, "hit": 2.17, "life": 0.95, "from": "moon"}}},
 "secretpower":  {"name": "Secret Power", "num": 290, "type": "normal", "goes": "contact"}
 }

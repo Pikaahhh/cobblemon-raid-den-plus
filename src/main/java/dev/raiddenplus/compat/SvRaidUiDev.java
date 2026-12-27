@@ -48,7 +48,7 @@ public final class SvRaidUiDev {
             }
         }
         PacketDistributor.sendToPlayer(player,
-                new SvRaidLobby.State(UUID.randomUUID(), phase, true, false, BOSS, List.of(), 75, stars, TERA, seats, true, ""));
+                new SvRaidLobby.State(UUID.randomUUID(), phase, true, false, BOSS, List.of(), 75, stars, TERA, seats, true, "", 0));
         return 1;
     }
 
@@ -57,8 +57,8 @@ public final class SvRaidUiDev {
         if (player == null || !Packets.canSend(player, SvRaidLobby.State.TYPE)) return 0;
         List<SvRaidLobby.Seat> seats = List.of(new SvRaidLobby.Seat(player.getUUID(), player.getName().getString(), true, true, false,
                 "cobblemon:garchomp", List.of(), "", 50, false));
-        PacketDistributor.sendToPlayer(player,
-                new SvRaidLobby.State(UUID.randomUUID(), SvRaidLobby.OPEN, true, true, BOSS, List.of(), 75, stars, TERA, seats, true, ""));
+        PacketDistributor.sendToPlayer(player, new SvRaidLobby.State(UUID.randomUUID(), SvRaidLobby.OPEN, true, true, BOSS, List.of(), 75,
+                stars, TERA, seats, true, "", 0));
         return 1;
     }
 

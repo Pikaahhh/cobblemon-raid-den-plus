@@ -6246,114 +6246,6 @@
       }
     ]
   },
-  "move.aurasphere.charge": {
-    "replace": false,
-    "sounds": [
-      {
-        "name": "raid_den_plus:move/aurasphere_charge",
-        "volume": 1.0
-      }
-    ]
-  },
-  "move.aurasphere.actor": {
-    "replace": false,
-    "sounds": [
-      {
-        "name": "raid_den_plus:move/aurasphere_actor",
-        "volume": 0.8
-      }
-    ]
-  },
-  "move.aurasphere.target": {
-    "replace": false,
-    "sounds": [
-      {
-        "name": "raid_den_plus:move/aurasphere_target",
-        "volume": 1.2
-      }
-    ]
-  },
-  "move.discharge.actor": {
-    "replace": false,
-    "sounds": [
-      {
-        "name": "raid_den_plus:move/discharge_actor",
-        "volume": 0.8
-      }
-    ]
-  },
-  "move.discharge.spill": {
-    "replace": false,
-    "sounds": [
-      {
-        "name": "raid_den_plus:move/discharge_spill",
-        "volume": 0.8
-      }
-    ]
-  },
-  "move.earthquake.actor": {
-    "replace": false,
-    "sounds": [
-      {
-        "name": "raid_den_plus:move/earthquake_actor",
-        "volume": 0.8
-      }
-    ]
-  },
-  "move.earthquake.impact": {
-    "replace": false,
-    "sounds": [
-      {
-        "name": "raid_den_plus:move/earthquake_impact",
-        "volume": 0.8
-      }
-    ]
-  },
-  "move.makeitrain.target": {
-    "replace": false,
-    "sounds": [
-      {
-        "name": "raid_den_plus:move/makeitrain_target",
-        "volume": 0.8
-      }
-    ]
-  },
-  "move.bitterblade.target": {
-    "replace": false,
-    "sounds": [
-      {
-        "name": "raid_den_plus:move/bitterblade_target",
-        "volume": 0.8
-      }
-    ]
-  },
-  "move.bitterblade.impact": {
-    "replace": false,
-    "sounds": [
-      {
-        "name": "raid_den_plus:move/bitterblade_impact",
-        "volume": 6.0
-      }
-    ]
-  },
-  "move.generic.drain": {
-    "replace": false,
-    "sounds": [
-      {
-        "name": "raid_den_plus:move/drain",
-        "volume": 0.8
-      }
-    ]
-  },
-  "move.generic.heal": {
-    "replace": false,
-    "sounds": [
-      {
-        "name": "raid_den_plus:move/heal",
-        "volume": 0.8
-      }
-    ]
-  },
   "battle.mega_raid": {
     "sounds": [
       {
@@ -6818,6 +6710,14 @@
       }
     ]
   },
+  "cry.glimmora_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/glimmora_mega",
+        "volume": 0.8
+      }
+    ]
+  },
   "cry.golisopod_mega": {
     "sounds": [
       {
@@ -7186,6 +7086,14 @@
       }
     ]
   },
+  "cry.tatsugiri_mega": {
+    "sounds": [
+      {
+        "name": "raid_den_plus:megafight/cry/tatsugiri_mega",
+        "volume": 0.8
+      }
+    ]
+  },
   "cry.tyranitar_mega": {
     "sounds": [
       {
@@ -7224,6 +7132,5186 @@
         "name": "raid_den_plus:megafight/cry/zygarde_mega",
         "volume": 0.8
       }
+    ]
+  },
+  "battle_move.accelerock.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/accelerock_hit"
+    ]
+  },
+  "battle_move.accelerock.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/accelerock_strike"
+    ]
+  },
+  "battle_move.acrobatics.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/acrobatics_charge"
+    ]
+  },
+  "battle_move.acrobatics.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/acrobatics_hit"
+    ]
+  },
+  "battle_move.acupressure.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/acupressure_charge"
+    ]
+  },
+  "battle_move.acupressure.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/acupressure_hit"
+    ]
+  },
+  "battle_move.aeroblast.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aeroblast_charge"
+    ]
+  },
+  "battle_move.aeroblast.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aeroblast_hit"
+    ]
+  },
+  "battle_move.aeroblast.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aeroblast_release"
+    ]
+  },
+  "battle_move.afteryou.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/afteryou_charge"
+    ]
+  },
+  "battle_move.afteryou.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/afteryou_hit"
+    ]
+  },
+  "battle_move.aircutter.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aircutter_charge"
+    ]
+  },
+  "battle_move.aircutter.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aircutter_hit"
+    ]
+  },
+  "battle_move.alluringvoice.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/alluringvoice_charge"
+    ]
+  },
+  "battle_move.alluringvoice.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/alluringvoice_hit"
+    ]
+  },
+  "battle_move.allyswitch.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/allyswitch_charge"
+    ]
+  },
+  "battle_move.allyswitch.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/allyswitch_hit"
+    ]
+  },
+  "battle_move.anchorshot.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/anchorshot_hit"
+    ]
+  },
+  "battle_move.anchorshot.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/anchorshot_strike"
+    ]
+  },
+  "battle_move.appleacid.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/appleacid_charge"
+    ]
+  },
+  "battle_move.appleacid.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/appleacid_hit"
+    ]
+  },
+  "battle_move.appleacid.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/appleacid_release"
+    ]
+  },
+  "battle_move.aquacutter.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aquacutter_hit"
+    ]
+  },
+  "battle_move.aquastep.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aquastep_charge"
+    ]
+  },
+  "battle_move.aquastep.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aquastep_hit"
+    ]
+  },
+  "battle_move.aquastep_quaquaval.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aquastep_quaquaval_charge"
+    ]
+  },
+  "battle_move.aquatail.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aquatail_charge"
+    ]
+  },
+  "battle_move.aquatail.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aquatail_hit"
+    ]
+  },
+  "battle_move.aquatail.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aquatail_strike"
+    ]
+  },
+  "battle_move.armthrust.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/armthrust_hit"
+    ]
+  },
+  "battle_move.armthrust.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/armthrust_strike"
+    ]
+  },
+  "battle_move.aromatherapy.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aromatherapy_charge"
+    ]
+  },
+  "battle_move.aromatherapy.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aromatherapy_hit"
+    ]
+  },
+  "battle_move.aromaticmist.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aromaticmist_charge"
+    ]
+  },
+  "battle_move.aromaticmist.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aromaticmist_hit"
+    ]
+  },
+  "battle_move.assist.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/assist_charge"
+    ]
+  },
+  "battle_move.assurance.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/assurance_hit"
+    ]
+  },
+  "battle_move.astonish.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/astonish_charge"
+    ]
+  },
+  "battle_move.astonish.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/astonish_hit"
+    ]
+  },
+  "battle_move.astonish.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/astonish_strike"
+    ]
+  },
+  "battle_move.astralbarrage.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/astralbarrage_charge"
+    ]
+  },
+  "battle_move.astralbarrage.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/astralbarrage_hit"
+    ]
+  },
+  "battle_move.attackorder.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/attackorder_charge"
+    ]
+  },
+  "battle_move.attackorder.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/attackorder_hit"
+    ]
+  },
+  "battle_move.attackorder.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/attackorder_release"
+    ]
+  },
+  "battle_move.attackorder_vespiquen.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/attackorder_vespiquen_release"
+    ]
+  },
+  "battle_move.attract.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/attract_charge"
+    ]
+  },
+  "battle_move.attract.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/attract_hit"
+    ]
+  },
+  "battle_move.aurasphere.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aurasphere_charge"
+    ]
+  },
+  "battle_move.aurasphere.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aurasphere_hit"
+    ]
+  },
+  "battle_move.aurasphere.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/aurasphere_release"
+    ]
+  },
+  "battle_move.auroraveil.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/auroraveil_charge"
+    ]
+  },
+  "battle_move.autotomize.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/autotomize_charge"
+    ]
+  },
+  "battle_move.avalanche.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/avalanche_charge"
+    ]
+  },
+  "battle_move.avalanche.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/avalanche_hit"
+    ]
+  },
+  "battle_move.axekick.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/axekick_charge"
+    ]
+  },
+  "battle_move.axekick.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/axekick_hit"
+    ]
+  },
+  "battle_move.babydolleyes.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/babydolleyes_hit"
+    ]
+  },
+  "battle_move.banefulbunker.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/banefulbunker_charge"
+    ]
+  },
+  "battle_move.barrage.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/barrage_hit"
+    ]
+  },
+  "battle_move.barrage.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/barrage_strike"
+    ]
+  },
+  "battle_move.barrier.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/barrier_charge"
+    ]
+  },
+  "battle_move.batonpass.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/batonpass_charge"
+    ]
+  },
+  "battle_move.beakblast.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/beakblast_charge"
+    ]
+  },
+  "battle_move.beakblast.go": {
+    "sounds": [
+      "raid_den_plus:battle_moves/beakblast_go"
+    ]
+  },
+  "battle_move.beakblast.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/beakblast_hit"
+    ]
+  },
+  "battle_move.beakblast.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/beakblast_strike"
+    ]
+  },
+  "battle_move.beatup.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/beatup_hit"
+    ]
+  },
+  "battle_move.beatup.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/beatup_strike"
+    ]
+  },
+  "battle_move.belch.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/belch_hit"
+    ]
+  },
+  "battle_move.belch.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/belch_release"
+    ]
+  },
+  "battle_move.bellydrum.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bellydrum_charge"
+    ]
+  },
+  "battle_move.bestow.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bestow_hit"
+    ]
+  },
+  "battle_move.bestow.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bestow_release"
+    ]
+  },
+  "battle_move.bide.go": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bide_go"
+    ]
+  },
+  "battle_move.bide.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bide_hit"
+    ]
+  },
+  "battle_move.bide.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bide_strike"
+    ]
+  },
+  "battle_move.bind.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bind_charge"
+    ]
+  },
+  "battle_move.bind.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bind_hit"
+    ]
+  },
+  "battle_move.bitterblade.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bitterblade_charge"
+    ]
+  },
+  "battle_move.bitterblade.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bitterblade_hit"
+    ]
+  },
+  "battle_move.bitterblade.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bitterblade_release"
+    ]
+  },
+  "battle_move.bittermalice.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bittermalice_charge"
+    ]
+  },
+  "battle_move.bittermalice.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bittermalice_hit"
+    ]
+  },
+  "battle_move.bleakwindstorm.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bleakwindstorm_charge"
+    ]
+  },
+  "battle_move.bleakwindstorm.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bleakwindstorm_hit"
+    ]
+  },
+  "battle_move.bleakwindstorm.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bleakwindstorm_strike"
+    ]
+  },
+  "battle_move.block.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/block_hit"
+    ]
+  },
+  "battle_move.bloodmoon.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bloodmoon_charge"
+    ]
+  },
+  "battle_move.bloodmoon.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bloodmoon_hit"
+    ]
+  },
+  "battle_move.bloodmoon_ursalunabloodmoon.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bloodmoon_ursalunabloodmoon_charge"
+    ]
+  },
+  "battle_move.blueflare.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/blueflare_charge"
+    ]
+  },
+  "battle_move.blueflare.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/blueflare_hit"
+    ]
+  },
+  "battle_move.bodypress.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bodypress_charge"
+    ]
+  },
+  "battle_move.bodypress.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bodypress_hit"
+    ]
+  },
+  "battle_move.boltbeak.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/boltbeak_charge"
+    ]
+  },
+  "battle_move.boltbeak.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/boltbeak_hit"
+    ]
+  },
+  "battle_move.boltstrike.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/boltstrike_charge"
+    ]
+  },
+  "battle_move.boltstrike.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/boltstrike_hit"
+    ]
+  },
+  "battle_move.boltstrike.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/boltstrike_strike"
+    ]
+  },
+  "battle_move.boneclub.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/boneclub_hit"
+    ]
+  },
+  "battle_move.boneclub.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/boneclub_strike"
+    ]
+  },
+  "battle_move.bonemerang.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bonemerang_hit"
+    ]
+  },
+  "battle_move.bonemerang.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bonemerang_release"
+    ]
+  },
+  "battle_move.bonerush.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bonerush_hit"
+    ]
+  },
+  "battle_move.bonerush.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bonerush_strike"
+    ]
+  },
+  "battle_move.bounce.go": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bounce_go"
+    ]
+  },
+  "battle_move.bounce.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bounce_hit"
+    ]
+  },
+  "battle_move.bounce.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bounce_strike"
+    ]
+  },
+  "battle_move.branchpoke.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/branchpoke_charge"
+    ]
+  },
+  "battle_move.branchpoke.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/branchpoke_hit"
+    ]
+  },
+  "battle_move.brine.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/brine_hit"
+    ]
+  },
+  "battle_move.brine.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/brine_release"
+    ]
+  },
+  "battle_move.bugbite.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/bugbite_hit"
+    ]
+  },
+  "battle_move.burningjealousy.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/burningjealousy_charge"
+    ]
+  },
+  "battle_move.burningjealousy.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/burningjealousy_hit"
+    ]
+  },
+  "battle_move.burnup.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/burnup_charge"
+    ]
+  },
+  "battle_move.burnup.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/burnup_hit"
+    ]
+  },
+  "battle_move.burnup.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/burnup_release"
+    ]
+  },
+  "battle_move.camouflage.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/camouflage_charge"
+    ]
+  },
+  "battle_move.captivate.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/captivate_charge"
+    ]
+  },
+  "battle_move.captivate.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/captivate_hit"
+    ]
+  },
+  "battle_move.ceaselessedge.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ceaselessedge_hit"
+    ]
+  },
+  "battle_move.ceaselessedge.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ceaselessedge_strike"
+    ]
+  },
+  "battle_move.celebrate.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/celebrate_charge"
+    ]
+  },
+  "battle_move.chatter.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/chatter_charge"
+    ]
+  },
+  "battle_move.chatter.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/chatter_hit"
+    ]
+  },
+  "battle_move.chatter.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/chatter_strike"
+    ]
+  },
+  "battle_move.chillyreception.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/chillyreception_charge"
+    ]
+  },
+  "battle_move.chipaway.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/chipaway_charge"
+    ]
+  },
+  "battle_move.chipaway.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/chipaway_hit"
+    ]
+  },
+  "battle_move.chloroblast.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/chloroblast_charge"
+    ]
+  },
+  "battle_move.chloroblast.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/chloroblast_hit"
+    ]
+  },
+  "battle_move.clamp.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/clamp_hit"
+    ]
+  },
+  "battle_move.clamp.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/clamp_strike"
+    ]
+  },
+  "battle_move.clangingscales.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/clangingscales_charge"
+    ]
+  },
+  "battle_move.clangingscales.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/clangingscales_hit"
+    ]
+  },
+  "battle_move.clangingscales_kommoo.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/clangingscales_kommoo_strike"
+    ]
+  },
+  "battle_move.clangoroussoul.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/clangoroussoul_charge"
+    ]
+  },
+  "battle_move.clearsmog.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/clearsmog_hit"
+    ]
+  },
+  "battle_move.clearsmog.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/clearsmog_release"
+    ]
+  },
+  "battle_move.coaching.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/coaching_charge"
+    ]
+  },
+  "battle_move.coaching.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/coaching_hit"
+    ]
+  },
+  "battle_move.coil.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/coil_charge"
+    ]
+  },
+  "battle_move.collisioncourse.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/collisioncourse_charge"
+    ]
+  },
+  "battle_move.collisioncourse.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/collisioncourse_hit"
+    ]
+  },
+  "battle_move.collisioncourse_koraidon.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/collisioncourse_koraidon_charge"
+    ]
+  },
+  "battle_move.comeuppance.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/comeuppance_charge"
+    ]
+  },
+  "battle_move.comeuppance.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/comeuppance_hit"
+    ]
+  },
+  "battle_move.confide.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/confide_charge"
+    ]
+  },
+  "battle_move.confide.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/confide_hit"
+    ]
+  },
+  "battle_move.constrict.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/constrict_hit"
+    ]
+  },
+  "battle_move.constrict.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/constrict_strike"
+    ]
+  },
+  "battle_move.copycat.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/copycat_charge"
+    ]
+  },
+  "battle_move.corrosivegas.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/corrosivegas_charge"
+    ]
+  },
+  "battle_move.corrosivegas.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/corrosivegas_hit"
+    ]
+  },
+  "battle_move.cosmicpower.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/cosmicpower_charge"
+    ]
+  },
+  "battle_move.cottonspore.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/cottonspore_hit"
+    ]
+  },
+  "battle_move.cottonspore.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/cottonspore_strike"
+    ]
+  },
+  "battle_move.counter.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/counter_charge"
+    ]
+  },
+  "battle_move.counter.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/counter_hit"
+    ]
+  },
+  "battle_move.courtchange.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/courtchange_charge"
+    ]
+  },
+  "battle_move.covet.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/covet_charge"
+    ]
+  },
+  "battle_move.covet.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/covet_hit"
+    ]
+  },
+  "battle_move.crabhammer.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/crabhammer_hit"
+    ]
+  },
+  "battle_move.crabhammer.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/crabhammer_strike"
+    ]
+  },
+  "battle_move.craftyshield.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/craftyshield_charge"
+    ]
+  },
+  "battle_move.crosschop.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/crosschop_hit"
+    ]
+  },
+  "battle_move.crosschop.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/crosschop_strike"
+    ]
+  },
+  "battle_move.crosspoison.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/crosspoison_hit"
+    ]
+  },
+  "battle_move.crushclaw.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/crushclaw_hit"
+    ]
+  },
+  "battle_move.crushgrip.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/crushgrip_hit"
+    ]
+  },
+  "battle_move.crushgrip.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/crushgrip_strike"
+    ]
+  },
+  "battle_move.cut.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/cut_hit"
+    ]
+  },
+  "battle_move.cut.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/cut_strike"
+    ]
+  },
+  "battle_move.darkestlariat.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/darkestlariat_charge"
+    ]
+  },
+  "battle_move.darkestlariat.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/darkestlariat_hit"
+    ]
+  },
+  "battle_move.darkestlariat_incineroar.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/darkestlariat_incineroar_charge"
+    ]
+  },
+  "battle_move.darkvoid.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/darkvoid_charge"
+    ]
+  },
+  "battle_move.darkvoid.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/darkvoid_hit"
+    ]
+  },
+  "battle_move.darkvoid.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/darkvoid_release"
+    ]
+  },
+  "battle_move.decorate.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/decorate_charge"
+    ]
+  },
+  "battle_move.decorate.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/decorate_hit"
+    ]
+  },
+  "battle_move.defendorder.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/defendorder_charge"
+    ]
+  },
+  "battle_move.defensecurl.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/defensecurl_charge"
+    ]
+  },
+  "battle_move.defog.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/defog_charge"
+    ]
+  },
+  "battle_move.destinybond.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/destinybond_charge"
+    ]
+  },
+  "battle_move.diamondstorm.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/diamondstorm_hit"
+    ]
+  },
+  "battle_move.diamondstorm.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/diamondstorm_release"
+    ]
+  },
+  "battle_move.dig.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dig_charge"
+    ]
+  },
+  "battle_move.dig.go": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dig_go"
+    ]
+  },
+  "battle_move.dig.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dig_hit"
+    ]
+  },
+  "battle_move.direclaw.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/direclaw_hit"
+    ]
+  },
+  "battle_move.direclaw.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/direclaw_strike"
+    ]
+  },
+  "battle_move.disable.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/disable_charge"
+    ]
+  },
+  "battle_move.disable.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/disable_hit"
+    ]
+  },
+  "battle_move.discharge.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/discharge_charge"
+    ]
+  },
+  "battle_move.discharge.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/discharge_hit"
+    ]
+  },
+  "battle_move.dive.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dive_charge"
+    ]
+  },
+  "battle_move.dive.go": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dive_go"
+    ]
+  },
+  "battle_move.dive.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dive_hit"
+    ]
+  },
+  "battle_move.dizzypunch.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dizzypunch_hit"
+    ]
+  },
+  "battle_move.doodle.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/doodle_hit"
+    ]
+  },
+  "battle_move.doomdesire.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/doomdesire_charge"
+    ]
+  },
+  "battle_move.doomdesire.go": {
+    "sounds": [
+      "raid_den_plus:battle_moves/doomdesire_go"
+    ]
+  },
+  "battle_move.doomdesire.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/doomdesire_hit"
+    ]
+  },
+  "battle_move.doomdesire.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/doomdesire_release"
+    ]
+  },
+  "battle_move.doomdesire.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/doomdesire_strike"
+    ]
+  },
+  "battle_move.doublekick.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/doublekick_hit"
+    ]
+  },
+  "battle_move.doubleslap.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/doubleslap_hit"
+    ]
+  },
+  "battle_move.doubleslap.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/doubleslap_strike"
+    ]
+  },
+  "battle_move.dragonascent.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dragonascent_hit"
+    ]
+  },
+  "battle_move.dragonascent.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dragonascent_release"
+    ]
+  },
+  "battle_move.dragoncheer.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dragoncheer_charge"
+    ]
+  },
+  "battle_move.dragondance.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dragondance_charge"
+    ]
+  },
+  "battle_move.dragondarts.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dragondarts_hit"
+    ]
+  },
+  "battle_move.dragondarts.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dragondarts_release"
+    ]
+  },
+  "battle_move.dragonenergy.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dragonenergy_charge"
+    ]
+  },
+  "battle_move.dragonenergy.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dragonenergy_hit"
+    ]
+  },
+  "battle_move.dragonenergy_regidrago.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dragonenergy_regidrago_charge"
+    ]
+  },
+  "battle_move.dragonhammer.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dragonhammer_charge"
+    ]
+  },
+  "battle_move.dragonhammer.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dragonhammer_hit"
+    ]
+  },
+  "battle_move.dragonhammer.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dragonhammer_strike"
+    ]
+  },
+  "battle_move.dragontail.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dragontail_hit"
+    ]
+  },
+  "battle_move.dragontail.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dragontail_strike"
+    ]
+  },
+  "battle_move.drillpeck.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/drillpeck_hit"
+    ]
+  },
+  "battle_move.drumbeating.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/drumbeating_charge"
+    ]
+  },
+  "battle_move.drumbeating.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/drumbeating_hit"
+    ]
+  },
+  "battle_move.drumbeating_rillaboom.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/drumbeating_rillaboom_charge"
+    ]
+  },
+  "battle_move.dynamaxcannon.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dynamaxcannon_charge"
+    ]
+  },
+  "battle_move.dynamaxcannon.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dynamaxcannon_hit"
+    ]
+  },
+  "battle_move.dynamaxcannon.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/dynamaxcannon_release"
+    ]
+  },
+  "battle_move.earthquake.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/earthquake_charge"
+    ]
+  },
+  "battle_move.earthquake.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/earthquake_hit"
+    ]
+  },
+  "battle_move.echoedvoice.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/echoedvoice_hit"
+    ]
+  },
+  "battle_move.echoedvoice.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/echoedvoice_strike"
+    ]
+  },
+  "battle_move.eeriespell.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/eeriespell_charge"
+    ]
+  },
+  "battle_move.eeriespell.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/eeriespell_hit"
+    ]
+  },
+  "battle_move.eeriespell.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/eeriespell_strike"
+    ]
+  },
+  "battle_move.electricterrain.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/electricterrain_charge"
+    ]
+  },
+  "battle_move.electrify.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/electrify_charge"
+    ]
+  },
+  "battle_move.electrify.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/electrify_hit"
+    ]
+  },
+  "battle_move.electrify.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/electrify_release"
+    ]
+  },
+  "battle_move.electroball.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/electroball_charge"
+    ]
+  },
+  "battle_move.electroball.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/electroball_hit"
+    ]
+  },
+  "battle_move.electroball.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/electroball_strike"
+    ]
+  },
+  "battle_move.electrodrift.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/electrodrift_charge"
+    ]
+  },
+  "battle_move.electrodrift.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/electrodrift_hit"
+    ]
+  },
+  "battle_move.electrodrift_miraidon.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/electrodrift_miraidon_charge"
+    ]
+  },
+  "battle_move.electrodrift_miraidon.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/electrodrift_miraidon_hit"
+    ]
+  },
+  "battle_move.electroshot.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/electroshot_charge"
+    ]
+  },
+  "battle_move.electroshot.go": {
+    "sounds": [
+      "raid_den_plus:battle_moves/electroshot_go"
+    ]
+  },
+  "battle_move.electroshot.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/electroshot_hit"
+    ]
+  },
+  "battle_move.electroshot.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/electroshot_strike"
+    ]
+  },
+  "battle_move.embargo.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/embargo_hit"
+    ]
+  },
+  "battle_move.encore.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/encore_hit"
+    ]
+  },
+  "battle_move.endeavor.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/endeavor_charge"
+    ]
+  },
+  "battle_move.endeavor.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/endeavor_hit"
+    ]
+  },
+  "battle_move.entrainment.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/entrainment_charge"
+    ]
+  },
+  "battle_move.entrainment.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/entrainment_hit"
+    ]
+  },
+  "battle_move.esperwing.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/esperwing_charge"
+    ]
+  },
+  "battle_move.esperwing.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/esperwing_hit"
+    ]
+  },
+  "battle_move.esperwing.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/esperwing_release"
+    ]
+  },
+  "battle_move.eternabeam.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/eternabeam_charge"
+    ]
+  },
+  "battle_move.eternabeam.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/eternabeam_hit"
+    ]
+  },
+  "battle_move.expandingforce.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/expandingforce_charge"
+    ]
+  },
+  "battle_move.expandingforce.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/expandingforce_hit"
+    ]
+  },
+  "battle_move.extrasensory.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/extrasensory_charge"
+    ]
+  },
+  "battle_move.extrasensory.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/extrasensory_hit"
+    ]
+  },
+  "battle_move.fairylock.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fairylock_hit"
+    ]
+  },
+  "battle_move.falsesurrender.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/falsesurrender_charge"
+    ]
+  },
+  "battle_move.falsesurrender.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/falsesurrender_hit"
+    ]
+  },
+  "battle_move.feint.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/feint_charge"
+    ]
+  },
+  "battle_move.feint.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/feint_hit"
+    ]
+  },
+  "battle_move.feintattack.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/feintattack_hit"
+    ]
+  },
+  "battle_move.fellstinger.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fellstinger_charge"
+    ]
+  },
+  "battle_move.fellstinger.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fellstinger_hit"
+    ]
+  },
+  "battle_move.ficklebeam.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ficklebeam_charge"
+    ]
+  },
+  "battle_move.ficklebeam.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ficklebeam_hit"
+    ]
+  },
+  "battle_move.ficklebeam.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ficklebeam_release"
+    ]
+  },
+  "battle_move.ficklebeam_allout.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ficklebeam_allout_charge"
+    ]
+  },
+  "battle_move.ficklebeam_allout.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ficklebeam_allout_hit"
+    ]
+  },
+  "battle_move.ficklebeam_allout.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ficklebeam_allout_release"
+    ]
+  },
+  "battle_move.ficklebeam_hydrappleallout.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ficklebeam_hydrappleallout_charge"
+    ]
+  },
+  "battle_move.fierydance.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fierydance_charge"
+    ]
+  },
+  "battle_move.fierydance.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fierydance_hit"
+    ]
+  },
+  "battle_move.fierywrath.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fierywrath_charge"
+    ]
+  },
+  "battle_move.fierywrath.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fierywrath_hit"
+    ]
+  },
+  "battle_move.filletaway.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/filletaway_charge"
+    ]
+  },
+  "battle_move.finalgambit.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/finalgambit_charge"
+    ]
+  },
+  "battle_move.finalgambit.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/finalgambit_hit"
+    ]
+  },
+  "battle_move.finalgambit.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/finalgambit_release"
+    ]
+  },
+  "battle_move.firelash.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/firelash_hit"
+    ]
+  },
+  "battle_move.firelash.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/firelash_strike"
+    ]
+  },
+  "battle_move.firepledge.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/firepledge_charge"
+    ]
+  },
+  "battle_move.firepledge.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/firepledge_hit"
+    ]
+  },
+  "battle_move.fishiousrend.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fishiousrend_charge"
+    ]
+  },
+  "battle_move.fishiousrend.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fishiousrend_hit"
+    ]
+  },
+  "battle_move.fishiousrend.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fishiousrend_strike"
+    ]
+  },
+  "battle_move.flail.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/flail_charge"
+    ]
+  },
+  "battle_move.flail.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/flail_hit"
+    ]
+  },
+  "battle_move.flash.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/flash_hit"
+    ]
+  },
+  "battle_move.flatter.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/flatter_hit"
+    ]
+  },
+  "battle_move.flatter.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/flatter_strike"
+    ]
+  },
+  "battle_move.fling.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fling_charge"
+    ]
+  },
+  "battle_move.fling.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fling_hit"
+    ]
+  },
+  "battle_move.floralhealing.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/floralhealing_charge"
+    ]
+  },
+  "battle_move.floralhealing.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/floralhealing_hit"
+    ]
+  },
+  "battle_move.flowershield.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/flowershield_charge"
+    ]
+  },
+  "battle_move.flowertrick.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/flowertrick_charge"
+    ]
+  },
+  "battle_move.flowertrick.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/flowertrick_hit"
+    ]
+  },
+  "battle_move.flowertrick_meowscarada.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/flowertrick_meowscarada_charge"
+    ]
+  },
+  "battle_move.fly.go": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fly_go"
+    ]
+  },
+  "battle_move.fly.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fly_hit"
+    ]
+  },
+  "battle_move.fly.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fly_strike"
+    ]
+  },
+  "battle_move.flyingpress.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/flyingpress_charge"
+    ]
+  },
+  "battle_move.flyingpress.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/flyingpress_hit"
+    ]
+  },
+  "battle_move.focuspunch.go": {
+    "sounds": [
+      "raid_den_plus:battle_moves/focuspunch_go"
+    ]
+  },
+  "battle_move.focuspunch.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/focuspunch_hit"
+    ]
+  },
+  "battle_move.focuspunch.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/focuspunch_release"
+    ]
+  },
+  "battle_move.focuspunch.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/focuspunch_strike"
+    ]
+  },
+  "battle_move.followme.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/followme_charge"
+    ]
+  },
+  "battle_move.forcepalm.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/forcepalm_hit"
+    ]
+  },
+  "battle_move.foresight.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/foresight_hit"
+    ]
+  },
+  "battle_move.foulplay.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/foulplay_charge"
+    ]
+  },
+  "battle_move.foulplay.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/foulplay_hit"
+    ]
+  },
+  "battle_move.foulplay.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/foulplay_release"
+    ]
+  },
+  "battle_move.freezeshock.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/freezeshock_charge"
+    ]
+  },
+  "battle_move.freezeshock.go": {
+    "sounds": [
+      "raid_den_plus:battle_moves/freezeshock_go"
+    ]
+  },
+  "battle_move.freezeshock.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/freezeshock_hit"
+    ]
+  },
+  "battle_move.freezeshock.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/freezeshock_release"
+    ]
+  },
+  "battle_move.freezingglare.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/freezingglare_charge"
+    ]
+  },
+  "battle_move.freezingglare.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/freezingglare_hit"
+    ]
+  },
+  "battle_move.freezingglare.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/freezingglare_release"
+    ]
+  },
+  "battle_move.freezingglare_articunogalar.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/freezingglare_articunogalar_charge"
+    ]
+  },
+  "battle_move.furyattack.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/furyattack_hit"
+    ]
+  },
+  "battle_move.furycutter.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/furycutter_hit"
+    ]
+  },
+  "battle_move.furyswipes.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/furyswipes_hit"
+    ]
+  },
+  "battle_move.fusionbolt.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fusionbolt_charge"
+    ]
+  },
+  "battle_move.fusionbolt.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fusionbolt_hit"
+    ]
+  },
+  "battle_move.fusionbolt.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fusionbolt_strike"
+    ]
+  },
+  "battle_move.fusionflare.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fusionflare_charge"
+    ]
+  },
+  "battle_move.fusionflare.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fusionflare_hit"
+    ]
+  },
+  "battle_move.fusionflare.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/fusionflare_release"
+    ]
+  },
+  "battle_move.gastroacid.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/gastroacid_charge"
+    ]
+  },
+  "battle_move.gastroacid.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/gastroacid_hit"
+    ]
+  },
+  "battle_move.geargrind.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/geargrind_charge"
+    ]
+  },
+  "battle_move.geargrind.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/geargrind_hit"
+    ]
+  },
+  "battle_move.gearup.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/gearup_charge"
+    ]
+  },
+  "battle_move.geomancy.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/geomancy_charge"
+    ]
+  },
+  "battle_move.geomancy_xerneas.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/geomancy_xerneas_charge"
+    ]
+  },
+  "battle_move.glaciallance.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/glaciallance_charge"
+    ]
+  },
+  "battle_move.glaciallance.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/glaciallance_hit"
+    ]
+  },
+  "battle_move.glaciallance.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/glaciallance_strike"
+    ]
+  },
+  "battle_move.glaciate.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/glaciate_charge"
+    ]
+  },
+  "battle_move.glaciate.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/glaciate_hit"
+    ]
+  },
+  "battle_move.glaciate_kyurem.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/glaciate_kyurem_charge"
+    ]
+  },
+  "battle_move.grassknot.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/grassknot_charge"
+    ]
+  },
+  "battle_move.grassknot.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/grassknot_hit"
+    ]
+  },
+  "battle_move.grasspledge.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/grasspledge_hit"
+    ]
+  },
+  "battle_move.grasspledge.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/grasspledge_strike"
+    ]
+  },
+  "battle_move.grasswhistle.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/grasswhistle_hit"
+    ]
+  },
+  "battle_move.grassyglide.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/grassyglide_hit"
+    ]
+  },
+  "battle_move.grassyglide.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/grassyglide_strike"
+    ]
+  },
+  "battle_move.grassyterrain.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/grassyterrain_charge"
+    ]
+  },
+  "battle_move.gravapple.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/gravapple_hit"
+    ]
+  },
+  "battle_move.gravapple.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/gravapple_release"
+    ]
+  },
+  "battle_move.gravity.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/gravity_charge"
+    ]
+  },
+  "battle_move.grudge.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/grudge_charge"
+    ]
+  },
+  "battle_move.guardsplit.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/guardsplit_charge"
+    ]
+  },
+  "battle_move.guardsplit.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/guardsplit_hit"
+    ]
+  },
+  "battle_move.guardswap.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/guardswap_hit"
+    ]
+  },
+  "battle_move.guardswap.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/guardswap_release"
+    ]
+  },
+  "battle_move.guardswap.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/guardswap_strike"
+    ]
+  },
+  "battle_move.guillotine.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/guillotine_charge"
+    ]
+  },
+  "battle_move.guillotine.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/guillotine_hit"
+    ]
+  },
+  "battle_move.gyroball.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/gyroball_charge"
+    ]
+  },
+  "battle_move.gyroball.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/gyroball_hit"
+    ]
+  },
+  "battle_move.hail.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hail_charge"
+    ]
+  },
+  "battle_move.hammerarm.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hammerarm_hit"
+    ]
+  },
+  "battle_move.hammerarm.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hammerarm_strike"
+    ]
+  },
+  "battle_move.happyhour.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/happyhour_charge"
+    ]
+  },
+  "battle_move.hardpress.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hardpress_charge"
+    ]
+  },
+  "battle_move.hardpress.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hardpress_hit"
+    ]
+  },
+  "battle_move.headcharge.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/headcharge_charge"
+    ]
+  },
+  "battle_move.headcharge.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/headcharge_hit"
+    ]
+  },
+  "battle_move.headlongrush.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/headlongrush_charge"
+    ]
+  },
+  "battle_move.headlongrush.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/headlongrush_hit"
+    ]
+  },
+  "battle_move.headlongrush.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/headlongrush_strike"
+    ]
+  },
+  "battle_move.healbell.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/healbell_charge"
+    ]
+  },
+  "battle_move.healbell.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/healbell_hit"
+    ]
+  },
+  "battle_move.healingwish.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/healingwish_charge"
+    ]
+  },
+  "battle_move.healorder.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/healorder_charge"
+    ]
+  },
+  "battle_move.healpulse.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/healpulse_hit"
+    ]
+  },
+  "battle_move.heartstamp.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/heartstamp_charge"
+    ]
+  },
+  "battle_move.heartstamp.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/heartstamp_hit"
+    ]
+  },
+  "battle_move.heartstamp.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/heartstamp_strike"
+    ]
+  },
+  "battle_move.helpinghand.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/helpinghand_charge"
+    ]
+  },
+  "battle_move.helpinghand.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/helpinghand_hit"
+    ]
+  },
+  "battle_move.hex.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hex_charge"
+    ]
+  },
+  "battle_move.hex.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hex_hit"
+    ]
+  },
+  "battle_move.highhorsepower.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/highhorsepower_charge"
+    ]
+  },
+  "battle_move.highhorsepower.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/highhorsepower_hit"
+    ]
+  },
+  "battle_move.highjumpkick.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/highjumpkick_charge"
+    ]
+  },
+  "battle_move.highjumpkick.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/highjumpkick_hit"
+    ]
+  },
+  "battle_move.highjumpkick.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/highjumpkick_strike"
+    ]
+  },
+  "battle_move.holdback.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/holdback_hit"
+    ]
+  },
+  "battle_move.holdhands.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/holdhands_charge"
+    ]
+  },
+  "battle_move.honeclaws.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/honeclaws_charge"
+    ]
+  },
+  "battle_move.hornleech.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hornleech_hit"
+    ]
+  },
+  "battle_move.hornleech.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hornleech_release"
+    ]
+  },
+  "battle_move.howl.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/howl_charge"
+    ]
+  },
+  "battle_move.hydrosteam.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hydrosteam_charge"
+    ]
+  },
+  "battle_move.hydrosteam.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hydrosteam_hit"
+    ]
+  },
+  "battle_move.hyperdrill.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hyperdrill_charge"
+    ]
+  },
+  "battle_move.hyperdrill.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hyperdrill_hit"
+    ]
+  },
+  "battle_move.hyperdrill.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hyperdrill_release"
+    ]
+  },
+  "battle_move.hyperdrill_dudunsparce.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hyperdrill_dudunsparce_release"
+    ]
+  },
+  "battle_move.hyperspacefury.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hyperspacefury_charge"
+    ]
+  },
+  "battle_move.hyperspacefury.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hyperspacefury_hit"
+    ]
+  },
+  "battle_move.hyperspacefury_hoopaunbound.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hyperspacefury_hoopaunbound_charge"
+    ]
+  },
+  "battle_move.hyperspacefury_hoopaunbound.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hyperspacefury_hoopaunbound_strike"
+    ]
+  },
+  "battle_move.hyperspacehole.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hyperspacehole_hit"
+    ]
+  },
+  "battle_move.hyperspacehole.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/hyperspacehole_release"
+    ]
+  },
+  "battle_move.iceball.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/iceball_charge"
+    ]
+  },
+  "battle_move.iceball.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/iceball_hit"
+    ]
+  },
+  "battle_move.iceball.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/iceball_release"
+    ]
+  },
+  "battle_move.iceburn.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/iceburn_charge"
+    ]
+  },
+  "battle_move.iceburn.go": {
+    "sounds": [
+      "raid_den_plus:battle_moves/iceburn_go"
+    ]
+  },
+  "battle_move.iceburn.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/iceburn_hit"
+    ]
+  },
+  "battle_move.icespinner.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/icespinner_charge"
+    ]
+  },
+  "battle_move.icespinner.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/icespinner_hit"
+    ]
+  },
+  "battle_move.imprison.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/imprison_charge"
+    ]
+  },
+  "battle_move.incinerate.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/incinerate_charge"
+    ]
+  },
+  "battle_move.incinerate.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/incinerate_hit"
+    ]
+  },
+  "battle_move.infernalparade.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/infernalparade_charge"
+    ]
+  },
+  "battle_move.infernalparade.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/infernalparade_hit"
+    ]
+  },
+  "battle_move.infernalparade.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/infernalparade_release"
+    ]
+  },
+  "battle_move.inferno.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/inferno_charge"
+    ]
+  },
+  "battle_move.inferno.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/inferno_hit"
+    ]
+  },
+  "battle_move.ingrain.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ingrain_charge"
+    ]
+  },
+  "battle_move.iondeluge.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/iondeluge_charge"
+    ]
+  },
+  "battle_move.ivycudgel.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ivycudgel_charge"
+    ]
+  },
+  "battle_move.ivycudgel.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ivycudgel_hit"
+    ]
+  },
+  "battle_move.ivycudgel.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ivycudgel_strike"
+    ]
+  },
+  "battle_move.ivycudgel_fire.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ivycudgel_fire_charge"
+    ]
+  },
+  "battle_move.ivycudgel_fire.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ivycudgel_fire_hit"
+    ]
+  },
+  "battle_move.ivycudgel_fire.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ivycudgel_fire_strike"
+    ]
+  },
+  "battle_move.ivycudgel_ogerpon.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ivycudgel_ogerpon_charge"
+    ]
+  },
+  "battle_move.ivycudgel_rock.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ivycudgel_rock_charge"
+    ]
+  },
+  "battle_move.ivycudgel_rock.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ivycudgel_rock_hit"
+    ]
+  },
+  "battle_move.ivycudgel_water.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ivycudgel_water_charge"
+    ]
+  },
+  "battle_move.jawlock.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/jawlock_hit"
+    ]
+  },
+  "battle_move.jawlock.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/jawlock_strike"
+    ]
+  },
+  "battle_move.jetpunch.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/jetpunch_charge"
+    ]
+  },
+  "battle_move.jetpunch.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/jetpunch_hit"
+    ]
+  },
+  "battle_move.jetpunch.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/jetpunch_release"
+    ]
+  },
+  "battle_move.judgment.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/judgment_charge"
+    ]
+  },
+  "battle_move.judgment.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/judgment_hit"
+    ]
+  },
+  "battle_move.judgment.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/judgment_strike"
+    ]
+  },
+  "battle_move.jumpkick.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/jumpkick_hit"
+    ]
+  },
+  "battle_move.jumpkick.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/jumpkick_strike"
+    ]
+  },
+  "battle_move.junglehealing.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/junglehealing_charge"
+    ]
+  },
+  "battle_move.karatechop.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/karatechop_hit"
+    ]
+  },
+  "battle_move.karatechop.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/karatechop_strike"
+    ]
+  },
+  "battle_move.kingsshield.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/kingsshield_charge"
+    ]
+  },
+  "battle_move.kowtowcleave.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/kowtowcleave_charge"
+    ]
+  },
+  "battle_move.kowtowcleave.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/kowtowcleave_hit"
+    ]
+  },
+  "battle_move.laserfocus.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/laserfocus_charge"
+    ]
+  },
+  "battle_move.lashout.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/lashout_charge"
+    ]
+  },
+  "battle_move.lashout.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/lashout_hit"
+    ]
+  },
+  "battle_move.lashout.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/lashout_strike"
+    ]
+  },
+  "battle_move.lastresort.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/lastresort_charge"
+    ]
+  },
+  "battle_move.lastresort.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/lastresort_hit"
+    ]
+  },
+  "battle_move.lastresort.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/lastresort_strike"
+    ]
+  },
+  "battle_move.leaftornado.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/leaftornado_hit"
+    ]
+  },
+  "battle_move.leaftornado.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/leaftornado_strike"
+    ]
+  },
+  "battle_move.lifedew.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/lifedew_charge"
+    ]
+  },
+  "battle_move.lockon.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/lockon_hit"
+    ]
+  },
+  "battle_move.lovelykiss.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/lovelykiss_hit"
+    ]
+  },
+  "battle_move.lovelykiss.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/lovelykiss_strike"
+    ]
+  },
+  "battle_move.lowkick.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/lowkick_hit"
+    ]
+  },
+  "battle_move.lowkick.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/lowkick_strike"
+    ]
+  },
+  "battle_move.luckychant.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/luckychant_charge"
+    ]
+  },
+  "battle_move.luckychant.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/luckychant_hit"
+    ]
+  },
+  "battle_move.luckychant.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/luckychant_strike"
+    ]
+  },
+  "battle_move.luminacrash.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/luminacrash_charge"
+    ]
+  },
+  "battle_move.luminacrash.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/luminacrash_hit"
+    ]
+  },
+  "battle_move.luminacrash.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/luminacrash_strike"
+    ]
+  },
+  "battle_move.lusterpurge.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/lusterpurge_charge"
+    ]
+  },
+  "battle_move.lusterpurge.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/lusterpurge_hit"
+    ]
+  },
+  "battle_move.lusterpurge_latios.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/lusterpurge_latios_charge"
+    ]
+  },
+  "battle_move.magiccoat.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/magiccoat_charge"
+    ]
+  },
+  "battle_move.magicpowder.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/magicpowder_charge"
+    ]
+  },
+  "battle_move.magicpowder.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/magicpowder_hit"
+    ]
+  },
+  "battle_move.magicpowder_hatterene.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/magicpowder_hatterene_strike"
+    ]
+  },
+  "battle_move.magicroom.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/magicroom_charge"
+    ]
+  },
+  "battle_move.magmastorm.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/magmastorm_charge"
+    ]
+  },
+  "battle_move.magmastorm.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/magmastorm_hit"
+    ]
+  },
+  "battle_move.magmastorm_heatran.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/magmastorm_heatran_charge"
+    ]
+  },
+  "battle_move.magneticflux.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/magneticflux_charge"
+    ]
+  },
+  "battle_move.magneticflux.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/magneticflux_hit"
+    ]
+  },
+  "battle_move.magnetrise.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/magnetrise_charge"
+    ]
+  },
+  "battle_move.magnitude.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/magnitude_charge"
+    ]
+  },
+  "battle_move.magnitude.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/magnitude_hit"
+    ]
+  },
+  "battle_move.makeitrain.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/makeitrain_charge"
+    ]
+  },
+  "battle_move.makeitrain.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/makeitrain_hit"
+    ]
+  },
+  "battle_move.malignantchain.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/malignantchain_charge"
+    ]
+  },
+  "battle_move.malignantchain.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/malignantchain_hit"
+    ]
+  },
+  "battle_move.malignantchain_pecharunt.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/malignantchain_pecharunt_strike"
+    ]
+  },
+  "battle_move.matblock.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/matblock_charge"
+    ]
+  },
+  "battle_move.matchagotcha.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/matchagotcha_charge"
+    ]
+  },
+  "battle_move.matchagotcha.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/matchagotcha_hit"
+    ]
+  },
+  "battle_move.matchagotcha.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/matchagotcha_release"
+    ]
+  },
+  "battle_move.matchagotcha_sinistcha.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/matchagotcha_sinistcha_charge"
+    ]
+  },
+  "battle_move.meanlook.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/meanlook_charge"
+    ]
+  },
+  "battle_move.meanlook.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/meanlook_hit"
+    ]
+  },
+  "battle_move.meditate.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/meditate_charge"
+    ]
+  },
+  "battle_move.mefirst.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mefirst_hit"
+    ]
+  },
+  "battle_move.megakick.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/megakick_hit"
+    ]
+  },
+  "battle_move.megakick.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/megakick_strike"
+    ]
+  },
+  "battle_move.megapunch.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/megapunch_hit"
+    ]
+  },
+  "battle_move.memento.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/memento_charge"
+    ]
+  },
+  "battle_move.memento.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/memento_hit"
+    ]
+  },
+  "battle_move.memento.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/memento_release"
+    ]
+  },
+  "battle_move.metalburst.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/metalburst_charge"
+    ]
+  },
+  "battle_move.metalburst.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/metalburst_hit"
+    ]
+  },
+  "battle_move.meteormash.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/meteormash_charge"
+    ]
+  },
+  "battle_move.meteormash.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/meteormash_hit"
+    ]
+  },
+  "battle_move.meteormash.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/meteormash_release"
+    ]
+  },
+  "battle_move.milkdrink.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/milkdrink_charge"
+    ]
+  },
+  "battle_move.mindreader.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mindreader_charge"
+    ]
+  },
+  "battle_move.miracleeye.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/miracleeye_charge"
+    ]
+  },
+  "battle_move.miracleeye.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/miracleeye_hit"
+    ]
+  },
+  "battle_move.mirrorcoat.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mirrorcoat_charge"
+    ]
+  },
+  "battle_move.mirrorcoat.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mirrorcoat_hit"
+    ]
+  },
+  "battle_move.mirrorshot.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mirrorshot_charge"
+    ]
+  },
+  "battle_move.mirrorshot.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mirrorshot_hit"
+    ]
+  },
+  "battle_move.mirrorshot.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mirrorshot_release"
+    ]
+  },
+  "battle_move.mistball.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mistball_charge"
+    ]
+  },
+  "battle_move.mistball.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mistball_hit"
+    ]
+  },
+  "battle_move.mistball.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mistball_release"
+    ]
+  },
+  "battle_move.mistyexplosion.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mistyexplosion_charge"
+    ]
+  },
+  "battle_move.mistyexplosion.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mistyexplosion_hit"
+    ]
+  },
+  "battle_move.mistyterrain.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mistyterrain_charge"
+    ]
+  },
+  "battle_move.moongeistbeam.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/moongeistbeam_charge"
+    ]
+  },
+  "battle_move.moongeistbeam.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/moongeistbeam_hit"
+    ]
+  },
+  "battle_move.moongeistbeam.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/moongeistbeam_release"
+    ]
+  },
+  "battle_move.mountaingale.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mountaingale_charge"
+    ]
+  },
+  "battle_move.mountaingale.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mountaingale_hit"
+    ]
+  },
+  "battle_move.mountaingale.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mountaingale_strike"
+    ]
+  },
+  "battle_move.mudslap.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mudslap_charge"
+    ]
+  },
+  "battle_move.mudslap.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mudslap_hit"
+    ]
+  },
+  "battle_move.multiattack.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/multiattack_charge"
+    ]
+  },
+  "battle_move.multiattack.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/multiattack_hit"
+    ]
+  },
+  "battle_move.mysticalpower.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mysticalpower_charge"
+    ]
+  },
+  "battle_move.mysticalpower.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mysticalpower_hit"
+    ]
+  },
+  "battle_move.mysticalpower.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/mysticalpower_release"
+    ]
+  },
+  "battle_move.naturalgift.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/naturalgift_charge"
+    ]
+  },
+  "battle_move.naturalgift.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/naturalgift_hit"
+    ]
+  },
+  "battle_move.naturalgift.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/naturalgift_release"
+    ]
+  },
+  "battle_move.naturesmadness.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/naturesmadness_charge"
+    ]
+  },
+  "battle_move.naturesmadness.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/naturesmadness_hit"
+    ]
+  },
+  "battle_move.naturesmadness_tapukoko.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/naturesmadness_tapukoko_charge"
+    ]
+  },
+  "battle_move.needlearm.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/needlearm_hit"
+    ]
+  },
+  "battle_move.needlearm.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/needlearm_strike"
+    ]
+  },
+  "battle_move.nightdaze.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/nightdaze_charge"
+    ]
+  },
+  "battle_move.nightdaze.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/nightdaze_hit"
+    ]
+  },
+  "battle_move.nightdaze.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/nightdaze_strike"
+    ]
+  },
+  "battle_move.nightmare.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/nightmare_hit"
+    ]
+  },
+  "battle_move.nightmare.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/nightmare_strike"
+    ]
+  },
+  "battle_move.nobleroar.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/nobleroar_charge"
+    ]
+  },
+  "battle_move.nobleroar.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/nobleroar_hit"
+    ]
+  },
+  "battle_move.obstruct.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/obstruct_charge"
+    ]
+  },
+  "battle_move.octazooka.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/octazooka_hit"
+    ]
+  },
+  "battle_move.octazooka.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/octazooka_release"
+    ]
+  },
+  "battle_move.odorsleuth.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/odorsleuth_hit"
+    ]
+  },
+  "battle_move.painsplit.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/painsplit_charge"
+    ]
+  },
+  "battle_move.painsplit.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/painsplit_hit"
+    ]
+  },
+  "battle_move.partingshot.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/partingshot_charge"
+    ]
+  },
+  "battle_move.payback.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/payback_charge"
+    ]
+  },
+  "battle_move.payback.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/payback_hit"
+    ]
+  },
+  "battle_move.petalblizzard.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/petalblizzard_charge"
+    ]
+  },
+  "battle_move.petalblizzard.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/petalblizzard_hit"
+    ]
+  },
+  "battle_move.phantomforce.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/phantomforce_charge"
+    ]
+  },
+  "battle_move.phantomforce.go": {
+    "sounds": [
+      "raid_den_plus:battle_moves/phantomforce_go"
+    ]
+  },
+  "battle_move.phantomforce.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/phantomforce_hit"
+    ]
+  },
+  "battle_move.photongeyser.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/photongeyser_charge"
+    ]
+  },
+  "battle_move.photongeyser.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/photongeyser_hit"
+    ]
+  },
+  "battle_move.photongeyser.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/photongeyser_strike"
+    ]
+  },
+  "battle_move.playnice.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/playnice_charge"
+    ]
+  },
+  "battle_move.playnice.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/playnice_hit"
+    ]
+  },
+  "battle_move.playnice.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/playnice_strike"
+    ]
+  },
+  "battle_move.pluck.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/pluck_hit"
+    ]
+  },
+  "battle_move.poisontail.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/poisontail_hit"
+    ]
+  },
+  "battle_move.poisontail.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/poisontail_strike"
+    ]
+  },
+  "battle_move.pollenpuff.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/pollenpuff_charge"
+    ]
+  },
+  "battle_move.pollenpuff.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/pollenpuff_hit"
+    ]
+  },
+  "battle_move.pollenpuff.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/pollenpuff_release"
+    ]
+  },
+  "battle_move.poltergeist.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/poltergeist_charge"
+    ]
+  },
+  "battle_move.poltergeist.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/poltergeist_hit"
+    ]
+  },
+  "battle_move.poltergeist.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/poltergeist_release"
+    ]
+  },
+  "battle_move.populationbomb.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/populationbomb_hit"
+    ]
+  },
+  "battle_move.pounce.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/pounce_charge"
+    ]
+  },
+  "battle_move.pounce.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/pounce_hit"
+    ]
+  },
+  "battle_move.powershift.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/powershift_charge"
+    ]
+  },
+  "battle_move.powersplit.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/powersplit_charge"
+    ]
+  },
+  "battle_move.powersplit.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/powersplit_hit"
+    ]
+  },
+  "battle_move.powerswap.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/powerswap_hit"
+    ]
+  },
+  "battle_move.powerswap.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/powerswap_release"
+    ]
+  },
+  "battle_move.powerswap.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/powerswap_strike"
+    ]
+  },
+  "battle_move.powertrick.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/powertrick_charge"
+    ]
+  },
+  "battle_move.powertrip.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/powertrip_charge"
+    ]
+  },
+  "battle_move.powertrip.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/powertrip_hit"
+    ]
+  },
+  "battle_move.powertrip.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/powertrip_strike"
+    ]
+  },
+  "battle_move.prismaticlaser.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/prismaticlaser_charge"
+    ]
+  },
+  "battle_move.prismaticlaser.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/prismaticlaser_hit"
+    ]
+  },
+  "battle_move.prismaticlaser.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/prismaticlaser_strike"
+    ]
+  },
+  "battle_move.psyblade.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/psyblade_charge"
+    ]
+  },
+  "battle_move.psyblade.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/psyblade_hit"
+    ]
+  },
+  "battle_move.psychicnoise.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/psychicnoise_charge"
+    ]
+  },
+  "battle_move.psychicnoise.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/psychicnoise_hit"
+    ]
+  },
+  "battle_move.psychicnoise.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/psychicnoise_strike"
+    ]
+  },
+  "battle_move.psychicterrain.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/psychicterrain_charge"
+    ]
+  },
+  "battle_move.psychoboost.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/psychoboost_charge"
+    ]
+  },
+  "battle_move.psychoboost.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/psychoboost_hit"
+    ]
+  },
+  "battle_move.psychoboost.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/psychoboost_strike"
+    ]
+  },
+  "battle_move.psychoshift.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/psychoshift_hit"
+    ]
+  },
+  "battle_move.psychoshift.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/psychoshift_strike"
+    ]
+  },
+  "battle_move.psychup.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/psychup_charge"
+    ]
+  },
+  "battle_move.psyshieldbash.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/psyshieldbash_charge"
+    ]
+  },
+  "battle_move.psyshieldbash.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/psyshieldbash_hit"
+    ]
+  },
+  "battle_move.psywave.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/psywave_charge"
+    ]
+  },
+  "battle_move.psywave.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/psywave_hit"
+    ]
+  },
+  "battle_move.punishment.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/punishment_hit"
+    ]
+  },
+  "battle_move.punishment.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/punishment_strike"
+    ]
+  },
+  "battle_move.purify.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/purify_charge"
+    ]
+  },
+  "battle_move.purify.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/purify_hit"
+    ]
+  },
+  "battle_move.purify.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/purify_release"
+    ]
+  },
+  "battle_move.quash.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/quash_hit"
+    ]
+  },
+  "battle_move.quickguard.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/quickguard_charge"
+    ]
+  },
+  "battle_move.quiverdance.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/quiverdance_charge"
+    ]
+  },
+  "battle_move.rage.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/rage_hit"
+    ]
+  },
+  "battle_move.rage.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/rage_strike"
+    ]
+  },
+  "battle_move.ragingbull.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ragingbull_charge"
+    ]
+  },
+  "battle_move.ragingbull.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ragingbull_hit"
+    ]
+  },
+  "battle_move.ragingbull.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ragingbull_strike"
+    ]
+  },
+  "battle_move.ragingbull_fire.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ragingbull_fire_charge"
+    ]
+  },
+  "battle_move.ragingbull_fire.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ragingbull_fire_hit"
+    ]
+  },
+  "battle_move.ragingbull_fire.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ragingbull_fire_strike"
+    ]
+  },
+  "battle_move.ragingfury.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ragingfury_charge"
+    ]
+  },
+  "battle_move.ragingfury.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ragingfury_hit"
+    ]
+  },
+  "battle_move.ragingfury.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ragingfury_strike"
+    ]
+  },
+  "battle_move.raindance.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/raindance_charge"
+    ]
+  },
+  "battle_move.rapidspin.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/rapidspin_charge"
+    ]
+  },
+  "battle_move.rapidspin.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/rapidspin_hit"
+    ]
+  },
+  "battle_move.razorshell.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/razorshell_charge"
+    ]
+  },
+  "battle_move.razorshell.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/razorshell_hit"
+    ]
+  },
+  "battle_move.recycle.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/recycle_charge"
+    ]
+  },
+  "battle_move.reflecttype.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/reflecttype_charge"
+    ]
+  },
+  "battle_move.reflecttype.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/reflecttype_hit"
+    ]
+  },
+  "battle_move.refresh.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/refresh_charge"
+    ]
+  },
+  "battle_move.relicsong.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/relicsong_charge"
+    ]
+  },
+  "battle_move.relicsong.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/relicsong_hit"
+    ]
+  },
+  "battle_move.relicsong_meloetta.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/relicsong_meloetta_charge"
+    ]
+  },
+  "battle_move.relicsong_meloetta.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/relicsong_meloetta_hit"
+    ]
+  },
+  "battle_move.rest.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/rest_charge"
+    ]
+  },
+  "battle_move.retaliate.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/retaliate_charge"
+    ]
+  },
+  "battle_move.retaliate.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/retaliate_hit"
+    ]
+  },
+  "battle_move.retaliate.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/retaliate_strike"
+    ]
+  },
+  "battle_move.revelationdance.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/revelationdance_charge"
+    ]
+  },
+  "battle_move.revelationdance.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/revelationdance_hit"
+    ]
+  },
+  "battle_move.revelationdance.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/revelationdance_strike"
+    ]
+  },
+  "battle_move.revenge.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/revenge_charge"
+    ]
+  },
+  "battle_move.revenge.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/revenge_hit"
+    ]
+  },
+  "battle_move.reversal.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/reversal_charge"
+    ]
+  },
+  "battle_move.reversal.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/reversal_hit"
+    ]
+  },
+  "battle_move.revivalblessing.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/revivalblessing_charge"
+    ]
+  },
+  "battle_move.risingvoltage.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/risingvoltage_charge"
+    ]
+  },
+  "battle_move.risingvoltage.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/risingvoltage_hit"
+    ]
+  },
+  "battle_move.risingvoltage.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/risingvoltage_strike"
+    ]
+  },
+  "battle_move.roaroftime.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/roaroftime_charge"
+    ]
+  },
+  "battle_move.roaroftime.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/roaroftime_hit"
+    ]
+  },
+  "battle_move.roaroftime.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/roaroftime_release"
+    ]
+  },
+  "battle_move.roaroftime_dialgaorigin.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/roaroftime_dialgaorigin_charge"
+    ]
+  },
+  "battle_move.roaroftime_dialgaorigin.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/roaroftime_dialgaorigin_hit"
+    ]
+  },
+  "battle_move.roaroftime_dialgaorigin.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/roaroftime_dialgaorigin_release"
+    ]
+  },
+  "battle_move.rockclimb.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/rockclimb_charge"
+    ]
+  },
+  "battle_move.rockclimb.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/rockclimb_hit"
+    ]
+  },
+  "battle_move.rockclimb.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/rockclimb_strike"
+    ]
+  },
+  "battle_move.rockpolish.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/rockpolish_charge"
+    ]
+  },
+  "battle_move.rockwrecker.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/rockwrecker_charge"
+    ]
+  },
+  "battle_move.rockwrecker.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/rockwrecker_hit"
+    ]
+  },
+  "battle_move.rockwrecker.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/rockwrecker_strike"
+    ]
+  },
+  "battle_move.roleplay.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/roleplay_charge"
+    ]
+  },
+  "battle_move.roleplay.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/roleplay_hit"
+    ]
+  },
+  "battle_move.rollingkick.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/rollingkick_hit"
+    ]
+  },
+  "battle_move.roost.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/roost_charge"
+    ]
+  },
+  "battle_move.rototiller.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/rototiller_charge"
+    ]
+  },
+  "battle_move.round.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/round_charge"
+    ]
+  },
+  "battle_move.round.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/round_hit"
+    ]
+  },
+  "battle_move.round.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/round_release"
+    ]
+  },
+  "battle_move.round.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/round_strike"
+    ]
+  },
+  "battle_move.ruination.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ruination_charge"
+    ]
+  },
+  "battle_move.ruination.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/ruination_hit"
+    ]
+  },
+  "battle_move.sacredfire.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sacredfire_charge"
+    ]
+  },
+  "battle_move.sacredfire.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sacredfire_hit"
+    ]
+  },
+  "battle_move.sacredfire.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sacredfire_release"
+    ]
+  },
+  "battle_move.sacredsword.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sacredsword_charge"
+    ]
+  },
+  "battle_move.sacredsword.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sacredsword_hit"
+    ]
+  },
+  "battle_move.sacredsword.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sacredsword_release"
+    ]
+  },
+  "battle_move.sandsearstorm.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sandsearstorm_charge"
+    ]
+  },
+  "battle_move.sandsearstorm.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sandsearstorm_hit"
+    ]
+  },
+  "battle_move.sandsearstorm.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sandsearstorm_strike"
+    ]
+  },
+  "battle_move.sandstorm.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sandstorm_release"
+    ]
+  },
+  "battle_move.searingshot.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/searingshot_charge"
+    ]
+  },
+  "battle_move.searingshot.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/searingshot_hit"
+    ]
+  },
+  "battle_move.secretpower.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/secretpower_hit"
+    ]
+  },
+  "battle_move.seedflare.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/seedflare_charge"
+    ]
+  },
+  "battle_move.seedflare.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/seedflare_hit"
+    ]
+  },
+  "battle_move.seedflare.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/seedflare_release"
+    ]
+  },
+  "battle_move.shadowforce.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shadowforce_charge"
+    ]
+  },
+  "battle_move.shadowforce.go": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shadowforce_go"
+    ]
+  },
+  "battle_move.shadowforce.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shadowforce_hit"
+    ]
+  },
+  "battle_move.shadowforce.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shadowforce_strike"
+    ]
+  },
+  "battle_move.shadowforce_giratina.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shadowforce_giratina_charge"
+    ]
+  },
+  "battle_move.sharpen.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sharpen_charge"
+    ]
+  },
+  "battle_move.shedtail.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shedtail_charge"
+    ]
+  },
+  "battle_move.shellsidearm.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shellsidearm_charge"
+    ]
+  },
+  "battle_move.shellsidearm.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shellsidearm_hit"
+    ]
+  },
+  "battle_move.shellsidearm.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shellsidearm_release"
+    ]
+  },
+  "battle_move.shellsidearm_physical.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shellsidearm_physical_hit"
+    ]
+  },
+  "battle_move.shellsidearm_physical.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shellsidearm_physical_strike"
+    ]
+  },
+  "battle_move.shellsmash.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shellsmash_charge"
+    ]
+  },
+  "battle_move.shelltrap.go": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shelltrap_go"
+    ]
+  },
+  "battle_move.shelltrap.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shelltrap_hit"
+    ]
+  },
+  "battle_move.shelltrap.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shelltrap_strike"
+    ]
+  },
+  "battle_move.shelter.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shelter_charge"
+    ]
+  },
+  "battle_move.shiftgear.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shiftgear_charge"
+    ]
+  },
+  "battle_move.shockwave.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shockwave_charge"
+    ]
+  },
+  "battle_move.shockwave.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/shockwave_hit"
+    ]
+  },
+  "battle_move.signalbeam.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/signalbeam_charge"
+    ]
+  },
+  "battle_move.signalbeam.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/signalbeam_hit"
+    ]
+  },
+  "battle_move.signalbeam.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/signalbeam_release"
+    ]
+  },
+  "battle_move.silktrap.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/silktrap_charge"
+    ]
+  },
+  "battle_move.simplebeam.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/simplebeam_charge"
+    ]
+  },
+  "battle_move.simplebeam.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/simplebeam_hit"
+    ]
+  },
+  "battle_move.simplebeam.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/simplebeam_release"
+    ]
+  },
+  "battle_move.sketch.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sketch_charge"
+    ]
+  },
+  "battle_move.sketch.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sketch_hit"
+    ]
+  },
+  "battle_move.skillswap.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/skillswap_hit"
+    ]
+  },
+  "battle_move.skillswap.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/skillswap_strike"
+    ]
+  },
+  "battle_move.skittersmack.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/skittersmack_charge"
+    ]
+  },
+  "battle_move.skittersmack.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/skittersmack_hit"
+    ]
+  },
+  "battle_move.skyattack.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/skyattack_charge"
+    ]
+  },
+  "battle_move.skyattack.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/skyattack_hit"
+    ]
+  },
+  "battle_move.skyattack.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/skyattack_release"
+    ]
+  },
+  "battle_move.skydrop.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/skydrop_charge"
+    ]
+  },
+  "battle_move.skydrop.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/skydrop_hit"
+    ]
+  },
+  "battle_move.skydrop.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/skydrop_strike"
+    ]
+  },
+  "battle_move.skyuppercut.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/skyuppercut_hit"
+    ]
+  },
+  "battle_move.skyuppercut.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/skyuppercut_strike"
+    ]
+  },
+  "battle_move.slackoff.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/slackoff_charge"
+    ]
+  },
+  "battle_move.slam.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/slam_hit"
+    ]
+  },
+  "battle_move.slam.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/slam_strike"
+    ]
+  },
+  "battle_move.sleeptalk.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sleeptalk_charge"
+    ]
+  },
+  "battle_move.smackdown.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/smackdown_charge"
+    ]
+  },
+  "battle_move.smackdown.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/smackdown_hit"
+    ]
+  },
+  "battle_move.smackdown.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/smackdown_release"
+    ]
+  },
+  "battle_move.smartstrike.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/smartstrike_charge"
+    ]
+  },
+  "battle_move.smartstrike.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/smartstrike_hit"
+    ]
+  },
+  "battle_move.smartstrike.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/smartstrike_strike"
+    ]
+  },
+  "battle_move.smellingsalts.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/smellingsalts_hit"
+    ]
+  },
+  "battle_move.smog.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/smog_charge"
+    ]
+  },
+  "battle_move.smog.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/smog_hit"
+    ]
+  },
+  "battle_move.snaptrap.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/snaptrap_charge"
+    ]
+  },
+  "battle_move.snaptrap.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/snaptrap_hit"
+    ]
+  },
+  "battle_move.snaptrap.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/snaptrap_strike"
+    ]
+  },
+  "battle_move.snaptrap_stunfiskgalar.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/snaptrap_stunfiskgalar_charge"
+    ]
+  },
+  "battle_move.snaptrap_stunfiskgalar.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/snaptrap_stunfiskgalar_hit"
+    ]
+  },
+  "battle_move.snaptrap_stunfiskgalar.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/snaptrap_stunfiskgalar_strike"
+    ]
+  },
+  "battle_move.snatch.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/snatch_charge"
+    ]
+  },
+  "battle_move.snipeshot.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/snipeshot_charge"
+    ]
+  },
+  "battle_move.snipeshot.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/snipeshot_hit"
+    ]
+  },
+  "battle_move.snipeshot.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/snipeshot_release"
+    ]
+  },
+  "battle_move.snipeshot_inteleon.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/snipeshot_inteleon_charge"
+    ]
+  },
+  "battle_move.snipeshot_inteleon.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/snipeshot_inteleon_release"
+    ]
+  },
+  "battle_move.snore.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/snore_charge"
+    ]
+  },
+  "battle_move.snore.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/snore_hit"
+    ]
+  },
+  "battle_move.snore.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/snore_release"
+    ]
+  },
+  "battle_move.snowscape.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/snowscape_charge"
+    ]
+  },
+  "battle_move.soak.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/soak_hit"
+    ]
+  },
+  "battle_move.softboiled.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/softboiled_charge"
+    ]
+  },
+  "battle_move.spacialrend.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spacialrend_charge"
+    ]
+  },
+  "battle_move.spacialrend.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spacialrend_hit"
+    ]
+  },
+  "battle_move.sparklingaria.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sparklingaria_charge"
+    ]
+  },
+  "battle_move.sparklingaria.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sparklingaria_hit"
+    ]
+  },
+  "battle_move.sparklingaria.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sparklingaria_release"
+    ]
+  },
+  "battle_move.sparklingaria.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sparklingaria_strike"
+    ]
+  },
+  "battle_move.sparklingaria_primarina.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sparklingaria_primarina_release"
+    ]
+  },
+  "battle_move.speedswap.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/speedswap_hit"
+    ]
+  },
+  "battle_move.speedswap.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/speedswap_strike"
+    ]
+  },
+  "battle_move.spiderweb.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spiderweb_charge"
+    ]
+  },
+  "battle_move.spiderweb.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spiderweb_hit"
+    ]
+  },
+  "battle_move.spiderweb.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spiderweb_release"
+    ]
+  },
+  "battle_move.spikecannon.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spikecannon_hit"
+    ]
+  },
+  "battle_move.spikecannon.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spikecannon_strike"
+    ]
+  },
+  "battle_move.spikyshield.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spikyshield_charge"
+    ]
+  },
+  "battle_move.spinout.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spinout_charge"
+    ]
+  },
+  "battle_move.spinout.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spinout_hit"
+    ]
+  },
+  "battle_move.spinout_revavroom.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spinout_revavroom_charge"
+    ]
+  },
+  "battle_move.spiritbreak.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spiritbreak_charge"
+    ]
+  },
+  "battle_move.spiritbreak.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spiritbreak_hit"
+    ]
+  },
+  "battle_move.spiritshackle.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spiritshackle_charge"
+    ]
+  },
+  "battle_move.spiritshackle.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spiritshackle_hit"
+    ]
+  },
+  "battle_move.spiritshackle.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spiritshackle_strike"
+    ]
+  },
+  "battle_move.spiritshackle_decidueye.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spiritshackle_decidueye_charge"
+    ]
+  },
+  "battle_move.spite.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spite_charge"
+    ]
+  },
+  "battle_move.spite.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spite_hit"
+    ]
+  },
+  "battle_move.spitup.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spitup_charge"
+    ]
+  },
+  "battle_move.spitup.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spitup_hit"
+    ]
+  },
+  "battle_move.spotlight.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spotlight_charge"
+    ]
+  },
+  "battle_move.spotlight.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/spotlight_hit"
+    ]
+  },
+  "battle_move.springtidestorm.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/springtidestorm_charge"
+    ]
+  },
+  "battle_move.springtidestorm.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/springtidestorm_hit"
+    ]
+  },
+  "battle_move.steameruption.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/steameruption_hit"
+    ]
+  },
+  "battle_move.steameruption.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/steameruption_release"
+    ]
+  },
+  "battle_move.steamroller.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/steamroller_charge"
+    ]
+  },
+  "battle_move.steamroller.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/steamroller_hit"
+    ]
+  },
+  "battle_move.steamroller.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/steamroller_strike"
+    ]
+  },
+  "battle_move.steelroller.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/steelroller_charge"
+    ]
+  },
+  "battle_move.steelroller.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/steelroller_hit"
+    ]
+  },
+  "battle_move.stockpile.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/stockpile_charge"
+    ]
+  },
+  "battle_move.stompingtantrum.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/stompingtantrum_charge"
+    ]
+  },
+  "battle_move.stompingtantrum.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/stompingtantrum_hit"
+    ]
+  },
+  "battle_move.storedpower.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/storedpower_charge"
+    ]
+  },
+  "battle_move.storedpower.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/storedpower_hit"
+    ]
+  },
+  "battle_move.storedpower.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/storedpower_strike"
+    ]
+  },
+  "battle_move.strangesteam.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/strangesteam_charge"
+    ]
+  },
+  "battle_move.strangesteam.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/strangesteam_hit"
+    ]
+  },
+  "battle_move.strangesteam.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/strangesteam_release"
+    ]
+  },
+  "battle_move.strangesteam_weezinggalar.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/strangesteam_weezinggalar_charge"
+    ]
+  },
+  "battle_move.strength.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/strength_charge"
+    ]
+  },
+  "battle_move.strength.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/strength_hit"
+    ]
+  },
+  "battle_move.strengthsap.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/strengthsap_hit"
+    ]
+  },
+  "battle_move.strugglebug.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/strugglebug_charge"
+    ]
+  },
+  "battle_move.strugglebug.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/strugglebug_hit"
+    ]
+  },
+  "battle_move.stuffcheeks.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/stuffcheeks_charge"
+    ]
+  },
+  "battle_move.submission.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/submission_charge"
+    ]
+  },
+  "battle_move.submission.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/submission_hit"
+    ]
+  },
+  "battle_move.sunnyday.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sunnyday_charge"
+    ]
+  },
+  "battle_move.sunsteelstrike.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sunsteelstrike_charge"
+    ]
+  },
+  "battle_move.sunsteelstrike.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sunsteelstrike_hit"
+    ]
+  },
+  "battle_move.sunsteelstrike.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sunsteelstrike_strike"
+    ]
+  },
+  "battle_move.supercellslam.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/supercellslam_charge"
+    ]
+  },
+  "battle_move.supercellslam.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/supercellslam_hit"
+    ]
+  },
+  "battle_move.supercellslam.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/supercellslam_strike"
+    ]
+  },
+  "battle_move.superpower.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/superpower_charge"
+    ]
+  },
+  "battle_move.superpower.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/superpower_hit"
+    ]
+  },
+  "battle_move.surgingstrikes.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/surgingstrikes_hit"
+    ]
+  },
+  "battle_move.swallow.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/swallow_charge"
+    ]
+  },
+  "battle_move.sweetkiss.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sweetkiss_charge"
+    ]
+  },
+  "battle_move.sweetkiss.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sweetkiss_hit"
+    ]
+  },
+  "battle_move.sweetscent.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sweetscent_charge"
+    ]
+  },
+  "battle_move.sweetscent.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/sweetscent_hit"
+    ]
+  },
+  "battle_move.switcheroo.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/switcheroo_charge"
+    ]
+  },
+  "battle_move.synchronoise.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/synchronoise_charge"
+    ]
+  },
+  "battle_move.synchronoise.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/synchronoise_hit"
+    ]
+  },
+  "battle_move.syrupbomb.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/syrupbomb_charge"
+    ]
+  },
+  "battle_move.syrupbomb.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/syrupbomb_hit"
+    ]
+  },
+  "battle_move.syrupbomb_dipplin.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/syrupbomb_dipplin_strike"
+    ]
+  },
+  "battle_move.tailglow.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/tailglow_charge"
+    ]
+  },
+  "battle_move.tailslap.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/tailslap_hit"
+    ]
+  },
+  "battle_move.tailslap.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/tailslap_strike"
+    ]
+  },
+  "battle_move.tailwind.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/tailwind_charge"
+    ]
+  },
+  "battle_move.tarshot.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/tarshot_charge"
+    ]
+  },
+  "battle_move.tarshot.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/tarshot_hit"
+    ]
+  },
+  "battle_move.tarshot_coalossal.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/tarshot_coalossal_strike"
+    ]
+  },
+  "battle_move.tearfullook.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/tearfullook_hit"
+    ]
+  },
+  "battle_move.teatime.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/teatime_charge"
+    ]
+  },
+  "battle_move.teatime.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/teatime_hit"
+    ]
+  },
+  "battle_move.technoblast.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/technoblast_charge"
+    ]
+  },
+  "battle_move.technoblast.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/technoblast_hit"
+    ]
+  },
+  "battle_move.technoblast.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/technoblast_release"
+    ]
+  },
+  "battle_move.teeterdance.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/teeterdance_charge"
+    ]
+  },
+  "battle_move.teeterdance.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/teeterdance_hit"
+    ]
+  },
+  "battle_move.telekinesis.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/telekinesis_charge"
+    ]
+  },
+  "battle_move.telekinesis.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/telekinesis_hit"
+    ]
+  },
+  "battle_move.telekinesis.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/telekinesis_strike"
+    ]
+  },
+  "battle_move.teleport.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/teleport_hit"
+    ]
+  },
+  "battle_move.teleport.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/teleport_release"
+    ]
+  },
+  "battle_move.temperflare.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/temperflare_charge"
+    ]
+  },
+  "battle_move.temperflare.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/temperflare_hit"
+    ]
+  },
+  "battle_move.temperflare.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/temperflare_strike"
+    ]
+  },
+  "battle_move.terablast.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_charge"
+    ]
+  },
+  "battle_move.terablast.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_hit"
+    ]
+  },
+  "battle_move.terablast.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_release"
+    ]
+  },
+  "battle_move.terablast_bug.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_bug_release"
+    ]
+  },
+  "battle_move.terablast_bug.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_bug_strike"
+    ]
+  },
+  "battle_move.terablast_dark.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_dark_charge"
+    ]
+  },
+  "battle_move.terablast_dark.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_dark_hit"
+    ]
+  },
+  "battle_move.terablast_dark.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_dark_release"
+    ]
+  },
+  "battle_move.terablast_dragon.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_dragon_hit"
+    ]
+  },
+  "battle_move.terablast_dragon.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_dragon_release"
+    ]
+  },
+  "battle_move.terablast_electric.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_electric_charge"
+    ]
+  },
+  "battle_move.terablast_fairy.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_fairy_charge"
+    ]
+  },
+  "battle_move.terablast_fairy.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_fairy_hit"
+    ]
+  },
+  "battle_move.terablast_fighting.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_fighting_release"
+    ]
+  },
+  "battle_move.terablast_fire.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_fire_hit"
+    ]
+  },
+  "battle_move.terablast_fire.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_fire_release"
+    ]
+  },
+  "battle_move.terablast_flying.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_flying_release"
+    ]
+  },
+  "battle_move.terablast_flying.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_flying_strike"
+    ]
+  },
+  "battle_move.terablast_ghost.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_ghost_charge"
+    ]
+  },
+  "battle_move.terablast_ghost.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_ghost_strike"
+    ]
+  },
+  "battle_move.terablast_grass.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_grass_charge"
+    ]
+  },
+  "battle_move.terablast_ground.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_ground_charge"
+    ]
+  },
+  "battle_move.terablast_ground.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_ground_hit"
+    ]
+  },
+  "battle_move.terablast_ice.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_ice_charge"
+    ]
+  },
+  "battle_move.terablast_poison.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_poison_charge"
+    ]
+  },
+  "battle_move.terablast_poison.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_poison_hit"
+    ]
+  },
+  "battle_move.terablast_rock.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_rock_charge"
+    ]
+  },
+  "battle_move.terablast_rock.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_rock_strike"
+    ]
+  },
+  "battle_move.terablast_steel.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_steel_charge"
+    ]
+  },
+  "battle_move.terablast_steel.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_steel_hit"
+    ]
+  },
+  "battle_move.terablast_steel.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_steel_strike"
+    ]
+  },
+  "battle_move.terablast_stellar.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_stellar_charge"
+    ]
+  },
+  "battle_move.terablast_stellar.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_stellar_hit"
+    ]
+  },
+  "battle_move.terablast_water.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_water_charge"
+    ]
+  },
+  "battle_move.terablast_water.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_water_hit"
+    ]
+  },
+  "battle_move.terablast_water.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terablast_water_strike"
+    ]
+  },
+  "battle_move.terastarstorm.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terastarstorm_charge"
+    ]
+  },
+  "battle_move.terastarstorm.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terastarstorm_hit"
+    ]
+  },
+  "battle_move.terastarstorm.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terastarstorm_strike"
+    ]
+  },
+  "battle_move.terastarstorm_stellar.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terastarstorm_stellar_charge"
+    ]
+  },
+  "battle_move.terastarstorm_stellar.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terastarstorm_stellar_hit"
+    ]
+  },
+  "battle_move.terastarstorm_terapagosterastal.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terastarstorm_terapagosterastal_charge"
+    ]
+  },
+  "battle_move.terrainpulse.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terrainpulse_charge"
+    ]
+  },
+  "battle_move.terrainpulse.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terrainpulse_hit"
+    ]
+  },
+  "battle_move.terrainpulse.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terrainpulse_release"
+    ]
+  },
+  "battle_move.terrainpulse_electric.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terrainpulse_electric_charge"
+    ]
+  },
+  "battle_move.terrainpulse_electric.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terrainpulse_electric_release"
+    ]
+  },
+  "battle_move.terrainpulse_fairy.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terrainpulse_fairy_charge"
+    ]
+  },
+  "battle_move.terrainpulse_fairy.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terrainpulse_fairy_hit"
+    ]
+  },
+  "battle_move.terrainpulse_grass.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terrainpulse_grass_charge"
+    ]
+  },
+  "battle_move.terrainpulse_psychic.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/terrainpulse_psychic_charge"
+    ]
+  },
+  "battle_move.thief.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/thief_hit"
+    ]
+  },
+  "battle_move.thief.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/thief_strike"
+    ]
+  },
+  "battle_move.thrash.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/thrash_hit"
+    ]
+  },
+  "battle_move.throatchop.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/throatchop_charge"
+    ]
+  },
+  "battle_move.throatchop.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/throatchop_hit"
+    ]
+  },
+  "battle_move.thundercage.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/thundercage_charge"
+    ]
+  },
+  "battle_move.thundercage.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/thundercage_hit"
+    ]
+  },
+  "battle_move.thunderouskick.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/thunderouskick_charge"
+    ]
+  },
+  "battle_move.thunderouskick.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/thunderouskick_hit"
+    ]
+  },
+  "battle_move.thunderouskick.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/thunderouskick_strike"
+    ]
+  },
+  "battle_move.thunderouskick_zapdosgalar.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/thunderouskick_zapdosgalar_charge"
+    ]
+  },
+  "battle_move.tickle.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/tickle_charge"
+    ]
+  },
+  "battle_move.tickle.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/tickle_hit"
+    ]
+  },
+  "battle_move.tidyup.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/tidyup_charge"
+    ]
+  },
+  "battle_move.topsyturvy.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/topsyturvy_hit"
+    ]
+  },
+  "battle_move.torchsong.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/torchsong_charge"
+    ]
+  },
+  "battle_move.torchsong.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/torchsong_hit"
+    ]
+  },
+  "battle_move.torchsong.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/torchsong_release"
+    ]
+  },
+  "battle_move.torchsong.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/torchsong_strike"
+    ]
+  },
+  "battle_move.toxicthread.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/toxicthread_charge"
+    ]
+  },
+  "battle_move.toxicthread.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/toxicthread_hit"
+    ]
+  },
+  "battle_move.toxicthread_ariados.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/toxicthread_ariados_strike"
+    ]
+  },
+  "battle_move.transform.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/transform_charge"
+    ]
+  },
+  "battle_move.trick.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/trick_charge"
+    ]
+  },
+  "battle_move.trickroom.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/trickroom_charge"
+    ]
+  },
+  "battle_move.triplearrows.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/triplearrows_charge"
+    ]
+  },
+  "battle_move.triplearrows.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/triplearrows_hit"
+    ]
+  },
+  "battle_move.triplearrows.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/triplearrows_release"
+    ]
+  },
+  "battle_move.triplearrows.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/triplearrows_strike"
+    ]
+  },
+  "battle_move.tripledive.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/tripledive_charge"
+    ]
+  },
+  "battle_move.tripledive.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/tripledive_hit"
+    ]
+  },
+  "battle_move.triplekick.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/triplekick_hit"
+    ]
+  },
+  "battle_move.tropkick.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/tropkick_hit"
+    ]
+  },
+  "battle_move.trumpcard.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/trumpcard_hit"
+    ]
+  },
+  "battle_move.trumpcard.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/trumpcard_release"
+    ]
+  },
+  "battle_move.twinbeam.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/twinbeam_charge"
+    ]
+  },
+  "battle_move.twinbeam.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/twinbeam_hit"
+    ]
+  },
+  "battle_move.twinbeam.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/twinbeam_strike"
+    ]
+  },
+  "battle_move.twineedle.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/twineedle_hit"
+    ]
+  },
+  "battle_move.twineedle.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/twineedle_strike"
+    ]
+  },
+  "battle_move.upperhand.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/upperhand_charge"
+    ]
+  },
+  "battle_move.upperhand.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/upperhand_hit"
+    ]
+  },
+  "battle_move.upperhand.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/upperhand_release"
+    ]
+  },
+  "battle_move.uproar.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/uproar_charge"
+    ]
+  },
+  "battle_move.uproar.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/uproar_hit"
+    ]
+  },
+  "battle_move.vcreate.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/vcreate_charge"
+    ]
+  },
+  "battle_move.vcreate.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/vcreate_hit"
+    ]
+  },
+  "battle_move.vcreate_victini.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/vcreate_victini_charge"
+    ]
+  },
+  "battle_move.venomdrench.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/venomdrench_charge"
+    ]
+  },
+  "battle_move.venomdrench.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/venomdrench_hit"
+    ]
+  },
+  "battle_move.venoshock.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/venoshock_charge"
+    ]
+  },
+  "battle_move.venoshock.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/venoshock_hit"
+    ]
+  },
+  "battle_move.victorydance.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/victorydance_charge"
+    ]
+  },
+  "battle_move.visegrip.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/visegrip_charge"
+    ]
+  },
+  "battle_move.visegrip.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/visegrip_hit"
+    ]
+  },
+  "battle_move.vitalthrow.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/vitalthrow_charge"
+    ]
+  },
+  "battle_move.vitalthrow.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/vitalthrow_hit"
+    ]
+  },
+  "battle_move.wakeupslap.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/wakeupslap_hit"
+    ]
+  },
+  "battle_move.waterpledge.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/waterpledge_charge"
+    ]
+  },
+  "battle_move.waterpledge.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/waterpledge_hit"
+    ]
+  },
+  "battle_move.waterspout.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/waterspout_charge"
+    ]
+  },
+  "battle_move.waterspout.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/waterspout_hit"
+    ]
+  },
+  "battle_move.wavecrash.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/wavecrash_charge"
+    ]
+  },
+  "battle_move.wavecrash.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/wavecrash_hit"
+    ]
+  },
+  "battle_move.wavecrash.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/wavecrash_strike"
+    ]
+  },
+  "battle_move.weatherball.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/weatherball_charge"
+    ]
+  },
+  "battle_move.weatherball.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/weatherball_hit"
+    ]
+  },
+  "battle_move.weatherball_fire.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/weatherball_fire_hit"
+    ]
+  },
+  "battle_move.weatherball_ice.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/weatherball_ice_charge"
+    ]
+  },
+  "battle_move.weatherball_ice.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/weatherball_ice_hit"
+    ]
+  },
+  "battle_move.weatherball_water.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/weatherball_water_hit"
+    ]
+  },
+  "battle_move.wickedblow.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/wickedblow_charge"
+    ]
+  },
+  "battle_move.wickedblow.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/wickedblow_hit"
+    ]
+  },
+  "battle_move.wideguard.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/wideguard_charge"
+    ]
+  },
+  "battle_move.wildboltstorm.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/wildboltstorm_charge"
+    ]
+  },
+  "battle_move.wildboltstorm.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/wildboltstorm_hit"
+    ]
+  },
+  "battle_move.wildboltstorm.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/wildboltstorm_strike"
+    ]
+  },
+  "battle_move.wonderroom.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/wonderroom_charge"
+    ]
+  },
+  "battle_move.worryseed.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/worryseed_charge"
+    ]
+  },
+  "battle_move.worryseed.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/worryseed_hit"
+    ]
+  },
+  "battle_move.worryseed.release": {
+    "sounds": [
+      "raid_den_plus:battle_moves/worryseed_release"
+    ]
+  },
+  "battle_move.wrap.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/wrap_charge"
+    ]
+  },
+  "battle_move.wrap.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/wrap_hit"
+    ]
+  },
+  "battle_move.wringout.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/wringout_charge"
+    ]
+  },
+  "battle_move.wringout.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/wringout_hit"
+    ]
+  },
+  "battle_move.wringout.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/wringout_strike"
+    ]
+  },
+  "battle_move.yawn.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/yawn_charge"
+    ]
+  },
+  "battle_move.yawn.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/yawn_hit"
+    ]
+  },
+  "battle_move.zingzap.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/zingzap_charge"
+    ]
+  },
+  "battle_move.zingzap.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/zingzap_hit"
+    ]
+  },
+  "battle_move.zingzap.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/zingzap_strike"
     ]
   }
 }

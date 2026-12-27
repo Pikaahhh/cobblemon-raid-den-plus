@@ -3,10 +3,10 @@
 "pluck":      {"name": "Pluck", "num": 365, "type": "flying", "goes": "contact", "user": "rush", "hit": 1.2},
 "skydrop":    {"name": "Sky Drop", "num": 507, "type": "flying", "goes": "contact", "user": "fly", "carry": true, "lean": 0, "hit": 2.2},
 "acrobatics": {"name": "Acrobatics", "num": 512, "type": "flying", "goes": "contact", "user": "vanish", "hit": 1.2},
-"beakblast":  {"name": "Beak Blast", "num": 690, "type": "flying", "goes": "contact", "user": "rush", "hit": 2.1},
-"aeroblast":  {"name": "Aeroblast", "num": 177, "type": "flying", "goes": "thrown", "v": 8, "hit": 2.2},
+"beakblast":  {"name": "Beak Blast", "num": 690, "type": "flying", "goes": "contact", "user": "rush", "hit": 2.1, "looks": {"toucannon": {"user": "charge", "from": "beak"}}},
+"aeroblast":  {"name": "Aeroblast", "num": 177, "type": "flying", "goes": "thrown", "v": 8, "hit": 2.2, "looks": {"lugia": {"r": 1, "v": 10, "release": 1.2, "hit": 1.95, "from": "core"}}},
 "aircutter":  {"name": "Air Cutter", "num": 314, "type": "flying", "goes": "contact", "hit": 1.2},
-"chatter":    {"name": "Chatter", "num": 448, "type": "flying", "goes": "contact", "hit": 1.6},
+"chatter":    {"name": "Chatter", "num": 448, "type": "flying", "goes": "contact", "hit": 1.6, "looks": {"chatot": {"from": "core"}}},
 "roost":      {"name": "Roost", "num": 355, "type": "flying", "goes": "self"},
 "tailwind":   {"name": "Tailwind", "num": 366, "type": "flying", "goes": "field", "side": "own"},
 "defog":      {"name": "Defog", "num": 432, "type": "flying", "goes": "self"}

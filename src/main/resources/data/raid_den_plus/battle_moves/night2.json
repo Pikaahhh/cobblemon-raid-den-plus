@@ -6,7 +6,7 @@
 "feintattack":  {"name": "Feint Attack", "num": 185, "type": "dark", "goes": "contact", "user": "vanish", "behind": true, "hit": 1.4},
 "memento":      {"name": "Memento", "num": 262, "type": "dark", "goes": "between", "way": "there", "v": 5.5, "release": 0.9},
 "honeclaws":    {"name": "Hone Claws", "num": 468, "type": "dark", "goes": "self", "life": 1.0},
-"obstruct":     {"name": "Obstruct", "num": 792, "type": "dark", "goes": "self", "life": 1.4},
+"obstruct":     {"name": "Obstruct", "num": 792, "type": "dark", "goes": "self", "life": 1.4, "looks": {"obstagoon": {"release": 2, "hit": 2.05, "life": 1.3}}},
 "flatter":      {"name": "Flatter", "num": 260, "type": "dark", "goes": "on", "life": 1.8},
 "fling":        {"name": "Fling", "num": 374, "type": "dark", "goes": "thrown", "v": 13, "release": 0.9, "hit": 1.4},
 "snatch":       {"name": "Snatch", "num": 289, "type": "dark", "goes": "self", "life": 1.0},

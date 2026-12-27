@@ -8,7 +8,6 @@ import com.cobblemon.mod.common.api.pokemon.status.Statuses;
 import com.cobblemon.mod.common.api.types.ElementalType;
 import com.cobblemon.mod.common.api.types.ElementalTypes;
 import com.cobblemon.mod.common.client.CobblemonClient;
-import com.cobblemon.mod.common.client.CobblemonResources;
 import com.cobblemon.mod.common.client.gui.battle.BattleOverlay;
 import com.cobblemon.mod.common.client.render.models.blockbench.FloatingState;
 import com.cobblemon.mod.common.client.render.models.blockbench.PosableState;
@@ -34,9 +33,7 @@ import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
@@ -182,8 +179,6 @@ final class MegaFightHud {
     private static FloatingState portrait;
     private static String portraitKey;
     private static boolean tileFailed;
-    private static final float MIN_SCALE = 0.5f;
-    private static final float SCALE_STEP = 0.05f;
     private static final float CANT_SCALE = 0.6f;
     private static Vec3 cameraPos;
     private static final Matrix4f VIEW = new Matrix4f();
@@ -535,26 +530,6 @@ final class MegaFightHud {
         return move == null ? null : move.getElementalType();
     }
 
-    private static MutableComponent large(MutableComponent text) {
-        return text.withStyle(st -> st.withFont(CobblemonResources.INSTANCE.getDEFAULT_LARGE()));
-    }
-
-    private static void fitName(GuiGraphics graphics, Font font, Component name, float x, float y, int room, int secondRoom, int colour) {
-        for (float scale = 1f; scale >= MIN_SCALE; scale -= SCALE_STEP) {
-            List<FormattedCharSequence> lines = font.split(name, (int) (room / scale));
-            boolean fits = lines.size() == 1 || lines.size() == 2 && font.width(lines.get(1)) * scale <= secondRoom;
-            if (!fits && scale - SCALE_STEP >= MIN_SCALE) continue;
-            graphics.pose().pushPose();
-            graphics.pose().translate(x, y, 0);
-            graphics.pose().scale(scale, scale, 1f);
-            for (int i = 0; i < Math.min(2, lines.size()); i++) {
-                graphics.drawString(font, lines.get(i), 0, i * (font.lineHeight - 1), colour, true);
-            }
-            graphics.pose().popPose();
-            return;
-        }
-    }
-
     private static boolean moneyBottomRight() {
         if (noMoney) return false;
         try {
@@ -615,9 +590,9 @@ final class MegaFightHud {
         int pick = MegaFightClient.pick;
         int healthy = 0;
         for (MegaFightNet.Member m : party) {
-            if (m.maxHp() > 0 && !m.fainted()) healthy++;
+            if (m.maxHp() > 0 && !m.unfit()) healthy++;
         }
-        return healthy <= 1 || pick < 0 || pick >= party.size() || party.get(pick).current() || party.get(pick).fainted();
+        return healthy <= 1 || pick < 0 || pick >= party.size() || party.get(pick).current() || party.get(pick).unfit();
     }
 
     static void trainerBar(GuiGraphics graphics, Minecraft mc, MegaFightNet.State s) {
@@ -829,18 +804,18 @@ final class MegaFightHud {
                 slotFrame(graphics, x, y, 0x50, BEVEL_LIGHT, BEVEL_DARK);
                 continue;
             }
-            slotFrame(graphics, x, y, 0xFF, m.fainted() ? FAINTED_LIGHT : m.current() ? OUT_LIGHT : BEVEL_LIGHT,
-                    m.fainted() ? FAINTED_DARK : m.current() ? OUT_DARK : BEVEL_DARK);
+            slotFrame(graphics, x, y, 0xFF, m.unfit() ? FAINTED_LIGHT : m.current() ? OUT_LIGHT : BEVEL_LIGHT,
+                    m.unfit() ? FAINTED_DARK : m.current() ? OUT_DARK : BEVEL_DARK);
             Pokemon pokemon = client == null ? null : client.get(i);
             if (pokemon != null) {
-                slotPortrait(graphics, pokemon, x + 2, y + 2, SLOT - 4, partial, m.fainted());
+                slotPortrait(graphics, pokemon, x + 2, y + 2, SLOT - 4, partial, m.unfit());
                 Component level = Component.translatable("raid_den_plus.megafight.level", pokemon.getLevel());
                 float w = mc.font.width(level);
                 float scale = levelScale;
                 pose.pushPose();
                 pose.translate(x + SLOT / 2f - w * scale / 2f, y + SLOT + LEVEL_BELOW, 0);
                 pose.scale(scale, scale, 1f);
-                graphics.drawString(mc.font, level, 0, 0, m.fainted() ? 0xA0A0A0 : 0xFFFFFF, true);
+                graphics.drawString(mc.font, level, 0, 0, m.unfit() ? 0xA0A0A0 : 0xFFFFFF, true);
                 pose.popPose();
             }
             if (i != MegaFightClient.pick) continue;

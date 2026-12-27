@@ -58,6 +58,7 @@ public final class MegaCries {
             species = DRAWN.get(state);
             aspects = state.getCurrentAspects();
         }
+        RaidDenPlus.LOGGER.debug("Cry asked of {} {}, its own is {}", species, aspects, own);
         if (species == null || !MegaFightAnims.mega(aspects)) return null;
         if (!still(own) && !OVER.contains(species)) return voiced(own, species, aspects);
         List<String> groups = MegaFightAnims.groups(species, aspects);
@@ -149,6 +150,7 @@ public final class MegaCries {
         Set<String> aspects = there ? ((PokemonEntity) entity).getPokemon().getAspects() : state.getCurrentAspects();
         if (species == null) return sound;
         ResourceLocation voice = MegaVoice.of(species, aspects);
+        RaidDenPlus.LOGGER.debug("Cry of {} {}: {} heard as {}", species, aspects, sound, voice);
         if (voice != null) return voice;
         return there(sound) || !MegaFightAnims.mega(aspects) ? sound : own(species);
     }
@@ -172,9 +174,13 @@ public final class MegaCries {
     }
 
     static boolean fits(PosableModel model, BedrockAnimation clip, String name) {
+        return fits(model, clip, name, 10);
+    }
+
+    static boolean fits(PosableModel model, BedrockAnimation clip, String name, int of) {
         Map<String, ?> parts = model.getRelevantPartsByName();
         List<String> without = clip.getBoneTimelines().keySet().stream().filter(b -> !parts.containsKey(b)).toList();
-        if (without.size() * 10 <= clip.getBoneTimelines().size()) return true;
+        if (without.size() * of <= clip.getBoneTimelines().size()) return true;
         RaidDenPlus.LOGGER.debug("Mega clip: {} isn't for this model, which has no {}", name, without);
         return false;
     }

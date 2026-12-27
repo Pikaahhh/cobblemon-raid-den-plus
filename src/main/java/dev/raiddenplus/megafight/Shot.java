@@ -40,6 +40,7 @@ final class Shot {
     double growFrom;
     long growStart;
     int growTicks, repeatEvery;
+    boolean lingers;
     private final Map<UUID, Long> lastHit = new HashMap<>();
     final boolean flies;
     @Nullable

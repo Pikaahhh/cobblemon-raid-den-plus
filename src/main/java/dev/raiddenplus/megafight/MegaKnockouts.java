@@ -16,6 +16,7 @@ import com.necro.raid.dens.common.raids.RaidInstance;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.DuelBattles;
+import dev.raiddenplus.maxmove.MaxMoves;
 import io.netty.buffer.ByteBuf;
 import kotlin.Unit;
 import net.minecraft.commands.CommandSourceStack;
@@ -142,7 +143,7 @@ final class MegaKnockouts {
         PokemonEntity boss = fight.boss.entity;
         RaidDenPlus.LOGGER.debug("Mega raid: {} knock-outs, stage {}", count, which);
         Stage told = new Stage(boss.getId(), which);
-        for (ServerPlayer p : fight.players()) {
+        for (ServerPlayer p : MaxMoves.tracking(boss)) {
             if (Packets.canSend(p, Stage.TYPE)) PacketDistributor.sendToPlayer(p, told);
         }
         sound(MegaFightSounds.BOSS_BIG_CHARGE);

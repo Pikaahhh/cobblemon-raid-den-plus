@@ -9,7 +9,7 @@ version = "${version}"
 displayName = "Cobblemon: Raid Den Plus"
 authors = "Pikaahhh"
 description = '''
-Tera Raids, Max Raids and Rogue Mega Raids for Cobblemon Raid Dens.
+Makes Cobblemon Raid Dens more faithful to the games, with Tera Raids, Max Raids and real-time Rogue Mega Raids. Also adds visuals to over 450 moves and unique animations for Pokémon with signature moves.
 '''
 
 [modproperties.raid_den_plus]
@@ -121,3 +121,10 @@ type = "optional"
 versionRange = "*"
 ordering = "AFTER"
 side = "CLIENT"
+
+[[dependencies.raid_den_plus]]
+modId = "rctmod"
+type = "optional"
+versionRange = "*"
+ordering = "AFTER"
+side = "BOTH"

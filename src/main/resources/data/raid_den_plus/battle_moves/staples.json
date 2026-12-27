@@ -1,0 +1,5 @@
+{
+"aurasphere": {"name": "Aura Sphere", "num": 396, "type": "fighting", "goes": "thrown"},
+"earthquake": {"name": "Earthquake", "num": 89, "type": "ground", "goes": "around", "release": 0.7, "life": 1.7},
+"discharge": {"name": "Discharge", "num": 435, "type": "electric", "goes": "around", "life": 0.8}
+}

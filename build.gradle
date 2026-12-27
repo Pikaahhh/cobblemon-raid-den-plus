@@ -51,6 +51,7 @@ dependencies {
     compileOnly("maven.modrinth:s7N7AsqL:Iqiqjfsi") { transitive = false }  // CobbleDollars 2.0.0 Beta-6.1
     compileOnly("maven.modrinth:lhGA9TYQ:xGfBrBzj") { transitive = false }  // Architectury 13.0.12
     compileOnly("maven.modrinth:jtmvUHXj:dy9BbDEy") { transitive = false }  // Accessories 1.1.0-beta.54 (Mega Showdown's accessory renderer types)
+    compileOnly("maven.modrinth:lRwTUnD7:ITPewVPq") { transitive = false }  // Radical Cobblemon Trainers 0.19.2-beta (optional)
     compileOnly("maven.modrinth:rlloIFEV:5LyI0fiz") { transitive = false }  // Traveler's Backpack 1.21.1-10.1.42 (optional)
     compileOnly("maven.modrinth:YL57xq9U:bAo1Qhte") { transitive = false }  // Iris 1.8.14-beta.1 (optional)
     compileOnly "org.jetbrains.kotlin:kotlin-stdlib:${project.kotlin_stdlib_version}"

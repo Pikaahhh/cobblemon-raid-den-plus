@@ -28,6 +28,7 @@ import com.necro.raid.dens.common.util.IRaidAccessor;
 import com.necro.raid.dens.common.util.RaidUtils;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.compat.LevelCap;
 import dev.raiddenplus.compat.StandardDens;
 import dev.raiddenplus.compat.SvRaidIntro;
 import dev.raiddenplus.compat.SvRaidReturn;
@@ -248,7 +249,7 @@ public final class MegaRaids {
     private static boolean fit(ServerPlayer p) {
         if (p.isDeadOrDying() || p.isSpectator() || inFight(p) || BattleRegistry.getBattleByParticipatingPlayer(p) != null) return false;
         for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(p)) {
-            if (pokemon != null && pokemon.getCurrentHealth() > 0) return true;
+            if (pokemon != null && pokemon.getCurrentHealth() > 0 && !LevelCap.above(pokemon)) return true;
         }
         return false;
     }

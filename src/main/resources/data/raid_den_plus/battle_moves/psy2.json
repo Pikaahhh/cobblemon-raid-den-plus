@@ -10,5 +10,5 @@
 "powerswap":   {"name": "Power Swap", "num": 384, "type": "psychic", "goes": "between", "way": "both", "v": 7, "release": 0.5, "later": 1.17},
 "guardswap":   {"name": "Guard Swap", "num": 385, "type": "psychic", "goes": "between", "way": "both", "v": 7, "release": 0.5, "later": 1.17},
 "allyswitch":  {"name": "Ally Switch", "num": 502, "type": "psychic", "goes": "ally", "release": 0.1, "life": 1.2},
-"magicpowder": {"name": "Magic Powder", "num": 750, "type": "psychic", "goes": "thrown", "v": 7}
+"magicpowder": {"name": "Magic Powder", "num": 750, "type": "psychic", "goes": "thrown", "v": 7, "looks": {"hatterene": {"release": 0.93, "from": "hand"}}}
 }

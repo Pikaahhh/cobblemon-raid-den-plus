@@ -1,11 +1,11 @@
 {
-"octazooka":     {"name": "Octazooka", "num": 190, "type": "water", "goes": "thrown", "v": 9},
+"octazooka":     {"name": "Octazooka", "num": 190, "type": "water", "goes": "thrown", "v": 9, "looks": {"octillery": {"from": "mouth", "v": 8, "bow": 0.45, "release": 0.9, "hit": 1.6}}},
 "waterspout":    {"name": "Water Spout", "num": 323, "type": "water", "goes": "rises", "hit": 1.8, "life": 1},
 "brine":         {"name": "Brine", "num": 362, "type": "water", "goes": "thrown", "v": 10},
 "waterpledge":   {"name": "Water Pledge", "num": 518, "type": "water", "goes": "rises", "hit": 1.7, "life": 0.6},
-"sparklingaria": {"name": "Sparkling Aria", "num": 664, "type": "water", "goes": "thrown", "v": 9, "hit": 2.0},
-"snipeshot":     {"name": "Snipe Shot", "num": 745, "type": "water", "goes": "thrown", "v": 15, "hit": 1.4},
-"hydrosteam":    {"name": "Hydro Steam", "num": 876, "type": "water", "goes": "line", "hit": 1.8, "life": 1.0},
+"sparklingaria": {"name": "Sparkling Aria", "num": 664, "type": "water", "goes": "thrown", "v": 9, "hit": 2.0, "looks": {"primarina": {"v": 7, "bow": 0.5, "hit": 1.8, "release": 1.767, "from": "crown"}}},
+"snipeshot":     {"name": "Snipe Shot", "num": 745, "type": "water", "goes": "thrown", "v": 15, "hit": 1.4, "looks": {"inteleon": {"v": 30, "hit": 1.65, "release": 1.53, "from": "finger"}}},
+"hydrosteam":    {"name": "Hydro Steam", "num": 876, "type": "water", "goes": "line", "hit": 1.8, "life": 1.0, "looks": {"walkingwake": {"r": 1, "hit": 2.47, "release": 2.33, "life": 0.85, "from": "jaws"}}},
 "raindance":     {"name": "Rain Dance", "num": 240, "type": "water", "goes": "field", "life": 2},
 "soak":          {"name": "Soak", "num": 487, "type": "water", "goes": "on", "life": 1.4},
 "lifedew":       {"name": "Life Dew", "num": 791, "type": "water", "goes": "self", "hit": 1.2}

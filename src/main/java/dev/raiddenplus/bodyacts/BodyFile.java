@@ -10,6 +10,7 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -57,7 +58,17 @@ final class BodyFile {
     }
 
     record Clip(String name, float frames, float pace, float strike, boolean travels, boolean keeps, @Nullable Wings wings,
-            Channel[] channels) {
+            Channel[] channels, Channel[] bodySizes) {
+        float size(float frame) {
+            float out = 1;
+            float[] v = new float[3];
+            for (Channel c : bodySizes) {
+                c.value(frame, v);
+                out *= Math.max(0, 1 + (v[0] + v[2]) / 2);
+            }
+            return out;
+        }
+
         float seconds() {
             return frames / RATE / pace;
         }
@@ -103,9 +114,24 @@ final class BodyFile {
                 }
                 all[i] = new Channel(bone, what, at, to);
             }
-            clips.put(act, new Clip(act, frames - 1, pace, strike < 0 ? -1 : strike / RATE / pace, (flags & 1) != 0, (flags & 4) != 0,
-                    wings, all));
+            Channel[] bodySizes = Arrays.stream(all).filter(c -> c.what == SIZE && carriesBody(c.bone)).toArray(Channel[]::new);
+            float strikes = strike < 0 ? -1 : strike / RATE / pace;
+            clips.put(act, new Clip(act, frames - 1, pace, strikes, (flags & 1) != 0, (flags & 4) != 0, wings, all, bodySizes));
         }
+    }
+
+    private boolean carriesBody(int bone) {
+        int on = 0;
+        int over = 0;
+        for (int i = 0; i < bones.length; i++) {
+            for (int k = i; k >= 0; k = bones[k].on) {
+                if (k == bone) on++;
+            }
+        }
+        for (int k = bones[bone].on; k >= 0; k = bones[k].on) {
+            over++;
+        }
+        return on >= 0.8 * (bones.length - over);
     }
 
     private static int[] numbers(DataInputStream in) throws IOException {

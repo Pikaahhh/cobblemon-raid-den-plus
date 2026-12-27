@@ -9,6 +9,7 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.bodyacts.FlowerBomb;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -105,6 +106,11 @@ final class FxModels implements FxScript.Models {
                 posable.setDefault();
             }
         }
+    }
+
+    @Override
+    public void bomb(double x, double y, double z, double size, double t, double age, double falls) {
+        FlowerBomb.draw(new Vec3(x, y, z), size, t, age, falls, camera);
     }
 
     private static PosableModel pose(ResourceLocation id, FloatingState state, float ticks) {

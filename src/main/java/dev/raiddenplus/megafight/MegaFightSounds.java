@@ -122,7 +122,7 @@ public final class MegaFightSounds {
             String has = all.getOrDefault(prefix, Map.of()).get(base);
             if (has != null && has.indexOf(letter) >= 0) return event("move." + prefix + base + "." + slot);
         }
-        return null;
+        return boss ? null : MoveSounds.inFight(move, slot);
     }
 
     private static Map<String, Map<Integer, String>> moves() {
@@ -130,9 +130,10 @@ public final class MegaFightSounds {
         if (m != null) return m;
         Map<String, Map<Integer, String>> out = new HashMap<>();
         String path = "/data/" + RaidDenPlus.NAMESPACE + "/za/move_sounds.json";
-        try (InputStream in = MegaFightSounds.class.getResourceAsStream(path)) {
+        try (InputStream in = AddonFiles.openOurs(path)) {
             if (in == null) throw new IllegalStateException(path + " is missing from the jar");
-            JsonObject root = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject root = AddonFiles.merge(path,
+                    JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject(), true);
             for (Map.Entry<String, JsonElement> e : root.entrySet()) {
                 Map<Integer, String> each = new HashMap<>();
                 for (Map.Entry<String, JsonElement> n : e.getValue().getAsJsonObject().entrySet()) {

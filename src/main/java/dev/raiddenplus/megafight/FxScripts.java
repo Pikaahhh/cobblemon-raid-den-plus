@@ -41,6 +41,9 @@ final class FxScripts {
     static final int BODY = 7;
     static final int UNDER = 8;
     static final int TOP = 9;
+    static final int STRUCK = 10;
+    static final int FIELD = 11;
+    static final int DOOR = 12;
     static final int SPRITE = 0;
     static final int STREAK = 1;
     static final int UP = 2;
@@ -107,9 +110,15 @@ final class FxScripts {
         String name;
         String model;
         double[] beside;
+        double[] fling;
         boolean add, hold, floor, quarter;
         boolean mid, plain;
         boolean fit;
+        double share;
+        double yields;
+        double needs;
+        boolean flip;
+        Piece edge;
         boolean clear;
         boolean ply;
         boolean middle;
@@ -117,12 +126,15 @@ final class FxScripts {
         boolean side;
         boolean round;
         Piece cap;
+        double toward;
         Piece puff;
         boolean down;
         boolean mark;
         int steps;
         double over, drop, fall;
         double[] wears;
+        double[][] limb;
+        double fade;
         double st, every, dur, life, lifeRand;
         double base, least, upto;
         int nth;
@@ -159,17 +171,34 @@ final class FxScripts {
         double[] sky;
         double[][] pose;
         double fold, curl, wing;
+        double dish;
         double near;
+        double aside;
+        boolean steady;
         double ran;
         boolean fine;
+        double cut = 1;
         boolean grows;
         boolean even;
         boolean light;
+        boolean rim;
+        boolean backs;
+        boolean thin;
+        boolean before;
+        boolean home;
+        boolean lands;
+        boolean hangs;
+        boolean fight;
         boolean solid;
         double small;
+        double fits;
         boolean joins;
+        double[] homes;
+        double[] aims;
+        boolean toEye;
         boolean tumble;
         boolean along, same;
+        boolean stands;
         boolean below;
         boolean inside;
         boolean square;
@@ -178,6 +207,7 @@ final class FxScripts {
         double flow;
         double[] ends;
         boolean reach;
+        boolean clears;
         int shut;
         double thick;
         double span;
@@ -197,6 +227,8 @@ final class FxScripts {
         double radius, height, tail;
         boolean bare;
         boolean through;
+        double out;
+        boolean inside;
         private double last = -1;
 
         double last() {
@@ -244,7 +276,7 @@ final class FxScripts {
 
     private static final Map<String, String> LOOKS = Map.of("flamethrower", "flamethrower#2053", "mysticalfire", "flamethrower#2053",
             "hydropump", "hydropump#2056", "icebeam", "icebeam#2058", "psychic", "psychic#2094", "shadowball", "shadowball#2247",
-            "dracometeor", "dracometeor@boss", "aurasphere", "aurasphere@boss", "leafstorm", "leafstorm@boss", "iceshard", "iciclespear");
+            "dracometeor", "dracometeor@boss", "leafstorm", "leafstorm@boss", "iceshard", "iciclespear");
 
     static String look(String move, int num) {
         return script(move, num) != null ? move : LOOKS.getOrDefault(move.toLowerCase(Locale.ROOT), move);
@@ -376,6 +408,8 @@ final class FxScripts {
             s.tail = num(o, "tail", 1.5);
             s.bare = num(o, "bare", 0) != 0;
             s.through = num(o, "through", 0) != 0;
+            s.out = num(o, "out", FxScript.RAY);
+            s.inside = num(o, "inside", 0) != 0;
             JsonArray ls = o.getAsJsonArray("layers");
             s.layers = new Layer[ls.size()];
             for (int i = 0; i < s.layers.length; i++) {
@@ -397,6 +431,13 @@ final class FxScripts {
         made.forEach(out::putIfAbsent);
     }
 
+    static boolean covers(Script s) {
+        for (Layer l : s.layers) {
+            if (l.on == FIELD) return true;
+        }
+        return false;
+    }
+
     private static Layer layer(JsonObject o, Map<String, Piece> pieces, long salt) {
         Layer l = new Layer();
         l.salt = salt;
@@ -409,6 +450,7 @@ final class FxScripts {
         l.childAt = (int) num(o, "at", 0);
         l.model = o.has("model") ? o.get("model").getAsString() : null;
         l.beside = o.has("beside") ? doubles(o.get("beside")) : null;
+        l.fling = o.has("fling") ? doubles(o.get("fling")) : null;
         l.name = l.model != null ? l.model : o.get("piece").getAsString();
         l.piece = l.model != null ? null : pieces.get(l.name);
         if (l.piece == null && l.model == null) throw new IllegalArgumentException("no piece " + o.get("piece"));
@@ -422,6 +464,12 @@ final class FxScripts {
         l.plain = o.has("plain");
         l.middle = o.has("middle");
         l.fit = o.has("fit");
+        l.share = num(o, "share", 0);
+        l.yields = num(o, "yields", 0);
+        l.cut = num(o, "cut", 1);
+        l.needs = num(o, "needs", 0);
+        l.flip = o.has("flip");
+        l.edge = o.has("edge") ? pieces.get(o.get("edge").getAsString()) : null;
         l.clear = o.has("clear");
         l.round = o.has("round");
         l.ply = o.has("ply");
@@ -430,6 +478,13 @@ final class FxScripts {
         l.steps = (int) num(o, "steps", 0);
         l.mark = o.has("mark");
         l.wears = o.has("wears") ? doubles(o.get("wears")) : null;
+        if (o.has("limb")) {
+            JsonArray points = o.getAsJsonArray("limb");
+            l.limb = new double[points.size()][];
+            for (int i = 0; i < l.limb.length; i++) {
+                l.limb[i] = doubles(points.get(i));
+            }
+        }
         if (o.has("over")) {
             double[] r = doubles(o.get("over"));
             l.over = r[0];
@@ -444,18 +499,34 @@ final class FxScripts {
         l.pose = keys(o.get("pose"));
         l.fold = Math.toRadians(num(o, "fold", 0));
         l.curl = Math.toRadians(num(o, "curl", 0));
+        l.dish = num(o, "dish", 0);
         l.near = num(o, "near", 0);
+        l.aside = num(o, "aside", 0);
+        l.steady = o.has("steady");
         l.ran = num(o, "ran", 0);
         l.grows = o.has("grows");
         l.even = o.has("even");
         l.light = o.has("light");
+        l.rim = o.has("rim");
+        l.backs = o.has("backs");
+        l.thin = o.has("thin");
+        l.fight = o.has("fight");
+        l.home = o.has("home");
+        l.before = o.has("before");
+        l.lands = o.has("lands");
+        l.hangs = o.has("hangs");
         l.solid = o.has("solid");
+        l.fits = num(o, "fits", 0);
         l.small = o.has("small") ? o.get("small").getAsDouble() : FxScript.USER_LEAST;
         l.joins = o.has("joins");
+        l.homes = o.has("homes") ? doubles(o.get("homes")) : null;
+        l.aims = o.has("aims") ? doubles(o.get("aims")) : null;
+        l.toEye = o.has("toEye");
         l.wing = Math.toRadians(num(o, "wing", 0));
         l.tumble = o.has("tumble");
         l.grip = num(o, "grip", l.draw == CARD || l.draw == SOLID ? 0.5 : 0);
         l.along = o.has("along");
+        l.stands = o.has("stands");
         l.same = o.has("same");
         l.below = o.has("below");
         l.inside = o.has("inside");
@@ -465,6 +536,7 @@ final class FxScripts {
         l.flow = num(o, "flow", 0);
         l.ends = o.has("ends") ? doubles(o.get("ends")) : null;
         l.reach = o.has("reach");
+        l.clears = o.has("clears");
         l.shut = (int) num(o, "shut", 3);
         l.thick = num(o, "thick", 0.125);
         l.span = num(o, "span", 0.4);
@@ -473,6 +545,7 @@ final class FxScripts {
         l.wind = keys(o.get("wind"));
         l.phase = num(o, "phase", 0);
         l.cap = o.has("cap") ? pieces.get(o.get("cap").getAsString()) : null;
+        l.toward = Math.toRadians(num(o, "toward", 0));
         l.puff = o.has("puff") ? pieces.get(o.get("puff").getAsString()) : null;
         l.base = num(o, "base", 0);
         l.least = num(o, "least", 0);
@@ -484,6 +557,7 @@ final class FxScripts {
         l.slant = num(o, "slant", 0);
         l.onto = num(o, "onto", 0) > 0;
         l.rides = o.has("rides");
+        l.fade = num(o, "fade", 0);
         l.st = num(o, "st", 0);
         l.every = num(o, "every", 0);
         l.limit = num(o, "limit", 0);

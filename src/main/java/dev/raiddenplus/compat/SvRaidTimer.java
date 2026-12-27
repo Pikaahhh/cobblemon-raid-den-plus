@@ -558,7 +558,7 @@ public final class SvRaidTimer {
                 Pokemon lead = healed;
                 if (lead == null) {
                     for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
-                        if (pokemon != null && !pokemon.isFainted()) {
+                        if (pokemon != null && !pokemon.isFainted() && !LevelCap.above(pokemon)) {
                             lead = pokemon;
                             break;
                         }

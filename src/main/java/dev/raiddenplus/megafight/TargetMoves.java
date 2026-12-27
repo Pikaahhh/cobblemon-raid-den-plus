@@ -39,8 +39,9 @@ final class TargetMoves {
 
     static Does of(String move) {
         if (does == null) {
-            try (InputStream in = TargetMoves.class.getResourceAsStream(FILE)) {
-                does = in == null ? Map.of() : read(new InputStreamReader(in, StandardCharsets.UTF_8));
+            try (InputStream in = AddonFiles.openOurs(FILE)) {
+                does = in == null ? new HashMap<>() : read(new InputStreamReader(in, StandardCharsets.UTF_8));
+                read(AddonFiles.merge(FILE, new JsonObject(), false)).forEach(does::putIfAbsent);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
@@ -48,9 +49,18 @@ final class TargetMoves {
         return does.get(move);
     }
 
+    static Does of(BattleMove m) {
+        Does own = of(m.art());
+        return own == null ? of(m.id()) : own;
+    }
+
     static Map<String, Does> read(Reader in) {
+        return read(JsonParser.parseReader(in).getAsJsonObject());
+    }
+
+    private static Map<String, Does> read(JsonObject all) {
         Map<String, Does> out = new HashMap<>();
-        for (Map.Entry<String, JsonElement> e : JsonParser.parseReader(in).getAsJsonObject().entrySet()) {
+        for (Map.Entry<String, JsonElement> e : all.entrySet()) {
             JsonObject o = e.getValue().getAsJsonObject();
             List<Step> steps = new ArrayList<>();
             double ends = 0;

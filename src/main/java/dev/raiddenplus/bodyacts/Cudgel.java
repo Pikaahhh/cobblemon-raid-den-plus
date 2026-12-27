@@ -7,7 +7,6 @@ import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.raiddenplus.RaidDenPlus;
@@ -25,8 +24,6 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -46,7 +43,7 @@ public final class Cudgel {
     private record Held(String act, String bone, float[][] frames, float[][][] trails) {
     }
 
-    private record Face(float[] corners, float[] uv, Vector3f normal) {
+    record Face(float[] corners, float[] uv, Vector3f normal) {
     }
 
     private static final Map<String, Held> CLIPS = new HashMap<>();
@@ -59,47 +56,26 @@ public final class Cudgel {
         CLIPS.clear();
         faces = new Face[0];
         try {
-            JsonObject held = read(resources, HELD);
+            JsonObject held = ClipData.read(resources, HELD);
             for (Map.Entry<String, JsonElement> e : held.entrySet()) {
                 JsonObject o = e.getValue().getAsJsonObject();
                 JsonArray all = o.getAsJsonArray("frames");
                 JsonArray ways = o.getAsJsonArray("trails");
                 float[][][] trails = new float[ways.size()][][];
                 for (int i = 0; i < trails.length; i++) {
-                    trails[i] = rows(ways.get(i).getAsJsonArray());
+                    trails[i] = ClipData.rows(ways.get(i).getAsJsonArray());
                 }
-                CLIPS.put(e.getKey(), new Held(o.get("act").getAsString(), o.get("bone").getAsString(), rows(all), trails));
+                CLIPS.put(e.getKey(), new Held(o.get("act").getAsString(), o.get("bone").getAsString(), ClipData.rows(all), trails));
             }
-            faces = shape(read(resources, SHAPE).getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject());
+            faces = shape(resources, SHAPE);
         } catch (IOException | RuntimeException ex) {
             CLIPS.clear();
             RaidDenPlus.LOGGER.warn("Couldn't read Ogerpon's cudgel, it swings without one", ex);
         }
     }
 
-    private static JsonObject read(ResourceManager resources, ResourceLocation id) throws IOException {
-        try (InputStreamReader in = new InputStreamReader(resources.getResourceOrThrow(id).open(), StandardCharsets.UTF_8)) {
-            return JsonParser.parseReader(in).getAsJsonObject();
-        }
-    }
-
-    private static float[][] rows(JsonArray a) {
-        float[][] out = new float[a.size()][];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = floats(a.get(i).getAsJsonArray());
-        }
-        return out;
-    }
-
-    private static float[] floats(JsonArray a) {
-        float[] out = new float[a.size()];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = a.get(i).getAsFloat();
-        }
-        return out;
-    }
-
-    private static Face[] shape(JsonObject geo) {
+    static Face[] shape(ResourceManager resources, ResourceLocation id) throws IOException {
+        JsonObject geo = ClipData.read(resources, id).getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject();
         JsonObject d = geo.getAsJsonObject("description");
         float wide = d.get("texture_width").getAsFloat();
         float high = d.get("texture_height").getAsFloat();
@@ -107,8 +83,8 @@ public final class Cudgel {
         for (JsonElement bone : geo.getAsJsonArray("bones")) {
             for (JsonElement e : bone.getAsJsonObject().getAsJsonArray("cubes")) {
                 JsonObject c = e.getAsJsonObject();
-                float[] o = floats(c.getAsJsonArray("origin"));
-                float[] s = floats(c.getAsJsonArray("size"));
+                float[] o = ClipData.floats(c.getAsJsonArray("origin"));
+                float[] s = ClipData.floats(c.getAsJsonArray("size"));
                 float x0 = o[0];
                 float x1 = o[0] + s[0];
                 float y0 = -o[1];
@@ -117,8 +93,8 @@ public final class Cudgel {
                 float z1 = o[2] + s[2];
                 Matrix4f turn = new Matrix4f().scale(1 / 16f);
                 if (c.has("rotation")) {
-                    float[] p = floats(c.getAsJsonArray("pivot"));
-                    float[] r = floats(c.getAsJsonArray("rotation"));
+                    float[] p = ClipData.floats(c.getAsJsonArray("pivot"));
+                    float[] r = ClipData.floats(c.getAsJsonArray("rotation"));
                     turn.translate(p[0], -p[1], p[2])
                             .rotate(new Quaternionf().rotationZYX(r[2] * Mth.DEG_TO_RAD, r[1] * Mth.DEG_TO_RAD, r[0] * Mth.DEG_TO_RAD))
                             .translate(-p[0], p[1], -p[2]);
@@ -154,8 +130,8 @@ public final class Cudgel {
                     });
                     turn.transformDirection(normal).normalize();
                     JsonObject uv = side.getValue().getAsJsonObject();
-                    float[] a = floats(uv.getAsJsonArray("uv"));
-                    float[] b = floats(uv.getAsJsonArray("uv_size"));
+                    float[] a = ClipData.floats(uv.getAsJsonArray("uv"));
+                    float[] b = ClipData.floats(uv.getAsJsonArray("uv_size"));
                     float u0 = a[0] / wide;
                     float v0 = a[1] / high;
                     float u1 = (a[0] + b[0]) / wide;
@@ -167,7 +143,7 @@ public final class Cudgel {
         return out.toArray(Face[]::new);
     }
 
-    public static void drawn(PosableModel model, PoseStack stack, int light, int overlay, int color) {
+    public static void draw(PosableModel model, PoseStack stack, int light, int overlay, int color) {
         PosableState state = model.getCurrentState();
         MultiBufferSource buffers = model.getBufferProvider();
         if (state == null || buffers == null || faces.length == 0) return;

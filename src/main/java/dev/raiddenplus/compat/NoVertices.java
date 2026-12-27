@@ -3,8 +3,8 @@ package dev.raiddenplus.compat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 /** A vertex consumer that draws nothing. */
-final class NoVertices implements VertexConsumer {
-    static final NoVertices INSTANCE = new NoVertices();
+public final class NoVertices implements VertexConsumer {
+    public static final NoVertices INSTANCE = new NoVertices();
 
     private NoVertices() {
     }

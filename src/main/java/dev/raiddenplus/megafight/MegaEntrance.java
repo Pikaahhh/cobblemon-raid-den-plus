@@ -149,7 +149,8 @@ public final class MegaEntrance {
     }
 
     static Component name(Species species, @Nullable String aspect) {
-        String end = aspect == null ? "" : aspect.endsWith("_x") ? "_x" : aspect.endsWith("_y") ? "_y" : "";
+        boolean lettered = aspect != null && (aspect.endsWith("_x") || aspect.endsWith("_y") || aspect.endsWith("_z"));
+        String end = lettered ? aspect.substring(aspect.length() - 2) : "";
         return Component.translatable("raid_den_plus.megafight.boss" + end, species.getTranslatedName());
     }
 

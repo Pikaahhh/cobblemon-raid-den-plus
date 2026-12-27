@@ -1,0 +1,3 @@
+{
+"partingshot":  {"name": "Parting Shot", "num": 575, "type": "dark", "goes": "self", "only": true, "looks": {"pangoro": {"release": 0.667, "hit": 1.2, "life": 1.3}}}
+}

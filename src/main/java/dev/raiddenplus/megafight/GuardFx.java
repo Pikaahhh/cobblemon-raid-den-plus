@@ -413,6 +413,16 @@ final class GuardFx {
         p.area(x, f, z, 0, r, nx, nz, 0, 1e9, AMBER, (age < 0.12 ? 0.75 : 0.35) * quarter(left), false);
         double on = r * smooth(age / 0.3);
         p.area(x, f + OVER, z, 0, r, nx, nz, Math.max(0, on - 1.2), on, AMBER_LIGHT, quarter(left), false);
+        for (int i = 0; i < 16; i++) {
+            double[] s = spot(i + 200, r, nx, nz);
+            double half = 0.5 + 0.35 * hash(i, 36);
+            double high = 1 + 0.7 * hash(i, 37);
+            double out = Math.min(1, clamp01((age - 0.12 * hash(i, 38)) / 0.1) * 1.1) * (1 - clamp01((age - 0.55) / 0.35));
+            if (out > 0) {
+                rock(p, "moves_shared2", x + s[0], y - high * (1.1 - out), z + s[1], half, high, 2 * Math.PI * hash(i, 39),
+                        0.25 * (hash(i, 40) - 0.5), 300 + i);
+            }
+        }
         for (int i = 0; i < 150; i++) {
             double[] s = spot(i, r, nx, nz);
             double sx = x + s[0];

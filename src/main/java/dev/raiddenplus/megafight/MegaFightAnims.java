@@ -1,12 +1,15 @@
 package dev.raiddenplus.megafight;
 
+import com.cobblemon.mod.common.client.render.models.blockbench.PosableModel;
 import com.cobblemon.mod.common.client.render.models.blockbench.PosableState;
 import com.cobblemon.mod.common.client.render.models.blockbench.animation.ActiveAnimation;
 import com.cobblemon.mod.common.client.render.models.blockbench.animation.PrimaryAnimation;
 import com.cobblemon.mod.common.client.render.models.blockbench.bedrock.animation.BedrockActiveAnimation;
+import com.cobblemon.mod.common.client.render.models.blockbench.bedrock.animation.BedrockAnimation;
 import com.cobblemon.mod.common.client.render.models.blockbench.bedrock.animation.BedrockAnimationRepository;
 import com.cobblemon.mod.common.client.render.models.blockbench.bedrock.animation.BedrockEffectKeyframe;
 import com.cobblemon.mod.common.client.render.models.blockbench.bedrock.animation.BedrockSoundKeyframe;
+import com.cobblemon.mod.common.client.render.models.blockbench.repository.VaryingModelRepository;
 import com.cobblemon.mod.common.entity.PoseType;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import dev.raiddenplus.RaidDenPlus;
@@ -89,12 +92,12 @@ public final class MegaFightAnims {
     private static void own(PokemonEntity e, String file) {
         if (!(e.getDelegate() instanceof PosableState state)) return;
         for (String group : groups(e)) {
-            if (has(file, group)) {
+            if (has(file, group) && fits(e, file, group)) {
                 state.addFirstAnimation(new LinkedHashSet<>(List.of(alone(file, group))));
                 return;
             }
         }
-        RaidDenPlus.LOGGER.warn("Mega fight: {} has no clip for any of {}", file, groups(e));
+        RaidDenPlus.LOGGER.debug("Mega fight: {} has no clip for any of {}", file, groups(e));
     }
 
     public static boolean cryGuard(PosableState state, ActiveAnimation next) {
@@ -238,11 +241,30 @@ public final class MegaFightAnims {
     }
 
     private static String knocked(PokemonEntity e) {
+        String fall = fall(e);
+        return fall == null ? null : alone(KNOCKED, fall);
+    }
+
+    private static String fall(PokemonEntity e) {
         boolean mega = mega(e);
         for (String group : groups(e)) {
-            if ((!mega || group.contains("_mega")) && has(KNOCKED, group)) return alone(KNOCKED, group);
+            if ((!mega || group.contains("_mega")) && has(KNOCKED, group) && fits(e, KNOCKED, group)) return group;
         }
         return null;
+    }
+
+    static boolean fits(PokemonEntity e, String file, String name) {
+        BedrockAnimation clip = MegaCries.clip(file, name);
+        if (clip == null || !(e.getDelegate() instanceof PosableState state)) return true;
+        String species = e.getPokemon().getSpecies().getResourceIdentifier().getPath();
+        Set<String> aspects = e.getPokemon().getAspects();
+        Set<String> were = state.getCurrentAspects();
+        state.setCurrentAspects(aspects);
+        PosableModel model = VaryingModelRepository.INSTANCE.getPoser(e.getPokemon().getSpecies().getResourceIdentifier(), state);
+        state.setCurrentAspects(were);
+        boolean lent = SAME_BODY.contains(species)
+                && aspects.stream().anyMatch(a -> a.contains("mega_") && !name.startsWith(species + "_" + a.substring(a.indexOf('=') + 1)));
+        return model.getRelevantPartsByName().isEmpty() || MegaCries.fits(model, clip, name, lent ? 3 : file.equals(KNOCKED) ? 5 : 10);
     }
 
     static boolean mega(PokemonEntity e) {
@@ -285,7 +307,10 @@ public final class MegaFightAnims {
     static void hold(PokemonEntity e) {
         if (!(e.getDelegate() instanceof PosableState state)) return;
         PrimaryAnimation on = state.getPrimaryAnimation();
-        if (on != null && state.getAnimationSeconds() - on.getStarted() > on.getDuration() - 0.15f) MegaFightFreeze.freeze(e.getId(), 3);
+        if (on == null || state.getAnimationSeconds() - on.getStarted() <= on.getDuration() - 0.15f) return;
+        String fall = fall(e);
+        if (fall != null && has(KNOCKED, fall + "_rest")) state.addFirstAnimation(new LinkedHashSet<>(List.of(alone(KNOCKED, fall + "_rest"))));
+        else MegaFightFreeze.freeze(e.getId(), 3);
     }
 
     static void asleep(PokemonEntity e) {
@@ -314,15 +339,19 @@ public final class MegaFightAnims {
         return groups(e.getPokemon().getSpecies().getResourceIdentifier().getPath(), e.getPokemon().getAspects());
     }
 
+    private static final Set<String> SAME_BODY = Set.of("absol", "garchomp", "lucario");
+
     static List<String> groups(String species, Set<String> aspects) {
         Set<String> out = new LinkedHashSet<>();
         boolean mega = false;
+        boolean other = false;
         for (String aspect : aspects) {
             String a = aspect.contains("=") ? aspect.substring(aspect.indexOf('=') + 1) : aspect;
             out.add(species + "_" + a);
             if (a.startsWith("mega")) mega = true;
+            if (a.startsWith("mega_") && !SAME_BODY.contains(species)) other = true;
         }
-        if (mega) out.add(species + "_mega");
+        if (mega && !other) out.add(species + "_mega");
         out.add(species);
         return new ArrayList<>(out);
     }

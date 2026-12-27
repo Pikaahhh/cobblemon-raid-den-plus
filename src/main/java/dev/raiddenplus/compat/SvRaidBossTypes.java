@@ -117,6 +117,9 @@ public final class SvRaidBossTypes {
 
     private static Set<String> aspects(RaidBoss raidBoss, PokemonProperties props) {
         if (MegaDens.is(raidBoss)) {
+            if (raidBoss.getDisplaySpeciesIdentifier() != null && raidBoss.getDisplayAspects() != null) {
+                return new HashSet<>(raidBoss.getDisplayAspects());
+            }
             try {
                 return new HashSet<>(props.create().getAspects());
             } catch (RuntimeException e) {

@@ -10,7 +10,6 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -189,7 +188,7 @@ public final class ZaMoves {
         Map<String, Move> bossOwn = new HashMap<>();
         Map<String, Move> plusOwn = new HashMap<>();
         try {
-            JsonObject more = ZaMoves.class.getResource(folder("more_moves.json")) == null ? null : read("more_moves.json");
+            JsonObject more = AddonFiles.has(folder("more_moves.json")) ? read("more_moves.json") : null;
             Set<String> own = new HashSet<String>();
             if (more != null && more.has("lowers")) {
                 for (JsonElement id : more.getAsJsonArray("lowers")) {
@@ -302,16 +301,18 @@ public final class ZaMoves {
         return out;
     }
 
+    private static final Set<String> SECTIONS = Set.of("moves.json", "more_moves.json");
+
     private static String folder(String file) {
         return "/data/" + RaidDenPlus.NAMESPACE + "/za/" + file;
     }
 
     private static JsonObject read(String file) {
         String path = folder(file);
-        InputStream in = ZaMoves.class.getResourceAsStream(path);
-        if (in == null) throw new IllegalStateException(path + " is missing from the jar");
-        try (Reader r = new InputStreamReader(in, StandardCharsets.UTF_8)) {
-            return JsonParser.parseReader(r).getAsJsonObject();
+        try (InputStream in = AddonFiles.openOurs(path)) {
+            if (in == null) throw new IllegalStateException(path + " is missing from the jar");
+            return AddonFiles.merge(path, JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject(),
+                    SECTIONS.contains(file));
         } catch (IOException e) {
             throw new IllegalStateException("Couldn't read " + path, e);
         }

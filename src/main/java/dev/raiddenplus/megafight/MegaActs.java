@@ -43,6 +43,8 @@ public final class MegaActs {
     }
 
     private static final Map<Integer, Due> DUE = new HashMap<>();
+    private static final Map<String, Float> ADDED_STRIKES = new HashMap<>();
+    private static final String TIMES = "/assets/raid_den_plus/mega_fx/acts.json";
     private static @Nullable Map<String, float[]> loops;
 
     private MegaActs() {
@@ -121,7 +123,8 @@ public final class MegaActs {
     }
 
     private static @Nullable String clip(PokemonEntity e, List<String> names) {
-        return clip(FILE, MegaFightAnims.groups(e), MegaFightAnims.mega(e), names);
+        String clip = clip(FILE, MegaFightAnims.groups(e), MegaFightAnims.mega(e), names);
+        return clip != null && MegaFightAnims.fits(e, FILE, clip) ? clip : null;
     }
 
     static @Nullable String clip(String file, List<String> groups, boolean mega, List<String> names) {
@@ -197,12 +200,17 @@ public final class MegaActs {
     private static Map<String, float[]> loops() {
         if (loops != null) return loops;
         Map<String, float[]> out = new HashMap<>();
-        try (InputStream in = MegaActs.class.getResourceAsStream("/assets/raid_den_plus/mega_fx/acts.json")) {
+        try (InputStream in = AddonFiles.openOurs(TIMES)) {
             if (in != null) {
-                JsonObject o = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
+                JsonObject o = AddonFiles.merge(TIMES,
+                        JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject(), false);
                 for (Map.Entry<String, JsonElement> k : o.entrySet()) {
-                    out.put(k.getKey(), new float[]{k.getValue().getAsJsonArray().get(0).getAsFloat(),
-                            k.getValue().getAsJsonArray().get(1).getAsFloat()});
+                    if (k.getValue().isJsonPrimitive()) {
+                        ADDED_STRIKES.put("animation." + k.getKey(), k.getValue().getAsFloat());
+                    } else {
+                        out.put(k.getKey(), new float[]{k.getValue().getAsJsonArray().get(0).getAsFloat(),
+                                k.getValue().getAsJsonArray().get(1).getAsFloat()});
+                    }
                 }
             }
         } catch (IOException | RuntimeException ex) {
@@ -223,15 +231,22 @@ public final class MegaActs {
         return Map.entry("animation." + clip, at);
     }
 
+    private static @Nullable Float strike(String clip) {
+        Float ours = OWN_STRIKES.get(clip);
+        if (ours != null) return ours;
+        loops();
+        return ADDED_STRIKES.get(clip);
+    }
+
     static boolean ownStrike(String clip) {
-        return OWN_STRIKES.containsKey(clip);
+        return strike(clip) != null;
     }
 
     public static void begun(PosableState state, PrimaryAnimation next) {
         if (!MegaFightClient.active() || state.getPrimaryAnimation() != next
                 || !(next.getAnimation() instanceof BedrockActiveAnimation body) || body instanceof Posing)
             return;
-        Float strike = OWN_STRIKES.get(body.getAnimation().getName());
+        Float strike = strike(body.getAnimation().getName());
         if (!(MegaFightAnims.entity(state) instanceof PokemonEntity e)) return;
         if (strike == null) {
             if (HandFxClient.paced(e.getId())) next.setCurve(new Along(next, body, e.getId()));

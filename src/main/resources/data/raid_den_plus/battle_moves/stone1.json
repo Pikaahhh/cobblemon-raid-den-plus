@@ -13,5 +13,5 @@
 "sandstorm":       {"name": "Sandstorm", "num": 201, "type": "rock", "goes": "field", "life": 2.0, "release": 1.1},
 "rockpolish":      {"name": "Rock Polish", "num": 397, "type": "rock", "goes": "self", "release": 0.7, "life": 1.0},
 "wideguard":       {"name": "Wide Guard", "num": 469, "type": "rock", "goes": "self", "side": "own", "release": 0.7, "life": 1.5},
-"tarshot":         {"name": "Tar Shot", "num": 749, "type": "rock", "goes": "thrown", "v": 6, "hit": 1.5}
+"tarshot":         {"name": "Tar Shot", "num": 749, "type": "rock", "goes": "thrown", "v": 6, "hit": 1.5, "looks": {"coalossal": {"release": 0.8, "bow": 1.4, "from": "mouth", "grow": false}}}
 }

@@ -262,7 +262,10 @@ public final class MegaFightNet {
     public record OrbAt(int id, float x, float y, float z, int age) {
     }
 
-    public record Member(Component name, int hp, int maxHp, boolean fainted, boolean current) {
+    public record Member(Component name, int hp, int maxHp, boolean fainted, boolean current, boolean above) {
+        boolean unfit() {
+            return fainted || above;
+        }
     }
 
     public record Bar(int entity, float fraction) {
@@ -322,6 +325,7 @@ public final class MegaFightNet {
                 buf.writeVarInt(m.maxHp);
                 buf.writeBoolean(m.fainted);
                 buf.writeBoolean(m.current);
+                buf.writeBoolean(m.above);
             }
             buf.writeByte(p.bars.size());
             for (Bar b : p.bars) {
@@ -397,7 +401,7 @@ public final class MegaFightNet {
             List<Member> party = new ArrayList<>();
             for (int i = 0, n = Math.min(6, buf.readByte()); i < n; i++) {
                 party.add(new Member(ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf), buf.readVarInt(), buf.readVarInt(),
-                        buf.readBoolean(), buf.readBoolean()));
+                        buf.readBoolean(), buf.readBoolean(), buf.readBoolean()));
             }
             List<Bar> bars = new ArrayList<>();
             for (int i = 0, n = Math.min(8, buf.readByte()); i < n; i++) {

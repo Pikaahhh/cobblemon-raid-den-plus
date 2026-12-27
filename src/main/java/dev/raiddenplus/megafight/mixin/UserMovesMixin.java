@@ -3,6 +3,7 @@ package dev.raiddenplus.megafight.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.raiddenplus.bodyacts.BodyActs;
 import dev.raiddenplus.megafight.MegaFightFade;
 import dev.raiddenplus.megafight.UserMovesDraw;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -51,7 +52,8 @@ public abstract class UserMovesMixin {
     private void raid_den_plus$underIt(PoseStack pose, MultiBufferSource buffer, Entity entity, float strength, float partial,
             LevelReader level, float size, Operation<Void> original) {
         if (!UserMovesDraw.moved(entity)) {
-            original.call(pose, buffer, entity, strength, partial, level, size);
+            float shown = Math.min(1, BodyActs.size(entity));
+            if (shown > 0.03f) original.call(pose, buffer, entity, strength, partial, level, size * shown);
             return;
         }
         float left = strength * UserMovesDraw.shadow(entity);

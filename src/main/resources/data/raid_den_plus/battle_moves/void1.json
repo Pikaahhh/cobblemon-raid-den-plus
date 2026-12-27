@@ -1,0 +1,3 @@
+{
+"darkvoid": {"name": "Dark Void", "num": 464, "type": "dark", "goes": "thrown", "only": true, "looks": {"darkrai": {"from": "above", "v": 11, "r": 1, "grow": false, "release": 0.62, "hit": 1.2}}}
+}

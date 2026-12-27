@@ -1,0 +1,3 @@
+{
+"sacredsword": {"name": "Sacred Sword", "num": 533, "type": "fighting", "goes": "contact", "only": true, "looks": {"terrakion": "sacredsword_horns", "cobalion": "sacredsword_horns"}}
+}

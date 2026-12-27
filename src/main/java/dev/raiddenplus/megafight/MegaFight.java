@@ -30,6 +30,7 @@ import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.arena.ArenaTransform;
 import dev.raiddenplus.battle.mixin.PokemonHealthAccessor;
 import dev.raiddenplus.battleheal.BattleHeal;
+import dev.raiddenplus.compat.LevelCap;
 import kotlin.Unit;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -553,9 +554,8 @@ final class MegaFight {
         String first = ZaBosses.wholeFight(pokemon) ? ZaBosses.CELLS_10 : ZaBosses.key(pokemon);
         ZaBosses.Health health = ZaBosses.health(first, dex(species));
         double max = mostHp(pokemon, first, health, players.size()) * hpTimes;
-        Component name = aspect != null ? Component.translatable("raid_den_plus.megafight.boss", species.getTranslatedName())
-                : species.getTranslatedName();
-        Component title = aspect != null ? Component.translatable("raid_den_plus.megafight.boss_title", species.getTranslatedName(), level)
+        Component name = aspect != null ? MegaEntrance.name(species, aspect) : species.getTranslatedName();
+        Component title = aspect != null ? Component.translatable("raid_den_plus.megafight.boss_title", name, level)
                 : Component.translatable("raid_den_plus.megafight.boss_title_plain", species.getTranslatedName(), level);
         MegaFight fight = new MegaFight((ServerLevel) entity.level(), entity, max, name, title, aspect != null, bossMoves(pokemon, first));
         fight.boss.gain = health.stats();
@@ -825,9 +825,13 @@ final class MegaFight {
     private static @Nullable Pokemon firstHealthy(Fighter f, PlayerPartyStore party) {
         for (int i = 0; i < 6; i++) {
             Pokemon p = party.get(i);
-            if (p != null && p.getCurrentHealth() > 0 && !f.fainted.contains(p.getUuid())) return p;
+            if (canFight(f, p)) return p;
         }
         return null;
+    }
+
+    private static boolean canFight(Fighter f, @Nullable Pokemon p) {
+        return p != null && p.getCurrentHealth() > 0 && !f.fainted.contains(p.getUuid()) && !LevelCap.above(p);
     }
 
     private void sendOut(Fighter f, ServerPlayer p, Pokemon pokemon, boolean back) {
@@ -2410,6 +2414,10 @@ final class MegaFight {
                         : u.entity.position().add((a.aim != null ? a.aim : dir).scale(u.halfWidth() + r * 0.6)).add(0, 0.5, 0);
             };
             shot = new Shot(a, attack, bullet, pos, Vec3.ZERO, until, r);
+            if (!a.big && attack.hitInterval() > 0 && attack.hitInterval() < bullet.seconds()) {
+                shot.repeatEvery = (int) Math.round(attack.hitInterval() * 20);
+                shot.lingers = true;
+            }
             fx(MegaFightNet.FX_SHOT, a, shot.id, pos, Vec3.ZERO, r, (int) (until - tick), area(a, p, r) ? MegaFightNet.FX_AREA : 0);
         }
         shots.add(shot);
@@ -2703,7 +2711,7 @@ final class MegaFight {
     private void landOnTrainers(Shot s, List<Fighter> who) {
         for (Fighter f : who) {
             if (s.action.turned() && s.action.trainersHit.contains(f.id)) continue;
-            if (!open(f) || s.repeatEvery <= 0 && (s.hitTrainers.contains(f.id) || s.def == null && s.action.trainersHit.contains(f.id))
+            if (!open(f) || (s.repeatEvery <= 0 || s.lingers) && (s.hitTrainers.contains(f.id) || s.def == null && s.action.trainersHit.contains(f.id))
                     || s.def != null && tick - f.lastHurt < STAGED_MERCY || tick < f.invulnerableUntil + s.grace || f.untouched(tick))
                 continue;
             ServerPlayer p = player(f);
@@ -2782,6 +2790,7 @@ final class MegaFight {
             return;
         }
         boolean first = a.impacted.add(victim);
+        RaidDenPlus.LOGGER.debug("Mega fight {}: {} hits {}", tick, m.id(), victim.pokemon.getSpecies().getName());
         if (first && !a.zaFull) MoveFx.impact(m.id(), u.entity, victim.entity, a.impacted.size() == 1);
         if (!m.status()) {
             ZaDamage.Hit h = hits(a, victim);
@@ -3131,7 +3140,7 @@ final class MegaFight {
         for (int i = 0; i < 6; i++) {
             Pokemon each = party.get(i);
             if (each != null && (each.getCurrentHealth() <= 0 || f.fainted.contains(each.getUuid()))
-                    && (f.fainting == null || f.fainting.pokemon != each))
+                    && (f.fainting == null || f.fainting.pokemon != each) && !LevelCap.above(each))
                 return each;
         }
         return null;
@@ -5418,6 +5427,11 @@ final class MegaFight {
         PlayerPartyStore party = Cobblemon.INSTANCE.getStorage().getParty(p);
         Pokemon picked = slot >= 0 && slot <= 5 ? party.get(slot) : null;
         if (picked != null && (picked.getCurrentHealth() <= 0 || f.fainted.contains(picked.getUuid()))) picked = null;
+        UUID own = f.partner != null ? f.partner.pokemon.getUuid() : f.recalled;
+        if (picked != null && !picked.getUuid().equals(own) && LevelCap.above(picked)) {
+            LevelCap.tell(p, picked);
+            return;
+        }
         if (f.recalled != null) {
             if (tick < f.recallBackAt) return;
             Pokemon was = member(party, f.recalled);
@@ -5482,8 +5496,7 @@ final class MegaFight {
     private static int healthy(Fighter f, PlayerPartyStore party) {
         int n = 0;
         for (int i = 0; i < 6; i++) {
-            Pokemon each = party.get(i);
-            if (each != null && each.getCurrentHealth() > 0 && !f.fainted.contains(each.getUuid())) n++;
+            if (canFight(f, party.get(i))) n++;
         }
         return n;
     }
@@ -5759,15 +5772,17 @@ final class MegaFight {
             }
         }
         List<MegaFightNet.Member> party = new ArrayList<>();
+        int cap = LevelCap.of(p);
         for (int i = 0; i < 6; i++) {
             Pokemon each = store.get(i);
             if (each == null) {
-                party.add(new MegaFightNet.Member(Component.empty(), 0, 0, true, false));
+                party.add(new MegaFightNet.Member(Component.empty(), 0, 0, true, false, false));
                 continue;
             }
             boolean fainted = each.getCurrentHealth() <= 0 || f.fainted.contains(each.getUuid());
-            party.add(new MegaFightNet.Member(each.getDisplayName(false), each.getCurrentHealth(), each.getMaxHealth(), fainted,
-                    pk != null && pk.getUuid().equals(each.getUuid())));
+            boolean current = pk != null && pk.getUuid().equals(each.getUuid());
+            party.add(new MegaFightNet.Member(each.getDisplayName(false), each.getCurrentHealth(), each.getMaxHealth(), fainted, current,
+                    !current && LevelCap.above(cap, each.getLevel())));
         }
         List<MegaFightNet.Bar> bars = new ArrayList<>();
         for (Fighter other : fighters.values()) {

@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.compat.LevelCap;
 import net.neoforged.fml.loading.FMLPaths;
 import org.jetbrains.annotations.Nullable;
 
@@ -26,6 +27,7 @@ public final class RaidsConfig {
     private static volatile boolean useOldMegaAnimations;
     private static volatile boolean rogueMarkGlow = true;
     private static volatile MegaBattle zaBattleInMegaRaid = MegaBattle.ENABLE;
+    private static volatile boolean followRctLevelCap = true;
     private static volatile boolean loaded;
     private static @Nullable FileTime read;
     private static final Map<String, String> COMMENTS = Map.of("otherPackLegendaries",
@@ -41,7 +43,10 @@ public final class RaidsConfig {
                     + "No restart needed.",
             "zaBattleInMegaRaid",
             "ZA Battle In Mega Raid: \"enable\" fights Mega raids in real time as in Legends Z-A, \"disable\" as a regular battle. The raid's host decides. "
-                    + "On a server, \"force_enable\" or \"force_disable\" decides for everyone.");
+                    + "On a server, \"force_enable\" or \"force_disable\" decides for everyone.",
+            "followRctLevelCap",
+            "Follow RCT Level Cap: Pokémon above their trainer's Radical Cobblemon Trainers level cap can't be used in raids. "
+                    + "The server decides. false turns it off, no restart needed.");
 
     private RaidsConfig() {
     }
@@ -66,6 +71,11 @@ public final class RaidsConfig {
         return rogueMarkGlow;
     }
 
+    public static boolean followRctLevelCap() {
+        if (!loaded) load();
+        return followRctLevelCap;
+    }
+
     public static void useOldMaxMoveAnimations(boolean on) {
         if (!loaded) load();
         useOldMaxMoveAnimations = on;
@@ -84,6 +94,7 @@ public final class RaidsConfig {
             useOldMegaAnimations = flag(json, "useOldMegaAnimations", false);
             rogueMarkGlow = flag(json, "rogueMarkGlow", true);
             zaBattleInMegaRaid = megaBattle(json);
+            followRctLevelCap = flag(json, "followRctLevelCap", true);
             read = now;
         } catch (IOException | RuntimeException e) {
             RaidDenPlus.LOGGER.debug("Couldn't read {} again ({})", FILE, e.toString());
@@ -148,6 +159,7 @@ public final class RaidsConfig {
         useOldMaxMoveAnimations = flag(json, "useOldMaxMoveAnimations", false);
         useOldMegaAnimations = flag(json, "useOldMegaAnimations", false);
         rogueMarkGlow = flag(json, "rogueMarkGlow", true);
+        followRctLevelCap = flag(json, "followRctLevelCap", true);
         write |= added(json, "otherPackLegendaries", otherPackLegendaries);
         write |= added(json, "useOldMaxMoveAnimations", useOldMaxMoveAnimations);
         write |= added(json, "useOldMegaAnimations", useOldMegaAnimations);
@@ -157,6 +169,7 @@ public final class RaidsConfig {
             json.addProperty("zaBattleInMegaRaid", zaBattleInMegaRaid.written());
             write = true;
         }
+        if (LevelCap.RCT) write |= added(json, "followRctLevelCap", followRctLevelCap);
         if (write) {
             try {
                 Files.createDirectories(FILE.getParent());
@@ -170,7 +183,7 @@ public final class RaidsConfig {
         read = changed();
         loaded = true;
         RaidDenPlus.LOGGER.debug(
-                "Config: otherPackLegendaries {}, useOldMaxMoveAnimations {}, useOldMegaAnimations {}, zaBattleInMegaRaid {}",
-                otherPackLegendaries, useOldMaxMoveAnimations, useOldMegaAnimations, zaBattleInMegaRaid.written());
+                "Config: otherPackLegendaries {}, useOldMaxMoveAnimations {}, useOldMegaAnimations {}, zaBattleInMegaRaid {}, followRctLevelCap {}",
+                otherPackLegendaries, useOldMaxMoveAnimations, useOldMegaAnimations, zaBattleInMegaRaid.written(), followRctLevelCap);
     }
 }

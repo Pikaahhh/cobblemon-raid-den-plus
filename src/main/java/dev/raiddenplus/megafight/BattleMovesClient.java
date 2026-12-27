@@ -3,6 +3,10 @@ package dev.raiddenplus.megafight;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.bodyacts.BodyActs;
+import dev.raiddenplus.bodyacts.Boomerang;
+import dev.raiddenplus.bodyacts.Brow;
+import dev.raiddenplus.bodyacts.Shine;
+import dev.raiddenplus.maxmove.MaxMoveFx;
 import dev.raiddenplus.mega.DynamaxCloud;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
@@ -13,7 +17,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -43,11 +47,20 @@ final class BattleMovesClient {
     private static final List<Aimed> AIMED = new ArrayList<>();
     private static final double MOVED = 0.1;
     private static int tick, shots;
+    private static boolean started;
 
     private BattleMovesClient() {
     }
 
     static void register() {
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Pre.class, event -> {
+            if (started) return;
+            started = true;
+            ZaMoves.get("");
+            BattleMoveTable.get("");
+            MoveSounds.preload();
+            FxScripts.script("", 0);
+        });
         Packets.onClient(BattleMoves.Used.TYPE, payload -> Minecraft.getInstance().execute(() -> play(payload)));
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> {
             Minecraft mc = Minecraft.getInstance();
@@ -61,12 +74,9 @@ final class BattleMovesClient {
             AIMED.replaceAll(BattleMovesClient::aim);
             AIMED.removeIf(a -> a.use.dropped >= 0 || a.clock.at(HandFxClient.now()) >= a.use.release || a.user.isRemoved()
                     || a.target.isRemoved());
-            for (Iterator<Due> it = DUE.iterator(); it.hasNext();) {
-                Due d = it.next();
-                if (d.tick > tick) continue;
-                it.remove();
-                d.what.run();
-            }
+            List<Due> due = DUE.stream().filter(d -> d.tick <= tick).toList();
+            DUE.removeAll(due);
+            due.forEach(d -> d.what.run());
         });
     }
 
@@ -97,7 +107,9 @@ final class BattleMovesClient {
         u.fight = true;
         if (hurts) u.hits.clear();
         FxClock clock = HandFxClient.clock(user.getId());
-        BodyActs.used(user, used.move(), clock.when(m.aimed() && m.goes() == BattleMove.Goes.CONTACT ? stage.hit : stage.release));
+        BodyActs.used(user, used.move(), used.as(), target,
+                clock.when(m.aimed() && m.goes() == BattleMove.Goes.CONTACT ? stage.hit : stage.release));
+        Brow.setTarget(user, target);
         if (stage.path != null) UserMoves.fights(user, m, u, stage.path, target, stage.hit);
         if (target == null || target == user) return;
         if (!used.targets().isEmpty()) AIMED.add(new Aimed(used, m, script.radius, u, user, target, clock, target.position()));
@@ -116,6 +128,8 @@ final class BattleMovesClient {
 
     private static void staged(BattleMoves.Used used, BattleMove m, Entity user, Minecraft mc) {
         FxScripts.Script script = FxScripts.script(m.art(), 0);
+        String modelLook = BodyActs.look(user, used.move(), m.art());
+        if (modelLook != null && FxScripts.script(modelLook, 0) instanceof FxScripts.Script its) script = its;
         if (script == null) {
             UserMoves.back(user.getId());
             return;
@@ -138,9 +152,12 @@ final class BattleMovesClient {
         boolean was = UserMoves.away(user.getId());
         boolean fight = used.turn() == BattleMoves.FIGHT;
         int turn = fight || used.turn() == UserPath.COME && !was && m.user().leaves() && m.waits() ? UserPath.WHOLE : used.turn();
+        boolean dives = m.user() == BattleMove.Moves.DIVES;
+        boolean once = !fight && m.n() > 1 && (dives || m.every() >= WHOLE_USES)
+                && (used.times() == 1 || on.stream().noneMatch(t -> t.result() == BattleStage.Result.HIT));
         BattleStage stage = new BattleStage(m, script.radius, HandFxClient.body(user, 1), on,
                 foe == null ? null : HandFxClient.body(foe, 1), Mth.clamp(used.hit(), BattleParts.DOWN, BattleMove.LATEST), turn,
-                used.times());
+                once ? 1 : used.times());
         if (DynamaxCloud.dynamaxed(user) || BodyActs.travels(user, used.move())) stage.stay();
         if (fight) {
             fights(used, m, script, stage, user, first == null ? foe : first);
@@ -164,8 +181,18 @@ final class BattleMovesClient {
                     UserMoves.start(e, stage.everyone.apply(HandFxClient.body(e, 1)), -1, false);
             }
         }
-        BodyActs.used(user, used.move(), m.aimed() && m.goes() == BattleMove.Goes.CONTACT ? stage.hit : stage.release);
-        BodyActs.begins(user, used.move());
+        String uses = once ? "once" : dives && used.times() == 2 ? "twice" : "";
+        double release = m.aimed() && m.goes() == BattleMove.Goes.CONTACT ? stage.hit : stage.release;
+        BodyActs.used(user, used.move(), used.as() + uses, first, release, once ? 0 : used.times());
+        Brow.setTarget(user, first);
+        Boomerang.setTarget(user, first, !on.isEmpty() && on.getFirst().result() == BattleStage.Result.MISS);
+        boolean ready = turn == UserPath.GO && BattleParts.READIES.contains(used.move());
+        if (!ready && (turn == UserPath.WHOLE || !BodyActs.playPart(user, used.move(), turn == UserPath.GO)))
+            BodyActs.begins(user, used.move(), stage.hit);
+        for (int i = 0; i < who.size(); i++) {
+            if (on.get(i).result() == BattleStage.Result.HIT && UserMoves.stands(who.get(i))) Shine.struck(who.get(i), m.art(), stage.hit);
+        }
+        if (m.goes() == BattleMove.Goes.SELF) Shine.struck(user, m.art(), stage.release);
         if (stage.path != null) {
             boolean carries = stage.carried != null && first != null;
             UserMoves.start(user, stage.path, carries ? first.getId() : -1, true);
@@ -174,6 +201,55 @@ final class BattleMovesClient {
             UserMoves.back(user.getId());
         }
         HandFxClient.staged(stage, new FxScript(script), user, first == null ? foe : first);
+        if (FxScripts.covers(script)) coverField(user, foe, who, mc);
+        List<MoveSoundsClient.Blow> blows = new ArrayList<>();
+        for (BattleStage.Hit h : stage.hits) {
+            Vec3 point = new Vec3(h.point()[0], h.point()[1], h.point()[2]);
+            blows.add(new MoveSoundsClient.Blow(h.at(), point, h.target() < 0 ? user : who.get(h.target())));
+        }
+        MoveSoundsClient.used(used.move(), used.as(), user, turn, stage.release, stage.hit, blows, BattleMovesClient::at);
+    }
+
+    private static final double WHOLE_USES = 1.5;
+    private static final double BATTLE = 32;
+
+    private static void coverField(Entity user, @Nullable Entity foe, List<Entity> targets, Minecraft mc) {
+        Set<Entity> all = new LinkedHashSet<>(targets);
+        all.add(user);
+        if (foe != null) all.add(foe);
+        if (user instanceof PokemonEntity own && own.getBattleId() != null) {
+            all.addAll(mc.level.getEntitiesOfClass(PokemonEntity.class, user.getBoundingBox().inflate(BATTLE),
+                    e -> own.getBattleId().equals(e.getBattleId())));
+        }
+        List<MaxMoveFx.Body> bodies = new ArrayList<>();
+        List<double[]> trainers = new ArrayList<>();
+        for (Entity e : all) {
+            bodies.add(HandFxClient.body(e, 1));
+            if (e instanceof PokemonEntity p && p.getOwner() != null)
+                trainers.add(new double[]{p.getOwner().getX(), p.getOwner().getY(), p.getOwner().getZ()});
+        }
+        HandFx.Use u = HandFxClient.latest(user.getId());
+        if (u == null) return;
+        u.field = BattleStage.ground(bodies, trainers);
+        u.floor = HandFxClient.floors(bodies);
+    }
+
+    private static void stagedWithoutClip(BattleMoves.Used used, Entity user, Minecraft mc) {
+        String species = user instanceof PokemonEntity p ? p.getPokemon().getSpecies().getResourceIdentifier().getPath() : "";
+        String as = !species.isEmpty() && used.as().startsWith(species) ? used.as().substring(species.length()) : "";
+        BattleMove m = BattleMoveTable.get(used.move(), as);
+        if (m == null) {
+            BattleMoves.Used ordinary = new BattleMoves.Used(used.move(), used.user(), used.targets(), used.results(), used.foe(),
+                    used.turn(), (float) HIT, used.times(), as);
+            at(used.turn() == BattleMoves.FIGHT ? 0 : Math.max(0, used.hit() - HIT), () -> play(ordinary));
+            return;
+        }
+        double later = used.turn() == BattleMoves.FIGHT ? 0 : Math.max(0, used.hit() - m.hit());
+        BattleMoves.Used its = new BattleMoves.Used(used.move(), used.user(), used.targets(), used.results(), used.foe(), used.turn(),
+                (float) (used.hit() - later), used.times(), as);
+        at(later, () -> {
+            if (!user.isRemoved()) staged(its, m, user, mc);
+        });
     }
 
     private static void play(BattleMoves.Used used) {
@@ -184,10 +260,19 @@ final class BattleMovesClient {
             HandFxClient.settle(used.user());
             return;
         }
+        if (used.turn() == BattleMoves.CHANGES) {
+            if (!MegaFightClient.active() && mc.level.getEntity(used.user()) instanceof PokemonEntity e) FormChangeFx.play(e);
+            return;
+        }
         BattleMove only = BattleMoveTable.get(used.move(), used.as());
         if (only != null) {
-            if (mc.level.getEntity(used.user()) instanceof Entity e && MegaFightClient.active() == (used.turn() == BattleMoves.FIGHT))
-                staged(used, only, e, mc);
+            if (mc.level.getEntity(used.user()) instanceof Entity e && MegaFightClient.active() == (used.turn() == BattleMoves.FIGHT)) {
+                if (only.user().needsClip() && !BodyActs.hasClip(e, used.move())) {
+                    stagedWithoutClip(used, e, mc);
+                } else {
+                    staged(used, only, e, mc);
+                }
+            }
             return;
         }
         ZaMoves.Move m = ZaMoves.get(used.move());
@@ -217,6 +302,7 @@ final class BattleMovesClient {
                 at(gathers, () -> send(MegaFightNet.FX_STOP, m.num(), Mth.clamp(m.type(), 0, 17), user.getId(), to.getId(), to.position(),
                         Vec3.ZERO, 1, 0, full));
             }
+            MoveSoundsClient.used(used.move(), used.as(), user, UserPath.GO, gathers, gathers, List.of(), BattleMovesClient::at);
             return;
         }
         double due = apart && comes ? Math.max(0.5, used.hit()) : HIT;
@@ -291,9 +377,21 @@ final class BattleMovesClient {
         }
         at(release, () -> send(MegaFightNet.FX_RELEASE, num, type, id, first.getId(), first.position(), Vec3.ZERO, wide,
                 Math.max(0.3, m.loopFrames() / 30.0), full));
+        List<MoveSoundsClient.Blow> blows = new ArrayList<>();
+        int often = 1;
+        if (m.shotsMax() > 1) {
+            often = used.times() > 0 ? Math.min(MOST_TIMES, used.times()) : Math.min(MOST_HITS, m.shotsMax());
+        }
+        if (lands) {
+            for (int n = 0; n < often; n++) {
+                for (Entity target : targets) {
+                    if (result(used, target) == BattleStage.Result.HIT)
+                        blows.add(new MoveSoundsClient.Blow(due + n * AGAIN, middle(target), target));
+                }
+            }
+        }
+        MoveSoundsClient.used(used.move(), used.as(), user, used.turn(), release, due, blows, BattleMovesClient::at);
         if (!lands) return;
-        int often = m.shotsMax() > 1 && used.times() > 0 ? Math.min(MOST_TIMES, used.times())
-                : m.shotsMax() > 1 ? Math.min(MOST_HITS, m.shotsMax()) : 1;
         double life = hits == null ? 0.4 : Math.min(FIELD, Math.max(0.3, hits.seconds()));
         boolean once = placed == MoveAction.Placement.LINE || placed == MoveAction.Placement.AROUND_USER
                 || area && !under && placed != MoveAction.Placement.FLYING;

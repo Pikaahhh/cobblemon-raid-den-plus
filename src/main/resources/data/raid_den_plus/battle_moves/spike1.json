@@ -1,0 +1,3 @@
+{
+"spikyshield":  {"name": "Spiky Shield", "num": 596, "type": "grass", "goes": "self", "only": true, "looks": {"chesnaught": {"release": 0.767, "hit": 1.2, "life": 1.7}, "chesnaughtmega": {}}}
+}

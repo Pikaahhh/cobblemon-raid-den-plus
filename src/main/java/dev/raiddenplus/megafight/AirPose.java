@@ -63,9 +63,10 @@ public final class AirPose {
     }
 
     public static PoseType type(PosableModel model, Object entity, PoseType type) {
-        if (type != PoseType.FLY || !(entity instanceof PokemonEntity) || !MegaFightClient.active()) return type;
+        if (type != PoseType.FLY && type != PoseType.HOVER || !(entity instanceof PokemonEntity e)) return type;
+        if (!MegaFightClient.active() && !MegaFightAnims.mega(e.getPokemon().getAspects())) return type;
         for (Pose p : model.getPoses().values()) {
-            if (p.getPoseTypes().contains(PoseType.FLY)) return type;
+            if (p.getPoseTypes().contains(PoseType.FLY) || p.getPoseTypes().contains(PoseType.HOVER)) return type;
         }
         return PoseType.STAND;
     }

@@ -16,6 +16,8 @@ final class BodyClip implements ActiveAnimation, Function1<Float, Float> {
     private static final float NOTHING = -0.97f;
     private static final float FADE_IN = 0.12f;
     private static final float FADE_OUT = 0.22f;
+    private static final float AIR_IN = 0.3f;
+    private static final float AIR_OUT = 0.45f;
 
     final BodyFile file;
     final BodyFile.Clip clip;
@@ -24,7 +26,9 @@ final class BodyClip implements ActiveAnimation, Function1<Float, Float> {
     private final boolean stays;
     private final @Nullable ShutEyes eyes;
     private final boolean goesOn;
+    private final float fadeIn, fadeOut;
     private float started = -1;
+    private @Nullable PosableModel startedOn;
     float frame, shown;
 
     BodyClip(BodyFile file, BodyFile.Clip clip, ModelPart[] parts, float wait, float from, float stays, @Nullable ShutEyes eyes,
@@ -37,6 +41,9 @@ final class BodyClip implements ActiveAnimation, Function1<Float, Float> {
         this.stays = stays > 0;
         this.eyes = eyes;
         this.goesOn = goesOn;
+        boolean air = clip.name().endsWith(BodyActs.AIR);
+        fadeIn = air ? AIR_IN : FADE_IN;
+        fadeOut = air ? AIR_OUT : FADE_OUT;
         all = this.stays ? Math.max(stays, clip.seconds()) : wait + clip.seconds() - from;
     }
 
@@ -63,8 +70,8 @@ final class BodyClip implements ActiveAnimation, Function1<Float, Float> {
     @Override
     public Float invoke(Float part) {
         float t = part * all - wait;
-        float k = goesOn ? 1 : Mth.clamp(t / FADE_IN, 0, 1);
-        if (!stays) k = Math.min(k, Mth.clamp((all - wait - t) / FADE_OUT, 0, 1));
+        float k = goesOn ? 1 : Mth.clamp(t / fadeIn, 0, 1);
+        if (!stays) k = Math.min(k, Mth.clamp((all - wait - t) / fadeOut, 0, 1));
         return k * k * (3 - 2 * k);
     }
 
@@ -73,7 +80,8 @@ final class BodyClip implements ActiveAnimation, Function1<Float, Float> {
             float yaw, float pitch, float strength) {
         float t = state.getAnimationSeconds() - started;
         shown = strength;
-        if (t > all && !stays) return false;
+        if (startedOn == null) startedOn = model;
+        if (t > all && !stays || startedOn != model) return false;
         if (strength <= 0) return true;
         float at = Math.max(0, t - wait) + from;
         float frame = clip.frame(at);
@@ -82,6 +90,9 @@ final class BodyClip implements ActiveAnimation, Function1<Float, Float> {
         boolean going = !stays && strength < 1 && t > all / 2;
         if (going && home == null) home = homes();
         if (clip.keeps()) idle(context, model, state, limbSwing, limbSwingAmount, age, yaw, pitch, strength);
+        if (clip.wings() != null) {
+            wings(clip.wings(), frame >= clip.wings().from() && frame < clip.wings().to() && strength > 0.97f);
+        }
         for (int i = 0; i < clip.channels().length; i++) {
             BodyFile.Channel c = clip.channels()[i];
             ModelPart part = parts[c.bone()];
@@ -107,10 +118,12 @@ final class BodyClip implements ActiveAnimation, Function1<Float, Float> {
                 }
             }
         }
-        if (clip.wings() != null) {
-            wings(clip.wings(), frame >= clip.wings().from() && frame < clip.wings().to() && strength > 0.97f);
-        }
+        Maw.turnBones(this, model, state, strength);
+        Brow.turnBones(this, model, state, strength);
+        Aim.turnBones(this, model, state, strength);
+        Boomerang.turnBones(this, model, state);
         if (eyes != null) eyes.run(model, state, at, clip, strength);
+        HeartTail.hideOwnTail(model, this);
         return true;
     }
 
@@ -152,8 +165,7 @@ final class BodyClip implements ActiveAnimation, Function1<Float, Float> {
 
     float @Nullable [] on(PosableState state) {
         float t = state.getAnimationSeconds() - started;
-        return started < 0 || stays || t < 0 || t > all - FADE_OUT ? null
-                : new float[]{Math.max(0, wait - t), Math.max(0, t - wait) + from};
+        return started < 0 || stays || t < 0 || t > all - fadeOut ? null : new float[]{Math.max(0, wait - t), Math.max(0, t - wait) + from};
     }
 
     ModelPart @Nullable [] way(PosableModel model, String bone) {

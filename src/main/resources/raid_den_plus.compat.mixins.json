@@ -4,6 +4,7 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "StandardCrystalMixin",
+    "RaidReloadMixin",
     "StandardPickMixin",
     "StandardBucketMixin",
     "StandardPoolMixin",
@@ -20,6 +21,7 @@
     "RaidFormatMixin",
     "RaidCrystalTypeMixin",
     "RaidCycleMixin",
+    "DenEdgeMixin",
     "RaidStartTypeMixin",
     "MaxDenShapeMixin",
     "RaidRewardTypeMixin",
@@ -33,6 +35,7 @@
     "RaidRegionMixin",
     "RaidBossNodeMixin",
     "RaidPartyMixin",
+    "RaidChallengeCapMixin",
     "BattleTeamSnapshotMixin",
     "RaidClearsMixin",
     "RaidQuietMixin",
@@ -129,7 +132,8 @@
     "RaidFaintTileMixin",
     "RaidBattleGoesOnMixin",
     "BattleMessagesAccessor",
-    "RaidCheerMenuMixin"
+    "RaidCheerMenuMixin",
+    "RaidPickCapMixin"
   ],
   "injectors": {
     "defaultRequire": 1

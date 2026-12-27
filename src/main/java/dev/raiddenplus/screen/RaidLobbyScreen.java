@@ -16,6 +16,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
@@ -51,6 +52,10 @@ public class RaidLobbyScreen extends RaidCardScreen {
     static final int NAME_ROOM = SLOT_R - SLOT - 4 - TEXT_X;
     static final String[] TICK = {".....#", "....##", "#..##.", "####..", ".##..."};
     static final int HINT_Y = CH - 15;
+    private static final int NOTE_DY = 2;
+    private static final int NOTE_STEP = 9;
+    private static final int NOTE_CLEAR = 4;
+    private static final int NOTE_B = HINT_Y - 2;
     static final int STAR_Y = CH - 6 - 16;
     static final int LEVEL_Y = STAR_Y - 10;
     static final int BOSS_FEET = LEVEL_Y - 3;
@@ -157,7 +162,7 @@ public class RaidLobbyScreen extends RaidCardScreen {
         card(this, graphics, s, RaidLobbyScreen::slash, RaidLobbyScreen::slash);
         cardTitle(graphics, label(s, "title").getString());
         String hover = options(graphics, s, mx, my);
-        members(graphics, s);
+        note(graphics, s, SvRaidLobbyClient.noteLine());
         boss = band(this, graphics, s, boss, partialTick);
         if (s.phase() == SvRaidLobby.CHOOSE) {
             int w = keyCap(graphics, Component.translatable("raid_den_plus.screen.key.back"),
@@ -181,7 +186,7 @@ public class RaidLobbyScreen extends RaidCardScreen {
         if (s.phase() == SvRaidLobby.CHOOSE) {
             out.add(new Option(label(s, "group"), true, () -> {
                 SvRaidLobbyClient.act(SvRaidLobby.GROUP);
-                invite();
+                if (s.blockingCap() == 0) invite();
             }));
             out.add(new Option(label(s, "alone"), true, () -> SvRaidLobbyClient.act(SvRaidLobby.ALONE), !mega(s)));
             if (s.change()) {
@@ -284,13 +289,43 @@ public class RaidLobbyScreen extends RaidCardScreen {
         return hover;
     }
 
-    private void members(GuiGraphics graphics, SvRaidLobby.State s) {
+    private void note(GuiGraphics graphics, SvRaidLobby.State s, @Nullable Component line) {
+        int rows = Math.min(SvRaidLobby.most(s.tera()), s.seats().size());
+        if (line == null) {
+            members(graphics, s, rows);
+            return;
+        }
+        List<String> lines = wrap(line.getString(), rows);
+        while (rows > 1 && noteY(rows, lines.size()) > NOTE_B) {
+            lines = wrap(line.getString(), --rows);
+        }
+        members(graphics, s, rows);
+        for (int i = 0; i < lines.size() && noteY(rows, i + 1) <= NOTE_B; i++) {
+            graphics.drawString(font, lines.get(i), ML, noteY(rows, i), cream(), true);
+        }
+    }
+
+    private static int noteY(int rows, int line) {
+        return ROWS_Y + rows * ROW_H + NOTE_DY + line * NOTE_STEP;
+    }
+
+    private List<String> wrap(String text, int rows) {
+        List<String> out = new ArrayList<>();
+        while (!text.isEmpty()) {
+            int room = Math.max(NOTE_STEP, slash(noteY(rows, out.size() + 1)) - NOTE_CLEAR - ML);
+            int end = Math.max(1, font.getSplitter().findLineBreak(text, room, Style.EMPTY));
+            out.add(text.substring(0, end).stripTrailing());
+            text = text.substring(end).stripLeading();
+        }
+        return out;
+    }
+
+    private void members(GuiGraphics graphics, SvRaidLobby.State s, int rows) {
         heading(graphics, Component.translatable(KEY + "members").getString(), ML, MEMBERS_Y, cream(), 1f);
         graphics.fill(ML, MEMBERS_Y + RULE_DY, RULE_R, MEMBERS_Y + RULE_DY + 1, creamDark());
-        for (int i = 0; i < SvRaidLobby.most(s.tera()); i++) {
+        for (int i = 0; i < rows; i++) {
             int y = ROWS_Y + i * ROW_H;
-            SvRaidLobby.Seat seat = i < s.seats().size() ? s.seats().get(i) : null;
-            if (seat == null) continue;
+            SvRaidLobby.Seat seat = s.seats().get(i);
             PlayerFaceRenderer.draw(graphics, skin(seat), ML, y + 1, FACE);
             graphics.fill(SLOT_R - SLOT, y + 1, SLOT_R, y + 1 + SLOT, mega ? MEGA_SLOT_RIM : plum ? 0xFF55265F : SLOT_RIM);
             graphics.fill(SLOT_R - SLOT + 1, y + 2, SLOT_R - 1, y + SLOT, mega ? MEGA_SLOT_BG : plum ? 0xFF7C4484 : SLOT_BG);

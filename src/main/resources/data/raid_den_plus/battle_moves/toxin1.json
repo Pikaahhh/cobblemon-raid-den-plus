@@ -1,11 +1,13 @@
 {
 "poisontail":   {"name": "Poison Tail", "num": 342, "type": "poison", "goes": "contact", "hit": 1.4},
 "crosspoison":  {"name": "Cross Poison", "num": 440, "type": "poison", "goes": "contact"},
-"direclaw":     {"name": "Dire Claw", "num": 827, "type": "poison", "goes": "contact"},
+"direclaw":     {"name": "Dire Claw", "num": 827, "type": "poison", "goes": "contact", "looks": {"sneasler": {"r": 1.4}}},
 "smog":         {"name": "Smog", "num": 123, "type": "poison", "goes": "thrown", "v": 9},
 "venoshock":    {"name": "Venoshock", "num": 474, "type": "poison", "goes": "thrown", "v": 11},
 "clearsmog":    {"name": "Clear Smog", "num": 499, "type": "poison", "goes": "thrown", "v": 9},
 "belch":        {"name": "Belch", "num": 562, "type": "poison", "goes": "thrown", "v": 9},
 "shellsidearm": {"name": "Shell Side Arm", "num": 801, "type": "poison", "goes": "thrown", "v": 10,
-                 "looks": {"physical": {"goes": "contact"}}}
+                 "looks": {"physical": {"goes": "contact"},
+                           "slowbrogalar": {"from": "barrel", "release": 1.1, "hit": 1.4, "v": 8},
+                           "slowbrogalarphysical": {"goes": "falls", "high": 7, "v": 16, "hit": 1.34}}}
 }

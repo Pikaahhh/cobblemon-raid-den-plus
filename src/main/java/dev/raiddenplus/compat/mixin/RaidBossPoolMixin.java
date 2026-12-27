@@ -3,6 +3,7 @@ package dev.raiddenplus.compat.mixin;
 import com.google.gson.JsonObject;
 import com.necro.raid.dens.common.reloaders.RaidBossReloadImpl;
 import dev.raiddenplus.compat.StandardDens;
+import dev.raiddenplus.megaden.MegaNeeds;
 import net.minecraft.resources.ResourceLocation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -14,6 +15,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class RaidBossPoolMixin {
     @Inject(method = "onLoad", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$ownPool(ResourceLocation key, JsonObject object, CallbackInfo info) {
-        if (StandardDens.hold(key, object)) info.cancel();
+        if (StandardDens.hold(key, object) || MegaNeeds.missing(key, object)) info.cancel();
     }
 }

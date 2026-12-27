@@ -1,20 +1,30 @@
 package dev.raiddenplus.megafight;
 
+import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.bodyacts.Cannons;
+import dev.raiddenplus.bodyacts.Chain;
+import dev.raiddenplus.bodyacts.ChainPath;
 import dev.raiddenplus.bodyacts.Cudgel;
+import dev.raiddenplus.bodyacts.Drift;
 import dev.raiddenplus.compat.RaidRender;
 import dev.raiddenplus.maxmove.MaxMoveFx;
 import dev.raiddenplus.maxmove.MaxMoveFx.Body;
+import dev.raiddenplus.mega.DynamaxCloud;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
@@ -25,6 +35,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.DoubleBinaryOperator;
 
 /** Plays the hand-made and scripted move effects on the client. */
 final class HandFxClient {
@@ -91,8 +102,9 @@ final class HandFxClient {
     private static HandFx.Use grounded(HandFx.Use u) {
         u.shots.replaceAll(s -> {
             boolean down = s.vel[1] < 0 && Math.abs(s.vel[0]) + Math.abs(s.vel[2]) < 1e-3;
-            return s.grounded(floor(down ? new double[]{s.from[0], s.from[1] + s.vel[1] * s.life + 1, s.from[2]} : s.from,
-                    s.flies() && !down ? 6 : 32));
+            if (s.flies() && !down) return s.grounded(
+                    floor(s.from, 6 + Math.max(0, (int) Math.ceil(2 * (s.from[1] - s.floor))), Math.min(s.floor, s.from[1] - 0.5)));
+            return s.grounded(floor(down ? new double[]{s.from[0], s.from[1] + s.vel[1] * s.life + 1, s.from[2]} : s.from, 32));
         });
         return u;
     }
@@ -173,6 +185,10 @@ final class HandFxClient {
         FxModels.clear();
     }
 
+    static float partial() {
+        return partial;
+    }
+
     static double now() {
         return MegaFightClock.millis() / 1000.0;
     }
@@ -242,7 +258,10 @@ final class HandFxClient {
                 }
             }
             case MegaFightNet.FX_HIT -> {
-                if (u != null && fx.ticks() != MegaFightNet.HIT_SOFT) u.hits.add(new double[]{t, fx.x(), fx.y(), fx.z()});
+                if (u != null && fx.ticks() != MegaFightNet.HIT_SOFT) {
+                    u.hits.add(struck(fx, t));
+                    if (!u.fight) jolt(fx, u, now);
+                }
                 if (u != null && u.boss && u.fx == READY && (fx.flags() & MegaFightNet.FX_TRAINER) != 0) {
                     for (String effect : STRIKES.getOrDefault(u.move, List.of())) {
                         AreaFx.cobblemon(effect, new Vec3(fx.x(), fx.y(), fx.z()));
@@ -298,12 +317,16 @@ final class HandFxClient {
         }
     }
 
+    private static String muzzle(HandFx.Use u, HandFx.Shot s) {
+        return !u.from.equals("cannons") ? u.from : u.shots.indexOf(s) % 2 == 0 ? Cannons.LEFT : Cannons.RIGHT;
+    }
+
     private static void leaves(HandFx.Use u, @Nullable Entity user, HandFx.Shot made) {
         double[] from = made.from;
         double[] vel = made.vel;
         double life = made.life;
         Vec3 start = new Vec3(from[0], from[1], from[2]);
-        Vec3 off = BodyPoints.shift(user, u.from, start, new Vec3(vel[0], vel[1], vel[2]));
+        Vec3 off = BodyPoints.shift(user, muzzle(u, made), start, new Vec3(vel[0], vel[1], vel[2]));
         double pace = Math.sqrt(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]);
         double meets = u.target == null ? -1
                 : BodyPoints.meets(u.target.x(), u.target.z(), made.radius + u.target.half() + 1, start, new Vec3(vel[0], vel[1], vel[2]));
@@ -408,14 +431,45 @@ final class HandFxClient {
         return true;
     }
 
+    private static final int CLIMBS = 4;
+    private static final int DROPS = 8;
+
+    static DoubleBinaryOperator floors(List<Body> round) {
+        Map<Long, Double> known = new HashMap<>();
+        return (x, z) -> known.computeIfAbsent(BlockPos.asLong(Mth.floor(x), 0, Mth.floor(z)), k -> {
+            Body near = round.getFirst();
+            for (Body b : round) {
+                if (Math.hypot(b.x() - x, b.z() - z) < Math.hypot(near.x() - x, near.z() - z)) near = b;
+            }
+            Level level = Minecraft.getInstance().level;
+            if (level == null) return near.y();
+            BlockPos.MutableBlockPos at = BlockPos.containing(x, near.y() + 0.01, z).mutable();
+            int up = 0;
+            while (!level.getBlockState(at).getCollisionShape(level, at).isEmpty()) {
+                if (++up > CLIMBS) return Double.NaN;
+                at.move(Direction.UP);
+            }
+            for (int i = 0; i < DROPS; i++) {
+                at.move(Direction.DOWN);
+                VoxelShape shape = level.getBlockState(at).getCollisionShape(level, at);
+                if (!shape.isEmpty()) return at.getY() + shape.max(Direction.Axis.Y);
+            }
+            return Double.NaN;
+        });
+    }
+
     private static double floor(double[] p, int deep) {
+        return floor(p, deep, p[1] - 0.5);
+    }
+
+    private static double floor(double[] p, int deep, double none) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) return p[1] - 0.5;
+        if (mc.level == null) return none;
         for (int i = 0; i < deep; i++) {
             BlockPos below = BlockPos.containing(p[0], p[1] - i * 0.5 - 0.01, p[2]);
             if (!mc.level.getBlockState(below).getCollisionShape(mc.level, below).isEmpty()) return below.getY() + 1;
         }
-        return p[1] - 0.5;
+        return none;
     }
 
     static void state(MegaFightNet.State s) {
@@ -434,13 +488,36 @@ final class HandFxClient {
         return body(e, partial);
     }
 
+    private static double[] struck(MegaFightNet.Fx fx, double t) {
+        Level level = Minecraft.getInstance().level;
+        Entity e = level == null || fx.target() < 0 ? null : level.getEntity(fx.target());
+        if (e == null) return new double[]{t, fx.x(), fx.y(), fx.z()};
+        Body b = body(e, 1);
+        return new double[]{t, fx.x(), fx.y(), fx.z(), b.x(), floor(new double[]{b.x(), b.y() + 0.25, b.z()}, 8), b.z(), b.h(), b.w()};
+    }
+
+    private static void jolt(MegaFightNet.Fx fx, HandFx.Use u, double now) {
+        TargetMoves.Does does = TargetMoves.of(u.move);
+        Level level = Minecraft.getInstance().level;
+        if (does == null || level == null || !(level.getEntity(fx.target()) instanceof PokemonEntity e)) return;
+        if (!UserMoves.stands(e) || acts(e.getId()) || DynamaxCloud.dynamaxed(e)) return;
+        Body b = body(e, 1);
+        UserMoves.start(e, TargetMoves.path(does, u.user == null ? b : u.user, b, 0), -1, false, now);
+    }
+
     static Body body(Entity e, float partial) {
         Vec3 p = e.getPosition(partial);
         return new Body(p.x, p.y, p.z, e.getBbHeight(), e.getBbWidth());
     }
 
     private static void follow(HandFx.Use u, Entity user, double t) {
-        if (UserMoves.pose(user) != null) {
+        UserPath.Pose off = UserMoves.pose(user);
+        if (off != null && u.from.equals("beak")) {
+            Vec3 tip = off.hidden() ? null : BodyPoints.muzzle(user, u.from);
+            u.mouth = tip == null ? null : new double[]{tip.x + off.x(), tip.y + off.y(), tip.z + off.z()};
+            return;
+        }
+        if (off != null) {
             u.mouth = null;
             return;
         }
@@ -454,13 +531,18 @@ final class HandFxClient {
         }
         Vec3 at = u.physical ? null : BodyPoints.muzzle(user, u.from);
         u.mouth = at == null ? null : new double[]{at.x, at.y, at.z};
+        if (u.from.equals("cannons")) {
+            Vec3 left = BodyPoints.at(user, Cannons.LEFT);
+            Vec3 right = BodyPoints.at(user, Cannons.RIGHT);
+            u.mouths = left == null || right == null ? null : new double[][]{{left.x, left.y, left.z}, {right.x, right.y, right.z}};
+        }
         if (!u.turns.isEmpty()) return;
         for (HandFx.Shot s : u.shots) {
             if (!u.beam && !s.ray || s.over <= 0 || !s.legs.isEmpty() || !s.flies() || t > s.end()) continue;
             double[] f = s.boxFrom();
             double[] v = s.boxVel();
-            Vec3 off = BodyPoints.shift(user, u.from, new Vec3(f[0], f[1], f[2]), new Vec3(v[0], v[1], v[2]));
-            if (off != null) s.starts(off.x, off.y, off.z);
+            Vec3 by = BodyPoints.shift(user, muzzle(u, s), new Vec3(f[0], f[1], f[2]), new Vec3(v[0], v[1], v[2]));
+            if (by != null) s.starts(by.x, by.y, by.z);
         }
     }
 
@@ -490,6 +572,7 @@ final class HandFxClient {
         u.dashFor = path.dashFor;
         u.dashFrom = path.dashFrom;
         u.dashTo = path.dashTo;
+        u.dashVia = path.dashVia;
     }
 
     static void besideTarget(int user) {
@@ -561,6 +644,21 @@ final class HandFxClient {
         return MOVES.get(atlas)[glow ? 1 : 0];
     }
 
+    private static final String CHAIN = "malignantchain_pecharunt";
+
+    private static void chain(HandFx.Use u, Entity target, double t, Vec3 cam) {
+        if (u.release < 0 || u.dropped >= 0 || u.target == null || u.user == null || target == null) return;
+        double[] to = u.aim();
+        double[] from = u.user.at(0.6);
+        double out = u.user.w() / 2 + 0.2;
+        from[0] += to[0] * out;
+        from[2] += to[2] * out;
+        double hit = u.hits.isEmpty() ? ChainPath.HITS : Math.max(0.5, u.hits.getFirst()[0] - u.release);
+        Chain.drawThrown(t - u.release, u.fight ? ChainPath.HITS : hit, from,
+                new double[]{u.target.x(), u.target.y(), u.target.z(), u.target.h(), u.target.w(), target.getEyeHeight()},
+                u.fight || !u.hits.isEmpty(), cam);
+    }
+
     static void submit(RenderLevelStageEvent ctx) {
         if (LIVE.isEmpty() && stunAt < 0 && !extras()) return;
         Minecraft mc = Minecraft.getInstance();
@@ -609,7 +707,14 @@ final class HandFxClient {
             if (u.staged && Cudgel.gone(user, partial) instanceof float[] far) {
                 u.user = new Body(u.user.x() + far[0], u.user.y() + far[1], u.user.z() + far[2], u.user.h(), u.user.w());
             }
+            if (u.staged && Drift.offset(user, partial) instanceof float[] far) {
+                Body b = u.own;
+                u.own = new Body(b.x() + far[0], b.y() + far[1], b.z() + far[2], b.h(), b.w());
+                if (u.user == b) u.user = u.own;
+                if (t < u.dashAt) u.dashFrom = u.own.feet();
+            }
             if (u.shoots || !u.from.isEmpty()) follow(u, user, t);
+            if (u.move.equals(CHAIN)) chain(u, target, t, cam);
             painter.clock = t;
             painter.phase = 0;
             try {
