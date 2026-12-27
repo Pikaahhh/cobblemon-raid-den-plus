@@ -1,10 +1,10 @@
 {
-"psyblade":       {"name": "Psyblade", "num": 875, "type": "psychic", "goes": "contact", "hit": 2.4},
+"psyblade":       {"name": "Psyblade", "num": 875, "type": "psychic", "goes": "contact", "hit": 2.4, "looks": {"ironleaves": {"r": 1.667}}},
 "expandingforce": {"name": "Expanding Force", "num": 797, "type": "psychic", "goes": "rises", "life": 1.0, "hit": 2.4},
 "storedpower":    {"name": "Stored Power", "num": 500, "type": "psychic", "goes": "rises", "life": 0.9, "hit": 1.9},
 "extrasensory":   {"name": "Extrasensory", "num": 326, "type": "psychic", "goes": "contact", "hit": 2.0},
-"luminacrash":    {"name": "Lumina Crash", "num": 855, "type": "psychic", "goes": "contact", "hit": 1.5},
-"esperwing":      {"name": "Esper Wing", "num": 840, "type": "psychic", "goes": "thrown", "v": 12, "n": 3, "every": 0.25, "release": 1.0, "hit": 1.45},
-"freezingglare":  {"name": "Freezing Glare", "num": 821, "type": "psychic", "goes": "line", "from": "eyes", "life": 1.0, "hit": 2.8},
-"psychoboost":    {"name": "Psycho Boost", "num": 354, "type": "psychic", "goes": "thrown", "v": 7, "release": 2.1, "hit": 2.8}
+"luminacrash":    {"name": "Lumina Crash", "num": 855, "type": "psychic", "goes": "contact", "hit": 1.5, "looks": {"espathra": {"goes": "rises", "release": 1.0, "hit": 2.17}}},
+"esperwing":      {"name": "Esper Wing", "num": 840, "type": "psychic", "goes": "thrown", "v": 12, "n": 3, "every": 0.25, "release": 1.0, "hit": 1.45, "looks": {"braviaryhisui": "esperwing_braviaryhisui"}},
+"freezingglare":  {"name": "Freezing Glare", "num": 821, "type": "psychic", "goes": "line", "from": "eyes", "life": 1.0, "hit": 2.8, "looks": {"articunogalar": {"hit": 2.6, "life": 0.55}}},
+"psychoboost":    {"name": "Psycho Boost", "num": 354, "type": "psychic", "goes": "thrown", "v": 7, "release": 2.1, "hit": 2.8, "looks": {"deoxys": {"release": 1.8, "hit": 2.45, "from": "aloft"}}}
 }

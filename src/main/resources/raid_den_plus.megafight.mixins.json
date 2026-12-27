@@ -35,6 +35,7 @@
     "MouseHandlerMixin",
     "PokemonClientDelegateMixin",
     "BedrockAnimationMixin",
+    "AddonAnimationsMixin",
     "BedrockSoundKeyframeMixin",
     "PosableModelMixin",
     "PlayerRollMixin",

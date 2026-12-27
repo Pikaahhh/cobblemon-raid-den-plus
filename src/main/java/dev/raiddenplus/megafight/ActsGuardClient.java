@@ -251,14 +251,6 @@ final class ActsGuardClient {
             if (step == QuakeAct.WARN && next == QuakeAct.WARN) step = GuardAct.OFF;
             goes(next, fx, at, way, t);
             wide = fx.radius();
-            if (next != QuakeAct.QUAKE) return;
-            for (int i = 0; i < 5; i++) {
-                double turn = Math.toRadians(-64 + 32 * i);
-                double out = wide * (i % 2 == 0 ? 0.68 : 0.42);
-                double c = Math.cos(turn) * out;
-                double s = Math.sin(turn) * out;
-                AreaFx.play("earthquake", fx.num(), user, at.add(way.x * c - way.z * s, 0.05, way.z * c + way.x * s), wide * 0.3, 0.45, 0);
-            }
         }
 
         @Override

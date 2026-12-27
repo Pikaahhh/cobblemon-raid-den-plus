@@ -88,15 +88,17 @@ final class ZaBosses {
 
     private static final Health PLAIN = new Health(new double[][]{{34, 12}, {70, 20}}, null,
             new double[]{.06, .06, .06, .06, .06, .06, .06, .06, .06, .06}, List.of(3, 6, 10), Map.of());
+    private static final String HEALTH = "/data/" + RaidDenPlus.NAMESPACE + "/za/health.json";
+    private static final String SIZES = "/data/" + RaidDenPlus.NAMESPACE + "/za/sizes.json";
     private static volatile Map<String, Health> healths;
 
     static Health health(String dex) {
         if (healths == null) {
             Map<String, Health> read = new HashMap<>();
-            try (InputStream in = ZaBosses.class.getResourceAsStream("/data/" + RaidDenPlus.NAMESPACE + "/za/health.json")) {
+            try (InputStream in = AddonFiles.openOurs(HEALTH)) {
                 if (in == null) throw new IOException("health.json is missing from the jar");
-                for (Map.Entry<String, JsonElement> e : JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8))
-                        .getAsJsonObject()
+                for (Map.Entry<String, JsonElement> e : AddonFiles
+                        .merge(HEALTH, JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject(), false)
                         .entrySet()) {
                     JsonObject o = e.getValue().getAsJsonObject();
                     JsonArray hp = o.getAsJsonArray("hp");
@@ -181,10 +183,11 @@ final class ZaBosses {
     static double @Nullable [] size(String species) {
         if (sizes == null) {
             Map<String, double[]> read = new HashMap<>();
-            try (InputStream in = ZaBosses.class.getResourceAsStream("/data/" + RaidDenPlus.NAMESPACE + "/za/sizes.json")) {
+            try (InputStream in = AddonFiles.openOurs(SIZES)) {
                 if (in != null) {
-                    for (Map.Entry<String, JsonElement> e : JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8))
-                            .getAsJsonObject()
+                    for (Map.Entry<String, JsonElement> e : AddonFiles
+                            .merge(SIZES, JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject(),
+                                    false)
                             .entrySet()) {
                         read.put(e.getKey(), doubles(e.getValue().getAsJsonArray()));
                     }
@@ -289,9 +292,10 @@ final class ZaBosses {
         Map<String, JsonArray> tree = new HashMap<>();
         Map<String, JsonArray> first = new HashMap<>();
         String path = "/data/" + RaidDenPlus.NAMESPACE + "/za/bosses.json";
-        try (InputStream in = ZaBosses.class.getResourceAsStream(path)) {
+        try (InputStream in = AddonFiles.openOurs(path)) {
             if (in == null) throw new IllegalStateException(path + " is missing from the jar");
-            JsonObject root = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject root = AddonFiles.merge(path,
+                    JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject(), true);
             for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("moves").entrySet()) {
                 out.put(Integer.parseInt(e.getKey()), stage(e.getValue().getAsJsonObject()));
             }

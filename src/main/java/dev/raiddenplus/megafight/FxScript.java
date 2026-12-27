@@ -9,6 +9,7 @@ import java.util.Map;
 import static dev.raiddenplus.maxmove.MaxMoveFx.clamp01;
 import static dev.raiddenplus.maxmove.MaxMoveFx.hash;
 import static dev.raiddenplus.maxmove.MaxMoveFx.quarter;
+import static dev.raiddenplus.maxmove.MaxMoveFx.smooth;
 import static dev.raiddenplus.megafight.FxScripts.*;
 
 /** Plays a scripted move's effect. */
@@ -20,7 +21,15 @@ final class FxScript extends HandFx.Effect {
 
     interface Models {
         void draw(Object key, String model, double x, double y, double z, double fx, double fz, double w, double h, double age);
+
+        default void bomb(double x, double y, double z, double size, double t, double age, double falls) {
+        }
     }
+
+    static final String BOMB = "raid_den_plus:flower_bomb";
+    private static final double HANGS = 3;
+    private static final double SINKS = 0.18;
+    private static final double DROPS = 0.1;
 
     private record Standing(HandFx.Use use, Layer layer, int i) {
     }
@@ -60,7 +69,7 @@ final class FxScript extends HandFx.Effect {
     private static final double FACING = 0.55;
 
     final Script script;
-    private final boolean parents;
+    private final boolean parents, flung;
 
     private static final double[] P = new double[12];
     private static final float[] UV = new float[8];
@@ -70,6 +79,7 @@ final class FxScript extends HandFx.Effect {
     private static double now;
     private static double girth = 1;
     private static double soft = 1;
+    private static double closing = 1;
     private static double ax, ay, az, rx, ry, rz, ux, uy, uz, fx, fy, fz, scale, full, floorY;
     private static double x, y, z, mx, my, mz;
     private static Layer placed;
@@ -83,26 +93,61 @@ final class FxScript extends HandFx.Effect {
     FxScript(Script script) {
         this.script = script;
         boolean any = false;
+        boolean flies = false;
         for (Layer l : script.layers) {
             any |= l.parent >= 0;
+            flies |= l.ev == SHOT && l.on == HEAD;
         }
         parents = any;
+        flung = flies;
     }
+
+    private static final double FINISH = 0.5;
+    private static final double CLOSES = 0.3;
 
     @Override
     double length(HandFx.Use u) {
-        return u.spentBy() + (u.boss ? Math.max(script.tail, script.last()) : script.tail);
+        if (u.boss) return u.spentBy() + Math.max(script.tail, script.last());
+        double end = u.spentBy() + script.tail;
+        double last = last(u);
+        return last > end && last <= end + FINISH ? last : end;
     }
+
+    private double last(HandFx.Use u) {
+        if (u.user == null || u.release < 0 && u.dropped < 0) return 0;
+        HandFx.Use was = use;
+        double then = now;
+        use = u;
+        now = NEVER;
+        last = 0;
+        measures = true;
+        events(u, NEVER);
+        measures = false;
+        use = was;
+        now = then;
+        return last;
+    }
+
+    private static boolean measures;
+    private static double last;
 
     @Override
     void draw(HandFx.Use u, double t, Painter p) {
         if (!script.bare) HandFx.ready(u, t, p);
         if (u.user == null || sink == null) return;
+        double end = u.boss ? NEVER : length(u);
+        closing = end < NEVER && last(u) > end + 1e-6 ? clamp01((end - t) / CLOSES) : 1;
         use = u;
         eye = p;
         now = t;
         u.turn(t);
         if (u.staged) u.ride();
+        events(u, t);
+        use = null;
+        eye = null;
+    }
+
+    private void events(HandFx.Use u, double t) {
         for (int i = 0; i < script.layers.length; i++) {
             Layer l = script.layers[i];
             if (l.parent >= 0 || !on(l, u)) continue;
@@ -110,7 +155,8 @@ final class FxScript extends HandFx.Effect {
                 case CHARGE -> {
                     if (u.back && (l.on == FEET || l.on == BODY)) continue;
                     double stop = u.release >= 0 ? u.release
-                            : u.boss ? Math.max(u.charge, Math.min(t, u.charge + (u.num >= HandFx.BOSS_NUM ? LATE_STAGED : LATE)))
+                            : u.boss || !u.staged
+                                    ? Math.max(u.charge, Math.min(t, u.charge + (u.num >= HandFx.BOSS_NUM ? LATE_STAGED : LATE)))
                                     : u.charge;
                     if (u.dropped >= 0) stop = Math.min(stop, u.dropped);
                     if (l.hold && l.over > 0) stop -= early(l);
@@ -128,14 +174,14 @@ final class FxScript extends HandFx.Effect {
                 }
                 case FALL -> {
                     double land = rides(l) ? u.dashAt + u.dashFor : lands(u);
-                    if (u.dropped < 0 && land < NEVER) run(i, l, land, land, null, null);
+                    if (u.dropped < 0 && land < NEVER && !(u.shots.isEmpty() && blows(l, u))) run(i, l, land, land, null, null);
                 }
                 case DASH -> {
                     if (u.dashAt >= 0) run(i, l, u.dashAt, u.dashAt + u.dashFor, null, null);
                 }
                 case HIT -> {
                     for (int k = 0; k < u.hits.size(); k++) {
-                        run(i, l, u.hits.get(k)[0], 1e9, null, u.hits.get(k));
+                        if (nth(l, k, u.hits.size())) run(i, l, u.hits.get(k)[0], 1e9, null, u.hits.get(k));
                     }
                 }
                 default -> {
@@ -147,7 +193,7 @@ final class FxScript extends HandFx.Effect {
                         HandFx.Shot s = u.shots.get(k);
                         if (drawn != null && (!u.boss || s.at - drawn.at < 0.2 && sameWay(s, drawn))) continue;
                         if (l.of == 1 && !s.flies() || l.of == 2 && s.flies() || s.radius < l.least || s.radius > l.upto
-                                || l.nth > 0 && k != l.nth - 1)
+                                || !nth(l, k, u.shots.size()))
                             continue;
                         double end = s.ray ? l.ev == SPENT ? s.at + out() : s.end() : script.line ? s.at + grown(s) : s.end();
                         if (l.ev == SPENT) {
@@ -162,13 +208,15 @@ final class FxScript extends HandFx.Effect {
                 }
             }
         }
-        use = null;
-        eye = null;
     }
 
     private static boolean rides(Layer l) {
         return l.rides && use.staged && use.dashAt >= 0 && use.dashFrom != null && use.dashTo != null
                 && use.dashFrom[1] > use.dashTo[1] + 1;
+    }
+
+    private static boolean nth(Layer l, int k, int n) {
+        return l.nth == 0 || k == (l.nth > 0 ? l.nth - 1 : n + l.nth);
     }
 
     private static boolean sameWay(HandFx.Shot a, HandFx.Shot b) {
@@ -211,11 +259,11 @@ final class FxScript extends HandFx.Effect {
         double dz = b.z() - s.from[2];
         double n = full / s.life;
         double along = (dx * s.vel[0] + (s.vel[1] == 0 ? 0 : dy * s.vel[1]) + dz * s.vel[2]) / n;
-        return along > 0.5 && along < full ? Math.max(0.5, along - b.w() * 0.4) : full;
+        return along > 0.5 && along < full ? Math.max(0.5, script.inside ? along : along - b.w() * 0.4) : full;
     }
 
-    private static double out() {
-        return use.boss && use.num >= HandFx.BOSS_NUM ? RAY / 2 : RAY;
+    private double out() {
+        return use.boss && use.num >= HandFx.BOSS_NUM ? script.out / 2 : script.out;
     }
 
     private static double swells(HandFx.Shot s) {
@@ -244,16 +292,51 @@ final class FxScript extends HandFx.Effect {
             if (script.roll) k = Math.min(s.life, RollingWave.on(k) / Math.max(1e-6, MaxMoveFx.len(s.vel)));
         }
         ax = s.from[0] + s.vel[0] * k;
-        ay = s.from[1] + s.vel[1] * k;
+        ay = s.from[1] + s.vel[1] * k + s.above(k);
         az = s.from[2] + s.vel[2] * k;
+        if (s.ray && script.inside && use.staged && use.target != null) toMiddle(s, k);
+    }
+
+    private void toMiddle(HandFx.Shot s, double k) {
+        Body b = use.target;
+        double end = s.life * reach(s) / Math.max(1e-3, MaxMoveFx.len(s.vel) * s.life);
+        double dx = b.x() - s.from[0] - s.vel[0] * end;
+        double dz = b.z() - s.from[2] - s.vel[2] * end;
+        if (Math.hypot(dx, dz) > b.w() * 0.5) return;
+        ax += dx * k / end;
+        ay += (b.y() + b.h() * 0.5 - s.from[1] - s.vel[1] * end) * k / end;
+        az += dz * k / end;
+    }
+
+    private static final double FLUNG = 1.35;
+
+    private static double[] flung(Layer l, HandFx.Shot s, double age) {
+        double all = Math.max(0.05, s.spent >= 0 ? s.spent - s.at : s.life);
+        double q = 1 - Math.pow(1 - clamp01(age / all), FLUNG);
+        double a = Math.toRadians(l.fling[0]);
+        double c = Math.cos(a) * l.fling[1];
+        double n = Math.sin(a) * l.fling[1];
+        double gx = (s.vel[0] * c - s.vel[2] * n) * all;
+        double gz = (s.vel[0] * n + s.vel[2] * c) * all;
+        double high = l.fling[2] * Math.hypot(gx, gz);
+        double gy = l.fling[0] == 0 ? s.vel[1] * all : floorY + 0.1 - s.from[1];
+        ax = s.from[0] + gx * q;
+        ay = s.from[1] + gy * q + high * 4 * q * (1 - q);
+        az = s.from[2] + gz * q;
+        return new double[]{gx, gy + high * 4 * (1 - 2 * q), gz};
     }
 
     private void run(int index, Layer l, double start, double stop, HandFx.Shot s, double[] hit) {
         double t0 = start + l.st;
         if (now < t0) return;
+        if (l.needs > 0 && use.target != null && use.target.h() < l.needs) return;
         if (l.hold) {
-            double out = l.dur > 0 ? l.dur : 0.1;
+            double out = l.fade > 0 && (s == null || s.spent < 0) ? l.fade : l.dur > 0 ? l.dur : 0.1;
             if (use.settles) out = Math.max(out, BattleParts.SETTLE);
+            if (measures) {
+                if (t0 < stop) last = Math.max(last, Math.min(NEVER, stop + out));
+                return;
+            }
             if (t0 >= stop || now > stop + out) return;
             for (int i = 0; i < l.n; i++) {
                 if (!place(l, i, now < stop ? now : stop, now - t0, s, hit)) continue;
@@ -265,7 +348,7 @@ final class FxScript extends HandFx.Effect {
         double more = l.over > 0 ? 1 + lift(l)
                 / (l.drop * Math.max(0.1, (s != null ? s.radius : use.radius > 0 ? use.radius : 1) / (l.base > 0 ? l.base : script.radius)))
                 : 1;
-        double longest = l.life * more;
+        double longest = l.life * more + l.fade;
         if (parents) {
             for (Layer c : script.layers) {
                 if (c.parent == index && c.childAt == 1) longest = Math.max(longest, l.life * more + c.st + c.dur + c.life);
@@ -274,6 +357,15 @@ final class FxScript extends HandFx.Effect {
         int from = 0;
         int to;
         double every = l.every * (use.boss && l.ev == CHARGE && l.draw == RING ? 2.5 : 1);
+        if (l.on == FIELD) every /= crowd(s);
+        if (measures) {
+            if (every <= 0) {
+                last = Math.max(last, t0 + l.dur * (l.n - 1) / Math.max(1, l.n) + longest);
+            } else if (stop > t0) {
+                last = Math.max(last, Math.min(NEVER, stop + longest));
+            }
+            return;
+        }
         if (every > 0) {
             if (stop <= t0) return;
             to = (int) Math.floor((Math.min(now, stop - 1e-6) - t0) / every);
@@ -290,11 +382,20 @@ final class FxScript extends HandFx.Effect {
                 double odd = use.boss && l.draw == UP && l.ev == SPENT ? Math.max(0.5, l.lifeRand) : l.lifeRand;
                 double life = l.life * more * (1 - odd * rnd(l, id, 0));
                 double age = now - born;
-                if (age < life && place(l, id, born, age, s, hit)) piece(l, id, age, age / life, life, 1, s);
+                double all = l.ev == CHARGE && kept(l, born + life, stop) ? stop - born + 1e-6 : life + l.fade;
+                if (age < all && place(l, id, born, age, s, hit)) piece(l, id, age, Math.min(1, age / life), life, 1, s);
                 if (parents && age < longest) children(index, l, id, born, age, life, s, hit);
             }
         }
     }
+
+    private boolean kept(Layer l, double ends, double stop) {
+        double due = use.due >= 0 ? use.due : use.staged ? NEVER : use.charge;
+        return flung && !use.boss && l.on == FRONT && l.n == 1 && l.every <= 0 && l.fade <= 0 && ends > due - KEEPS
+                && (ends < stop || ends < due + KEEPS);
+    }
+
+    private static final double KEEPS = 0.05;
 
     private void children(int index, Layer l, int id, double born, double age, double life, HandFx.Shot s, double[] hit) {
         for (Layer c : script.layers) {
@@ -349,6 +450,27 @@ final class FxScript extends HandFx.Effect {
     private static final double CLEAR_OF = 0.3;
     private static final double GIRTH_MOST = 4;
 
+    private static final double FIELD_OUT = 9;
+    private static final double FIELD_MORE = 1.15;
+    private static final double FIELD_LARGER = 1.5;
+
+    private double[] field(HandFx.Shot s) {
+        return use.field != null || s == null ? use.field : new double[]{s.from[0], s.floor, s.from[2], Math.max(FIELD_OUT, s.radius)};
+    }
+
+    private double crowd(HandFx.Shot s) {
+        double[] f = field(s);
+        return f == null ? 1 : Math.min(FIELD_MORE, f[3] * f[3] / (FIELD_OUT * FIELD_OUT));
+    }
+
+    private static double part(double t) {
+        return t - Math.floor(t);
+    }
+
+    private double chest(Body b) {
+        return use.mouth != null ? use.mouth[1] : b.y() + b.h() * use.level;
+    }
+
     private boolean place(Layer l, int i, double born, double age, HandFx.Shot s, double[] hit) {
         Body b = use.own != null && (l.ev == CHARGE || l.on == FEET || l.on == BODY || l.on == TOP) ? use.own : use.user;
         placed = l;
@@ -363,8 +485,8 @@ final class FxScript extends HandFx.Effect {
         stretch = 1;
         Body joined = l.joins && use.own != null && use.target != null && b != use.own ? use.target : null;
         if (joined != null) b = use.own;
-        double[] from = s != null && s.flies() ? s.vel : null;
-        double userScale = Math.max(l.small, Math.min(USER_MOST, b.h() / script.height));
+        double[] from = s != null && s.flies() ? s.way(l.on == FRONT ? 0 : (l.on == TRAIL ? born : now) - s.at) : null;
+        double userScale = l.fits > 0 ? b.h() / l.fits : Math.max(l.small, Math.min(USER_MOST, b.h() / script.height));
         girth = l.round || l.grows || l.beside != null
                 ? Math.max(1, Math.min(GIRTH_MOST, (b.w() * 0.625 + CLEAR_OF * userScale) / (RING_OUT * userScale)))
                 : 1;
@@ -373,17 +495,35 @@ final class FxScript extends HandFx.Effect {
             case FEET, BODY -> {
                 if (l.on == FEET && use.stays && use.stand != null) b = use.stand;
                 ax = b.x();
-                ay = l.on == FEET ? b.y() + 0.03 : b.y() + b.h() * 0.5;
+                ay = l.on == FEET ? b.y() + 0.03 : use.from.equals("chest") ? chest(b) : b.y() + b.h() * 0.5;
                 az = b.z();
                 scale = userScale;
+                if (l.on == BODY && l.wears != null) {
+                    ay = b.y() + b.h() * l.wears[0];
+                    double dx = eye.eye[0] - ax;
+                    double dy = eye.eye[1] - ay;
+                    double dz = eye.eye[2] - az;
+                    double far = Math.max(1e-3, Math.sqrt(dx * dx + dy * dy + dz * dz));
+                    double out = Math.min(l.wears[1] * b.w() * 0.5, far * 0.4) / far;
+                    ax += dx * out;
+                    ay += dy * out;
+                    az += dz * out;
+                }
             }
             case FRONT -> {
                 scale = userScale;
                 pitched = true;
+                double[] mouth = l.ev == CHARGE && l.nth > 0 && use.mouths != null ? use.mouths[(l.nth - 1) % use.mouths.length]
+                        : use.mouth;
                 if (from != null && (script.line || Math.abs(from[1]) < MaxMoveFx.len(from) * 0.8)) {
                     ax = s.from[0];
                     ay = s.from[1];
                     az = s.from[2];
+                    if (now < s.at && use.mouth != null) {
+                        ax = use.mouth[0];
+                        ay = use.mouth[1];
+                        az = use.mouth[2];
+                    }
                 } else {
                     boolean dives = l.ev == DASH && dive();
                     if (!dives) aim(null);
@@ -393,17 +533,17 @@ final class FxScript extends HandFx.Effect {
                     if (use.battle && !dives && b != use.own && use.target != null)
                         ay = Math.min(ay, use.target.y() + use.target.h() * 0.6);
                     az = b.z() + fz * out;
-                    if (use.mouth != null) {
-                        ax = use.mouth[0] + fx * 0.15;
-                        ay = use.mouth[1];
-                        az = use.mouth[2] + fz * 0.15;
+                    if (mouth != null) {
+                        ax = mouth[0] + fx * 0.15;
+                        ay = mouth[1];
+                        az = mouth[2] + fz * 0.15;
                     }
                     if (use.boss && from == null && l.ev == CHARGE) {
                         double off = before(scale);
                         ax += fx * off;
                         az += fz * off;
                     }
-                    if (from == null && use.shoots && !use.from.isEmpty() && use.target != null) {
+                    if (from == null && (use.shoots && !use.from.isEmpty() || use.from.equals("bow")) && use.target != null) {
                         from = new double[]{use.target.x() - ax, use.target.y() + use.target.h() * 0.5 - ay, use.target.z() - az};
                     }
                 }
@@ -414,6 +554,11 @@ final class FxScript extends HandFx.Effect {
                 ay = use.spot[1] + 0.03;
                 az = use.spot[2];
                 if (use.target != null) ay = use.target.y() + 0.03;
+                if (l.lands && s != null) {
+                    if (s.radius < l.least || s.radius >= l.upto) return false;
+                    ax = s.from[0];
+                    az = s.from[2];
+                }
                 if (use.target != null && (l.mark && !(use.boss && l.over > 0) || l.ev == FALL && !use.boss)) {
                     ax = use.target.x();
                     az = use.target.z();
@@ -431,13 +576,17 @@ final class FxScript extends HandFx.Effect {
                     scale *= Math.max(1, Math.min(WIDEST, use.target.w() / WIDE));
                 } else if (l.wears != null && use.target != null) {
                     Body w = use.target;
+                    if (l.lands && s != null && Math.hypot(s.from[0] - w.x(), s.from[2] - w.z()) > w.w() * 0.5 + 0.4) return false;
                     double dx = eye.eye[0] - w.x();
                     double dz = eye.eye[2] - w.z();
                     double out = l.wears[1] * w.w() * 0.5 / Math.max(1e-3, Math.hypot(dx, dz));
-                    ax = w.x() + dx * out;
-                    ay += w.h() * l.wears[0];
-                    az = w.z() + dz * out;
+                    double[] past = blows(l, use) ? past(w) : new double[2];
+                    ay += blows(l, use) ? Math.min(w.h() * l.wears[0], use.user.h() * 0.85) : w.h() * l.wears[0];
+                    if (l.limb != null && blows(l, use)) out = 0;
+                    ax = w.x() + dx * out + past[0];
+                    az = w.z() + dz * out + past[1];
                     scale = Math.max(l.small, Math.min(BIG, w.h() / 1.6));
+                    if (l.limb != null && blows(l, use)) before(l, w);
                     if (l.draw == TUBE) {
                         girth = l.round ? Math.max(1, Math.min(GIRTH_MOST, (w.w() * 0.625 + CLEAR_OF * scale) / (RING_OUT * scale))) : 1;
                     }
@@ -450,6 +599,54 @@ final class FxScript extends HandFx.Effect {
                 az = s.from[2];
                 full = s.radius / base;
                 scale = s.grow > 0 ? s.reach(now - s.at) / base : full;
+                if (l.home) {
+                    Body o = use.own != null ? use.own : b;
+                    boolean at = use.ordinary() && use.target != null;
+                    double out = at ? Math.hypot(use.target.x() - o.x(), use.target.z() - o.z()) + use.target.w() * 0.5 + 0.4
+                            : Math.hypot(ax - o.x(), az - o.z()) + s.radius;
+                    ax = o.x();
+                    az = o.z();
+                    scale *= out / s.radius;
+                    full *= out / s.radius;
+                }
+            }
+            case DOOR -> {
+                if (use.door == null) return false;
+                ax = use.door[0];
+                ay = floorY = use.door[1] + 0.03;
+                az = use.door[2];
+                scale = userScale;
+            }
+            case FIELD -> {
+                double[] f = field(s);
+                if (f == null) return false;
+                double turn = 2 * Math.PI * part(i * 0.5698403 + rnd(l, 0, 1));
+                double out = f[3] * Math.sqrt(part(i * 0.7548777 + rnd(l, 0, 3)));
+                ax = f[0] + Math.cos(turn) * out;
+                az = f[2] + Math.sin(turn) * out;
+                double floor = use.floor == null ? f[1] : use.floor.applyAsDouble(ax, az);
+                if (Double.isNaN(floor)) return false;
+                ay = floorY = floor + 0.03;
+                scale = Math.max(1, Math.min(FIELD_LARGER, f[3] / FIELD_OUT / Math.sqrt(crowd(s))));
+            }
+            case STRUCK -> {
+                boolean known = hit != null && hit.length > 8;
+                if (hit == null || !known && (use.staged || use.target == null)) return false;
+                ax = known ? hit[4] : use.target.x();
+                ay = floorY = known ? hit[5] : use.target.y();
+                az = known ? hit[6] : use.target.z();
+                scale = ((known ? hit[8] : use.target.w()) * 1.5 + 1) / 3;
+                if (l.wears != null) {
+                    double tall = known ? hit[7] : use.target.h();
+                    double wide = known ? hit[8] : use.target.w();
+                    double dx = eye.eye[0] - ax;
+                    double dz = eye.eye[2] - az;
+                    double out = l.wears[1] * (wide * 0.5 + ARMS) / Math.max(1e-3, Math.hypot(dx, dz));
+                    ax += dx * out;
+                    ay += tall * l.wears[0];
+                    az += dz * out;
+                    scale = Math.max(l.small, Math.min(BIG, tall / 1.6));
+                }
             }
             case UNDER -> {
                 if (s == null) return false;
@@ -460,6 +657,7 @@ final class FxScript extends HandFx.Effect {
             case TOP -> {
                 ax = b.x();
                 ay = b.y() + b.h() * 1.1;
+                if (use.from.equals("chest")) ay += chest(b) - (b.y() + b.h() * use.level);
                 az = b.z();
                 scale = userScale;
             }
@@ -473,6 +671,7 @@ final class FxScript extends HandFx.Effect {
                     floorY = o[1] + (to[1] - o[1]) * q + 0.03;
                     ay = floorY - 0.03 + b.h() * 0.5;
                     az = o[2] + (to[2] - o[2]) * q;
+                    if (use.dashVia != null) corners(b, clamp01((born - use.dashAt) / Math.max(1e-3, use.dashFor)));
                     scale = full = userScale;
                     if (!dive()) aim(null);
                     move(l, i, age);
@@ -489,7 +688,9 @@ final class FxScript extends HandFx.Effect {
                     along(s, (l.on == TRAIL ? born : now) - s.at);
                     scale = s.radius / base * swells(s);
                     pitched = true;
-                    if (use.boss && !s.ray) {
+                    if (l.fling != null) {
+                        from = flung(l, s, (l.on == TRAIL ? born : now) - s.at);
+                    } else if (use.boss && !s.ray) {
                         clears(l, s);
                     } else if (!s.ray && s.flies() && use.user != null && use.user.h() < SMALL) {
                         ay = Math.max(ay, floorY + lifted(SHOT));
@@ -498,8 +699,22 @@ final class FxScript extends HandFx.Effect {
             }
         }
         if (l.on == FRONT && l.ev == CHARGE && b.h() < SMALL) ay = Math.max(ay, b.y() + 0.03 + lifted(CHARGE));
+        if (l.before && use.target != null) {
+            Body g = use.target;
+            double ox = b.x() - g.x();
+            double oz = b.z() - g.z();
+            double n = Math.hypot(ox, oz);
+            double half = g.w() * 0.5;
+            if (n > half && Math.hypot(ax - g.x(), az - g.z()) < half) {
+                ax = g.x() + ox / n * half;
+                az = g.z() + oz / n * half;
+            }
+        }
         if (full == 0) full = scale;
         if (l.over > 0 && l.oy > 1) ay += lift(l);
+        if (l.hangs) {
+            ay = !use.shots.isEmpty() ? use.shots.getFirst().from[1] : ay + (use.target == null ? 0 : use.target.h()) + HANGS;
+        }
         if (l.limit > 0) {
             scale = Math.min(scale, l.limit);
             full = Math.min(full, l.limit);
@@ -511,8 +726,10 @@ final class FxScript extends HandFx.Effect {
             fx = fy = 0;
             fz = 1;
             sides();
+        } else if (l.on == DOOR) {
+            aim(new double[]{use.door[3], 0, use.door[4]});
         } else if (l.ev != DASH || !dive()) {
-            aim(pitched ? from : null);
+            aim(pitched && !l.steady && !l.stands ? from : null);
         }
         if (l.beside != null) {
             double k = userScale * girth;
@@ -521,7 +738,99 @@ final class FxScript extends HandFx.Effect {
             girth = 1;
         }
         move(l, i, age);
+        return l.homes == null || homes(l, clamp01(age / (l.life * (1 - l.lifeRand * rnd(l, i, 0)))));
+    }
+
+    private static final double[] TO = new double[3];
+
+    private boolean homes(Layer l, double u) {
+        double[] h = l.homes;
+        Body b = use.target;
+        if (l.nth > 1 && use.shots.size() < l.nth) return false;
+        HandFx.Shot s = use.shots.isEmpty() ? null : use.shots.get(Math.max(0, l.nth - 1));
+        if (b == null) return true;
+        boolean wide = s != null && (l.nth > 1 || Math.hypot(s.from[0] - b.x(), s.from[2] - b.z()) > b.w() * 0.5);
+        double tx = wide ? s.from[0] : b.x();
+        double ty = b.y() + b.h() * 0.5;
+        double tz = wide ? s.from[2] : b.z();
+        if (h.length > 4) {
+            double k = s != null ? Math.min(BIG, s.radius / script.radius) : 1;
+            tx += (rx * h[4] + fx * h[6]) * k;
+            ty = (wide ? s.floor : b.y()) + h[5] * k;
+            tz += (rz * h[4] + fz * h[6]) * k;
+        }
+        double right = l.pose == null ? 0 : key(l.pose, u, 1) * scale;
+        double up = l.pose == null ? 0 : key(l.pose, u, 2) * scale;
+        double on = l.pose == null ? 0 : key(l.pose, u, 3) * scale;
+        double dx = tx - x - rx * right - ux * up - fx * on;
+        double dy = ty - y - ry * right - uy * up - fy * on;
+        double dz = tz - z - rz * right - uz * up - fz * on;
+        double far = Math.max(1e-3, Math.sqrt(dx * dx + dy * dy + dz * dz));
+        TO[0] = dx / far;
+        TO[1] = dy / far;
+        TO[2] = dz / far;
+        double q = Math.pow(clamp01((u - h[0]) / Math.max(1e-3, h[1] - h[0])), h[2]) * Math.max(0, far - h[3] * scale);
+        x += TO[0] * q;
+        y += TO[1] * q;
+        z += TO[2] * q;
+        if (l.pose != null && l.draw == WAKE) {
+            x += rx * right + ux * up + fx * on;
+            y += ry * right + uy * up + fy * on;
+            z += rz * right + uz * up + fz * on;
+        }
+        if (l.pose == null) {
+            mx = TO[0];
+            my = TO[1];
+            mz = TO[2];
+        }
         return true;
+    }
+
+    private static void aims(double k) {
+        double ax = E[4] * TO[2] - E[5] * TO[1];
+        double ay = E[5] * TO[0] - E[3] * TO[2];
+        double az = E[3] * TO[1] - E[4] * TO[0];
+        double n = Math.sqrt(ax * ax + ay * ay + az * az);
+        if (n > 1e-4) {
+            about(ax / n, ay / n, az / n, k * Math.atan2(n, E[3] * TO[0] + E[4] * TO[1] + E[5] * TO[2]));
+        }
+    }
+
+    private static void toEye() {
+        double vx = eye.eye[0] - x;
+        double vy = eye.eye[1] - y;
+        double vz = eye.eye[2] - z;
+        double sx = E[4] * vz - E[5] * vy;
+        double sy = E[5] * vx - E[3] * vz;
+        double sz = E[3] * vy - E[4] * vx;
+        double n = Math.sqrt(sx * sx + sy * sy + sz * sz);
+        if (n < 1e-3) return;
+        E[0] = sx / n;
+        E[1] = sy / n;
+        E[2] = sz / n;
+    }
+
+    private static void corners(Body b, double q) {
+        double k = 0;
+        double[] at = use.dashFrom;
+        double[] to = use.dashTo;
+        for (int i = 0; i <= use.dashVia.length; i++) {
+            double[] c = i < use.dashVia.length ? use.dashVia[i] : null;
+            double end = c == null ? 1 : c[0];
+            double x = c == null ? to[0] : c[1];
+            double y = c == null ? to[1] : c[2];
+            double z = c == null ? to[2] : c[3];
+            if (q <= end || c == null) {
+                double s = clamp01((q - k) / Math.max(1e-3, end - k));
+                ax = at[0] + (x - at[0]) * s;
+                floorY = at[1] + (y - at[1]) * s + 0.03;
+                ay = floorY - 0.03 + b.h() * 0.5;
+                az = at[2] + (z - at[2]) * s;
+                return;
+            }
+            k = end;
+            at = new double[]{x, y, z};
+        }
     }
 
     private static final double LATE = 0.5;
@@ -580,6 +889,10 @@ final class FxScript extends HandFx.Effect {
 
     private static void aim(double[] v) {
         double n = v == null ? 0 : Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (n > 1e-6 && use.from.equals("palm")) {
+            down(v, n);
+            return;
+        }
         if (n > 1e-6 && Math.abs(v[1]) < 0.9 * n) {
             fx = v[0] / n;
             fy = v[1] / n;
@@ -598,6 +911,52 @@ final class FxScript extends HandFx.Effect {
             fz = Math.abs(m) < 1e-4 ? 1 : dz / m;
         }
         sides();
+    }
+
+    private static boolean blows(Layer l, HandFx.Use u) {
+        return l.ev == FALL && l.wears != null && l.wears[1] > 0 && u.staged && u.dashFrom != null && u.dashTo != null;
+    }
+
+    private static double[] past(Body target) {
+        double x = target.x() - use.dashFrom[0];
+        double z = target.z() - use.dashFrom[2];
+        double n = Math.max(1e-3, Math.hypot(x, z));
+        double side = ((use.dashTo[2] - use.dashFrom[2]) * x - (use.dashTo[0] - use.dashFrom[0]) * z) / n;
+        return Math.abs(side) > target.w() / 2 ? new double[]{-z / n * side, x / n * side} : new double[2];
+    }
+
+    private void before(Layer l, Body w) {
+        Body u = use.user;
+        double gx = w.x() - use.dashFrom[0];
+        double gz = w.z() - use.dashFrom[2];
+        double n = Math.max(1e-3, Math.hypot(gx, gz));
+        double on = l.oz * (l.limit > 0 ? Math.min(scale, l.limit) : scale);
+        gx /= n;
+        gz /= n;
+        double px = ax + gx * on;
+        double pz = az + gz * on;
+        double dx = eye.eye[0] - px;
+        double dy = eye.eye[1] - ay;
+        double dz = eye.eye[2] - pz;
+        double far = Math.max(1e-3, Math.sqrt(dx * dx + dy * dy + dz * dz));
+        dx /= far;
+        dy /= far;
+        dz /= far;
+        double out = (Math.abs(dx) + Math.abs(dz)) * w.w() * 0.6 + Math.abs(dy) * w.h() * 0.4 + 0.3;
+        double least = 1e9;
+        double most = 0;
+        for (double[] p : l.limb) {
+            double x = u.x() + (-gz * p[0] + gx * p[2]) * u.h() - px;
+            double y = u.y() + p[1] * u.h() - ay;
+            double z = u.z() + (gx * p[0] + gz * p[2]) * u.h() - pz;
+            double near = x * dx + y * dy + z * dz;
+            least = Math.min(least, near);
+            most = Math.max(most, near);
+        }
+        out = Math.min(least - 0.12 > out ? least - 0.12 : Math.max(out, most + 0.25), far * 0.5);
+        ax += dx * out;
+        ay += dy * out;
+        az += dz * out;
     }
 
     private static boolean dive() {
@@ -621,6 +980,27 @@ final class FxScript extends HandFx.Effect {
     }
 
     private static final double DIVES = 3;
+
+    private static void down(double[] v, double n) {
+        aim(null);
+        double x = v[0] / n;
+        double y = v[1] / n;
+        double z = v[2] / n;
+        double on = rx * x + rz * z;
+        double a = rx - x * on;
+        double b = -y * on;
+        double c = rz - z * on;
+        double m = Math.max(1e-6, Math.sqrt(a * a + b * b + c * c));
+        fx = x;
+        fy = y;
+        fz = z;
+        rx = a / m;
+        ry = b / m;
+        rz = c / m;
+        ux = ry * fz - rz * fy;
+        uy = rz * fx - rx * fz;
+        uz = rx * fy - ry * fx;
+    }
 
     private static void sides() {
         double h = Math.hypot(fx, fz);
@@ -688,6 +1068,14 @@ final class FxScript extends HandFx.Effect {
                 lx = dx * l.rx;
                 lz = dz * l.rz;
             }
+            case 24 -> {
+                double a = 2 * Math.PI * (l.phase + (double) (i % l.n) / l.n);
+                dx = Math.cos(a);
+                dy = Math.sin(a);
+                dz = 0;
+                lx = dx * l.rx;
+                ly = dy * l.rx;
+            }
             case 21 -> {
                 dy = dz;
                 dz = 0;
@@ -735,7 +1123,7 @@ final class FxScript extends HandFx.Effect {
             double c = Math.cos(a);
             double n = Math.sin(a);
             double w = l.orbit / FPS;
-            if (l.vol == 21 || l.vol == 22) {
+            if (l.vol == 21 || l.vol == 22 || l.vol == 24) {
                 double q = lx * c - ly * n;
                 ly = lx * n + ly * c;
                 lx = q;
@@ -796,12 +1184,15 @@ final class FxScript extends HandFx.Effect {
         return k[k.length - 1][c];
     }
 
+    private static final double ARMS = 0.3;
+
     private static double texel(Layer l) {
         if (l.piece == null) return TEXEL;
         if (l.draw == TUBE || l.draw == WAKE)
-            return full > BIG && !l.fine || l.w * l.wide * full * wider(l) > WIDE_TUBE ? 2 * TEXEL : TEXEL;
+            return full > BIG && !l.fine || !l.thin && l.w * l.wide * full * wider(l) > WIDE_TUBE ? 2 * TEXEL : TEXEL;
         double most = l.most * full * wider(l) * (use.boss ? l.foe : 1) * (l.draw == QUAD ? 0.5 : 1);
-        return full > BIG && !l.fine || l.draw != BEAM && l.draw != BAND && most / TEXEL > l.piece.largest * 1.2 ? 2 * TEXEL : TEXEL;
+        double its = TEXEL / l.cut;
+        return full > BIG && !l.fine || l.draw != BEAM && l.draw != BAND && most / its > l.piece.largest * 1.2 ? 2 * its : its;
     }
 
     private static double wider(Layer l) {
@@ -809,6 +1200,7 @@ final class FxScript extends HandFx.Effect {
     }
 
     private static boolean on(Layer l, HandFx.Use u) {
+        if (l.fight && u.ordinary() || l.on == FIELD && !u.ordinary()) return false;
         if (l.turn > 0 ? l.turn != u.part : l.turn < 0 && (-l.turn & u.part) != 0) return false;
         return !u.apart || own(l) || l.ev != CHARGE && l.ev != RELEASE;
     }
@@ -825,6 +1217,47 @@ final class FxScript extends HandFx.Effect {
         return l.turn == 2 || l.turn == -1;
     }
 
+    private static final double FOLLOWS = 0.12;
+
+    private double inFront(double w) {
+        Body b = use.own != null ? use.own : use.user;
+        double to = Math.atan2(eye.eye[2] - b.z(), eye.eye[0] - b.x());
+        if (use.viewed < 0 || now < use.viewed) {
+            use.view = to;
+        } else if (now > use.viewed) {
+            use.view += Math.IEEEremainder(to - use.view, 2 * Math.PI) * (1 - Math.exp((use.viewed - now) / FOLLOWS));
+        }
+        use.viewed = now;
+        double c = Math.cos(use.view);
+        double s = Math.sin(use.view);
+        double ox = x - b.x();
+        double oz = z - b.z();
+        double near = ox * c + oz * s;
+        double aside = Math.abs(ox * s - oz * c);
+        return eased((near + 0.22 * scale) / (0.3 * scale)) * (1 - eased((aside - b.w() * 0.65 - w * 0.2) / (w * 0.4)));
+    }
+
+    private static double eased(double t) {
+        t = clamp01(t);
+        return t * t * (3 - 2 * t);
+    }
+
+    private void bomb(double size, double age) {
+        HandFx.Shot s = use.shots.isEmpty() ? null : use.shots.getFirst();
+        double q = 0;
+        if (use.dropped >= 0) {
+            size *= 1 - clamp01((now - use.dropped) / DROPS);
+        } else if (s != null) {
+            double falls = (s.spent >= 0 ? s.spent - s.at : s.life);
+            if (now >= s.at + falls) return;
+            q = clamp01((now - s.at + SINKS) / (falls + SINKS));
+            x += (s.from[0] + s.vel[0] * falls - x) * q * q;
+            y += (s.from[1] + s.vel[1] * falls - y) * q * q;
+            z += (s.from[2] + s.vel[2] * falls - z) * q * q;
+        }
+        if (size > 0.02) models.bomb(x, y, z, size, now, age, eased((q - 0.35) / 0.4));
+    }
+
     private void piece(Layer l, int i, double age, double u, double life, double fade, HandFx.Shot s) {
         if (l.below && eye.eye[1] >= y) return;
         solid = l.solid;
@@ -833,7 +1266,10 @@ final class FxScript extends HandFx.Effect {
         double ez = z - eye.eye[2];
         if (l.inside && !within(ex, ez)) return;
         double far = Math.sqrt(ex * ex + ey * ey + ez * ez);
-        double a = fade * soft * (l.alpha == null ? 1 : key(l.alpha, u, 1));
+        double a = fade * soft * closing * (l.alpha == null ? 1 : key(l.alpha, u, 1));
+        double left = l.fade > 0 && !l.hold && age > life ? clamp01(1 - (age - life) / l.fade) : 1;
+        boolean shrinks = l.draw == BOULDER || l.draw == SPIKE;
+        if (!shrinks) a *= left;
         if (l.draw != FLAT && l.draw != BEAM && l.draw != QUAD && l.draw != SHEET && l.draw != RIBBON && l.draw != TUBE && l.draw != WAKE) {
             a *= l.draw == CREST
                     ? clamp01((Math.abs(ex * fx + ez * fz) / Math.max(1e-6, Math.hypot(fx, fz))
@@ -842,7 +1278,8 @@ final class FxScript extends HandFx.Effect {
         }
         a = quarter(a - 0.02);
         if (a <= 0) return;
-        double big = scale * (use.boss ? l.foe : 1) * (1 - l.sizeRand * rnd(l, i, 8));
+        double grown = l.on == STRUCK && l.wears == null && scale > 1 ? Math.sqrt(scale) : scale;
+        double big = grown * (use.boss ? l.foe : 1) * (1 - l.sizeRand * rnd(l, i, 8));
         double w = l.w * big * wider(l);
         double h = l.h * big * (l.grows ? girth : 1);
         double rise = 1;
@@ -855,9 +1292,25 @@ final class FxScript extends HandFx.Effect {
                 h *= key(l.size, u, 2);
             }
         }
+        if (shrinks && l.draw == SPIKE) {
+            rise *= left;
+        } else if (shrinks) {
+            w *= left;
+            h *= left;
+        }
+        if (l.yields > 0) {
+            double k = 1 - inFront(w) * (1 - clamp01((ay + l.yields * scale * script.height - y) / h));
+            w *= k;
+            h *= k;
+            if (h < 1.5 * px) return;
+        }
         if (w <= 0.01 || h <= 0.01 || rise <= 0.01) return;
         if (l.draw == MODEL) {
             if (models == null || a < 0.5) return;
+            if (l.model.equals(BOMB)) {
+                bomb(w, age);
+                return;
+            }
             Body to = use.target;
             double tx = to == null ? fx : to.x() - x;
             double tz = to == null ? fz : to.z() - z;
@@ -873,6 +1326,13 @@ final class FxScript extends HandFx.Effect {
         }
         if (l.fit && Math.max(w, h) > FIT_MOST * far) {
             double k = FIT_MOST * far / Math.max(w, h);
+            w *= k;
+            h *= k;
+        }
+        if (l.share > 0 && Math.max(w, h) > l.share * scale * far) {
+            double k = l.share * scale * far / Math.max(w, h);
+            a = quarter(a * clamp01((k - 0.5) / 0.3) - 0.02);
+            if (a <= 0) return;
             w *= k;
             h *= k;
         }
@@ -964,7 +1424,14 @@ final class FxScript extends HandFx.Effect {
                     right = up = null;
                     return;
                 }
-                quad(x, y + hh, z, -ez / n * hw, 0, ex / n * hw, 0, hh, 0, argb, l.add);
+                if (l.flip && rnd(l, i, 15) < 0.5) uv(q, k, frame, q.w[k] - 0.02, 0, 0.02, q.h[k]);
+                double lean = l.lean * (2 * rnd(l, i, 16) - 1);
+                double c = Math.cos(lean);
+                double o = Math.sin(lean);
+                double sx = -ez / n;
+                double sz = ex / n;
+                quad(x + sx * o * hh, y + c * hh, z + sz * o * hh, sx * c * hw, -o * hw, sz * c * hw, sx * o * hh, c * hh, sz * o * hh,
+                        argb, l.add);
             }
             case FLAT -> {
                 int k = q.pick(w / px);
@@ -1068,17 +1535,12 @@ final class FxScript extends HandFx.Effect {
             nz = fz;
         } else {
             if (l.set == OWN) {
-                double[] seen = use.seen[l.on];
-                if (seen == null) {
-                    double sx = eye.eye[0] - x;
-                    double sz = eye.eye[2] - z;
-                    double m = Math.hypot(sx, sz);
-                    use.seen[l.on] = seen = m < 0.1 ? new double[]{nx, nz} : new double[]{sx / m, sz / m};
-                }
+                double[] seen = seen(l, nx, nz);
                 nx = seen[0];
                 nz = seen[1];
-                x += nx * l.near * scale * wider(l);
-                z += nz * l.near * scale * wider(l);
+                double away = fx * nz - fz * nx < 0 ? -l.aside : l.aside;
+                x += (nx * l.near + nz * away) * scale * wider(l);
+                z += (nz * l.near - nx * away) * scale * wider(l);
             }
             double a = l.set == CROSSED ? which * Math.PI / 2 : l.n == 1 && l.every == 0 ? 0 : OWN_TURN * (2 * rnd(l, i, 13) - 1);
             double c = Math.cos(a);
@@ -1109,6 +1571,27 @@ final class FxScript extends HandFx.Effect {
         AR[2] = AU[0] * ny - AU[1] * nx;
         right = AR;
         up = AU;
+    }
+
+    private static double[] seen(Layer l, double nx, double nz) {
+        double[] seen = use.seen[l.on];
+        if (seen == null) {
+            double sx = eye.eye[0] - x;
+            double sz = eye.eye[2] - z;
+            double m = Math.hypot(sx, sz);
+            use.seen[l.on] = seen = m < 0.1 ? new double[]{nx, nz} : new double[]{sx / m, sz / m};
+        }
+        return seen;
+    }
+
+    private static void show(Layer l) {
+        double nx = E[1] * E[5] - E[2] * E[4];
+        double nz = E[0] * E[4] - E[1] * E[3];
+        if (Math.hypot(nx, nz) < 0.1) return;
+        double[] seen = seen(l, nx, nz);
+        double a = Math.atan2(nz * seen[0] - nx * seen[1], nx * seen[0] + nz * seen[1]);
+        if (Math.abs(a) > Math.PI / 2) a -= Math.signum(a) * Math.PI;
+        about(0, 1, 0, Math.max(-l.toward, Math.min(l.toward, a)));
     }
 
     private static void streaked(Piece q, int frame, double w, double h, double px, int argb, boolean mid, boolean add) {
@@ -1636,6 +2119,7 @@ final class FxScript extends HandFx.Effect {
     private static void held(Layer l, Piece q, int frame, double u, double h, double px, int argb) {
         if (l.set > 0) {
             pose(l, u);
+            if (l.set == OWN) show(l);
             int k = q.pick(h / px);
             double hw = q.w[k] * px * 0.5;
             double hh = q.h[k] * px * 0.5;
@@ -1709,6 +2193,8 @@ final class FxScript extends HandFx.Effect {
         } else {
             pose(l, u);
         }
+        if (l.homes != null && l.aims != null) aims(smooth(clamp01((u - l.aims[0]) / Math.max(1e-3, l.aims[1] - l.aims[0]))));
+        if (l.toEye) toEye();
         double c = Math.cos(turn);
         double n = Math.sin(turn);
         bent(l, q, frame, size, px, c, n, argb);
@@ -1724,6 +2210,10 @@ final class FxScript extends HandFx.Effect {
         double ox = (sy * tz - sz * ty) * turned;
         double oy = (sz * tx - sx * tz) * turned;
         double oz = (sx * ty - sy * tx) * turned;
+        if (l.dish != 0) {
+            bowl(l, q, frame, size, px, sx, sy, sz, tx, ty, tz, ox, oy, oz, argb);
+            return;
+        }
         int k = q.pick(size / px);
         int wide = q.w[k];
         int strips = l.curl != 0 ? Math.min(STRIPS, wide) : l.wing != 0 ? 4 : l.fold != 0 ? 2 : 1;
@@ -1757,6 +2247,36 @@ final class FxScript extends HandFx.Effect {
                 out += 2 * dc;
                 up += 2 * dn;
                 if (s == strips / 2 - 1) mid = up;
+            }
+        }
+    }
+
+    private static final int DISHES = 6;
+
+    private static void bowl(Layer l, Piece q, int frame, double size, double px, double sx, double sy, double sz, double tx, double ty,
+            double tz, double ox, double oy, double oz, int argb) {
+        int k = q.pick(size / px);
+        int wide = q.w[k];
+        int high = q.h[k];
+        double deep = l.dish * size;
+        double half = Math.max(wide, high) * px * 0.5;
+        for (int r = 0; r < DISHES; r++) {
+            for (int c = 0; c < DISHES; c++) {
+                int x0 = wide * c / DISHES;
+                int x1 = wide * (c + 1) / DISHES;
+                int y0 = high * r / DISHES;
+                int y1 = high * (r + 1) / DISHES;
+                if (x1 == x0 || y1 == y0) continue;
+                for (int i = 0; i < 4; i++) {
+                    double a = ((i == 1 || i == 2 ? x1 : x0) - wide * 0.5) * px;
+                    double b = (high * 0.5 - (i < 2 ? y1 : y0)) * px;
+                    double o = deep * Math.max(0, 1 - (a * a + b * b) / (half * half));
+                    P[i * 3] = x + sx * a + tx * b + ox * o;
+                    P[i * 3 + 1] = y + sy * a + ty * b + oy * o;
+                    P[i * 3 + 2] = z + sz * a + tz * b + oz * o;
+                }
+                uv(q, k, frame, x0, y0, x1, y1);
+                sink.quad(P, UV, argb, l.add);
             }
         }
     }
@@ -1839,8 +2359,38 @@ final class FxScript extends HandFx.Effect {
                 argb = argb & 0xFF000000 | MaxMoveFx.mixRgb(argb & 0xFFFFFF, 0, 0.25);
             }
         }
+        if (l.edge != null && edgeOn(l.edge, q, size, px)) {
+            q = l.edge;
+            turned = 1;
+        }
         bent(l, q, q.n <= 1 ? 0 : frame % q.n, size, px, 1, 0, argb);
         turned = 1;
+    }
+
+    private static boolean edgeOn(Piece edge, Piece q, double size, double px) {
+        double vx = eye.eye[0] - x;
+        double vy = eye.eye[1] - y;
+        double vz = eye.eye[2] - z;
+        double m = Math.max(1e-6, Math.sqrt(vx * vx + vy * vy + vz * vz));
+        vx /= m;
+        vy /= m;
+        vz /= m;
+        double nx = E[1] * E[5] - E[2] * E[4];
+        double ny = E[2] * E[3] - E[0] * E[5];
+        double nz = E[0] * E[4] - E[1] * E[3];
+        int k = q.pick(size / px);
+        if (Math.abs(nx * vx + ny * vy + nz * vz) * Math.max(q.w[k], q.h[k]) > edge.h[edge.pick(size / px)]) return false;
+        double ax = ny * vz - nz * vy;
+        double ay = nz * vx - nx * vz;
+        double az = nx * vy - ny * vx;
+        double n = Math.sqrt(ax * ax + ay * ay + az * az);
+        E[0] = ax / n;
+        E[1] = ay / n;
+        E[2] = az / n;
+        E[3] = vy * E[2] - vz * E[1];
+        E[4] = vz * E[0] - vx * E[2];
+        E[5] = vx * E[1] - vy * E[0];
+        return true;
     }
 
     private static void settle(Layer l, int i, double u, double size, double turn, double half) {
@@ -2013,7 +2563,7 @@ final class FxScript extends HandFx.Effect {
         int before = 0;
         for (int row = 0, k = 0;; k++) {
             double on = row * px;
-            while (leg < n - 1 && past + step < on) {
+            while (leg < n - 1 && (past + step < on || (l.homes != null || l.hold && l.fade > 0) && step < 1e-9)) {
                 past += step;
                 step = gone(++leg);
             }
@@ -2182,6 +2732,8 @@ final class FxScript extends HandFx.Effect {
 
     private static final double WIDE_TUBE = 6;
 
+    private static final double AHEAD_OF_IT = 0.25;
+
     private void tube(Layer l, Piece q, int frame, int i, double u, double half, double h, double px, double turn, double age, int argb,
             HandFx.Shot s) {
         stand(l, i, u);
@@ -2219,6 +2771,12 @@ final class FxScript extends HandFx.Effect {
             E[1] = 0;
             E[2] = dx / flat;
         }
+        if (l.clears && l.grip > 0 && (use.mouth != null || s != null)) {
+            double[] begins = use.mouth != null ? use.mouth : s.from;
+            double back = (x - begins[0]) * E[3] + (y - begins[1]) * E[4] + (z - begins[2]) * E[5] - AHEAD_OF_IT;
+            h = Math.min(h, back / l.grip);
+            if (h < px) return;
+        }
         double wx = E[3];
         double wy = E[4];
         double wz = E[5];
@@ -2234,6 +2792,7 @@ final class FxScript extends HandFx.Effect {
         for (double[] k : l.shape) {
             most = Math.max(most, k[1]);
         }
+        if (l.fade > 0 && u > 0.5 && most > 0) half = Math.max(half, px / (4 * most * tan) * 1.001);
         int widest = Math.max(1, (int) Math.round(2 * half * most * tan / px));
         int round = Math.max(1, Math.round((float) n * widest / q.w[0]));
         int tall = q.h[0];
@@ -2298,8 +2857,17 @@ final class FxScript extends HandFx.Effect {
                     double lx = nx * on - wx * slope;
                     double ly = ny * on - wy * slope;
                     double lz = nz * on - wz * slope;
+                    if (l.backs && lx * (eye.eye[0] - cx) + ly * (eye.eye[1] - cy) + lz * (eye.eye[2] - cz) > 0) continue;
                     if (!l.add && !l.light && lx * (eye.eye[0] - cx) + ly * (eye.eye[1] - cy) + lz * (eye.eye[2] - cz) < 0)
                         its = its & 0xFF000000 | MaxMoveFx.mixRgb(its & 0xFFFFFF, 0, 0.25);
+                    if (l.rim) {
+                        double vx = eye.eye[0] - (cx + dx) * 0.5;
+                        double vy = eye.eye[1] - (cy + dy) * 0.5;
+                        double vz = eye.eye[2] - (cz + dz) * 0.5;
+                        double faces = Math.abs(lx * vx + ly * vy + lz * vz)
+                                / Math.max(1e-6, Math.sqrt((lx * lx + ly * ly + lz * lz) * (vx * vx + vy * vy + vz * vz)));
+                        its = (int) ((its >>> 24) * (faces < 0.3 ? 1 : faces < 0.55 ? 0.65 : 0.4)) << 24 | its & 0xFFFFFF;
+                    }
                     double mid = Math.floorMod(q.w[0] * round * j / n - roll, q.w[0]) + widest * 0.5;
                     for (double left = -widest * 0.5; left < widest * 0.5; left += q.w[0]) {
                         double right = Math.min(left + q.w[0], widest * 0.5);

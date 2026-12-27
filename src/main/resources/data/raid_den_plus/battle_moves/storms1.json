@@ -1,7 +1,9 @@
 {
-"glaciate":        {"name": "Glaciate", "num": 549, "type": "ice", "goes": "rises", "hit": 2.7, "life": 0.6},
+"glaciate":        {"name": "Glaciate", "num": 549, "type": "ice", "goes": "rises", "hit": 2.7, "life": 0.6,
+                    "looks": {"kyurem": {"art": "glaciate_kyurem", "from": "core"}, "kyuremblack": "glaciate", "kyuremwhite": "glaciate"}},
 "searingshot":     {"name": "Searing Shot", "num": 545, "type": "fire", "goes": "rises", "hit": 2.0, "life": 1.0},
-"springtidestorm": {"name": "Springtide Storm", "num": 831, "type": "fairy", "goes": "rises", "hit": 1.7, "life": 1.5},
+"springtidestorm": {"name": "Springtide Storm", "num": 831, "type": "fairy", "goes": "rises", "hit": 1.7, "life": 1.5,
+                    "looks": {"enamorus": {"release": 1.07, "hit": 2.9, "life": 0.6}, "enamorustherian": {"release": 1.07, "hit": 2.9, "life": 0.6}}},
 "bleakwindstorm":  {"name": "Bleakwind Storm", "num": 846, "type": "flying", "goes": "rises", "hit": 1.7, "life": 1.5},
 "wildboltstorm":   {"name": "Wildbolt Storm", "num": 847, "type": "electric", "goes": "rises", "hit": 1.7, "life": 1.5},
 "sandsearstorm":   {"name": "Sandsear Storm", "num": 848, "type": "ground", "goes": "rises", "hit": 1.7, "life": 1.5}

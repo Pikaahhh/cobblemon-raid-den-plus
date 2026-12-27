@@ -26,6 +26,7 @@ import com.necro.raid.dens.common.util.RaidUtils;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battleheal.BattleHeal;
 import dev.raiddenplus.compat.mixin.RaidCrystalBlockInvoker;
+import dev.raiddenplus.config.RaidsConfig;
 import dev.raiddenplus.dev.DevBuild;
 import dev.raiddenplus.megaden.MegaDens;
 import dev.raiddenplus.megafight.MegaChoice;
@@ -43,6 +44,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
@@ -65,6 +67,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /** Server side of the Scarlet/Violet style Tera Raid lobby. */
 public final class SvRaidLobby {
@@ -108,7 +111,7 @@ public final class SvRaidLobby {
     }
 
     public record State(UUID lobby, int phase, boolean host, boolean group, String boss, List<String> bossAspects, int bossLevel, int stars,
-            String tera, List<Seat> seats, boolean change, String reason) implements CustomPacketPayload {
+            String tera, List<Seat> seats, boolean change, String reason, int blockingCap) implements CustomPacketPayload {
         public static final Type<State> TYPE = new Type<>(RaidDenPlus.id("sv_raid_lobby"));
         public static final StreamCodec<RegistryFriendlyByteBuf, State> CODEC = StreamCodec.of((buf, p) -> {
             buf.writeUUID(p.lobby);
@@ -126,6 +129,7 @@ public final class SvRaidLobby {
             }
             buf.writeBoolean(p.change);
             buf.writeUtf(p.reason);
+            buf.writeVarInt(p.blockingCap);
         }, buf -> {
             UUID lobby = buf.readUUID();
             int phase = buf.readVarInt();
@@ -141,8 +145,20 @@ public final class SvRaidLobby {
             for (int i = 0; i < n; i++) {
                 seats.add(Seat.read(buf));
             }
-            return new State(lobby, phase, host, group, boss, aspects, bossLevel, stars, tera, seats, buf.readBoolean(), buf.readUtf());
+            return new State(lobby, phase, host, group, boss, aspects, bossLevel, stars, tera, seats, buf.readBoolean(), buf.readUtf(),
+                    buf.readVarInt());
         });
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record Note(Component line) implements CustomPacketPayload {
+        public static final Type<Note> TYPE = new Type<>(RaidDenPlus.id("sv_raid_lobby_note"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Note> CODEC = StreamCodec
+                .composite(ComponentSerialization.TRUSTED_STREAM_CODEC, Note::line, Note::new);
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -163,14 +179,15 @@ public final class SvRaidLobby {
         }
     }
 
-    public record OpenPc(UUID lobby, UUID store, @Nullable UUID pick) implements CustomPacketPayload {
+    public record OpenPc(UUID lobby, UUID store, @Nullable UUID pick, int cap) implements CustomPacketPayload {
         public static final Type<OpenPc> TYPE = new Type<>(RaidDenPlus.id("sv_raid_lobby_open_pc"));
         public static final StreamCodec<RegistryFriendlyByteBuf, OpenPc> CODEC = StreamCodec.of((buf, p) -> {
             buf.writeUUID(p.lobby);
             buf.writeUUID(p.store);
             buf.writeBoolean(p.pick != null);
             if (p.pick != null) buf.writeUUID(p.pick);
-        }, buf -> new OpenPc(buf.readUUID(), buf.readUUID(), buf.readBoolean() ? buf.readUUID() : null));
+            buf.writeVarInt(p.cap);
+        }, buf -> new OpenPc(buf.readUUID(), buf.readUUID(), buf.readBoolean() ? buf.readUUID() : null, buf.readVarInt()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -210,6 +227,7 @@ public final class SvRaidLobby {
         @Nullable
         UUID pokemon;
         boolean ready;
+        int blockingCap;
 
         Member(ServerPlayer player) {
             this.id = player.getUUID();
@@ -296,6 +314,7 @@ public final class SvRaidLobby {
 
     public static void register() {
         PayloadTypeRegistry.playS2C().register(State.TYPE, State.CODEC);
+        PayloadTypeRegistry.playS2C().register(Note.TYPE, Note.CODEC);
         PayloadTypeRegistry.playS2C().register(OpenPc.TYPE, OpenPc.CODEC);
         PayloadTypeRegistry.playC2S().register(Act.TYPE, Act.CODEC);
         PayloadTypeRegistry.playC2S().register(Pick.TYPE, Pick.CODEC);
@@ -324,6 +343,8 @@ public final class SvRaidLobby {
     }
 
     public static @Nullable Boolean clicked(Player who, RaidCrystalBlockEntity be) {
+        RaidsConfig.reread();
+        if (StandardDens.is(be) && who instanceof ServerPlayer raider && LevelCap.keepsOut(raider)) return false;
         if (STARTING.get() || StandardDens.is(be) || !(who instanceof ServerPlayer player) || !(be.getLevel() instanceof ServerLevel))
             return null;
         try {
@@ -394,6 +415,7 @@ public final class SvRaidLobby {
             RaidDenPlus.LOGGER.debug("{} opened {}: picks {}", player.getName().getString(), lobby.describe(),
                     describe(player, host.pokemon));
             send(lobby);
+            tellIfPickChanged(lobby, player, host);
             return false;
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't open a raid lobby for {}; the raid starts the Raid Dens way", player.getName().getString(),
@@ -432,8 +454,17 @@ public final class SvRaidLobby {
         }
         boolean host = lobby.host.equals(player.getUUID());
         String who = player.getName().getString();
-        if ((act.action() == GROUP || act.action() == ALONE || act.action() == READY) && !able(lobby, player, member)) {
-            player.displayClientMessage(Component.translatable("cobblemon.challenge.error.insufficient_pokemon.self"), true);
+        boolean starting = act.action() == GROUP || act.action() == ALONE || act.action() == READY;
+        if (starting && replacePickAboveCap(lobby, player, member) && member.pokemon != null) {
+            send(lobby);
+            return;
+        }
+        if (starting && !able(lobby, player, member)) {
+            if (blockingCap(lobby, player, member) > 0) {
+                send(lobby, player);
+            } else {
+                say(player, Component.translatable("cobblemon.challenge.error.insufficient_pokemon.self"));
+            }
             RaidDenPlus.LOGGER.debug("{} has no Pokémon able to battle: option {} refused in {}", who, act.action(), lobby.describe());
             return;
         }
@@ -471,9 +502,10 @@ public final class SvRaidLobby {
                 }
                 for (Member each : lobby.members.values()) {
                     ServerPlayer them = lobby.level.getServer().getPlayerList().getPlayer(each.id);
-                    if (them == null || able(lobby, them, each)) continue;
+                    if (them == null || !replacePickAboveCap(lobby, them, each) && able(lobby, them, each)) continue;
                     each.ready = false;
-                    RaidDenPlus.LOGGER.debug("{} has no Pokémon able to battle now: {} not started", each.name, lobby.describe());
+                    RaidDenPlus.LOGGER.debug("{} has no Pokémon able to battle now, or another than they picked: {} not started", each.name,
+                            lobby.describe());
                 }
                 if (ready(lobby) < humans(lobby)) {
                     send(lobby);
@@ -506,7 +538,7 @@ public final class SvRaidLobby {
         if (PlayerExtensionsKt.isInBattle(player) || !ServerPlayNetworking.canSend(player, OpenPc.TYPE)) return;
         PCStore pc = PlayerExtensionsKt.pc(player);
         PCLinkManager.INSTANCE.addLink(new LobbyPcLink(pc, player.getUUID()));
-        ServerPlayNetworking.send(player, new OpenPc(lobby.id, pc.getUuid(), member.pokemon));
+        ServerPlayNetworking.send(player, new OpenPc(lobby.id, pc.getUuid(), member.pokemon, LevelCap.of(player)));
         RaidDenPlus.LOGGER.debug("{}: the PC opens to change their Pokémon for {}", player.getName().getString(), lobby.describe());
     }
 
@@ -516,8 +548,9 @@ public final class SvRaidLobby {
         if (member == null) return;
         Pokemon pokemon = find(player, pick.pokemon());
         if (!canBattle(pokemon)) {
-            RaidDenPlus.LOGGER.debug("Refused {}'s raid pick {} (not theirs, fainted or pastured)", player.getName().getString(),
-                    pick.pokemon());
+            RaidDenPlus.LOGGER.debug("Refused {}'s raid pick {} (not theirs, fainted, pastured or above their level cap)",
+                    player.getName().getString(), pick.pokemon());
+            if (LevelCap.above(pokemon)) LevelCap.tell(player, pokemon);
             send(lobby, player);
             return;
         }
@@ -613,6 +646,7 @@ public final class SvRaidLobby {
         RaidDenPlus.LOGGER.debug("{} joined {} ({}): picks {}; {} of {} people", player.getName().getString(), lobby.describe(), how,
                 describe(player, member.pokemon), humans(lobby), most(lobby.tera));
         send(lobby);
+        tellIfPickChanged(lobby, player, member);
     }
 
     private static void tick(MinecraftServer server) {
@@ -639,6 +673,13 @@ public final class SvRaidLobby {
             if (tick % 20 == 0 && !crystalOk(lobby)) {
                 close(lobby, "gone", "its crystal is gone or not startable");
                 continue;
+            }
+            if (LevelCap.RCT && tick % 20 == 0) {
+                for (Member member : lobby.members.values()) {
+                    if (blockingCap(lobby, server.getPlayerList().getPlayer(member.id), member) == member.blockingCap) continue;
+                    send(lobby);
+                    break;
+                }
             }
             if (lobby.phase == CHOOSE && tick >= lobby.endsAt) close(lobby, "", "the first screen waited too long");
         }
@@ -694,7 +735,7 @@ public final class SvRaidLobby {
     }
 
     private static State closed(UUID lobby, String reason) {
-        return new State(lobby, CLOSED, false, false, "", List.of(), 0, 0, "", List.of(), false, reason);
+        return new State(lobby, CLOSED, false, false, "", List.of(), 0, 0, "", List.of(), false, reason, 0);
     }
 
     private static void start(Lobby lobby, String why) {
@@ -893,18 +934,41 @@ public final class SvRaidLobby {
     }
 
     private static @Nullable UUID defaultPick(Lobby lobby, ServerPlayer player) {
+        Pokemon pick = defaultPick(lobby, player, SvRaidLobby::canBattle);
+        return pick == null ? null : pick.getUuid();
+    }
+
+    private static @Nullable Pokemon defaultPick(Lobby lobby, ServerPlayer player, Predicate<Pokemon> able) {
         if (lobby.realTime()) {
             for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
-                if (canBattle(pokemon) && pokemon.getCurrentHealth() > 0) return pokemon.getUuid();
+                if (able.test(pokemon) && pokemon.getCurrentHealth() > 0) return pokemon;
             }
             return null;
         }
-        UUID starter = Cobblemon.INSTANCE.getPlayerDataManager().getGenericData(player).getStarterUUID();
-        if (starter != null && canBattle(find(player, starter))) return starter;
+        Pokemon starter = find(player, Cobblemon.INSTANCE.getPlayerDataManager().getGenericData(player).getStarterUUID());
+        if (able.test(starter)) return starter;
         for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
-            if (canBattle(pokemon)) return pokemon.getUuid();
+            if (able.test(pokemon)) return pokemon;
         }
         return null;
+    }
+
+    private static void tellIfPickChanged(Lobby lobby, ServerPlayer player, Member member) {
+        Pokemon first = defaultPick(lobby, player, SvRaidLobby::untethered);
+        if (member.pokemon != null && LevelCap.above(first)) LevelCap.tell(player, first);
+    }
+
+    private static int blockingCap(Lobby lobby, ServerPlayer player, Member member) {
+        if (!lobby.realTime() && canBattle(find(player, member.pokemon)) || defaultPick(lobby, player) != null) return 0;
+        return LevelCap.above(defaultPick(lobby, player, SvRaidLobby::untethered)) ? LevelCap.of(player) : 0;
+    }
+
+    private static boolean replacePickAboveCap(Lobby lobby, ServerPlayer player, Member member) {
+        Pokemon pick = lobby.realTime() ? null : find(player, member.pokemon);
+        if (!LevelCap.above(pick)) return false;
+        member.pokemon = defaultPick(lobby, player);
+        if (member.pokemon != null) LevelCap.tell(player, pick);
+        return true;
     }
 
     private static @Nullable Pokemon find(ServerPlayer player, @Nullable UUID id) {
@@ -919,6 +983,10 @@ public final class SvRaidLobby {
     }
 
     private static boolean canBattle(@Nullable Pokemon pokemon) {
+        return untethered(pokemon) && !LevelCap.above(pokemon);
+    }
+
+    private static boolean untethered(@Nullable Pokemon pokemon) {
         return pokemon != null && pokemon.getTetheringId() == null;
     }
 
@@ -959,7 +1027,7 @@ public final class SvRaidLobby {
         for (Member member : lobby.members.values()) {
             ServerPlayer them = server.getPlayerList().getPlayer(member.id);
             Pokemon pokemon = them == null ? null : find(them, member.pokemon);
-            if (them != null && (lobby.realTime() || !canBattle(pokemon))) {
+            if (them != null && (lobby.realTime() || replacePickAboveCap(lobby, them, member) || !canBattle(pokemon))) {
                 member.pokemon = defaultPick(lobby, them);
                 pokemon = find(them, member.pokemon);
             }
@@ -969,12 +1037,23 @@ public final class SvRaidLobby {
                     pokemon == null ? "" : pokemon.getDisplayName(false).getString(), pokemon == null ? 0 : pokemon.getLevel(),
                     pokemon != null && pokemon.getShiny()));
         }
+        Member me = lobby.members.get(player.getUUID());
+        int cap = me == null ? 0 : blockingCap(lobby, player, me);
+        if (me != null) me.blockingCap = cap;
         ServerPlayNetworking.send(player, new State(lobby.id, lobby.phase, lobby.host.equals(player.getUUID()), lobby.group, lobby.boss,
-                lobby.bossAspects, lobby.bossLevel, lobby.stars, lobby.tera, seats, !lobby.realTime(), ""));
+                lobby.bossAspects, lobby.bossLevel, lobby.stars, lobby.tera, seats, !lobby.realTime(), "", cap));
     }
 
     private static void tell(ServerPlayer player, String key) {
-        player.displayClientMessage(Component.translatable(KEY + key), true);
+        say(player, Component.translatable(KEY + key));
+    }
+
+    static void say(ServerPlayer player, Component line) {
+        if (BY_PLAYER.containsKey(player.getUUID()) && ServerPlayNetworking.canSend(player, Note.TYPE)) {
+            ServerPlayNetworking.send(player, new Note(line));
+        } else {
+            player.displayClientMessage(line, true);
+        }
     }
 
     private static List<String> helperNames(List<SvRaidHelpers.Helper> helpers) {

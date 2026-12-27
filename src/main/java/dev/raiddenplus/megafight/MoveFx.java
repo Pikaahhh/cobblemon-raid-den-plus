@@ -289,7 +289,7 @@ final class MoveFx {
         if (t == null) return;
         MoLangRuntime runtime = runtime(move, user, target);
         if (!lands) runtime.getEnvironment().query.addFunction("missed", params -> DoubleValue.ONE);
-        t = BattleMoves.later(t, later);
+        t = BattleMoves.later(MoveSounds.hasHitSound(move, "") ? BattleMoves.withoutSounds(t) : t, later);
         MoveTemplate template = Moves.getByName(move);
         run(look == null || template == null ? t : BattleMoves.typed(t, template, look), move, user, target, true, runtime);
     }

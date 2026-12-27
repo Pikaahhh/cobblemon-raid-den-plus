@@ -1,5 +1,5 @@
 {
-"barrage":        {"name": "Barrage", "num": 140, "type": "normal", "goes": "thrown", "v": 7.5, "n": 3, "every": 0.26, "spread": 0.5},
+"barrage":        {"name": "Barrage", "num": 140, "type": "normal", "goes": "thrown", "v": 7.5, "n": 3, "every": 0.26, "spread": 0.5, "looks": {"exeggutor": {"hit": 1.25, "release": 0.5, "v": 6.6, "bow": 1.3, "every": 0.6, "spread": 0.3}, "exeggutoralola": {"hit": 1.25, "release": 0.5, "v": 6.6, "bow": 0.5, "every": 0.6, "spread": 0.3, "art": "barrage_exeggutor"}}},
 "spikecannon":    {"name": "Spike Cannon", "num": 131, "type": "normal", "goes": "thrown", "v": 18, "n": 3, "every": 0.18, "spread": 0.5},
 "flail":          {"name": "Flail", "num": 175, "type": "normal", "goes": "contact", "user": "hop", "feet": "stay"},
 "rapidspin":      {"name": "Rapid Spin", "num": 229, "type": "normal", "goes": "contact", "user": "spin", "spin": 6},
@@ -11,7 +11,9 @@
 "retaliate":      {"name": "Retaliate", "num": 514, "type": "normal", "goes": "contact", "user": "dash"},
 "headcharge":     {"name": "Head Charge", "num": 543, "type": "normal", "goes": "contact", "user": "dash", "hit": 1.5},
 "holdback":       {"name": "Hold Back", "num": 610, "type": "normal", "goes": "contact"},
-"populationbomb": {"name": "Population Bomb", "num": 860, "type": "normal", "goes": "contact", "n": 5, "every": 0.16},
+"populationbomb": {"name": "Population Bomb", "num": 860, "type": "normal", "goes": "contact", "n": 5, "every": 0.16, "looks": {"maushold": {"hit": 1.26, "every": 0.28}}},
 "ragingbull":     {"name": "Raging Bull", "num": 873, "type": "normal", "goes": "contact", "user": "rush", "hit": 1.6,
-                "looks": {"fighting": "ragingbull_fighting", "fire": "ragingbull_fire", "water": "ragingbull_water"}}
+                "looks": {"fighting": "ragingbull_fighting", "fire": "ragingbull_fire", "water": "ragingbull_water",
+                          "tauros": {"user": "charge", "hit": 1.8},
+                          "taurosfighting": {"type": "fighting", "user": "charge", "hit": 1.8}, "taurosfire": {"type": "fire", "user": "charge", "hit": 1.8}, "tauroswater": {"type": "water", "user": "charge", "hit": 1.8}}}
 }

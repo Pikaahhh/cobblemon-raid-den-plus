@@ -18,19 +18,25 @@ final class LateClip implements ActiveAnimation, Function1<Float, Float> {
 
     private final BedrockActiveAnimation inner;
     private final float wait, from, all;
+    private final boolean goesOn;
     private float started = -1;
     private boolean begun;
 
-    private LateClip(BedrockActiveAnimation inner, float wait, float from) {
+    private LateClip(BedrockActiveAnimation inner, float wait, float from, boolean goesOn) {
         this.inner = inner;
+        this.goesOn = goesOn;
         this.wait = wait;
         this.from = from;
         all = wait + inner.getDuration() - from;
     }
 
     static ActiveAnimation of(ActiveAnimation whole, float strikes, float left) {
+        return of(whole, strikes, left, false);
+    }
+
+    static ActiveAnimation of(ActiveAnimation whole, float strikes, float left, boolean goesOn) {
         if (!(whole instanceof PrimaryAnimation p) || !(p.getAnimation() instanceof BedrockActiveAnimation body)) return whole;
-        LateClip late = new LateClip(body, Math.max(0, left - strikes), Math.clamp(strikes - left, 0, strikes));
+        LateClip late = new LateClip(body, Math.max(0, left - strikes), Math.clamp(strikes - left, 0, strikes), goesOn);
         return new PrimaryAnimation(late, late, Set.of(), false);
     }
 
@@ -57,7 +63,7 @@ final class LateClip implements ActiveAnimation, Function1<Float, Float> {
     @Override
     public Float invoke(Float part) {
         float t = part * all - wait;
-        float k = Math.min(Mth.clamp(t / FADE_IN, 0, 1), Mth.clamp((all - wait - t) / FADE_OUT, 0, 1));
+        float k = Math.min(goesOn ? 1 : Mth.clamp(t / FADE_IN, 0, 1), Mth.clamp((all - wait - t) / FADE_OUT, 0, 1));
         return k * k * (3 - 2 * k);
     }
 

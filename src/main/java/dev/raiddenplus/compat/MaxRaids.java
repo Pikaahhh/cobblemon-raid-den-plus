@@ -177,7 +177,7 @@ public final class MaxRaids {
                     }
                 }
                 for (BlockPos p = top; p.getY() >= at.getY(); p = p.below()) {
-                    level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS);
+                    DenBlocks.set(level, p, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS);
                 }
                 cleared++;
             }

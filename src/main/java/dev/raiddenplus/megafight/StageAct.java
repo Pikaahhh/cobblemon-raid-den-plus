@@ -1,9 +1,13 @@
 package dev.raiddenplus.megafight;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -57,6 +61,33 @@ final class StageAct extends BossAct {
         return Map.entry(move, List.copyOf(all));
     }
 
+    private static final Set<Integer> ADDED_AFAR = new HashSet<>();
+    private static final Map<String, List<Go>> ADDED = added();
+
+    private static Map<String, List<Go>> added() {
+        Map<String, List<Go>> out = new HashMap<>();
+        for (Map.Entry<String, JsonElement> e : AddonFiles.merge("/data/raid_den_plus/za/boss_attacks.json", new JsonObject(), false)
+                .entrySet()) {
+            JsonObject attack = e.getValue().getAsJsonObject();
+            List<Go> once = new ArrayList<>();
+            for (JsonElement each : attack.getAsJsonArray("goes")) {
+                JsonObject go = each.getAsJsonObject();
+                String[] tags = go.has("tags")
+                        ? go.getAsJsonArray("tags").asList().stream().map(JsonElement::getAsString).toArray(String[]::new)
+                        : new String[0];
+                once.add(new Go(go.get("move").getAsInt(), go.has("charge") ? go.get("charge").getAsInt() : 0, tags));
+            }
+            if (attack.has("far") && attack.get("far").getAsBoolean()) once.forEach(go -> ADDED_AFAR.add(go.waza));
+            int times = attack.has("times") ? attack.get("times").getAsInt() : 1;
+            out.put(e.getKey(), goes(e.getKey(), times, once.toArray(Go[]::new)).getValue());
+        }
+        return out;
+    }
+
+    private static boolean fromAfar(Go go) {
+        return FROM_AFAR.contains(go.waza) || ADDED_AFAR.contains(go.waza);
+    }
+
     private final List<Go> goes;
     private int next;
     private int wait = MegaFight.BOSS_TELEGRAPH;
@@ -67,12 +98,12 @@ final class StageAct extends BossAct {
     private @Nullable Combatant mon;
 
     static boolean has(String move) {
-        return GOES.containsKey(move);
+        return GOES.containsKey(move) || ADDED.containsKey(move);
     }
 
     StageAct(MegaFight fight, ZaMoves.Move move, String name) {
         super(fight, move, MoveAction.Placement.AT_TARGET);
-        goes = GOES.getOrDefault(name, List.of(new Go(move.num(), 0)));
+        goes = GOES.getOrDefault(name, ADDED.getOrDefault(name, List.of(new Go(move.num(), 0))));
         phase = 1;
         clear();
         fight.bigStarted();
@@ -133,7 +164,7 @@ final class StageAct extends BossAct {
 
     private double reach(Go go) {
         ZaMoves.Move m = ZaMoves.byNum(go.waza);
-        return m == null || m.reach() > FAR || FROM_AFAR.contains(go.waza) ? 1e9 : boss.halfWidth() + m.reach() + NEAR;
+        return m == null || m.reach() > FAR || fromAfar(go) ? 1e9 : boss.halfWidth() + m.reach() + NEAR;
     }
 
     private static final int LOOKS_AGAIN = 60;
@@ -149,7 +180,7 @@ final class StageAct extends BossAct {
         Vec3 way = to.subtract(boss.entity.position()).multiply(1, 0, 1);
         double reach = m.reach() > FAR ? 1e9 : boss.halfWidth() + m.reach() + NEAR;
         double room = front() + ROOM;
-        if (FROM_AFAR.contains(go.waza)) reach = Math.max(reach, room + 1);
+        if (fromAfar(go)) reach = Math.max(reach, room + 1);
         room = Math.min(room, reach);
         double far = way.length() - reach;
         if (far > 0 && walks++ < WALK) {

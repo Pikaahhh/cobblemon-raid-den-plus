@@ -1,0 +1,4 @@
+{
+"bitterblade": {"name": "Bitter Blade", "num": 891, "type": "fire", "goes": "contact", "user": "rush"},
+"makeitrain": {"name": "Make It Rain", "num": 874, "type": "steel", "goes": "around", "release": 1.35, "hit": 1.65, "life": 1.0, "looks": {"gholdengo": {"hit": 1.92}}}
+}

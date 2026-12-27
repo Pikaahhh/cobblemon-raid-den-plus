@@ -176,7 +176,8 @@ public final class SvRaidAccess {
         if (boss == null) return team;
         List<BattlePokemon> fit = team.stream().filter(each -> {
             Pokemon pokemon = each.getEffectedPokemon();
-            return !pokemon.isFainted() && !RaidUtils.isPokemonBlacklisted(pokemon) && !RaidUtils.isAbilityBlacklisted(pokemon.getAbility())
+            return !pokemon.isFainted() && (each == team.getFirst() || !LevelCap.above(each.getOriginalPokemon()))
+                    && !RaidUtils.isPokemonBlacklisted(pokemon) && !RaidUtils.isAbilityBlacklisted(pokemon.getAbility())
                     && !RaidUtils.isHeldItemBlacklisted(pokemon.heldItem());
         }).toList();
         return fit.isEmpty() ? fit : fit.subList(0, mega ? 1 : Mth.clamp(fit.size(), 1, boss.getRaidPartySize()));

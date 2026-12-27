@@ -1,0 +1,3 @@
+{
+"hyperspacefury": {"name": "Hyperspace Fury", "num": 621, "type": "dark", "goes": "on", "only": true, "looks": {"hoopaunbound": {"release": 0.9, "hit": 2.6, "life": 2.2, "art": "hyperspacefury_hoopaunbound"}}}
+}

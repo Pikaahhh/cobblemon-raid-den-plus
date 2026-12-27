@@ -14,28 +14,44 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 
 /** How a move that isn't in Legends Z-A is shown in a battle. */
-record BattleMove(String id, int num, int type, Goes goes, double r, double v, double high, double life, double hit, double release, int n,
-        double every, double spread, String from, String way, String side, String follow, boolean grow, Moves user, double up, double hangs,
-        double spin, int flip, double lean, String feet, boolean waits, boolean carry, boolean behind, double gather, double down,
-        double lift, boolean twirls, double later, String art, Map<String, BattleMove> looks) {
+record BattleMove(String id, int num, int type, Goes goes, double r, double v, double high, double bow, double life, double hit,
+        double release, int n, double every, double spread, String from, String way, String side, String follow, boolean grow, Moves user,
+        double up, double hangs, double spin, int flip, double lean, String feet, boolean waits, boolean carry, boolean behind,
+        double gather, double down, double second, double lift, boolean twirls, double later, boolean plumb, boolean only, String art,
+        Map<String, BattleMove> looks) {
     enum Goes {
         CONTACT, THROWN, WAVE, LINE, FALLS, RISES, AROUND, SELF, ON, ALLY, BETWEEN, FIELD
     }
 
     enum Moves {
-        NONE, FLY, LEAP, DIG, SINK, VANISH, RUSH, DASH, HOP, SPIN;
+        NONE, FLY, LEAP, DIG, SINK, VANISH, RUSH, DASH, HOP, SPIN, BOUND, STEP, ROLL, CHARGE, HOVER, LUNGE, BOLT, PRESS, HOLE, SHROUD,
+        DIVES, BORE;
 
         boolean leaves() {
-            return this == FLY || this == DIG || this == SINK;
+            return this == FLY || this == DIG || this == SINK || this == SHROUD;
+        }
+
+        boolean feetStay() {
+            return switch (this) {
+                case FLY, DIG, SINK, SHROUD, LEAP, BOUND, STEP, HOVER, LUNGE, BOLT, PRESS, HOLE, DIVES, VANISH -> true;
+                default -> false;
+            };
+        }
+
+        boolean needsClip() {
+            return switch (this) {
+                case STEP, LUNGE, ROLL, CHARGE, PRESS, DIVES, BORE -> true;
+                default -> false;
+            };
         }
     }
 
     static final double HIT = 1.2;
     static final double LATEST = 3;
     static final double LEAST_CHARGE = 0.35;
-    static final Set<String> KEYS = Set.of("num", "name", "type", "goes", "r", "v", "high", "life", "hit", "release", "n", "every",
-            "spread", "from", "way", "side", "follow", "grow", "user", "up", "hangs", "spin", "flip", "lean", "feet", "waits", "carry",
-            "behind", "gather", "down", "lift", "twirls", "later", "art", "looks");
+    static final Set<String> KEYS = Set.of("num", "name", "type", "goes", "r", "v", "high", "bow", "plumb", "life", "hit", "release", "n",
+            "every", "spread", "from", "way", "side", "follow", "grow", "user", "up", "hangs", "spin", "flip", "lean", "feet", "waits",
+            "carry", "behind", "gather", "down", "second", "lift", "twirls", "later", "only", "art", "looks");
 
     static Map<String, BattleMove> read(Reader in, BiConsumer<String, String> bad) {
         Map<String, BattleMove> out = new LinkedHashMap<>();
@@ -65,17 +81,24 @@ record BattleMove(String id, int num, int type, Goes goes, double r, double v, d
         });
         double lean = num(o, "lean", user == Moves.LEAP ? 0 : 1);
         return new BattleMove(id, (int) num(o, "num", 0), type, goes, num(o, "r", 0), Math.max(0.5, speed), num(o, "high", 6),
-                num(o, "life", goes == Goes.FIELD ? 2 : 0.4), Math.max(HIT, Math.min(LATEST, num(o, "hit", HIT))), num(o, "release", -1),
-                Math.max(1, (int) num(o, "n", 1)), num(o, "every", 0.14), num(o, "spread", 0), one(o, "from", "", "eyes", "mouth"),
+                Math.max(0, num(o, "bow", 0)), num(o, "life", goes == Goes.FIELD ? 2 : 0.4),
+                Math.max(HIT, Math.min(LATEST, num(o, "hit", HIT))), num(o, "release", -1), Math.max(1, (int) num(o, "n", 1)),
+                num(o, "every", 0.14), num(o, "spread", 0),
+                one(o, "from", "", "eyes", "mouth", "jaws", "bird", "maw", "bowl", "moon", "chest", "core", "palm", "finger", "hand",
+                        "prism", "barrel", "crown", "palms", "bow", "beak", "shell", "cannons", "over", "above", "aloft"),
                 one(o, "way", "there", "back", "both"), one(o, "side", "all", "own", "foe"), one(o, "follow", "", "user", "target"),
-                !o.has("grow") || o.get("grow").getAsBoolean(), user, num(o, "up", 0), Math.max(0, Math.min(3, num(o, "hangs", 0))),
+                flag(o, "grow", true), user, num(o, "up", 0), Math.max(0, Math.min(3, num(o, "hangs", 0))),
                 Math.round(2 * num(o, "spin", user == Moves.SPIN ? 3 : 0)) / 2.0, (int) num(o, "flip", 0), lean,
-                one(o, "feet", user.leaves() || user == Moves.LEAP || user == Moves.VANISH ? "stay" : "go", "stay", "go"),
-                !o.has("waits") || o.get("waits").getAsBoolean(), o.has("carry") && o.get("carry").getAsBoolean(),
-                user == Moves.VANISH && o.has("behind") && o.get("behind").getAsBoolean(), num(o, "gather", 0),
-                Math.max(BattleParts.DOWN, Math.min(LATEST, num(o, "down", BattleParts.DOWN))), Math.max(0, Math.min(3, num(o, "lift", 0))),
-                o.has("twirls") && o.get("twirls").getAsBoolean(),
-                str(o, "way", "").equals("both") ? Math.max(0, Math.min(1.5, num(o, "later", 0))) : 0, str(o, "art", id), looks(id, o));
+                one(o, "feet", user.feetStay() ? "stay" : "go", "stay", "go"), flag(o, "waits", true), flag(o, "carry", false),
+                user == Moves.VANISH && flag(o, "behind", false), num(o, "gather", 0),
+                Math.max(BattleParts.DOWN, Math.min(LATEST, num(o, "down", BattleParts.DOWN))),
+                Math.max(HIT, Math.min(LATEST, num(o, "second", HIT))), Math.max(0, Math.min(3, num(o, "lift", 0))),
+                flag(o, "twirls", false), str(o, "way", "").equals("both") ? Math.max(0, Math.min(1.5, num(o, "later", 0))) : 0,
+                flag(o, "plumb", false), flag(o, "only", false), str(o, "art", id), looks(id, o));
+    }
+
+    private static boolean flag(JsonObject o, String name, boolean otherwise) {
+        return o.has(name) ? o.get(name).getAsBoolean() : otherwise;
     }
 
     private static Map<String, BattleMove> looks(String id, JsonObject o) {
@@ -87,6 +110,7 @@ record BattleMove(String id, int num, int type, Goes goes, double r, double v, d
                 JsonObject its = o.deepCopy();
                 JsonObject differs = new JsonObject();
                 its.remove("looks");
+                its.remove("only");
                 its.addProperty("art", id + "_" + word);
                 if (List.of(ZaDamage.TYPES).contains(word)) its.addProperty("type", word);
                 if (e.getValue().isJsonPrimitive()) {
@@ -118,7 +142,7 @@ record BattleMove(String id, int num, int type, Goes goes, double r, double v, d
 
     double secondAt(double gap) {
         return switch (user) {
-            case NONE, RUSH, DASH, HOP, SPIN -> hitAt(gap, HIT, -1);
+            case NONE, RUSH, DASH, HOP, SPIN, SHROUD -> hitAt(gap, second, -1);
             default -> hitAt(gap);
         };
     }
@@ -151,13 +175,20 @@ record BattleMove(String id, int num, int type, Goes goes, double r, double v, d
     }
 
     double radius(double made, Body user, Body target) {
-        double k = !grow ? 1 : switch (goes) {
+        double k = this.user == Moves.HOVER ? over(user, target) : !grow ? 1 : switch (goes) {
             case FALLS, RISES, ON, ALLY -> size(id.equals("clamp") ? shut(target) : target);
             case CONTACT -> Math.sqrt(size(user) * size(target));
             default -> size(user);
         };
         return (r > 0 ? r : made) * k;
     }
+
+    double over(Body user, Body target) {
+        return Math.max(1, Math.min(LARGEST, Math.max((target.h() + CLEAR + user.h() / 2) / Math.max(1, up), target.w() / WITHIN)));
+    }
+
+    private static final double CLEAR = 0.4;
+    private static final double WITHIN = 4;
 
     static double round(double radius, Body user, Body target) {
         return Math.max(radius,

@@ -44,7 +44,7 @@ final class KeptAnims {
     }
 
     private static Kept read(String move) {
-        try (InputStream in = KeptAnims.class.getResourceAsStream("/assets/raid_den_plus/mega_fx/keep/" + move + ".json")) {
+        try (InputStream in = AddonFiles.open("/assets/raid_den_plus/mega_fx/keep/" + move + ".json")) {
             if (in == null) return NONE;
             JsonObject o = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
             List<Part> parts = new ArrayList<>();
@@ -87,7 +87,7 @@ final class KeptAnims {
 
     static double alone(String move, @Nullable Entity user) {
         Alone a = ALONE.computeIfAbsent(move, m -> {
-            try (InputStream in = KeptAnims.class.getResourceAsStream("/assets/raid_den_plus/mega_fx/keep/" + m + ".json")) {
+            try (InputStream in = AddonFiles.open("/assets/raid_den_plus/mega_fx/keep/" + m + ".json")) {
                 if (in == null) return new Alone(0, List.of());
                 JsonObject o = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
                 List<String> by = new ArrayList<>();

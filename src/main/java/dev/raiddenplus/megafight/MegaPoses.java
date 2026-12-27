@@ -50,7 +50,8 @@ final class MegaPoses {
 
     private static String clip(PokemonEntity e, String name) {
         for (String group : MegaFightAnims.groups(e)) {
-            if (MegaFightAnims.has(FILE, group + "_" + name)) return group + "_" + name;
+            if (MegaFightAnims.has(FILE, group + "_" + name))
+                return MegaFightAnims.fits(e, FILE, group + "_" + name) ? group + "_" + name : null;
         }
         return null;
     }

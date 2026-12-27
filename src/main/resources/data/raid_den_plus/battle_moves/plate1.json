@@ -1,0 +1,3 @@
+{
+"kingsshield": {"name": "King's Shield", "num": 588, "type": "steel", "goes": "self", "only": true, "looks": {"aegislash": {"release": 0.667, "hit": 1.2, "life": 1.9}}}
+}

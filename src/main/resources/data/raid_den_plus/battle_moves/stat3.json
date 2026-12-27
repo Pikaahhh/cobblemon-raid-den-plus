@@ -10,9 +10,9 @@
 "holdhands":       {"name": "Hold Hands", "num": 607, "type": "normal", "goes": "field", "release": 0.3, "life": 2.4},
 "laserfocus":      {"name": "Laser Focus", "num": 673, "type": "normal", "goes": "self", "release": 1.35, "life": 0.4},
 "stuffcheeks":     {"name": "Stuff Cheeks", "num": 747, "type": "normal", "goes": "self", "release": 1.35, "life": 0.4},
-"teatime":         {"name": "Teatime", "num": 752, "type": "normal", "goes": "on", "hit": 1.35, "life": 0.9},
+"teatime":         {"name": "Teatime", "num": 752, "type": "normal", "goes": "on", "hit": 1.35, "life": 0.9, "looks": {"polteageist": {}}},
 "courtchange":     {"name": "Court Change", "num": 756, "type": "normal", "goes": "field", "release": 0.35, "life": 2.3},
 "powershift":      {"name": "Power Shift", "num": 829, "type": "normal", "goes": "self", "release": 1.72, "life": 0.4},
-"revivalblessing": {"name": "Revival Blessing", "num": 863, "type": "normal", "goes": "self", "release": 2, "life": 1.1},
-"doodle":          {"name": "Doodle", "num": 867, "type": "normal", "goes": "on", "hit": 1.25, "life": 1.2}
+"revivalblessing": {"name": "Revival Blessing", "num": 863, "type": "normal", "goes": "self", "release": 2, "life": 1.1, "looks": {"rabsca": {"release": 2.4}}},
+"doodle":          {"name": "Doodle", "num": 867, "type": "normal", "goes": "on", "hit": 1.25, "life": 1.2, "looks": {"grafaiai": {}}}
 }

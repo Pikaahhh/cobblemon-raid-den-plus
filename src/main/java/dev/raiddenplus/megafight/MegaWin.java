@@ -12,6 +12,7 @@ import dev.raiddenplus.megaden.MegaDens;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -285,6 +286,11 @@ public final class MegaWin implements SvRaidWin.Outside {
     @Override
     public @Nullable String stone() {
         return stone;
+    }
+
+    @Override
+    public Component boss() {
+        return fight.bossName;
     }
 
     @Override

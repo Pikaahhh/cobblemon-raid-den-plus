@@ -466,6 +466,8 @@ public final class SvRaidWin {
         @Nullable
         String stone();
 
+        Component boss();
+
         void home(ServerPlayer player);
 
         void left(ServerPlayer player);
@@ -1193,7 +1195,7 @@ public final class SvRaidWin {
         win.stage = Stage.REWARDS;
         SoloEntities.remove(player.getUUID(), KEY);
         BattleHold.unlock(player);
-        ServerPlayNetworking.send(player, new Rewards(win.name, win.stars, win.outside == null ? win.tera : win.outside.card(), got.items(),
+        ServerPlayNetworking.send(player, new Rewards(win.outside == null || caught ? win.name : win.outside.boss(), win.stars, win.outside == null ? win.tera : win.outside.card(), got.items(),
                 false, caught, shown.getSpecies().getResourceIdentifier().toString(), List.copyOf(shown.getAspects())));
         RaidDenPlus.LOGGER.debug("{}'s rewards ({} star(s)): {}", player.getName().getString(), win.stars, got);
     }

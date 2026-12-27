@@ -1,0 +1,9 @@
+{
+"technoblast": {"name": "Techno Blast", "num": 546, "type": "normal", "goes": "line", "only": true, "looks": {
+  "genesect": {"hit": 2.2, "release": 1.9, "life": 0.6, "r": 0.933, "from": "barrel"},
+  "genesectfire": {"hit": 2.2, "release": 1.9, "life": 0.6, "r": 0.933, "from": "barrel", "type": "fire"},
+  "genesectwater": {"hit": 2.2, "release": 1.9, "life": 0.6, "r": 0.933, "from": "barrel", "type": "water"},
+  "genesectelectric": {"hit": 2.2, "release": 1.9, "life": 0.6, "r": 0.933, "from": "barrel", "type": "electric"},
+  "genesectice": {"hit": 2.2, "release": 1.9, "life": 0.6, "r": 0.933, "from": "barrel", "type": "ice"}
+}}
+}

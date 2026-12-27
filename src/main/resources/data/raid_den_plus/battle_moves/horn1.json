@@ -1,0 +1,3 @@
+{
+"hornleech": {"name": "Horn Leech", "num": 532, "type": "grass", "goes": "contact", "only": true, "looks": {"sawsbuck": {"release": 0.1}}}
+}

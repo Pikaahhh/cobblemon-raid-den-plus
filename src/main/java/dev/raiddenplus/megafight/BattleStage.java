@@ -25,10 +25,13 @@ final class BattleStage {
     private static final double PLACED = BattleMove.PLACED;
     private static final double TOP = 0.9;
     private static final double FACE = 0.85;
+    private static final double CHEST = 0.68;
+    private static final double ORDINARY = 4.6;
     private static final double HANGS = 1;
 
     final BattleMove move;
     final double hit, release;
+    private final double due;
     final double loop;
     final int turn;
     final List<HandFx.Shot> shots = new ArrayList<>();
@@ -48,10 +51,12 @@ final class BattleStage {
     private boolean strikes;
 
     private final Body user;
+    private final List<Target> on;
 
     BattleStage(BattleMove m, double radius, Body user, List<Target> targets, Body foe, double hit, int turn, int times) {
         move = m;
         this.user = user;
+        on = targets;
         this.hit = hit;
         boolean leaves = m.user().leaves() && m.waits();
         this.turn = turn;
@@ -72,10 +77,12 @@ final class BattleStage {
         double waits = m.goes() == BattleMove.Goes.BETWEEN ? m.later() : 0;
         boolean lingers = turn == UserPath.COME && BattleParts.LINGERS.contains(m.id());
         release = lingers ? 0.1 : m.letGo(hit, gap, alone, set);
+        due = lingers ? release : set >= 0 ? set : m.letGo(m.hitAt(ORDINARY), ORDINARY, alone, set);
         double flight = Math.max(0.05, hit - release - waits);
         this.radius = base;
         path = turn == UserPath.GO && !leaves ? null
-                : UserPath.of(m, user, faces, hit, release, goes, alone || first.result != Result.MISS);
+                : UserPath.of(m, user, faces, hit, release, goes, alone || first.result != Result.MISS, alone || first.result == Result.HIT,
+                        Math.max(1, times > 0 ? times : m.n()));
         if (m.carry() && !alone && path != null) carried = UserPath.carried(m, user, first.body, hit, goes);
         if (turn == UserPath.GO) {
             loop = apart ? 0.5 : 0;
@@ -94,12 +101,12 @@ final class BattleStage {
         if (m.lift() > 0 && !alone && first.result == Result.HIT && carried == null) {
             lifts = true;
             carried = UserPath.lifted(m.lift(), user, first.body, release, release + Math.max(m.life(), HANGS) + 0.25);
-        } else if (m.twirls() && TargetMoves.of(m.id()) == null && !alone && first.result == Result.HIT && carried == null) {
+        } else if (m.twirls() && TargetMoves.of(m) == null && !alone && first.result == Result.HIT && carried == null) {
             lifts = true;
             carried = UserPath.twirled(user, first.body, hit);
         }
         int often = Math.max(1, times > 0 ? times : m.n());
-        TargetMoves.Does does = carried == null ? TargetMoves.of(m.id()) : null;
+        TargetMoves.Does does = carried == null ? TargetMoves.of(m) : null;
         if (does != null) {
             struck = new UserPath[targets.size()];
             for (int i = 0; i < struck.length; i++) {
@@ -129,6 +136,10 @@ final class BattleStage {
                     placed(release + later, user.x(), user.y() + 0.5, user.z(), reach, m.life(), 1, user);
                 }
                 case WAVE, LINE -> {
+                    if (move.from().equals("palm")) {
+                        palm(release + later, first, to, base);
+                        break;
+                    }
                     double off = first.result == Result.MISS ? first.body.w() / 2 + base + 0.4 : 0;
                     double[] end = {first.body.x() - to[1] * off, mouth[1] + (m.goes() == BattleMove.Goes.WAVE ? first.body.y() - user.y()
                             : first.body.y() + first.body.h() / 2 - mouth[1]), first.body.z() + to[0] * off};
@@ -138,12 +149,14 @@ final class BattleStage {
                         double on = (far + first.body.w() / 2 + 1) / Math.max(0.1, far);
                         double life = BEAMS + m.life();
                         double down = move.from().isEmpty() ? 0 : first.body.y() + first.body.h() / 2 - mouth[1];
-                        shot(release + later, mouth, new double[]{go[0] * on / life, down * on / life, go[2] * on / life}, base, life, -1,
-                                user);
+                        for (int i = move.from().equals("cannons") ? 2 : 1; i > 0; i--) {
+                            shot(release + later, mouth.clone(), new double[]{go[0] * on / life, down * on / life, go[2] * on / life}, base,
+                                    life, -1, user);
+                        }
                     } else {
                         double near = Math.max(0.1,
                                 (Math.hypot(go[0], go[2]) - first.body.w() / 2) / Math.max(0.1, Math.hypot(go[0], go[2]))) / flight;
-                        shot(release + later, mouth, new double[]{go[0] * near, go[1] * near, go[2] * near}, base,
+                        shot(release + later, mouth.clone(), new double[]{go[0] * near, go[1] * near, go[2] * near}, base,
                                 flight * (off > 0 ? 1.5 : 1), off > 0 ? -1 : hit + later, user);
                     }
                 }
@@ -187,7 +200,7 @@ final class BattleStage {
         double mid = b.y() + b.h() / 2;
         switch (move.goes()) {
             case CONTACT -> {
-                if (blocked) return;
+                if (blocked && move.user() != BattleMove.Moves.DIVES) return;
                 double in = b == user ? 0 : b.w() * 0.3 * side();
                 placed(hit - PLACED + later, x - to[0] * in, mid, z - to[1] * in, r, move.life(), 2, b);
             }
@@ -197,14 +210,25 @@ final class BattleStage {
             case RISES -> placed(hit - RISES + later, x, b.y() + 0.5, z, r, move.life(), 2, b);
             case FALLS -> {
                 double lands = !misses && Math.hypot(aside[0], aside[1]) <= b.w() / 2 ? b.y() + b.h() * TOP : b.y();
-                shot(release + later, new double[]{x, lands + move.high(), z}, new double[]{0, -move.high() / flight, 0}, r, flight,
-                        misses ? -1 : hit + later, b);
+                if (move.plumb() && misses) {
+                    double top = b.y() + b.h() * TOP + move.high();
+                    double falls = flight * (top - lands) / move.high();
+                    shot(release + later, new double[]{b.x() + aside[0], top, b.z() + aside[1]},
+                            new double[]{(x - b.x() - aside[0]) / falls, -move.high() / flight, (z - b.z() - aside[1]) / falls}, r, falls,
+                            -1, b);
+                } else {
+                    shot(release + later, new double[]{x, lands + move.high(), z}, new double[]{0, -move.high() / flight, 0}, r, flight,
+                            misses ? -1 : hit + later, b);
+                }
             }
             case THROWN -> {
                 double[] from = mouth.clone();
                 double[] at = {x - to[0] * b.w() * 0.4, mid, z - to[1] * b.w() * 0.4};
                 double[] v = MaxMoveFx.mul(MaxMoveFx.sub(at, from), 1 / flight);
                 shot(release + later, from, v, r, misses ? flight * 1.6 : flight, misses ? -1 : hit + later, user);
+                if (move.bow() > 0) {
+                    shots.getLast().bows(Math.min(move.bow(), 0.35 * Math.hypot(at[0] - from[0], at[2] - from[2])), flight);
+                }
             }
             case BETWEEN -> {
                 double[] mine = {user.x() + to[0] * user.w() * 0.4, user.y() + user.h() / 2, user.z() + to[1] * user.w() * 0.4};
@@ -220,6 +244,17 @@ final class BattleStage {
             default -> {
             }
         }
+    }
+
+    private void palm(double at, Target t, double[] to, double r) {
+        Body b = t.body;
+        double off = t.result == Result.MISS ? b.w() / 2 + r + 0.4 : 0;
+        double life = BEAMS + move.life();
+        double in = b.h() > user.h() / 2 ? b.w() / 2 : 0;
+        double out = Math.min(user.w() / 2 + 0.2, Math.hypot(b.x() - user.x(), b.z() - user.z()) / 2);
+        double[] from = {user.x() + to[0] * out, user.y() + user.h() * level(), user.z() + to[1] * out};
+        double[] end = {b.x() - to[1] * off - to[0] * in, b.y() + b.h() / 2, b.z() + to[0] * off - to[1] * in};
+        shot(at, from, MaxMoveFx.mul(MaxMoveFx.sub(end, from), 1 / life), r, life, -1, user);
     }
 
     private void shot(double at, double[] from, double[] vel, double r, double life, double spent, Body ground) {
@@ -260,7 +295,11 @@ final class BattleStage {
     }
 
     private double level() {
-        return move.from().isEmpty() ? 0.5 : FACE;
+        return switch (move.from()) {
+            case "", "cannons" -> 0.5;
+            case "chest" -> CHEST;
+            default -> FACE;
+        };
     }
 
     private static double[] mouth(Body user, double[] to, double level) {
@@ -274,6 +313,32 @@ final class BattleStage {
 
     static double gap(Body user, Body target) {
         return Math.max(0, Math.hypot(target.x() - user.x(), target.z() - user.z()) - (user.w() + target.w()) / 2 - 0.2);
+    }
+
+    private static final double FIELD_LEAST = 9;
+    private static final double FIELD_MOST = 20;
+    private static final double PAST = 4;
+    private static final double PAST_TRAINER = 1.5;
+    private static final double WITH = 14;
+
+    static double[] ground(List<Body> all, List<double[]> trainers) {
+        double x = 0;
+        double y = 0;
+        double z = 0;
+        double out = FIELD_LEAST;
+        for (Body b : all) {
+            x += b.x() / all.size();
+            y += b.y() / all.size();
+            z += b.z() / all.size();
+        }
+        for (Body b : all) {
+            out = Math.max(out, Math.hypot(b.x() - x, b.z() - z) + PAST);
+        }
+        for (double[] t : trainers) {
+            double far = Math.hypot(t[0] - x, t[2] - z);
+            if (far < WITH) out = Math.max(out, far + PAST_TRAINER);
+        }
+        return new double[]{x, y, z, Math.min(FIELD_MOST, out)};
     }
 
     HandFx.Use use(HandFx.Effect effect, long seed) {
@@ -306,6 +371,7 @@ final class BattleStage {
         u.lead = lead;
         u.apart = apart && turn == UserPath.COME;
         u.charge = u.release = lead + release;
+        u.due = lead + due;
         u.loop = loop;
         u.back = turn == UserPath.COME && leaves;
         u.beam = move.goes() == BattleMove.Goes.LINE;
@@ -314,14 +380,21 @@ final class BattleStage {
             u.shots.add(s.later(lead));
         }
         for (Hit h : hits) {
-            u.hits.add(new double[]{lead + h.at, h.point[0], h.point[1], h.point[2]});
+            double[] at = {lead + h.at, h.point[0], h.point[1], h.point[2]};
+            if (h.target >= 0) {
+                Body b = on.get(h.target).body;
+                at = new double[]{at[0], at[1], at[2], at[3], b.x(), b.y(), b.z(), b.h(), b.w()};
+            }
+            u.hits.add(at);
         }
         if (path != null && path.dashAt >= 0) {
             u.dashAt = lead + path.dashAt;
             u.dashFor = path.dashFor;
             u.dashFrom = path.dashFrom;
             u.dashTo = path.dashTo;
+            u.dashVia = path.dashVia;
         }
+        if (path != null) u.door = path.door;
         return u;
     }
 }

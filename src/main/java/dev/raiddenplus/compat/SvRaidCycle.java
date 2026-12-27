@@ -221,7 +221,7 @@ public final class SvRaidCycle {
         crystal.setWishesLeft(CobblemonRaidDens.CONFIG.wish_uses);
         SvRaidTypes.keep(crystal);
         bosses().requestRaidBoss(next.boss());
-        level.setBlock(pos, to, 2);
+        DenBlocks.set(level, pos, to, 2);
         RaidDenPlus.LOGGER.debug("The den at {} now has the boss the map showed: {}, {} stars, {} Tera", pos.toShortString(), next.boss(),
                 next.stars(), next.type());
         if (max) MaxRaids.turnedMax(level, pos);
@@ -283,7 +283,7 @@ public final class SvRaidCycle {
         if (own == null || own.equals(value(state, "raid_type"))) return false;
         BlockState to = with(state, "raid_type", own);
         if (to == null) return false;
-        level.setBlock(pos, to, 2);
+        DenBlocks.set(level, pos, to, 2);
         RaidDenPlus.LOGGER.debug("The 7 star den at {} now shows {}'s Tera type, {}", pos.toShortString(), boss, own);
         return true;
     }

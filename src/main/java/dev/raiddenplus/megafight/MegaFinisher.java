@@ -40,8 +40,11 @@ final class MegaFinisher {
             }
         }
         ActionEffectTimeline plays = MoveFx.generic(move, hit - HIT, look);
-        if (plays != null) MoveFx.whole(plays, move, boss, on);
-        if (BattleMoves.shown(move, boss)) {
+        boolean shown = BattleMoves.shown(move, boss);
+        if (plays != null) {
+            MoveFx.whole(shown && MoveSounds.hasHitSound(move, "") ? BattleMoves.withoutSounds(plays) : plays, move, boss, on);
+        }
+        if (shown) {
             BattleMoves.send(boss,
                     new BattleMoves.Used(move, boss.getId(), on.stream().map(PokemonEntity::getId).toList(),
                             on.stream().map(each -> BattleStage.Result.HIT.ordinal()).toList(), on.getFirst().getId(), UserPath.WHOLE,

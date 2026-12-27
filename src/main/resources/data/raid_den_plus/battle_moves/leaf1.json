@@ -1,13 +1,13 @@
 {
 "needlearm":     {"name": "Needle Arm", "num": 302, "type": "grass", "goes": "contact", "user": "rush"},
 "petalblizzard": {"name": "Petal Blizzard", "num": 572, "type": "grass", "goes": "around", "release": 0.65, "hit": 1.35, "life": 1.2},
-"tropkick":      {"name": "Trop Kick", "num": 688, "type": "grass", "goes": "contact", "user": "rush"},
-"drumbeating":   {"name": "Drum Beating", "num": 778, "type": "grass", "goes": "rises", "hit": 2.6, "life": 0.6},
-"snaptrap":      {"name": "Snap Trap", "num": 779, "type": "grass", "goes": "rises", "hit": 2.1, "life": 1.2},
+"tropkick":      {"name": "Trop Kick", "num": 688, "type": "grass", "goes": "contact", "user": "rush", "looks": {"tsareena": {"user": "lunge"}}},
+"drumbeating":   {"name": "Drum Beating", "num": 778, "type": "grass", "goes": "rises", "hit": 2.6, "life": 0.6, "looks": {"rillaboom": {}, "rillaboomgmax": "drumbeating"}},
+"snaptrap":      {"name": "Snap Trap", "num": 779, "type": "grass", "goes": "rises", "hit": 2.1, "life": 1.2, "looks": {"stunfiskgalar": {"release": 0.5, "hit": 2.25, "life": 1.0}}},
 "branchpoke":    {"name": "Branch Poke", "num": 785, "type": "grass", "goes": "contact"},
-"gravapple":     {"name": "Grav Apple", "num": 788, "type": "grass", "goes": "falls", "high": 6, "v": 9, "hit": 1.3},
+"gravapple":     {"name": "Grav Apple", "num": 788, "type": "grass", "goes": "falls", "high": 6, "v": 9, "hit": 1.3, "looks": {"flapple": {"high": 3, "v": 8.6, "hit": 2.082, "plumb": true}}},
 "grassyglide":   {"name": "Grassy Glide", "num": 803, "type": "grass", "goes": "contact", "user": "rush"},
-"flowertrick":   {"name": "Flower Trick", "num": 870, "type": "grass", "goes": "falls", "high": 3, "v": 8, "hit": 3},
+"flowertrick":   {"name": "Flower Trick", "num": 870, "type": "grass", "goes": "falls", "high": 3, "v": 8, "hit": 3, "plumb": true, "looks": {"meowscarada": {"v": 10, "plumb": true}}},
 "grassknot":     {"name": "Grass Knot", "num": 447, "type": "grass", "goes": "rises", "hit": 1.7},
 "grasspledge":   {"name": "Grass Pledge", "num": 520, "type": "grass", "goes": "rises", "hit": 1.5, "life": 1},
 "leaftornado":   {"name": "Leaf Tornado", "num": 536, "type": "grass", "goes": "rises", "hit": 1.55, "life": 0.6}

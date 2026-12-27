@@ -230,6 +230,7 @@ final class BattleMovesDev {
     private static int dev(CommandSourceStack source, String move, String how, String word) throws CommandSyntaxException {
         ServerPlayer p = source.getPlayerOrException();
         List<PokemonEntity> near = near(p);
+        near.sort(Comparator.comparingDouble(e -> e.distanceToSqr(source.getPosition())));
         if (near.size() < 2) return 0;
         PokemonEntity user = near.getFirst();
         PokemonEntity target = near.get(1);
@@ -260,8 +261,16 @@ final class BattleMovesDev {
         boolean first = turn == UserPath.GO && !lingers;
         boolean aimed = !first && (b == null || b.aimed() || b.goes() == BattleMove.Goes.AROUND);
         double gap = BattleMoves.gap(user, target);
-        double hit = strikes && turn == UserPath.COME ? BattleParts.down(b)
-                : b == null || first ? BattleMove.HIT : turn == UserPath.COME && !leaves ? b.secondAt(gap) : b.hitAt(gap);
+        double hit;
+        if (strikes && turn == UserPath.COME) {
+            hit = BattleParts.down(b);
+        } else if (b == null || first) {
+            hit = BattleMove.HIT;
+        } else if (turn == UserPath.COME && (!leaves || b.user() == BattleMove.Moves.SHROUD)) {
+            hit = b.secondAt(gap);
+        } else {
+            hit = b.hitAt(gap);
+        }
         if (turn == UserPath.COME && lingers) {
             PokemonEntity on = move.equals("wish") ? user : target;
             BattleMoves.send(on, new BattleMoves.Used(move, on.getId(), List.of(), List.of(), -1, turn, (float) hit, 0, as));

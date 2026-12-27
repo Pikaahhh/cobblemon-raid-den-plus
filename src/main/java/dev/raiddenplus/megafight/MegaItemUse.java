@@ -103,6 +103,7 @@ public final class MegaItemUse {
     }
 
     private static boolean fits(MegaFightNet.State state, MegaFightNet.Member m, ItemStack stack) {
-        return MegaItems.revives(stack) == m.fainted() && (m.fainted() || m.hp() < m.maxHp() || m.current() && state.status() != 0);
+        return !m.above() && MegaItems.revives(stack) == m.fainted()
+                && (m.fainted() || m.hp() < m.maxHp() || m.current() && state.status() != 0);
     }
 }

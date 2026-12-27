@@ -1,0 +1,3 @@
+{
+"mistball": {"name": "Mist Ball", "num": 296, "type": "psychic", "goes": "thrown", "only": true, "looks": {"latias": {"v": 16, "release": 1.467, "hit": 1.75, "from": "over", "grow": false}}}
+}

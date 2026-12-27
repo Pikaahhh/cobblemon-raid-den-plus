@@ -1,0 +1,5 @@
+{
+"relicsong": {"name": "Relic Song", "num": 547, "type": "normal", "goes": "around", "only": true, "looks": {
+  "meloetta": {"hit": 2.4, "release": 1.8, "life": 0.9}
+}}
+}

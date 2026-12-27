@@ -14,6 +14,7 @@ import dev.raiddenplus.battleanim.BattleAnims;
 import dev.raiddenplus.helper.HelperNpc;
 import dev.raiddenplus.look.CutsceneFov;
 import dev.raiddenplus.look.CutsceneHud;
+import dev.raiddenplus.megafight.FormChangeFx;
 import dev.raiddenplus.megafight.MegaDefeatClient;
 import dev.raiddenplus.megafight.MegaDuelClient;
 import dev.raiddenplus.megafight.MegaEntranceClient;
@@ -425,7 +426,8 @@ public final class SvRaidIntroClient {
     }
 
     private static float megaLight(Entity entity) {
-        return Math.max(MegaEvolveFx.light(entity), Math.max(MegaEntranceClient.light(entity), MegaDefeatClient.light(entity)));
+        return Math.max(Math.max(MegaEvolveFx.light(entity), FormChangeFx.light(entity)),
+                Math.max(MegaEntranceClient.light(entity), MegaDefeatClient.light(entity)));
     }
 
     private static float megaEdge(Entity entity) {
@@ -460,7 +462,9 @@ public final class SvRaidIntroClient {
         if (mega > 0 || pink > 0) {
             ResourceLocation own = TEXTURES.get(entity.getId());
             float edge = entity.getBbHeight() * 0.014f;
-            float body = MegaDefeatClient.light(entity) > 0 || MegaEvolveFx.light(entity) > 0 ? Math.min(0.9f, 2.2f * mega) : 0.8f * mega;
+            float body = MegaDefeatClient.light(entity) > 0 || MegaEvolveFx.light(entity) > 0 || FormChangeFx.light(entity) > 0
+                    ? Math.min(0.9f, 2.2f * mega)
+                    : 0.8f * mega;
             float rim = Math.max(mega, pink);
             return own == null ? null
                     : new Glow(lightTexture(own), pink > mega ? 0xFF5AF0 : 0xF6B4FF, new float[]{0, edge, 2.2f * edge},

@@ -156,7 +156,7 @@ public final class SvRaidTypes {
                 WAITING.remove(be);
                 RaidType own = state.getValue(RaidCrystalBlock.RAID_TYPE);
                 RaidType shown = MegaDens.type(own);
-                if (own != shown) level.setBlock(pos, state.setValue(RaidCrystalBlock.RAID_TYPE, shown), 3);
+                if (own != shown) DenBlocks.set(level, pos, state.setValue(RaidCrystalBlock.RAID_TYPE, shown), 3);
                 continue;
             }
             DenRecords records = DenRecords.get(level);
@@ -183,7 +183,7 @@ public final class SvRaidTypes {
                     : own != null ? own : TYPES[ThreadLocalRandom.current().nextInt(TYPES.length)].toLowerCase(Locale.ROOT);
             BlockState rolled = with(state, RaidCrystalBlock.RAID_TYPE, pick);
             if (rolled != null) {
-                level.setBlock(pos, rolled, 3);
+                DenBlocks.set(level, pos, rolled, 3);
                 RaidDenPlus.LOGGER.debug("Crystal at {} rolled {}", pos.toShortString(), pick);
                 if (max) MaxRaids.turnedMax(level, pos);
                 SvRaidCycle.fitDen(level, pos, be, rolled, max);

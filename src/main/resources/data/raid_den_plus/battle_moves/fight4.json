@@ -3,5 +3,6 @@
 "quickguard":   {"name": "Quick Guard", "num": 501, "type": "fighting", "goes": "self", "side": "own"},
 "matblock":     {"name": "Mat Block", "num": 561, "type": "fighting", "goes": "field", "side": "own"},
 "coaching":     {"name": "Coaching", "num": 811, "type": "fighting", "goes": "ally", "from": "mouth"},
-"victorydance": {"name": "Victory Dance", "num": 837, "type": "fighting", "goes": "self", "user": "spin", "spin": 3}
+"victorydance": {"name": "Victory Dance", "num": 837, "type": "fighting", "goes": "self", "user": "spin", "spin": 3,
+                "looks": {"lilliganthisui": {"user": "none", "spin": 0, "grow": false, "release": 1.767, "hit": 2.4, "life": 1.3}}}
 }

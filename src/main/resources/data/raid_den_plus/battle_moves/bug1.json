@@ -2,7 +2,7 @@
 "twineedle":    {"name": "Twineedle", "num": 41, "type": "bug", "goes": "thrown", "v": 14, "n": 2, "every": 0.24},
 "furycutter":   {"name": "Fury Cutter", "num": 210, "type": "bug", "goes": "contact", "user": "rush"},
 "bugbite":      {"name": "Bug Bite", "num": 450, "type": "bug", "goes": "contact", "user": "rush"},
-"attackorder":  {"name": "Attack Order", "num": 454, "type": "bug", "goes": "thrown", "v": 6, "release": 0.85},
+"attackorder":  {"name": "Attack Order", "num": 454, "type": "bug", "goes": "thrown", "v": 6, "release": 0.85, "looks": {"vespiquen": {"release": 1.1, "v": 8}}},
 "steamroller":  {"name": "Steamroller", "num": 537, "type": "bug", "goes": "contact", "user": "leap", "lean": 0, "up": 2.4},
 "fellstinger":  {"name": "Fell Stinger", "num": 565, "type": "bug", "goes": "thrown", "v": 16},
 "skittersmack": {"name": "Skitter Smack", "num": 806, "type": "bug", "goes": "contact", "user": "rush"},

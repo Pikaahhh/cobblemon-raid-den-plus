@@ -1,0 +1,3 @@
+{
+"magmastorm": {"name": "Magma Storm", "num": 463, "type": "fire", "goes": "rises", "only": true, "looks": {"heatran": {"release": 0.767, "hit": 2.217, "life": 2.0}}}
+}

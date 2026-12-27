@@ -37,6 +37,7 @@ dependencies {
     modCompileOnly("maven.modrinth:8BmcQJ2H:tmxM7U4W") { transitive = false }  // GeckoLib 4.9.3
     modCompileOnly("maven.modrinth:s7N7AsqL:NQdxKsW7") { transitive = false }  // CobbleDollars 2.0.0 Beta-6.1
     modCompileOnly("maven.modrinth:CBfM2yw7:DoQNDXAU") { transitive = false }  // RCT API 0.16.2-beta
+    modCompileOnly("maven.modrinth:lRwTUnD7:rgfBfnW9") { transitive = false }  // Radical Cobblemon Trainers 0.19.2-beta (optional)
     modCompileOnly("maven.modrinth:lhGA9TYQ:Pzc2FP5K") { transitive = false }  // Architectury 13.0.11
     modCompileOnly("maven.modrinth:jtmvUHXj:Xlt4eWBe") { transitive = false }  // Accessories 1.1.0-beta.53, for Mega Showdown's accessory renderers
     modCompileOnly("maven.modrinth:YL57xq9U:bAo1Qhte") { transitive = false }  // Iris 1.8.14-beta.1 (optional)

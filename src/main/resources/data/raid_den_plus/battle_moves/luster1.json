@@ -1,0 +1,3 @@
+{
+"lusterpurge": {"name": "Luster Purge", "num": 295, "type": "psychic", "goes": "rises", "only": true, "looks": {"latios": {"release": 1.733, "hit": 2.3, "life": 0.6, "r": 1.5}}}
+}

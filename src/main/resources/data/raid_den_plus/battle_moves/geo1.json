@@ -1,0 +1,3 @@
+{
+"geomancy": {"name": "Geomancy", "num": 601, "type": "fairy", "goes": "self", "only": true, "looks": {"xerneas": {"release": 1.0, "hit": 2.6, "second": 2.1, "gather": 2.2, "life": 1.6}}}
+}

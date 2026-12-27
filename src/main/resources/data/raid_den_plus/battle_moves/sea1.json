@@ -1,12 +1,12 @@
 {
 "aquatail":     {"name": "Aqua Tail", "num": 401, "type": "water", "goes": "contact", "user": "spin", "spin": 2, "hit": 1.5},
-"crabhammer":   {"name": "Crabhammer", "num": 152, "type": "water", "goes": "contact"},
+"crabhammer":   {"name": "Crabhammer", "num": 152, "type": "water", "goes": "contact", "looks": {"kingler": {"user": "lunge"}, "crawdaunt": {"user": "lunge"}, "kinglergmax": "crabhammer"}},
 "razorshell":   {"name": "Razor Shell", "num": 534, "type": "water", "goes": "thrown", "v": 10, "hit": 1.4},
-"fishiousrend": {"name": "Fishious Rend", "num": 755, "type": "water", "goes": "contact", "user": "rush"},
-"wavecrash":    {"name": "Wave Crash", "num": 834, "type": "water", "goes": "contact", "user": "rush", "hit": 1.9},
-"jetpunch":     {"name": "Jet Punch", "num": 857, "type": "water", "goes": "thrown", "v": 11},
-"tripledive":   {"name": "Triple Dive", "num": 865, "type": "water", "goes": "contact", "user": "sink", "waits": false, "n": 3, "every": 0.34, "hit": 1.4},
-"aquastep":     {"name": "Aqua Step", "num": 872, "type": "water", "goes": "contact", "user": "rush", "spin": 2, "hit": 1.8},
+"fishiousrend": {"name": "Fishious Rend", "num": 755, "type": "water", "goes": "contact", "user": "rush", "looks": {"dracovish": {"user": "charge", "hit": 1.5}}},
+"wavecrash":    {"name": "Wave Crash", "num": 834, "type": "water", "goes": "contact", "user": "rush", "hit": 1.9, "looks": {"basculegion": {"lean": 0, "feet": "stay", "hit": 2.8}}},
+"jetpunch":     {"name": "Jet Punch", "num": 857, "type": "water", "goes": "thrown", "v": 11, "looks": {"palafinhero": {"v": 9.4, "release": 0.833, "hit": 1.33}}},
+"tripledive":   {"name": "Triple Dive", "num": 865, "type": "water", "goes": "contact", "user": "sink", "waits": false, "n": 3, "every": 0.34, "hit": 1.4, "looks": {"wugtrio": {"user": "dives", "every": 1.05}}},
+"aquastep":     {"name": "Aqua Step", "num": 872, "type": "water", "goes": "contact", "user": "rush", "spin": 2, "hit": 1.8, "looks": {"quaquaval": {"user": "step", "spin": 0, "hangs": 0.87, "hit": 3}}},
 "aquacutter":   {"name": "Aqua Cutter", "num": 895, "type": "water", "goes": "contact"},
 "dive":         {"name": "Dive", "num": 291, "type": "water", "goes": "contact", "user": "sink", "hit": 1.6},
 "clamp":        {"name": "Clamp", "num": 128, "type": "water", "goes": "on", "r": 1.25, "hit": 1.5}

@@ -1,9 +1,9 @@
 {
 "forcepalm":      {"name": "Force Palm", "num": 395, "type": "fighting", "goes": "contact"},
 "doublekick":     {"name": "Double Kick", "num": 24, "type": "fighting", "goes": "contact", "user": "hop", "n": 2, "up": 0.5, "every": 0.34},
-"triplekick":     {"name": "Triple Kick", "num": 167, "type": "fighting", "goes": "contact", "user": "spin", "n": 3, "spin": 2, "every": 0.32},
+"triplekick":     {"name": "Triple Kick", "num": 167, "type": "fighting", "goes": "contact", "user": "spin", "n": 3, "spin": 2, "every": 0.32, "looks": {"hitmontop": {"user": "none", "spin": 0, "every": 0.9}}},
 "lowkick":        {"name": "Low Kick", "num": 67, "type": "fighting", "goes": "contact"},
 "highjumpkick":   {"name": "High Jump Kick", "num": 136, "type": "fighting", "goes": "contact", "user": "leap", "up": 2.6, "hit": 1.5},
-"thunderouskick": {"name": "Thunderous Kick", "num": 823, "type": "fighting", "goes": "contact", "user": "leap", "up": 2.6, "hit": 1.9},
-"triplearrows":   {"name": "Triple Arrows", "num": 843, "type": "fighting", "goes": "thrown", "v": 24, "n": 3, "every": 0.09, "hit": 1.9, "user": "hop", "up": 0.6}
+"thunderouskick": {"name": "Thunderous Kick", "num": 823, "type": "fighting", "goes": "contact", "user": "leap", "up": 2.6, "hit": 1.9, "looks": {"zapdosgalar": {"user": "bolt", "up": 0, "hangs": 0.97, "hit": 2.4}}},
+"triplearrows":   {"name": "Triple Arrows", "num": 843, "type": "fighting", "goes": "thrown", "v": 24, "n": 3, "every": 0.09, "hit": 1.9, "user": "hop", "up": 0.6, "looks": {"decidueyehisui": {"art": "triplearrows_decidueye", "user": "none", "release": 2.0, "hit": 2.17, "every": 0.083}}}
 }

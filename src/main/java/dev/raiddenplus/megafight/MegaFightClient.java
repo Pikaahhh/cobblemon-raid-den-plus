@@ -304,6 +304,7 @@ public final class MegaFightClient {
         MegaFightFx.clear();
         ZaFxClient.clear();
         MegaEvolveFx.clear();
+        FormChangeFx.clear();
         OldMegaEvolveFx.clear();
         AreaFx.clear();
         MegaFightLoops.clear();
@@ -330,6 +331,7 @@ public final class MegaFightClient {
         if (!MegaFightClock.paused()) {
             MegaFightAnims.tick();
             MegaEvolveFx.tick();
+            FormChangeFx.tick();
             OldMegaEvolveFx.tick();
             AreaFx.tick();
         }
@@ -398,7 +400,10 @@ public final class MegaFightClient {
 
     private static void switchKey() {
         long now = Util.getMillis();
-        if (MegaFightHud.switchWait(state) > 0 || (state.ails() & TrainerAils.NO_ORDERS) != 0 || now - lastSwitch < PRESS_HOLD_MS) {
+        boolean above = pick < state.party().size() && state.party().get(pick).above() && !state.party().get(pick).fainted();
+        if (above) send(MegaFightNet.SWITCH, pick, 0, 0);
+        if (above || MegaFightHud.switchWait(state) > 0 || (state.ails() & TrainerAils.NO_ORDERS) != 0
+                || now - lastSwitch < PRESS_HOLD_MS) {
             MegaFightHud.switchDenied();
             ui(MegaFightSounds.MOVE_DENIED, 1f);
             return;

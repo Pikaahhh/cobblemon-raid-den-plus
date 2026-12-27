@@ -18,7 +18,11 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /** Puts the raid dens on JourneyMap's minimap and fullscreen map as this mod's own marker overlays. */
@@ -29,6 +33,7 @@ public final class JourneyMapDens {
     private static final int CHECK_EVERY = 20;
     private static boolean failed;
     private static Object api;
+    private static @Nullable Method remove;
     private static Method show;
     private static Method removeAll;
     private static Method exists;
@@ -41,8 +46,15 @@ public final class JourneyMapDens {
     private static @Nullable Constructor<?> imageOf;
     private static Class<?> listenerType;
     private static Field stateDimension, stateBlockSize;
-    private static Object shownFor, probe;
+    private static Object shownFor, probe, shownIn, listener;
     private static int ticks;
+    private static final Map<Place, Shown> SHOWN = new HashMap<>();
+
+    private record Place(ResourceLocation dimension, BlockPos pos) {
+    }
+
+    private record Shown(ResourceLocation texture, String title, Object overlay) {
+    }
 
     private JourneyMapDens() {
     }
@@ -52,7 +64,8 @@ public final class JourneyMapDens {
         try {
             if (minecraft.level == null) {
                 if (shownFor != null && api != null) removeAll.invoke(api, RaidDenPlus.NAMESPACE);
-                shownFor = probe = null;
+                shownFor = probe = shownIn = null;
+                SHOWN.clear();
                 return;
             }
             List<Object> now = Arrays.asList(DenIcons.dens(), minecraft.level, DenMark.den());
@@ -60,36 +73,53 @@ public final class JourneyMapDens {
             if (now.equals(shownFor) && !dropped) return;
             if (api == null) lookUp();
             shownFor = now;
-            put();
+            boolean all = dropped || remove == null || shownIn != minecraft.level;
+            shownIn = minecraft.level;
+            put(all);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             failed = true;
             RaidDenPlus.LOGGER.warn("Couldn't put raid dens on JourneyMap; leaving them off", e);
         }
     }
 
-    private static void put() throws ReflectiveOperationException {
-        removeAll.invoke(api, RaidDenPlus.NAMESPACE);
-        probe = null;
-        Object listener = Proxy.newProxyInstance(listenerType.getClassLoader(), new Class<?>[]{listenerType}, JourneyMapDens::listen);
-        for (MapDens.Den den : DenIcons.dens()) {
-            ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION, den.dimension());
-            show(DenMark.marked(den) ? DenIcons.marked(den) : DenIcons.icon(den), den.pos(), dimension, DenIcons.tooltip(den), 99,
-                    listener);
+    private static void put(boolean all) throws ReflectiveOperationException {
+        if (all) {
+            removeAll.invoke(api, RaidDenPlus.NAMESPACE);
+            SHOWN.clear();
         }
+        if (listener == null) {
+            listener = Proxy.newProxyInstance(listenerType.getClassLoader(), new Class<?>[]{listenerType}, JourneyMapDens::listen);
+        }
+        Set<Place> gone = new HashSet<>(SHOWN.keySet());
+        for (MapDens.Den den : DenIcons.dens()) {
+            Place place = new Place(den.dimension(), den.pos());
+            gone.remove(place);
+            ResourceLocation texture = DenMark.marked(den) ? DenIcons.marked(den) : DenIcons.icon(den);
+            String title = DenIcons.tooltip(den).stream().map(Component::getString).collect(Collectors.joining("\n"));
+            Shown was = SHOWN.get(place);
+            if (was != null && was.texture().equals(texture) && was.title().equals(title)) continue;
+            if (was != null) remove.invoke(api, was.overlay());
+            ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION, den.dimension());
+            SHOWN.put(place, new Shown(texture, title, show(texture, den.pos(), dimension, title, 99)));
+        }
+        for (Place place : gone) {
+            remove.invoke(api, SHOWN.remove(place).overlay());
+        }
+        probe = SHOWN.isEmpty() ? null : SHOWN.values().iterator().next().overlay();
     }
 
-    private static void show(ResourceLocation texture, BlockPos pos, ResourceKey<Level> dimension, List<Component> lines, int order,
-            Object listener) throws ReflectiveOperationException {
+    private static Object show(ResourceLocation texture, BlockPos pos, ResourceKey<Level> dimension, String title, int order)
+            throws ReflectiveOperationException {
         NativeImage made = DenIconTextures.image(texture);
         Object icon = made != null && imageOf != null ? imageOf.newInstance(made) : image.newInstance(texture, 16, 16);
         centre.invoke(icon);
         Object overlay = marker.newInstance(RaidDenPlus.NAMESPACE, pos, icon);
         setDimension.invoke(overlay, dimension);
-        setTitle.invoke(overlay, lines.stream().map(Component::getString).collect(Collectors.joining("\n")));
+        setTitle.invoke(overlay, title);
         setOrder.invoke(overlay, order);
-        if (listener != null) setListener.invoke(overlay, listener);
+        setListener.invoke(overlay, listener);
         show.invoke(api, overlay);
-        if (probe == null) probe = overlay;
+        return overlay;
     }
 
     @SuppressWarnings("unchecked")
@@ -149,6 +179,11 @@ public final class JourneyMapDens {
         listenerType = Class.forName(API + "display.IOverlayListener");
         show = clientApi.getMethod("show", displayable);
         removeAll = clientApi.getMethod("removeAll", String.class);
+        try {
+            remove = clientApi.getMethod("remove", displayable);
+        } catch (NoSuchMethodException e) {
+            remove = null;
+        }
         exists = clientApi.getMethod("exists", displayable);
         setDimension = overlay.getMethod("setDimension", ResourceKey.class);
         setTitle = overlay.getMethod("setTitle", String.class);

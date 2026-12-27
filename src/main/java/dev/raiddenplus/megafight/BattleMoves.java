@@ -6,20 +6,25 @@ import com.cobblemon.mod.common.api.battles.interpreter.BattleMessage;
 import com.cobblemon.mod.common.api.battles.interpreter.Effect;
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
 import com.cobblemon.mod.common.api.moves.MoveTemplate;
+import com.cobblemon.mod.common.api.moves.Moves;
 import com.cobblemon.mod.common.api.moves.animations.ActionEffectContext;
 import com.cobblemon.mod.common.api.moves.animations.ActionEffectTimeline;
 import com.cobblemon.mod.common.api.moves.animations.ActionEffects;
 import com.cobblemon.mod.common.api.moves.animations.keyframes.ActionEffectKeyframe;
 import com.cobblemon.mod.common.api.moves.animations.keyframes.AddHoldsActionEffectKeyframe;
 import com.cobblemon.mod.common.api.moves.animations.keyframes.AnimationActionEffectKeyframe;
+import com.cobblemon.mod.common.api.moves.animations.keyframes.EntitySoundActionEffectKeyframe;
 import com.cobblemon.mod.common.api.moves.animations.keyframes.RemoveHoldsActionEffectKeyframe;
+import com.cobblemon.mod.common.api.moves.animations.keyframes.SequenceActionEffectKeyframe;
 import com.cobblemon.mod.common.api.scheduling.SchedulingFunctionsKt;
+import com.cobblemon.mod.common.battles.MoveTarget;
 import com.cobblemon.mod.common.battles.dispatch.DispatchResultKt;
 import com.cobblemon.mod.common.battles.dispatch.InstructionSet;
 import com.cobblemon.mod.common.battles.dispatch.InterpreterInstruction;
 import com.cobblemon.mod.common.battles.dispatch.WaitDispatch;
 import com.cobblemon.mod.common.battles.interpreter.instructions.ActivateInstruction;
 import com.cobblemon.mod.common.battles.interpreter.instructions.EndInstruction;
+import com.cobblemon.mod.common.battles.interpreter.instructions.FormeChangeInstruction;
 import com.cobblemon.mod.common.battles.interpreter.instructions.HealInstruction;
 import com.cobblemon.mod.common.battles.interpreter.instructions.MoveInstruction;
 import com.cobblemon.mod.common.battles.interpreter.instructions.SingleTurnInstruction;
@@ -56,8 +61,10 @@ import java.util.function.Supplier;
 public final class BattleMoves {
     static final int BACK = 3;
     static final int FIGHT = 4;
+    static final int CHANGES = 5;
     private static final ResourceLocation GENERIC = ResourceLocation.fromNamespaceAndPath("cobblemon", "generic_move");
     private static final String GATHERS = "status";
+    private static final double FORM_CHANGE_SECONDS = 0.55;
 
     record Used(String move, int user, List<Integer> targets, List<Integer> results, int foe, int turn, float hit, int times, String as)
             implements CustomPacketPayload {
@@ -127,11 +134,20 @@ public final class BattleMoves {
             COMING.clear();
             read = null;
         });
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> preload());
+        ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, packs, success) -> preload());
         if (DevBuild.on()) BattleMovesDev.register();
     }
 
+    private static void preload() {
+        ZaMoves.get("");
+        BattleMoveTable.get("");
+        MoveSounds.preload();
+        MoveFx.own("", null);
+    }
+
     static boolean shown(String id, PokemonEntity user) {
-        return (BattleMoveTable.get(id) != null || ZaMoves.get(id) != null) && MoveFx.own(id, user) == null
+        return (BattleMoveTable.shown(id, user) || ZaMoves.get(id) != null) && MoveFx.own(id, user) == null
                 && KeptAnims.alone(id, user) <= 0
                 && !BattleMoveTable.own(id, user.getPokemon().getSpecies().getResourceIdentifier().getPath());
     }
@@ -187,8 +203,14 @@ public final class BattleMoves {
             BattleOutcome came = r.came;
             if (came.failed || !shown(id, at)) return;
             BattleMove b = BattleMoveTable.get(id, r.as);
-            List<BattlePokemon> on = !came.charging ? targets(move, battle, target, came)
-                    : b != null && b.carry() && came.taken != null ? List.of(came.taken) : List.of();
+            List<BattlePokemon> on;
+            if (hitsEveryone(id, b)) {
+                on = others(battle, user);
+            } else if (!came.charging) {
+                on = targets(move, battle, target, came);
+            } else {
+                on = b != null && b.carry() && came.taken != null ? List.of(came.taken) : List.of();
+            }
             List<Integer> ids = new ArrayList<>();
             List<Integer> results = new ArrayList<>();
             for (BattlePokemon t : on) {
@@ -237,7 +259,18 @@ public final class BattleMoves {
         } else if (from instanceof HealInstruction h && h.getPublicMessage().effect("from") instanceof Effect e
                 && e.getId().equals("wish")) {
             part(battle, () -> comes(all, from, battle, h.getPublicMessage(), "wish"));
+        } else if (from instanceof FormeChangeInstruction f) {
+            part(battle, () -> formChanged(battle, f.getMessage()));
         }
+    }
+
+    private static double formChanged(PokemonBattle battle, BattleMessage said) {
+        BattlePokemon who = said.battlePokemon(0, battle);
+        PokemonEntity at = who == null ? null : who.getEntity();
+        if (at == null || !at.getPokemon().getSpecies().getResourceIdentifier().getPath().equals("meloetta") || !shown("relicsong", at))
+            return 0;
+        send(at, new Used("relicsong", at.getId(), List.of(), List.of(), -1, CHANGES, 0, 0, ""));
+        return FORM_CHANGE_SECONDS;
     }
 
     private static void part(PokemonBattle battle, Supplier<Double> shows) {
@@ -258,7 +291,8 @@ public final class BattleMoves {
         if (at == null || !shown(id, at)) return 0;
         halfway(battle, user, at, id, false, BattleParts.READIES.contains(id) ? 1 : 3);
         MegaFight.animate(at, List.of(GATHERS));
-        send(at, new Used(id, at.getId(), List.of(), List.of(), foe(battle, user), UserPath.GO, (float) BattleMove.HIT, 0, ""));
+        send(at, new Used(id, at.getId(), List.of(), List.of(), foe(battle, user), UserPath.GO, (float) BattleMove.HIT, 0,
+                BattleMoveTable.as(id, "", at)));
         return gathers(id) + BattleParts.HOLD - (BattleParts.READIES.contains(id) ? READIED : 0);
     }
 
@@ -344,6 +378,7 @@ public final class BattleMoves {
             BattleMove b = BattleMoveTable.get(id, r.as);
             if (r.turn == UserPath.GO && !BattleParts.LINGERS.contains(id)) return leaves(b) ? plays
                     : gathering(plays, at, !BattleParts.STRIKES.contains(id), BattleParts.gathers(b, ZaMoves.get(id)) + BattleParts.HOLD);
+            if (MoveSounds.hasHitSound(id, r.as)) plays = withoutSounds(plays);
             return b == null ? plays
                     : typed(later(plays, hit(b, id, at, targets(move, battle, target, r.came), r.turn) - BattleMove.HIT), move.getMove(),
                             b);
@@ -392,6 +427,24 @@ public final class BattleMoves {
         return new ActionEffectTimeline(all, t.getCondition());
     }
 
+    static ActionEffectTimeline withoutSounds(ActionEffectTimeline t) {
+        return new ActionEffectTimeline(withoutSounds(t.getTimeline()), t.getCondition());
+    }
+
+    private static List<ActionEffectKeyframe> withoutSounds(List<ActionEffectKeyframe> from) {
+        List<ActionEffectKeyframe> all = new ArrayList<>();
+        for (ActionEffectKeyframe k : from) {
+            if (k instanceof SequenceActionEffectKeyframe s) {
+                SequenceActionEffectKeyframe its = new SequenceActionEffectKeyframe(withoutSounds(s.getKeyframes()));
+                its.setCondition(s.getCondition());
+                all.add(its);
+            } else if (!(k instanceof EntitySoundActionEffectKeyframe)) {
+                all.add(k);
+            }
+        }
+        return all;
+    }
+
     static ActionEffectTimeline typed(ActionEffectTimeline t, MoveTemplate move, BattleMove look) {
         String type = ZaDamage.TYPES[look.type()];
         if (look == BattleMoveTable.get(look.id()) || type.equals(move.getElementalType().getShowdownId())) return t;
@@ -418,6 +471,28 @@ public final class BattleMoves {
         }
     }
 
+    private static boolean hitsEveryone(String id, @Nullable BattleMove b) {
+        MoveTemplate m = b == null || !b.aimed() ? null : Moves.getByName(id);
+        return m != null && m.getTarget() == MoveTarget.all;
+    }
+
+    private static List<BattlePokemon> others(PokemonBattle battle, BattlePokemon user) {
+        List<BattlePokemon> across = new ArrayList<>();
+        List<BattlePokemon> beside = new ArrayList<>();
+        for (var side : battle.getSides()) {
+            boolean ours = false;
+            for (var slot : side.getActivePokemon()) {
+                ours |= slot.getBattlePokemon() == user;
+            }
+            for (var slot : side.getActivePokemon()) {
+                BattlePokemon each = slot.getBattlePokemon();
+                if (each != null && each != user) (ours ? beside : across).add(each);
+            }
+        }
+        across.addAll(beside);
+        return across;
+    }
+
     private static List<BattlePokemon> targets(MoveInstruction move, PokemonBattle battle, @Nullable BattlePokemon target,
             BattleOutcome came) {
         List<BattlePokemon> out = new ArrayList<>();
@@ -438,7 +513,8 @@ public final class BattleMoves {
             if (first == null && t.getEntity() != null && t.getEntity() != user) first = t.getEntity();
         }
         double gap = first == null ? 0 : gap(user, first);
-        return turn == UserPath.COME && !leaves(b) ? b.secondAt(gap) : first == null ? b.hit() : b.hitAt(gap);
+        return turn == UserPath.COME && (!leaves(b) || b.user() == BattleMove.Moves.SHROUD) ? b.secondAt(gap)
+                : first == null ? b.hit() : b.hitAt(gap);
     }
 
     static double gap(Entity user, Entity target) {

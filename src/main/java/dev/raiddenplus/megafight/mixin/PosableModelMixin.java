@@ -13,7 +13,15 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.raiddenplus.bodyacts.BodyActs;
+import dev.raiddenplus.bodyacts.Cannons;
+import dev.raiddenplus.bodyacts.Chain;
 import dev.raiddenplus.bodyacts.Cudgel;
+import dev.raiddenplus.bodyacts.FireWheel;
+import dev.raiddenplus.bodyacts.HeartTail;
+import dev.raiddenplus.bodyacts.LitSkin;
+import dev.raiddenplus.bodyacts.OtherModel;
+import dev.raiddenplus.bodyacts.OwnPoint;
+import dev.raiddenplus.bodyacts.Shine;
 import dev.raiddenplus.megafight.AirPose;
 import dev.raiddenplus.megafight.MegaActs;
 import dev.raiddenplus.megafight.MegaCries;
@@ -37,11 +45,15 @@ public abstract class PosableModelMixin {
 
     @Inject(method = "getAnimation", at = @At("RETURN"), cancellable = true)
     private void raid_den_plus$ours(PosableState state, String name, MoLangRuntime runtime, CallbackInfoReturnable<ActiveAnimation> cir) {
+        if (OtherModel.madeFor((PosableModel) (Object) this, cir.getReturnValue())) cir.setReturnValue(null);
         String stands = MegaActs.stands(state, name);
         if (stands != null) cir.setReturnValue(getAnimation(state, stands, runtime));
         ActiveAnimation cry = MegaCries.instead((PosableModel) (Object) this, state, name, cir.getReturnValue());
         if (cry != null) cir.setReturnValue(cry);
-        if (cir.getReturnValue() != null) return;
+        if (cir.getReturnValue() != null) {
+            cir.setReturnValue(BodyActs.timedToHit((PosableModel) (Object) this, state, name, cir.getReturnValue()));
+            return;
+        }
         String ours = MegaActs.battle(state, name);
         ActiveAnimation body = ours == null ? BodyActs.missing((PosableModel) (Object) this, state, name)
                 : getAnimation(state, ours, runtime);
@@ -81,13 +93,24 @@ public abstract class PosableModelMixin {
     @Inject(method = "render", at = @At("TAIL"))
     private void raid_den_plus$holds(RenderContext context, PoseStack stack, VertexConsumer buffer, int light, int overlay, int color,
             CallbackInfo ci) {
-        Cudgel.drawn((PosableModel) (Object) this, stack, light, overlay, color);
+        Cudgel.draw((PosableModel) (Object) this, stack, light, overlay, color);
+        Chain.draw((PosableModel) (Object) this, stack, light, overlay, color);
+        FireWheel.draw((PosableModel) (Object) this, context, stack, light, overlay, color);
+        LitSkin.draw((PosableModel) (Object) this, context, stack, color);
+        Shine.draw((PosableModel) (Object) this, context, stack, color);
+        HeartTail.draw((PosableModel) (Object) this, stack, light, overlay, color);
     }
 
     @Inject(method = "updateLocators", at = @At("HEAD"))
     private void raid_den_plus$sizes(CallbackInfo ci, @Local(argsOnly = true) PosableState state) {
         MegaActs.sizes((PosableModel) (Object) this);
         MegaStands.sizes((PosableModel) (Object) this, state);
+    }
+
+    @Inject(method = "updateLocators", at = @At(value = "INVOKE", target = "Lcom/cobblemon/mod/common/client/render/models/blockbench/LocatorAccess;update"), require = 0)
+    private void raid_den_plus$chest(CallbackInfo ci, @Local(argsOnly = true) PosableState state, @Local PoseStack stack) {
+        OwnPoint.posed((PosableModel) (Object) this, state, stack);
+        Cannons.posed((PosableModel) (Object) this, state, stack);
     }
 
     @Inject(method = "setDefault", at = @At("HEAD"))

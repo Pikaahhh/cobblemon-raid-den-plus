@@ -30,20 +30,41 @@ final class BattleMoveTable {
     }
 
     static @Nullable BattleMove get(String id) {
+        BattleMove m = entry(id);
+        return m == null || m.only() ? null : m;
+    }
+
+    private static @Nullable BattleMove entry(String id) {
         if (moves == null) load();
         return moves.get(id.toLowerCase(Locale.ROOT));
     }
 
     static @Nullable BattleMove get(String id, String word) {
-        BattleMove m = get(id);
+        BattleMove m = entry(id);
         BattleMove look = m == null ? null : m.looks().get(word);
-        return look != null && drawn.contains(look.art()) ? look : m;
+        return look != null && drawn.contains(look.art()) ? look : get(id);
     }
 
     static String as(String id, String word, PokemonEntity user) {
-        BattleMove m = word.isEmpty() ? get(id) : null;
+        BattleMove m = entry(id);
+        if (m == null || m.only() && mega(user)) return word;
         String species = user.getPokemon().getSpecies().getResourceIdentifier().getPath();
-        return m != null && m.looks().containsKey(species) ? species : word;
+        String form = species + user.getPokemon().getForm().getName().toLowerCase(Locale.ROOT);
+        if (!word.isEmpty() && m.looks().containsKey(form + word)) return form + word;
+        if (!word.isEmpty()) return m.looks().containsKey(species + word) ? species + word : word;
+        if (user.getPokemon().getShiny() && m.looks().containsKey(species + "shiny")) return species + "shiny";
+        if (m.looks().containsKey(form)) return form;
+        return m.looks().containsKey(species) ? species : word;
+    }
+
+    private static boolean mega(PokemonEntity user) {
+        return user.getPokemon().getAspects().stream().anyMatch(a -> a.substring(a.indexOf('=') + 1).startsWith("mega"));
+    }
+
+    static boolean shown(String id, PokemonEntity user) {
+        BattleMove m = get(id);
+        BattleMove look = get(id, as(id, "", user));
+        return m != null && drawn.contains(m.art()) || look != null && drawn.contains(look.art());
     }
 
     static boolean own(String id, String species) {
@@ -54,7 +75,7 @@ final class BattleMoveTable {
     private static synchronized void load() {
         if (moves != null) return;
         Map<String, BattleMove> all = new HashMap<>();
-        Map<String, Set<String>> theirs = new HashMap<>();
+        Map<String, Set<String>> owners = new HashMap<>();
         try {
             Set<String> scripts = scripts();
             drawn = scripts;
@@ -65,7 +86,7 @@ final class BattleMoveTable {
                                     (id, why) -> RaidDenPlus.LOGGER.warn("Battle moves: {} in {} was left out ({})", id, p.getFileName(),
                                             why))
                             .forEach((id, m) -> {
-                                if (!scripts.contains(m.art())) {
+                                if (!scripts.contains(m.art()) && m.looks().values().stream().noneMatch(l -> scripts.contains(l.art()))) {
                                     RaidDenPlus.LOGGER.debug("Battle moves: {} has no look yet", id);
                                 } else if (all.putIfAbsent(id, m) != null) {
                                     RaidDenPlus.LOGGER.warn("Battle moves: {} is in more than one file", id);
@@ -83,14 +104,14 @@ final class BattleMoveTable {
                         for (JsonElement s : e.getValue().getAsJsonArray()) {
                             who.add(s.getAsString());
                         }
-                        theirs.put(e.getKey(), who);
+                        owners.put(e.getKey(), who);
                     }
                 }
             }
         } catch (IOException | RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Battle moves: they couldn't be read", e);
         }
-        own = theirs;
+        own = owners;
         moves = all;
         RaidDenPlus.LOGGER.debug("Battle moves: {} moves only battles show", all.size());
     }
