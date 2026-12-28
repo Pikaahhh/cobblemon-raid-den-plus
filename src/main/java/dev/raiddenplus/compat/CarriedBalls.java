@@ -1,5 +1,6 @@
 package dev.raiddenplus.compat;
 
+import com.cobblemon.mod.common.CobblemonItems;
 import com.cobblemon.mod.common.item.PokeBallItem;
 import io.wispforest.accessories.api.AccessoriesCapability;
 import io.wispforest.accessories.api.AccessoriesContainer;
@@ -114,7 +115,22 @@ public final class CarriedBalls {
         return TRAVELERS_BACKPACK ? TravelersBackpackBalls.find(player) : null;
     }
 
-    public static ItemStack takeFromStorage(Player player) {
+    public static ItemStack take(Player player, boolean copy) {
+        ItemStack from = isBall(player.getMainHandItem()) ? player.getMainHandItem() : player.getOffhandItem();
+        if (!isBall(from)) {
+            from = ItemStack.EMPTY;
+            for (ItemStack each : player.getInventory().items) {
+                if (!isBall(each) || !from.isEmpty() && each.is(CobblemonItems.MASTER_BALL)) continue;
+                from = each;
+                if (!each.is(CobblemonItems.MASTER_BALL)) break;
+            }
+        }
+        if (from.isEmpty() && copy) from = find(player);
+        if (from == null || from.isEmpty()) return copy ? ItemStack.EMPTY : takeFromStorage(player);
+        return copy ? from.copyWithCount(1) : from.split(1);
+    }
+
+    private static ItemStack takeFromStorage(Player player) {
         for (Slot slot : slots(player)) {
             IItemHandler storage = storageIn(slot);
             if (storage != null) {
