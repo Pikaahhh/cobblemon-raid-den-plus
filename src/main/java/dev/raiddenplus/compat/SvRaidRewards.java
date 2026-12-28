@@ -25,7 +25,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -263,9 +262,7 @@ public final class SvRaidRewards {
             while (left > 0) {
                 ItemStack stack = row.stack.copyWithCount(Math.min(left, max));
                 left -= stack.getCount();
-                if (player.getInventory().add(stack) || stack.isEmpty()) continue;
-                ItemEntity dropped = player.drop(stack, false);
-                if (dropped != null && theirs) dropped.setTarget(player.getUUID());
+                KeptItems.reward(player, stack, theirs);
             }
         }
         player.containerMenu.broadcastChanges();

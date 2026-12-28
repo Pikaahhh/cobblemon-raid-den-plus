@@ -2,7 +2,6 @@ package dev.raiddenplus.compat;
 
 import com.cobblemon.mod.common.Cobblemon;
 import com.cobblemon.mod.common.CobblemonEntities;
-import com.cobblemon.mod.common.CobblemonItems;
 import com.cobblemon.mod.common.api.Priority;
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
 import com.cobblemon.mod.common.api.events.CobblemonEvents;
@@ -63,7 +62,6 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -263,6 +261,7 @@ public final class SvRaidWin {
         PayloadTypeRegistry.playC2S().register(Next.TYPE, Next.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(Next.TYPE, (payload, context) -> next(context.player()));
         SvRaidReturn.register();
+        KeptItems.register();
         SvRaidFx.register();
         MaxCatch.register();
         TeraCatch.register();
@@ -824,11 +823,10 @@ public final class SvRaidWin {
         if (option.equals(YES)) {
             boolean there = win.copy != null && !win.copy.isRemoved();
             if (!there) spawnCopy(player, win);
-            String moved = holdsBall(player) ? " (a ball already in hand)" : ballToHand(player);
             win.stage = Stage.CATCH;
             win.catchAt = tick;
             ServerPlayNetworking.send(player, new Catch(true));
-            RaidDenPlus.LOGGER.debug("{} chose Catch{}", player.getName().getString(), moved);
+            RaidDenPlus.LOGGER.debug("{} chose Catch", player.getName().getString());
             if (there && win.outside == null) {
                 throwForThem(player, win);
                 if (win.stage == Stage.CATCH) thrown(player, win, win.copy);
@@ -1007,8 +1005,7 @@ public final class SvRaidWin {
             if (ball == win.ball || ball.getCaptureState() != EmptyPokeBallEntity.CaptureState.NOT) continue;
             ball.discard();
             if (player.hasInfiniteMaterials()) continue;
-            ItemStack back = new ItemStack(ball.getPokeBall().item());
-            if (!player.getInventory().add(back) && !back.isEmpty()) player.drop(back, false);
+            KeptItems.give(player, new ItemStack(ball.getPokeBall().item()));
         }
     }
 
@@ -1088,55 +1085,34 @@ public final class SvRaidWin {
 
     private static void throwForThem(ServerPlayer player, Win win) {
         if (win.copy == null || !balls(player).isEmpty()) return;
-        if (!holdsBall(player)) ballToHand(player);
-        InteractionHand hand = player.getMainHandItem().getItem() instanceof PokeBallItem ? InteractionHand.MAIN_HAND
-                : InteractionHand.OFF_HAND;
-        ItemStack ball = player.getItemInHand(hand);
-        if (ball.getItem() instanceof PokeBallItem) {
-            player.lookAt(EntityAnchorArgument.Anchor.EYES, win.copy.position().add(0, win.copy.getBbHeight() * 0.5, 0));
-            player.gameMode.useItem(player, player.serverLevel(), ball, hand);
-            player.swing(hand, true);
-        }
-        if (!balls(player).isEmpty()) return;
+        player.lookAt(EntityAnchorArgument.Anchor.EYES, win.copy.position().add(0, win.copy.getBbHeight() * 0.5, 0));
+        if (throwBall(player)) return;
         player.displayClientMessage(Component.translatable("cobblemon.battle.throw_pokeball_prompt"), true);
         RaidDenPlus.LOGGER.debug("{}'s ball couldn't be thrown for them: they throw it", player.getName().getString());
     }
 
-    private static boolean holdsBall(ServerPlayer player) {
-        return player.getMainHandItem().getItem() instanceof PokeBallItem || player.getOffhandItem().getItem() instanceof PokeBallItem;
+    private static boolean throwBall(ServerPlayer player) {
+        boolean free = player.hasInfiniteMaterials();
+        ItemStack ball = CarriedBalls.take(player, free);
+        if (ball.isEmpty()) return false;
+        Inventory inv = player.getInventory();
+        int slot = inv.selected;
+        ItemStack held = inv.items.get(slot);
+        inv.items.set(slot, ball);
+        try {
+            player.gameMode.useItem(player, player.serverLevel(), ball, InteractionHand.MAIN_HAND);
+            player.swing(InteractionHand.MAIN_HAND, true);
+        } finally {
+            ItemStack left = inv.items.get(slot);
+            inv.items.set(slot, held);
+            if (!free) KeptItems.give(player, left);
+            player.inventoryMenu.sendAllDataToRemote();
+        }
+        return !balls(player).isEmpty();
     }
 
-    private static String ballToHand(ServerPlayer player) {
-        Inventory inv = player.getInventory();
-        int from = -1;
-        for (int i = 0; i < inv.items.size(); i++) {
-            ItemStack each = inv.items.get(i);
-            if (!(each.getItem() instanceof PokeBallItem)) continue;
-            if (from < 0) from = i;
-            if (each.is(CobblemonItems.MASTER_BALL)) continue;
-            from = i;
-            break;
-        }
-        if (from >= 0) {
-            int i = from;
-            if (Inventory.isHotbarSlot(i)) {
-                inv.selected = i;
-                player.connection.send(new ClientboundSetCarriedItemPacket(i));
-                return " (hotbar slot " + i + " selected)";
-            }
-            ItemStack held = inv.items.get(inv.selected);
-            inv.items.set(inv.selected, inv.items.get(i));
-            inv.items.set(i, held);
-            player.inventoryMenu.broadcastChanges();
-            return " (a ball moved from slot " + i + " to the hand)";
-        }
-        ItemStack ball = CarriedBalls.takeFromStorage(player);
-        if (ball.isEmpty()) return "";
-        ItemStack held = inv.items.get(inv.selected);
-        inv.items.set(inv.selected, ball);
-        if (!held.isEmpty()) inv.placeItemBackInInventory(held);
-        player.inventoryMenu.broadcastChanges();
-        return " (a ball taken out of a storage item they carry)";
+    private static boolean holdsBall(ServerPlayer player) {
+        return player.getMainHandItem().getItem() instanceof PokeBallItem || player.getOffhandItem().getItem() instanceof PokeBallItem;
     }
 
     private static boolean hasBalls(ServerPlayer player) {
