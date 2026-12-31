@@ -6,7 +6,6 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 import java.util.Set;
 
-/** Every sound channel in use, for MusicCarryMixin. */
 @Mixin(ChannelAccess.class)
 public interface ChannelAccessAccessor {
     @Accessor("channels")

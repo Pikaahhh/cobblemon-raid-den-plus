@@ -13,11 +13,11 @@ import org.spongepowered.asm.mixin.Mixin;
 
 import java.util.function.Predicate;
 
-/** In a den with a shader pack, leaves the particles for AfterPack to draw over the den's sky. */
+// With a shader pack on the den's sky covers up particles
 @Mixin(ParticleEngine.class)
 public abstract class AfterPackParticlesMixin {
     @WrapMethod(method = "render(Lnet/minecraft/client/renderer/LightTexture;Lnet/minecraft/client/Camera;FLnet/minecraft/client/renderer/culling/Frustum;Ljava/util/function/Predicate;)V")
-    private void raid_den_plus$wait(LightTexture light, Camera camera, float partial, @Nullable Frustum frustum,
+    private void raid_den_plus$drawAfterPack(LightTexture light, Camera camera, float partial, @Nullable Frustum frustum,
             Predicate<ParticleRenderType> filter, Operation<Void> original) {
         if (!AfterPack.holdsParticles()) original.call(light, camera, partial, frustum, filter);
     }

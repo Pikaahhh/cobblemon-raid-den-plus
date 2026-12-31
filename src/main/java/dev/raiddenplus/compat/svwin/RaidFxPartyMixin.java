@@ -9,11 +9,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** No Cobblemon party overlay over the raid's scenes. */
 @Mixin(value = PartyOverlay.class, remap = false)
 public abstract class RaidFxPartyMixin {
     @Inject(method = "render", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$raidFxNoParty(GuiGraphics graphics, DeltaTracker delta, CallbackInfo info) {
-        if (SvRaidFxClient.hidesHud()) info.cancel();
+        if (SvRaidFxClient.shouldHideHud()) info.cancel();
     }
 }

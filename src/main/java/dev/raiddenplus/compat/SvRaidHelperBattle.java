@@ -4,11 +4,7 @@ import com.cobblemon.mod.common.Cobblemon;
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
 import com.cobblemon.mod.common.api.battles.model.actor.AIBattleActor;
 import com.cobblemon.mod.common.api.battles.model.actor.BattleActor;
-import com.cobblemon.mod.common.battles.BattleFormat;
-import com.cobblemon.mod.common.battles.BattleRegistry;
-import com.cobblemon.mod.common.battles.BattleStartResult;
-import com.cobblemon.mod.common.battles.ShowdownActionRequest;
-import com.cobblemon.mod.common.battles.SuccessfulBattleStart;
+import com.cobblemon.mod.common.battles.*;
 import com.cobblemon.mod.common.battles.actor.PokemonBattleActor;
 import com.cobblemon.mod.common.battles.dispatch.DispatchResultKt;
 import com.cobblemon.mod.common.battles.dispatch.InterpreterInstruction;
@@ -33,420 +29,414 @@ import dev.raiddenplus.helper.HelperNpc;
 import kotlin.Unit;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentContents;
 import net.minecraft.network.chat.contents.PlainTextContents;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Random;
-import java.util.Set;
-import java.util.UUID;
-import java.util.WeakHashMap;
+import java.util.*;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
-/** A helper trainer's own battle against the raid boss: a real Cobblemon battle with no player in it. */
+// A real Cobblemon battle that just doesn't have a player in it
 final class SvRaidHelperBattle {
-    static final int THINK_MIN = 30;
-    static final int THINK_MAX = 80;
-    static final double[] RATE_HIT = {0.14, 0.14, 0.17, 0.22, 0.35, 0.42, 0.45};
-    static final int[] RATE_TICKS = {360, 360, 320, 280, 240, 240, 240};
-    static final double[] AVERAGE_TERA = {0.30, 0.42, 0.60, 0.23, 0.21, 0.13, 0.12};
-    static final double[] AVERAGE_MAX = {0.41, 0.38, 0.53, 0.32, 0.18, 0.18, 0.21};
-    static final double[] DOWNTIME = {1.07, 1.10, 1.13, 1.19, 1.29, 1.45, 1.47};
-    static final double TYPICAL = 0.2;
-    static final double STRENGTH_SPAN = 6;
-    static final double MOST = 2.5;
-    static final double GOOD = 0.08;
-    static final double GOOD_MOST = 1.12;
-    static final double MAKE_UP = 0.8;
-    static final double MAKE_UP_LEAST = 0.25;
-    static final double MAKE_UP_MOST = 2.5;
-    private static final double TURN_TICKS = 190;
-    private static final double TURN_LEAST = 100;
-    private static final double TURN_MOST = 480;
-    private static final double TURN_WEIGHT = 0.35;
-    private static final int STUCK = 800;
-    static final int SILENT = 300;
-    private static final int ASK_AGAIN = 100;
-    private static final int APART = 3;
-    private static long nextGo;
-    private static final Map<PokemonBattle, SvRaidHelperBattle> ON = new HashMap<>();
-    private static final Random RANDOM = new Random();
-    static @Nullable Consumer<String> listener;
-    static final Map<String, Tally> TALLIES = new HashMap<>();
-    private static final Set<UUID> STARTED = new HashSet<>();
+    // How much damage the raid helpers should do, one for each star. The averages came from /crd dev raidhelpers sim
+    static final double[] MEANT_DAMAGE = {0.14, 0.14, 0.17, 0.22, 0.35, 0.42, 0.45};
+    static final int[] MEANT_DAMAGE_TICKS = {360, 360, 320, 280, 240, 240, 240};
+    static final double[] AVERAGE_TERA_DAMAGE = {0.30, 0.42, 0.60, 0.23, 0.21, 0.13, 0.12};
+    static final double[] AVERAGE_MAX_DAMAGE = {0.41, 0.38, 0.53, 0.32, 0.18, 0.18, 0.21};
+    static final double[] DOWNTIME_MULTIPLIERS = {1.07, 1.10, 1.13, 1.19, 1.29, 1.45, 1.47};
 
-    static final class Tally {
-        int battles, turns, faints;
-        double seconds, shown, shared;
+    static final double MAX_MEANT_MULTIPLIER = 2.5;
+    static final int MAX_SILENT_TICKS = 300;
+    private static final double AVERAGE_WEIGHT = 0.2;
+    private static final double MAX_STRENGTH_RATIO = 6;
+    private static final double STRENGTH_EXPONENT = 0.08;
+    private static final double MAX_STRENGTH_BONUS = 1.12;
+    private static final double MAKE_UP_SHARE = 0.8;
+    private static final double MIN_MAKE_UP = 0.25;
+    private static final double MAX_MAKE_UP = 2.5;
+
+    private static final double DEFAULT_TURN_TICKS = 190;
+    private static final double MIN_TURN_TICKS = 100;
+    private static final double MAX_TURN_TICKS = 480;
+    private static final double NEW_TURN_WEIGHT = 0.35;
+
+    private static final int MIN_THINK_TICKS = 30;
+    private static final int MAX_THINK_TICKS = 80;
+    private static final int MAX_BUSY_TICKS = 800;
+    private static final int ASK_BOSS_AGAIN_TICKS = 100;
+    private static final int TICKS_BETWEEN_ANSWERS = 3;
+
+    static final Map<String, StarTally> TALLIES = new HashMap<>();
+    static final Deque<RaidDamage> LAST_BANKS = new ArrayDeque<>();
+    static @Nullable Consumer<String> turnListener;
+    private static final Map<PokemonBattle, SvRaidHelperBattle> RUNNING = new HashMap<>();
+    private static final Map<RaidInstance, RaidDamage> BANKS = new WeakHashMap<>();
+    private static final Set<UUID> STARTED_BATTLES = new HashSet<>();
+    private static final Random RANDOM = new Random();
+    private static long nextAnswerAt;
+
+    static final class StarTally {
+        int battles;
+        int turns;
+        int faints;
+        double seconds;
+        double shownDamage;
+        double raidDamage;
     }
 
-    static final class Bank {
+    // If they have a bad turn they make up for it later
+    static final class RaidDamage {
         final String kind;
         int turns;
-        double meant, dealt;
+        double meantDamage;
+        double dealtDamage;
 
-        Bank(String kind) {
-            this.kind = kind;
-        }
+        RaidDamage(String kind) { this.kind = kind; }
     }
-
-    private static final Map<RaidInstance, Bank> BANKS = new WeakHashMap<>();
-    static final Deque<Bank> LAST = new ArrayDeque<>();
 
     final RaidInstance raid;
     final PokemonBattle battle;
-    private final Bank bank;
-    final SvRaidHelperActor side;
-    private final AIBattleActor boss;
-    private final PokemonEntity mon;
-    private final String name;
-    private final int star;
-    private final boolean max;
-    private final Tally tally;
-    private @Nullable ShowdownActionRequest bossAsked;
-    private boolean over;
-    private int busy, silent;
+    final SvRaidHelperActor actor;
+    private final AIBattleActor bossActor;
+    private final PokemonEntity pokemonEntity;
+    private final String trainerName;
+    private final int starIndex;
+    private final boolean isMax;
+    private final StarTally tally;
+    private final RaidDamage bank;
+    private final StringBuilder turnLog = new StringBuilder();
+
+    private @Nullable ShowdownActionRequest bossRequest;
+    private @Nullable String bossTypes;
+    private boolean ended;
     private boolean answering;
-    private boolean went;
-    private int played;
+    private boolean hasAnswered;
+    private int busyTicks;
+    private int silentTicks;
+    private int turnsPlayed;
+    private int turnNumber;
+    private int healthBefore;
     private long answerAt = -1;
     private long askedAt = -1;
-    private double turnTicks = TURN_TICKS;
-    private double strength = -1;
-    private @Nullable String bossTypes;
-    private int turn, hpBefore;
-    private double shown, shared;
-    private double makeUp = -1;
-    private final StringBuilder told = new StringBuilder();
+    private double averageTurnTicks = DEFAULT_TURN_TICKS;
+    private double bestDamage = -1;
+    private double makeUpMultiplier = -1;
+    private double shownDamage;
+    private double raidDamage;
 
-    private SvRaidHelperBattle(RaidInstance raid, PokemonBattle battle, SvRaidHelperActor side, AIBattleActor boss, PokemonEntity mon,
-            String name) {
+    private SvRaidHelperBattle(RaidInstance raid, PokemonBattle battle, SvRaidHelperActor actor, AIBattleActor bossActor,
+            PokemonEntity pokemonEntity, String trainerName) {
         this.raid = raid;
         this.battle = battle;
-        this.side = side;
-        this.boss = boss;
-        this.mon = mon;
-        this.name = name;
-        this.star = Mth.clamp(SvRaidWin.raidStars(raid), 1, 7) - 1;
-        this.max = MaxRaids.isMax(raid);
-        String kind = (max ? "Max " : "Tera ") + (star + 1);
-        this.tally = TALLIES.computeIfAbsent(kind, k -> new Tally());
-        this.bank = BANKS.computeIfAbsent(raid, k -> {
-            Bank made = new Bank(kind);
-            LAST.add(made);
-            if (LAST.size() > 12) LAST.poll();
-            return made;
+        this.actor = actor;
+        this.bossActor = bossActor;
+        this.pokemonEntity = pokemonEntity;
+        this.trainerName = trainerName;
+        starIndex = Mth.clamp(SvRaidWin.getRaidStars(raid), 1, 7) - 1;
+        isMax = MaxRaids.isMax(raid);
+        String kind = (isMax ? "Max " : "Tera ") + (starIndex + 1);
+        tally = TALLIES.computeIfAbsent(kind, ignored -> new StarTally());
+        bank = BANKS.computeIfAbsent(raid, ignored -> {
+            RaidDamage newBank = new RaidDamage(kind);
+            LAST_BANKS.add(newBank);
+            if (LAST_BANKS.size() > 12) LAST_BANKS.poll();
+            return newBank;
         });
-        this.hpBefore = mon.getPokemon().getCurrentHealth();
+        healthBefore = pokemonEntity.getPokemon().getCurrentHealth();
     }
 
-    static @Nullable SvRaidHelperBattle of(@Nullable PokemonBattle battle) {
-        return battle == null || ON.isEmpty() ? null : ON.get(battle);
+    static @Nullable SvRaidHelperBattle getHelperBattle(@Nullable PokemonBattle battle) {
+        if (battle == null || RUNNING.isEmpty()) return null;
+        return RUNNING.get(battle);
     }
 
-    static void forget() {
-        ON.clear();
+    static void clear() {
+        RUNNING.clear();
         TALLIES.clear();
-        STARTED.clear();
+        STARTED_BATTLES.clear();
         BANKS.clear();
-        LAST.clear();
-        nextGo = 0;
-        listener = null;
+        LAST_BANKS.clear();
+        nextAnswerAt = 0;
+        turnListener = null;
     }
 
-    static boolean keeps(BattleActor actor) {
-        if (ON.isEmpty()) return false;
+    // Cobblemon clears an NPC trainer's move request before they've answered it
+    static boolean shouldKeepRequest(BattleActor actor) {
+        if (RUNNING.isEmpty()) return false;
         try {
-            SvRaidHelperBattle fight = of(actor.getBattle());
-            return fight != null && !fight.over && !fight.answering;
+            SvRaidHelperBattle fight = getHelperBattle(actor.getBattle());
+            return fight != null && !fight.ended && !fight.answering;
         } catch (RuntimeException e) {
             return false;
         }
     }
 
-    static int running() {
-        return ON.size();
+    static int countRunning() { return RUNNING.size(); }
+
+    static long countLeftOver() {
+        Set<UUID> runningIds = RUNNING.keySet().stream().map(PokemonBattle::getBattleId).collect(Collectors.toSet());
+        return STARTED_BATTLES.stream().filter(id -> !runningIds.contains(id) && BattleRegistry.getBattle(id) != null).count();
     }
 
-    static long leftOver() {
-        Set<UUID> on = new HashSet<>();
-        for (PokemonBattle each : ON.keySet()) {
-            on.add(each.getBattleId());
-        }
-        return STARTED.stream().filter(id -> !on.contains(id) && BattleRegistry.getBattle(id) != null).count();
-    }
-
-    static @Nullable SvRaidHelperBattle start(RaidInstance raid, UUID id, String name, HelperNpc npc, PokemonEntity mon) {
-        PokemonEntity bossEntity = SvRaidAccess.boss(raid);
+    static @Nullable SvRaidHelperBattle start(RaidInstance raid, UUID id, String trainerName, HelperNpc npc, PokemonEntity pokemonEntity) {
+        PokemonEntity bossEntity = SvRaidAccess.getBoss(raid);
         RaidBoss raidBoss = raid.boss();
         if (bossEntity == null || raidBoss == null || raid.isFinished()) return null;
-        Pokemon pokemon = mon.getPokemon();
-        SvRaidHelperActor side = new SvRaidHelperActor(id, npc, name, new BattlePokemon(pokemon, pokemon, entity -> Unit.INSTANCE));
-        PokemonBattleActor boss = BattleParticipant
-                .wild(bossEntity, Cobblemon.INSTANCE.getConfig().getDefaultFleeDistance() * 5f,
-                        CustomRaidRegistries.AI_REGISTRY.get(raidBoss.getRaidAI()).get())
-                .toActor();
-        Pokemon shape = ((ITransformer) bossEntity).crd_getTransformTarget();
-        if (shape != null) ((ITransformer) boss).crd_setTransformTarget(shape);
+
+        Pokemon pokemon = pokemonEntity.getPokemon();
+        SvRaidHelperActor actor = new SvRaidHelperActor(id, npc, trainerName, new BattlePokemon(pokemon, pokemon, entity -> Unit.INSTANCE));
+        PokemonBattleActor bossActor = BattleParticipant.wild(bossEntity, Cobblemon.INSTANCE.getConfig().getDefaultFleeDistance() * 5f,
+                CustomRaidRegistries.AI_REGISTRY.get(raidBoss.getRaidAI()).get()).toActor();
+        Pokemon transformTarget = ((ITransformer) bossEntity).crd_getTransformTarget();
+        if (transformTarget != null) ((ITransformer) bossActor).crd_setTransformTarget(transformTarget);
         BattleFormat format = raidBoss.getBattleFormat().format();
-        int actors = format.getBattleType().getActorsPerSide();
-        BattleStartResult result = BattleRegistry.startBattle(format, AsymmetricBattleBuilder.createSide(actors, side),
-                AsymmetricBattleBuilder.createSide(actors, boss), true);
+        int actorsPerSide = format.getBattleType().getActorsPerSide();
+        BattleStartResult result = BattleRegistry.startBattle(format, AsymmetricBattleBuilder.createSide(actorsPerSide, actor),
+                AsymmetricBattleBuilder.createSide(actorsPerSide, bossActor), true);
         if (!(result instanceof SuccessfulBattleStart started)) {
-            RaidDenPlus.LOGGER.warn("{}'s raid battle didn't start: {}", name, result);
+            RaidDenPlus.LOGGER.warn("{}'s raid battle didn't start: {}", trainerName, result);
             return null;
         }
         PokemonBattle battle = started.getBattle();
-        SvRaidHelperBattle fight = new SvRaidHelperBattle(raid, battle, side, boss, mon, name);
-        ON.put(battle, fight);
-        if (DevBuild.on()) STARTED.add(battle.getBattleId());
-        battle.getOnEndHandlers().add(ended -> {
-            fight.ended();
+        SvRaidHelperBattle fight = new SvRaidHelperBattle(raid, battle, actor, bossActor, pokemonEntity, trainerName);
+        RUNNING.put(battle, fight);
+        if (DevBuild.isDevBuild()) STARTED_BATTLES.add(battle.getBattleId());
+        battle.getOnEndHandlers().add(ignored -> {
+            fight.onEnded();
             return Unit.INSTANCE;
         });
+
         try {
             ((IRaidBattle) battle).crd_setRaidSession(raid.session());
             raid.getBattles().add(battle);
             raid.sendEvent(new StartRaidShowdownEvent(raid.getBattleState(), false, false), battle);
             raid.sendEvent(new ShowdownEvents.DoNothingShowdownEvent(), battle);
-            if (fight.max) {
-                MaxRaids.battleAdded(raid, battle);
-            } else {
-                SvRaidTera.battleAdded(raid, battle);
-            }
-            mon.setBattleId(battle.getBattleId());
+            if (fight.isMax) MaxRaids.onBattleAdded(raid, battle);
+            else SvRaidTera.terastallizeBoss(raid, battle);
+            pokemonEntity.setBattleId(battle.getBattleId());
         } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("{}'s raid battle couldn't join the raid", name, e);
-            fight.stop("it couldn't join the raid");
+            RaidDenPlus.LOGGER.warn("{}'s raid battle couldn't join the raid", trainerName, e);
+            fight.stop();
             return null;
         }
         fight.tally.battles++;
-        RaidDenPlus.LOGGER.debug("{}'s {} Lv. {} battles the boss (battle {}, {} in the raid; damage to the raid x{})", name,
-                pokemon.getSpecies().getName(), pokemon.getLevel(), battle.getBattleId().toString().substring(0, 8),
-                raid.getBattles().size(), String.format(Locale.ROOT, "%.2f", fight.scale()));
         return fight;
     }
 
-    void stop(String why) {
-        if (over) return;
-        RaidDenPlus.LOGGER.debug("{}'s battle stopped: {}", name, why);
+    void stop(String why) { stop(); }
+
+    void stop() {
+        if (ended) return;
         try {
             battle.getDispatches().clear();
             if (!battle.getEnded()) battle.stop();
         } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't stop {}'s battle cleanly", name, e);
+            RaidDenPlus.LOGGER.warn("Couldn't stop {}'s battle cleanly", trainerName, e);
         }
-        ended();
+        onEnded();
     }
 
-    private void ended() {
-        if (over) return;
-        over = true;
-        tell(false);
-        ON.remove(battle);
+    private void onEnded() {
+        if (ended) return;
+        ended = true;
+        finishTurn(false);
+        RUNNING.remove(battle);
         raid.getBattles().remove(battle);
         ((IRaidBattle) battle).crd_setRaidSession(null);
-        UUID id = battle.getBattleId();
-        if (!mon.isRemoved() && id.equals(mon.getBattleId())) mon.setBattleId(null);
+        if (!pokemonEntity.isRemoved() && battle.getBattleId().equals(pokemonEntity.getBattleId())) pokemonEntity.setBattleId(null);
     }
 
-    boolean over() {
-        return over || battle.getEnded();
-    }
+    boolean isOver() { return ended || battle.getEnded(); }
+    int getTurnsPlayed() { return turnsPlayed; }
 
-    int played() {
-        return played;
-    }
+    void tick(long now, boolean raidGoingOn) {
+        if (isOver()) return;
 
-    void tick(long now, boolean fighting) {
-        if (over()) return;
         tally.seconds += 1 / 20.0;
-        busy = battle.getDispatches().isEmpty() && battle.getDispatchResult().canProceed() ? 0 : busy + 1;
-        if (busy > STUCK) {
-            RaidDenPlus.LOGGER.warn("{}'s raid battle was stuck for {} s, restarting it", name, STUCK / 20);
-            stop("stuck");
+        if (battle.getDispatches().isEmpty() && battle.getDispatchResult().canProceed()) busyTicks = 0;
+        else busyTicks++;
+        if (busyTicks > MAX_BUSY_TICKS) {
+            RaidDenPlus.LOGGER.warn("{}'s raid battle was stuck for {} s, restarting it", trainerName, MAX_BUSY_TICKS / 20);
+            stop();
             return;
         }
-        mend();
-        if (!side.asked()) {
-            silent = busy == 0 ? silent + 1 : 0;
-            if (silent > SILENT && !RaidTurns.shared(battle)) {
-                RaidDenPlus.LOGGER.warn("{}'s raid battle hasn't asked for a move {} s after turn {}, restarting it", name, SILENT / 20,
-                        turn);
-                stop("no new turn came");
+
+        restoreRequests();
+        if (!actor.hasRequest()) {
+            if (busyTicks == 0) silentTicks++;
+            else silentTicks = 0;
+            if (silentTicks > MAX_SILENT_TICKS && !RaidTurns.isShared(battle)) {
+                RaidDenPlus.LOGGER.warn("{}'s raid battle hasn't asked for a move {} s after turn {}, restarting it", trainerName,
+                        MAX_SILENT_TICKS / 20, turnNumber);
+                stop();
             }
             return;
         }
-        silent = 0;
-        if (askedAt < 0) newTurn(now);
-        if (!fighting || SvRaidAccess.health(raid) <= 0 || SvRaidTimer.outOfTime(raid) || SvRaidAccess.finished(raid)) return;
-        if (RaidTurns.shared(battle)) {
-            side.decide();
+
+        silentTicks = 0;
+        if (askedAt < 0) onNewTurn(now);
+        if (!raidGoingOn || SvRaidAccess.getHealth(raid) <= 0 || SvRaidTimer.isOutOfTime(raid) || SvRaidAccess.isFinished(raid)) return;
+        if (RaidTurns.isShared(battle)) {
+            // RaidTurns sends it once everyone has picked
+            actor.pickResponse();
             return;
         }
-        if (now < answerAt || now < nextGo) return;
-        nextGo = now + APART;
-        if (boss.getMustChoose() && now >= answerAt + ASK_AGAIN) {
-            boss.onChoiceRequested();
-            if (boss.getMustChoose()) answerAt = now;
+
+        if (now < answerAt || now < nextAnswerAt) return;
+        nextAnswerAt = now + TICKS_BETWEEN_ANSWERS;
+        if (bossActor.getMustChoose() && now >= answerAt + ASK_BOSS_AGAIN_TICKS) {
+            bossActor.onChoiceRequested();
+            if (bossActor.getMustChoose()) answerAt = now;
         }
-        go();
+        sendResponses();
     }
 
-    private void newTurn(long now) {
-        tell(true);
-        if (!max && answerAt >= 0) {
-            double took = Mth.clamp(now - answerAt + (THINK_MIN + THINK_MAX) / 2.0, TURN_LEAST, TURN_MOST);
-            turnTicks += (took - turnTicks) * TURN_WEIGHT;
+    private void onNewTurn(long now) {
+        finishTurn(true);
+        if (!isMax && answerAt >= 0) {
+            double turnTicks = Mth.clamp(now - answerAt + (MIN_THINK_TICKS + MAX_THINK_TICKS) / 2.0, MIN_TURN_TICKS, MAX_TURN_TICKS);
+            averageTurnTicks += (turnTicks - averageTurnTicks) * NEW_TURN_WEIGHT;
         }
         askedAt = now;
-        answerAt = now + THINK_MIN + RANDOM.nextInt(THINK_MAX - THINK_MIN + 1);
-        turn = battle.getTurn();
-        String types = RaidShowdown.types(battle.getBattleId().toString());
-        if (strength < 0 || !types.equals(bossTypes)) {
-            if (bossTypes != null) {
-                side.typesChanged();
-                RaidDenPlus.LOGGER.debug("{}'s battle: the boss changed type to {} from {}", name, types, bossTypes);
-            }
-            bossTypes = types;
-            strength = side.strength();
+        answerAt = now + MIN_THINK_TICKS + RANDOM.nextInt(MAX_THINK_TICKS - MIN_THINK_TICKS + 1);
+        turnNumber = battle.getTurn();
+        String newTypes = RaidShowdown.getBossTypes(battle.getBattleId().toString());
+        if (bestDamage < 0 || !newTypes.equals(bossTypes)) {
+            if (bossTypes != null) actor.onTypesChanged();
+            bossTypes = newTypes;
+            bestDamage = actor.getBestDamage();
         }
     }
 
-    void mend() {
-        side.mend();
-        if (boss.getRequest() != null) {
-            bossAsked = boss.getRequest();
-        } else if (bossAsked != null && (boss.getMustChoose() || !boss.getResponses().isEmpty())) {
-            boss.setRequest(bossAsked);
+    void restoreRequests() {
+        actor.restoreRequest();
+        if (bossActor.getRequest() != null) bossRequest = bossActor.getRequest();
+        else if (bossRequest != null && (bossActor.getMustChoose() || !bossActor.getResponses().isEmpty())) {
+            bossActor.setRequest(bossRequest);
         }
     }
 
-    void go() {
-        if (over()) return;
-        mend();
-        if (boss.getMustChoose()) return;
-        side.answer();
+    void sendResponses() {
+        if (isOver()) return;
+
+        restoreRequests();
+        if (bossActor.getMustChoose()) return;
+        actor.sendResponse();
         askedAt = -1;
-        for (BattleActor each : battle.getActors()) {
-            if (each.getMustChoose()) return;
-        }
+        for (BattleActor battleActor : battle.getActors()) if (battleActor.getMustChoose()) return;
         if (!battle.getCaptureActions().isEmpty()) return;
-        boolean sent = false;
-        for (BattleActor each : battle.getActors()) {
-            if (each.getResponses().isEmpty() || each.getRequest() == null) continue;
-            each.writeShowdownResponse();
-            sent = true;
+        for (BattleActor battleActor : battle.getActors()) {
+            if (!battleActor.getResponses().isEmpty() && battleActor.getRequest() != null) battleActor.writeShowdownResponse();
         }
         answering = true;
         try {
-            for (BattleActor each : battle.getActors()) {
-                each.getResponses().clear();
-                each.setRequest(null);
+            for (BattleActor battleActor : battle.getActors()) {
+                battleActor.getResponses().clear();
+                battleActor.setRequest(null);
             }
         } finally {
             answering = false;
         }
-        bossAsked = null;
-        went = true;
-        if (!sent) RaidDenPlus.LOGGER.debug("{}'s turn {} was already sent", name, turn);
+        bossRequest = null;
+        hasAnswered = true;
     }
 
-    private double worth() {
-        double good = strength < 0 ? 1 : Mth.clamp(Math.pow(Math.max(strength, 1e-3) / average(), GOOD), 1 / GOOD_MOST, GOOD_MOST);
-        return good * (max ? RATE_HIT[star] : RATE_HIT[star] * turnTicks / RATE_TICKS[star] * DOWNTIME[star]);
+    private double getMeantDamage() {
+        double strengthBonus;
+        if (bestDamage < 0) {
+            strengthBonus = 1;
+        } else {
+            strengthBonus = Mth.clamp(Math.pow(Math.max(bestDamage, 1e-3) / getAverageDamage(), STRENGTH_EXPONENT), 1 / MAX_STRENGTH_BONUS,
+                MAX_STRENGTH_BONUS);
+        }
+        return strengthBonus * (isMax ? MEANT_DAMAGE[starIndex]
+                : MEANT_DAMAGE[starIndex] * averageTurnTicks / MEANT_DAMAGE_TICKS[starIndex] * DOWNTIME_MULTIPLIERS[starIndex]);
     }
 
-    private double average() {
-        return (max ? AVERAGE_MAX : AVERAGE_TERA)[star];
+    private double getAverageDamage() {
+        return (isMax ? AVERAGE_MAX_DAMAGE : AVERAGE_TERA_DAMAGE)[starIndex];
     }
 
-    private double scale() {
-        return scale(worth(), average(), strength);
+    private double getDamageScale() {
+        return getDamageScale(getMeantDamage(), getAverageDamage(), bestDamage);
     }
 
-    static double scale(double worth, double average, double strength) {
-        return worth / (strength < 0 ? average
-                : Math.pow(average, TYPICAL)
-                        * Math.pow(Mth.clamp(strength, average / STRENGTH_SPAN, average * STRENGTH_SPAN), 1 - TYPICAL));
+    static double getDamageScale(double meantDamage, double averageDamage, double bestDamage) {
+        return meantDamage / (bestDamage < 0 ? averageDamage
+                : Math.pow(averageDamage, AVERAGE_WEIGHT) * Math.pow(Mth.clamp(bestDamage, averageDamage / MAX_STRENGTH_RATIO,
+                averageDamage * MAX_STRENGTH_RATIO), 1 - AVERAGE_WEIGHT));
     }
 
-    private void settle() {
-        if (makeUp >= 0) return;
-        double worth = worth();
-        makeUp = Mth.clamp(1 + MAKE_UP * (bank.meant - bank.dealt) / worth, MAKE_UP_LEAST, MAKE_UP_MOST);
-        bank.meant += worth;
+    private void updateMakeUp() {
+        if (makeUpMultiplier >= 0) return;
+        double meantDamage = getMeantDamage();
+        makeUpMultiplier = Mth.clamp(1 + MAKE_UP_SHARE * (bank.meantDamage - bank.dealtDamage) / meantDamage, MIN_MAKE_UP, MAX_MAKE_UP);
+        bank.meantDamage += meantDamage;
         bank.turns++;
     }
 
-    static float shared(RaidInstance raid, @Nullable PokemonBattle battle, float damage) {
-        SvRaidHelperBattle fight = of(battle);
+    static float scaleDamage(RaidInstance raid, @Nullable PokemonBattle battle, float damage) {
+        SvRaidHelperBattle fight = getHelperBattle(battle);
         if (fight == null || damage <= 0 || damage >= raid.getMaxHealth()) return damage;
-        double own = bossHealth(raid);
-        fight.settle();
-        float out = Math.max(1, Math.round(Math.min(damage * fight.scale() * fight.makeUp, MOST * fight.worth() * own - fight.shared)));
-        fight.shown += damage;
-        fight.shared += out;
-        fight.bank.dealt += out / own;
-        fight.tally.shown += damage / own;
-        fight.tally.shared += out / own;
-        return out;
+        double bossMaxHealth = getBossMaxHealth(raid);
+        fight.updateMakeUp();
+        float scaledDamage = Math.max(1, Math.round(Math.min(damage * fight.getDamageScale() * fight.makeUpMultiplier,
+                MAX_MEANT_MULTIPLIER * fight.getMeantDamage() * bossMaxHealth - fight.raidDamage)));
+        fight.shownDamage += damage;
+        fight.raidDamage += scaledDamage;
+        fight.bank.dealtDamage += scaledDamage / bossMaxHealth;
+        fight.tally.shownDamage += damage / bossMaxHealth;
+        fight.tally.raidDamage += scaledDamage / bossMaxHealth;
+        return scaledDamage;
     }
 
-    private static double bossHealth(RaidInstance raid) {
-        PokemonEntity boss = SvRaidAccess.boss(raid);
-        return boss == null ? 1 : Math.max(1, boss.getPokemon().getMaxHealth());
+    private static double getBossMaxHealth(RaidInstance raid) {
+        PokemonEntity boss = SvRaidAccess.getBoss(raid);
+        if (boss == null) return 1;
+        return Math.max(1, boss.getPokemon().getMaxHealth());
     }
 
-    static void moveUsed(MoveInstruction move, PokemonBattle battle) {
-        SvRaidHelperBattle fight = of(battle);
-        if (fight == null || fight.over) return;
+    static void onMoveUsed(MoveInstruction move, PokemonBattle battle) {
+        SvRaidHelperBattle fight = getHelperBattle(battle);
+        if (fight == null || fight.ended) return;
+
         try {
-            fight.note(move);
+            fight.logMove(move);
             BattlePokemon user = move.getUserPokemon();
-            if (user == null || user.getActor() != fight.side) return;
+            if (user == null || user.getActor() != fight.actor) return;
             RaidInstance raid = fight.raid;
+            // Raid Dens only does the raid log and support moves for players
             battle.dispatchGo(() -> {
-                String pokemon = text(user.getEffectedPokemon().getDisplayName(false));
-                String used = text(move.getMove().getDisplayName());
-                for (ServerPlayer player : SvRaidAccess.players(raid)) {
-                    RaidDenNetworkMessages.RAID_LOG.accept(player, pokemon, used);
+                String pokemonKey = getLangKey(user.getEffectedPokemon().getDisplayName(false));
+                String moveKey = getLangKey(move.getMove().getDisplayName());
+                for (ServerPlayer player : SvRaidAccess.getPlayers(raid)) {
+                    RaidDenNetworkMessages.RAID_LOG.accept(player, pokemonKey, moveKey);
                 }
-                if (!raid.isFinished() && raid.canSync()) support(raid, battle, user, move.getMove().getName());
+                if (!raid.isFinished() && raid.canSync()) sendSupport(raid, battle, user, move.getMove().getName());
                 return Unit.INSTANCE;
             });
         } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't pass on {}'s move", fight.name, e);
+            RaidDenPlus.LOGGER.warn("Couldn't pass on {}'s move", fight.trainerName, e);
         }
     }
 
-    private static void support(RaidInstance raid, PokemonBattle battle, BattlePokemon user, String move) {
-        UUID id = user.getUuid();
-        boolean shown;
+    private static void sendSupport(RaidInstance raid, PokemonBattle battle, BattlePokemon user, String move) {
         if (move.equals("dragoncheer")) {
             raid.broadcastToOthers(new ShowdownEvents.DragonCheerShowdownEvent(), battle);
-            shown = true;
         } else {
-            RaidSupport given = CustomRaidRegistries.RAID_SUPPORT_REGISTRY.get(move);
-            if (given == null) return;
-            if (given.cure()) raid.broadcastToOthers(new ShowdownEvents.SupportCureShowdownEvent(), battle);
-            if (given.heal() > 0) raid.broadcastToOthers(new ShowdownEvents.SupportHealShowdownEvent(given.heal()), battle);
-            given.boosts()
-                    .forEach((stat, stages) -> raid.broadcastToOthers(new ShowdownEvents.SupportBoostShowdownEvent(move, stat, stages),
-                            battle));
-            shown = given.sendUpdate();
+            RaidSupport support = CustomRaidRegistries.RAID_SUPPORT_REGISTRY.get(move);
+            if (support == null) return;
+            if (support.cure()) raid.broadcastToOthers(new ShowdownEvents.SupportCureShowdownEvent(), battle);
+            if (support.heal() > 0) raid.broadcastToOthers(new ShowdownEvents.SupportHealShowdownEvent(support.heal()), battle);
+            support.boosts().forEach((stat, stages) -> raid.broadcastToOthers(new ShowdownEvents.SupportBoostShowdownEvent(move, stat,
+                    stages), battle));
+            if (!support.sendUpdate()) return;
         }
-        if (!shown) return;
+
+        UUID id = user.getUuid();
         CustomRaidRegistries.RAID_SUPPORT_REGISTRY.addToQueue(id);
         battle.dispatch(() -> {
             CustomRaidRegistries.RAID_SUPPORT_REGISTRY.removeFromQueue(id);
@@ -454,54 +444,63 @@ final class SvRaidHelperBattle {
         });
     }
 
-    private static String text(Component name) {
-        ComponentContents contents = name.getContents();
-        return contents instanceof TranslatableContents t ? t.getKey()
-                : contents instanceof PlainTextContents p ? p.text() : name.getString();
+    // The client translates these, which only works with the key
+    private static String getLangKey(Component name) {
+        return switch (name.getContents()) {
+            case TranslatableContents translatable -> translatable.getKey();
+            case PlainTextContents plainText -> plainText.text();
+            default -> name.getString();
+        };
     }
 
-    static @Nullable Component lost(PokemonBattle battle, Component line) {
-        SvRaidHelperBattle fight = of(battle);
-        if (fight == null || !(line.getContents() instanceof TranslatableContents t) || !t.getKey().equals("cobblemon.battle.win"))
+    static @Nullable Component createLoseMessage(PokemonBattle battle, Component line) {
+        SvRaidHelperBattle fight = getHelperBattle(battle);
+        if (fight == null || !(line.getContents() instanceof TranslatableContents contents)
+                || !contents.getKey().equals("cobblemon.battle.win")) {
             return null;
-        return Component.translatable("cobblemon.battle.lose", fight.side.getName()).withStyle(ChatFormatting.RED);
+        }
+        return Component.translatable("cobblemon.battle.lose", fight.actor.getName()).withStyle(ChatFormatting.RED);
     }
 
-    private void note(MoveInstruction move) {
+    private void logMove(MoveInstruction move) {
         Set<String> results = new LinkedHashSet<>();
-        for (InterpreterInstruction each : move.getInstructionSet().findInstructionsCausedBy(move)) {
-            String what = each.getClass().getSimpleName().replace("Instruction", "");
-            if (!what.isEmpty() && !what.endsWith("Damage") && !what.equals("Ignored")) results.add(what);
+        for (InterpreterInstruction instruction : move.getInstructionSet().findInstructionsCausedBy(move)) {
+            String result = instruction.getClass().getSimpleName().replace("Instruction", "");
+            if (!result.isEmpty() && !result.endsWith("Damage") && !result.equals("Ignored")) results.add(result);
         }
-        BattlePokemon user = move.getUserPokemon();
-        if (user != null && user.getActor() == side)
-            side.seen(move.getMove().getName(), results.contains("Immune"), results.contains("Fail"));
-        if (!told.isEmpty()) told.append("; ");
-        told.append(user != null && user.getActor() == side ? "used " : "the boss used ").append(move.getMove().getName());
-        if (!results.isEmpty()) told.append(" (").append(String.join(", ", results)).append(')');
+        boolean isOwnMove = move.getUserPokemon() != null && move.getUserPokemon().getActor() == actor;
+        String moveName = move.getMove().getName();
+        if (isOwnMove) actor.rememberMove(moveName, results.contains("Immune"), results.contains("Fail"));
+        if (!turnLog.isEmpty()) turnLog.append("; ");
+        turnLog.append(isOwnMove ? "used " : "the boss used ").append(moveName);
+        if (!results.isEmpty()) turnLog.append(" (").append(String.join(", ", results)).append(')');
     }
 
-    private void tell(boolean done) {
-        Pokemon pokemon = mon.getPokemon();
-        int hp = pokemon.getCurrentHealth();
-        if (went && (done || !told.isEmpty())) {
-            settle();
-            played++;
+    private void finishTurn(boolean turnOver) {
+        Pokemon pokemon = pokemonEntity.getPokemon();
+        int health = pokemon.getCurrentHealth();
+        if (hasAnswered && (turnOver || !turnLog.isEmpty())) {
+            updateMakeUp();
+            turnsPlayed++;
             tally.turns++;
-            if (told.isEmpty()) told.append("did nothing");
-            double own = bossHealth(raid);
-            String line = String.format(Locale.ROOT,
-                    "%s's %s, turn %d: %s. Dealt %.0f (%.0f%% of the boss's own HP), %.0f off the raid (x%.2f, x%.2f to even out). HP %d -> %d of %d%s",
-                    name, pokemon.getSpecies().getName(), turn, told, shown, 100 * shown / own, shared, scale(), makeUp, hpBefore, hp,
-                    pokemon.getMaxHealth(), pokemon.getStatus() == null ? "" : ", " + pokemon.getStatus().getStatus().getShowdownName());
-            RaidDenPlus.LOGGER.debug("{}", line);
-            if (listener != null) listener.accept(line);
-            if (hp <= 0 && hpBefore > 0) tally.faints++;
+            if (turnLog.isEmpty()) turnLog.append("did nothing");
+            double bossMaxHealth = getBossMaxHealth(raid);
+            if (turnListener != null) {
+                turnListener.accept(String.format(Locale.ROOT,
+                        "%s's %s, turn %d: %s. Dealt %.0f (%.0f%% of the boss's own HP), %.0f off the raid (x%.2f, x%.2f to even out). "
+                                + "HP %d -> %d of %d%s",
+                        trainerName, pokemon.getSpecies().getName(), turnNumber, turnLog, shownDamage, 100 * shownDamage / bossMaxHealth,
+                        raidDamage, getDamageScale(), makeUpMultiplier, healthBefore, health,
+                        pokemon.getMaxHealth(),
+                        pokemon.getStatus() == null ? "" : ", " + pokemon.getStatus().getStatus().getShowdownName()));
+            }
+            if (health <= 0 && healthBefore > 0) tally.faints++;
         }
-        hpBefore = hp;
-        shown = shared = 0;
-        told.setLength(0);
-        went = false;
-        makeUp = -1;
+
+        healthBefore = health;
+        shownDamage = raidDamage = 0;
+        turnLog.setLength(0);
+        hasAnswered = false;
+        makeUpMultiplier = -1;
     }
 }

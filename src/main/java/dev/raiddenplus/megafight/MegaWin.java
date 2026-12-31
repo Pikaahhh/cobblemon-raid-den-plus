@@ -9,298 +9,234 @@ import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battle.BattleHold;
 import dev.raiddenplus.compat.SvRaidReturn;
 import dev.raiddenplus.compat.SvRaidWin;
+import dev.raiddenplus.config.RaidRules;
 import dev.raiddenplus.megaden.MegaDens;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import dev.raiddenplus.megaden.MegaStones;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
-import java.util.LinkedHashSet;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
-/** What follows a den's fight once the boss is beaten. */
-public final class MegaWin implements SvRaidWin.Outside {
-    static final int CLEAR = DefeatScene.ticks(DefeatScene.BAR) + 3;
-    private static final int EARLY = 6;
-    private static final int LATE = 3;
-    private static final int ASK_WAIT = 60;
-    private static final int BLACK_WAIT = 80;
-    private static final int OUTSIDE_WAIT = DefeatScene.ticks(DefeatScene.HELD) + 400;
-    private static final double INSIDE = 6.5;
-    private static final double APART = 36;
-    private static final int WARM = 200;
-    static final int IS_ASKED = 1;
-    static final int IS_BLACK = 2;
-    static final int IS_TAKEN = 3;
-    static final int IS_OVER = 4;
+public final class MegaWin implements SvRaidWin.CustomWinScene {
+    static final int CLEAR_TICKS = DefeatScene.toTicks(DefeatScene.BAR_GONE) + 3;
 
-    public record Scene(int boss, Vec3 at, Vec3 stand) implements CustomPacketPayload {
-        public static final Type<Scene> TYPE = new Type<>(RaidDenPlus.id("mega_defeat"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Scene> CODEC = StreamCodec.of((buf, p) -> {
-            buf.writeVarInt(p.boss);
-            buf.writeVec3(p.at);
-            buf.writeVec3(p.stand);
-        }, buf -> new Scene(buf.readVarInt(), buf.readVec3(), buf.readVec3()));
+    static final int STEP_ASKED = 1;
+    static final int STEP_BLACK = 2;
+    static final int STEP_TAKEN = 3;
+    static final int STEP_OVER = 4;
 
-        @Override
-        public Type<Scene> type() {
-            return TYPE;
-        }
+    private static final int COPY_EARLY_TICKS = 6;
+    private static final int CHANGE_LATE_TICKS = 3;
+    private static final int MAX_ASK_WAIT = 60;
+    private static final int MAX_BLACK_WAIT = 80;
+    private static final int WARM_INTERVAL = 200;
+    private static final int MAX_OUTSIDE_WAIT = DefeatScene.toTicks(DefeatScene.STONE_HELD) + 400;
+    private static final double WALL_MARGIN = 6.5;
+    private static final double DEGREES_APART = 36;
+
+    public record WinScenePacket(int bossId, Vec3 bossPos, Vec3 standPos) implements CustomPacketPayload {
+        public static final Type<WinScenePacket> TYPE = new Type<>(RaidDenPlus.id("mega_defeat"));
+        private static final StreamCodec<FriendlyByteBuf, Vec3> VEC = StreamCodec.of(FriendlyByteBuf::writeVec3, FriendlyByteBuf::readVec3);
+        static final StreamCodec<FriendlyByteBuf, WinScenePacket> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, WinScenePacket::bossId,
+                VEC, WinScenePacket::bossPos,
+                VEC, WinScenePacket::standPos,
+                WinScenePacket::new);
+
+        @Override public Type<WinScenePacket> type() { return TYPE; }
     }
 
     public record Leave() implements CustomPacketPayload {
         public static final Type<Leave> TYPE = new Type<>(RaidDenPlus.id("mega_defeat_leave"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Leave> CODEC = StreamCodec.unit(new Leave());
 
-        @Override
-        public Type<Leave> type() {
-            return TYPE;
-        }
+        @Override public Type<Leave> type() { return TYPE; }
     }
 
-    public record Outside(@Nullable Vec3 den, String stone) implements CustomPacketPayload {
-        public static final Type<Outside> TYPE = new Type<>(RaidDenPlus.id("mega_defeat_outside"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Outside> CODEC = StreamCodec.of((buf, p) -> {
-            buf.writeBoolean(p.den != null);
-            if (p.den != null) buf.writeVec3(p.den);
+    public record OutsidePacket(@Nullable Vec3 denPos, String stone) implements CustomPacketPayload {
+        public static final Type<OutsidePacket> TYPE = new Type<>(RaidDenPlus.id("mega_defeat_outside"));
+        static final StreamCodec<FriendlyByteBuf, OutsidePacket> CODEC = StreamCodec.of((buf, p) -> {
+            buf.writeNullable(p.denPos, FriendlyByteBuf::writeVec3);
             buf.writeUtf(p.stone);
-        }, buf -> new Outside(buf.readBoolean() ? buf.readVec3() : null, buf.readUtf()));
+        }, buf -> new OutsidePacket(buf.readNullable(FriendlyByteBuf::readVec3), buf.readUtf()));
 
-        @Override
-        public Type<Outside> type() {
-            return TYPE;
-        }
+        @Override public Type<OutsidePacket> type() { return TYPE; }
     }
 
-    public record Step(int what) implements CustomPacketPayload {
+    public record Step(int step) implements CustomPacketPayload {
         public static final Type<Step> TYPE = new Type<>(RaidDenPlus.id("mega_defeat_step"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Step> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Step::what,
-                Step::new);
 
-        @Override
-        public Type<Step> type() {
-            return TYPE;
-        }
+        @Override public Type<Step> type() { return TYPE; }
     }
 
     static void register() {
-        Packets.toClient(Scene.TYPE, Scene.CODEC);
-        Packets.toClient(Leave.TYPE, Leave.CODEC);
-        Packets.toClient(Outside.TYPE, Outside.CODEC);
-        Packets.toServer(Step.TYPE, Step.CODEC);
-        Packets.onServer(Step.TYPE, (payload, player) -> {
-            if (SvRaidWin.outside(player.getUUID()) instanceof MegaWin win) win.says(player.getUUID(), payload.what());
+        Packets.registerToClient(WinScenePacket.TYPE, WinScenePacket.CODEC);
+        Packets.registerToClient(Leave.TYPE, StreamCodec.unit(new Leave()));
+        Packets.registerToClient(OutsidePacket.TYPE, OutsidePacket.CODEC);
+        Packets.registerToServer(Step.TYPE, ByteBufCodecs.VAR_INT.map(Step::new, Step::step), (step, player) -> {
+            if (SvRaidWin.getOutside(player.getUUID()) instanceof MegaWin win) win.onStep(player.getUUID(), step.step);
         });
     }
 
     private final MegaFight fight;
     private final Set<UUID> winners = new LinkedHashSet<>();
-    private final Map<UUID, Integer> said = new HashMap<>();
-    private final Map<UUID, Integer> leaving = new HashMap<>();
-    private final Map<UUID, Integer> home = new HashMap<>();
-    private final Map<UUID, Vec3> places = new HashMap<>();
-    private @Nullable Vec3 middle;
-    private @Nullable String stone;
+    private final Map<UUID, Integer> lastSteps = new HashMap<>();
+    private final Map<UUID, Integer> leavingSince = new HashMap<>();
+    private final Map<UUID, Integer> homeSince = new HashMap<>();
+    private final Map<UUID, Vec3> standPositions = new HashMap<>();
+    private @Nullable Vec3 bossPos;
+    private String stone = "";
     private float yaw;
-    private int since;
+    private int ticks;
 
-    MegaWin(MegaFight fight) {
-        this.fight = fight;
-    }
+    MegaWin(MegaFight fight) { this.fight = fight; }
 
-    boolean won() {
-        for (Fighter f : fight.fighters.values()) {
-            ServerPlayer p = fight.player(f);
-            if (p != null && SvRaidWin.going(p.getUUID())) winners.add(p.getUUID());
-        }
+    boolean startScene() {
+        for (ServerPlayer player : fight.getPlayers()) if (SvRaidWin.hasWin(player.getUUID())) winners.add(player.getUUID());
         if (winners.isEmpty()) return false;
+
         PokemonEntity boss = fight.boss.entity;
-        middle = MegaFight.ground(fight.level, fight.wallCentre, boss.getY());
+        bossPos = ArenaSpots.findGround(fight.level, fight.wallCentre, boss.getY());
         yaw = boss.getYRot();
-        StringSpeciesFeature form = boss.getPokemon().getFeature("mega_evolution");
-        ResourceLocation item = MegaRaids.stone(boss.getPokemon().getSpecies(),
-                form == null || form.getValue().equals("none") ? null : "mega_evolution=" + form.getValue());
-        stone = item == null ? null : item.toString();
-        places();
-        for (UUID each : winners) {
-            ServerPlayer p = online(each);
-            if (p == null) continue;
-            BattleHold.lock(p);
-            SvRaidReturn.warm(p);
-            if (Packets.canSend(p, Scene.TYPE)) {
-                PacketDistributor.sendToPlayer(p, new Scene(boss.getId(), middle, places.get(each)));
-            } else {
-                said.put(each, IS_OVER);
-            }
+        if (givesMegaStone()) {
+            StringSpeciesFeature form = boss.getPokemon().getFeature("mega_evolution");
+            stone = MegaStones.serialize(MegaRaids.findMegaStone(boss.getPokemon().getSpecies(),
+                    form == null || form.getValue().equals("none") ? null : "mega_evolution=" + form.getValue()));
+        }
+        placeWinners();
+        for (UUID winner : winners) {
+            ServerPlayer player = getOnlinePlayer(winner);
+            if (player == null) continue;
+            BattleHold.lock(player);
+            SvRaidReturn.preloadHome(player);
+            Packets.send(player, new WinScenePacket(boss.getId(), bossPos, standPositions.get(winner)));
+            if (!Packets.canSend(player, WinScenePacket.TYPE)) lastSteps.put(winner, STEP_OVER);
         }
         return true;
     }
 
-    private void places() {
-        PokemonEntity boss = fight.boss.entity;
-        PartnerPlace.Size size = PartnerPlace.size(boss);
-        double far = Math.min(DefeatScene.stand(size.side(), size.high(), size.front()), Math.max(4, fight.wallRadius - INSIDE));
-        ServerPlayer first = null;
-        for (UUID each : winners) {
-            if (first == null) first = online(each);
-        }
-        double[] side = first == null ? new double[]{0, 1} : DefeatScene.facing(first.getX() - middle.x, first.getZ() - middle.z);
-        int i = 0;
-        for (UUID each : winners) {
-            double a = Math.toRadians((i++ - (winners.size() - 1) / 2.0) * APART);
-            double c = Math.cos(a);
-            double s = Math.sin(a);
-            places.put(each, MegaFight.ground(fight.level,
-                    middle.add((side[0] * c - side[1] * s) * far, 0, (side[1] * c + side[0] * s) * far), middle.y));
-        }
+    private boolean givesMegaStone() {
+        if (fight.bossFile.givesMegaStone() != null) return fight.bossFile.givesMegaStone();
+        return RaidRules.raidsGiveMegaStones(fight.level.getServer());
     }
 
-    private void stand(ServerPlayer p, Vec3 at) {
-        p.teleportTo(fight.level, at.x, at.y, at.z, (float) (Mth.atan2(middle.z - at.z, middle.x - at.x) * Mth.RAD_TO_DEG) - 90f, 0f);
+    private void placeWinners() {
+        PartnerPlace.Size size = PartnerPlace.getSize(fight.boss.entity);
+        double distance = Math.min(DefeatScene.getTrainerDistance(size.side(), size.height(), size.front()),
+                Math.max(4, fight.wallRadius - WALL_MARGIN));
+        ServerPlayer firstWinner = winners.stream().map(this::getOnlinePlayer).filter(Objects::nonNull).findFirst().orElse(null);
+        Vec3 facing;
+        if (firstWinner == null) facing = new Vec3(0, 0, 1);
+        else facing = DefeatScene.toFacing(firstWinner.getX() - bossPos.x, firstWinner.getZ() - bossPos.z);
+        int i = 0;
+        for (UUID winner : winners) {
+            double angle = Math.toRadians((i++ - (winners.size() - 1) / 2.0) * DEGREES_APART);
+            double cos = Math.cos(angle), sin = Math.sin(angle);
+            Vec3 pos = bossPos.add((facing.x * cos - facing.z * sin) * distance, 0, (facing.z * cos + facing.x * sin) * distance);
+            standPositions.put(winner, ArenaSpots.findGround(fight.level, pos, bossPos.y));
+        }
     }
 
     void tick() {
-        if (middle == null) return;
-        since++;
-        for (UUID each : winners) {
-            ServerPlayer p = waiting(each) && !home.containsKey(each) ? online(each) : null;
-            if (p == null || p.level() != fight.level || p.isDeadOrDying()) continue;
-            if (since == DefeatScene.ticks(DefeatScene.CHANGE) + LATE) stand(p, places.get(each));
-            if (since % WARM == 0) SvRaidReturn.warm(p);
+        if (bossPos == null) return;
+
+        ticks++;
+        for (UUID winner : winners) {
+            ServerPlayer player = null;
+            if (isWaiting(winner) && !homeSince.containsKey(winner)) player = getOnlinePlayer(winner);
+            if (player == null || player.level() != fight.level || player.isDeadOrDying()) continue;
+            Vec3 pos = standPositions.get(winner);
+            if (ticks == DefeatScene.toTicks(DefeatScene.CHANGE) + CHANGE_LATE_TICKS) {
+                player.teleportTo(fight.level, pos.x, pos.y, pos.z, Combatant.yawOf(bossPos.subtract(pos)), 0f);
+            }
+            if (ticks % WARM_INTERVAL == 0) SvRaidReturn.preloadHome(player);
         }
+
         PokemonEntity boss = fight.boss.entity;
         if (boss.isRemoved()) return;
-        boss.moveTo(middle.x, middle.y, middle.z, yaw, 0f);
+        boss.moveTo(bossPos.x, bossPos.y, bossPos.z, yaw, 0f);
         boss.setYBodyRot(yaw);
         boss.setYHeadRot(yaw);
         boss.getEntityData().set(PokemonEntity.getMOVING(), false);
         boss.getEntityData().set(PokemonEntity.getPOSE_TYPE(), PoseType.STAND);
     }
 
-    private void says(UUID player, int what) {
-        if (what == IS_BLACK && !leaving.containsKey(player) || what >= IS_TAKEN && !home.containsKey(player)) return;
-        if (what >= IS_ASKED && what <= IS_OVER) said.merge(player, what, Math::max);
+    private void onStep(UUID player, int step) {
+        if (step == STEP_BLACK && !leavingSince.containsKey(player) || step >= STEP_TAKEN && !homeSince.containsKey(player)) return;
+        if (step >= STEP_ASKED && step <= STEP_OVER) lastSteps.merge(player, step, Math::max);
     }
 
-    boolean takes() {
-        for (UUID each : winners) {
-            ServerPlayer p = online(each);
-            if (p != null && SvRaidWin.going(each)) SvRaidWin.begins(p);
+    boolean startCatching() {
+        for (UUID winner : winners) {
+            if (getOnlinePlayer(winner) instanceof ServerPlayer player && SvRaidWin.hasWin(winner)) SvRaidWin.beginWin(player);
         }
-        return waiting();
+        return isWaiting();
     }
 
-    boolean won(UUID player) {
-        return winners.contains(player);
+    boolean isWaiting(UUID player) {
+        return winners.contains(player) && SvRaidWin.hasWin(player) && getOnlinePlayer(player) != null;
     }
 
-    boolean waiting(UUID player) {
-        return won(player) && SvRaidWin.going(player) && online(player) != null;
-    }
+    private boolean isWaiting() { return winners.stream().anyMatch(this::isWaiting); }
+    void removeBoss() { if (!fight.boss.entity.isRemoved()) fight.boss.entity.discard(); }
 
-    boolean waiting() {
-        for (UUID each : winners) {
-            if (waiting(each)) return true;
-        }
-        return false;
-    }
-
-    void over() {
-        PokemonEntity boss = fight.boss.entity;
-        if (!boss.isRemoved()) boss.discard();
-    }
-
-    private @Nullable ServerPlayer online(UUID player) {
+    private @Nullable ServerPlayer getOnlinePlayer(UUID player) {
         return fight.level.getServer().getPlayerList().getPlayer(player);
     }
 
-    @Override
-    public String card() {
-        return MegaDens.CARD;
+    private int getLastStep(ServerPlayer player) { return lastSteps.getOrDefault(player.getUUID(), 0); }
+    @Override public String getTypeCard() { return MegaDens.MAP_CARD; }
+    @Override public boolean isCopyDue() {
+        return ticks >= DefeatScene.toTicks(DefeatScene.CHANGE) - COPY_EARLY_TICKS;
+    }
+
+    @Override public boolean isBossSwapDue() {
+        return ticks >= DefeatScene.toTicks(DefeatScene.CHANGE) + CHANGE_LATE_TICKS;
+    }
+
+    @Override public int getFadeTicks() { return DefeatScene.toTicks(DefeatScene.BLACK_ENDS); }
+    @Override public boolean isStoneDue(ServerPlayer player) { return getLastStep(player) >= STEP_TAKEN; }
+    @Override public String getStone() { return stone; }
+    @Override public Component getBossName() { return fight.bossName; }
+    @Override public void sendHome(ServerPlayer player) {
+        if (RaidUtils.isRaidDimension(player.level())) SvRaidWin.sendHome(player);
     }
 
     @Override
-    public boolean copyDue() {
-        return since >= DefeatScene.ticks(DefeatScene.CHANGE) - EARLY;
+    public boolean isAskDue(ServerPlayer player) {
+        return getLastStep(player) >= STEP_ASKED || ticks >= DefeatScene.toTicks(DefeatScene.ASKED) + MAX_ASK_WAIT;
     }
 
     @Override
-    public boolean changeDue() {
-        return since >= DefeatScene.ticks(DefeatScene.CHANGE) + LATE;
+    public boolean isHomeDue(ServerPlayer player) {
+        return getLastStep(player) >= STEP_BLACK
+                || ticks >= leavingSince.getOrDefault(player.getUUID(), ticks) + getFadeTicks() + MAX_BLACK_WAIT;
     }
 
     @Override
-    public boolean askDue(ServerPlayer player) {
-        return said(player) >= IS_ASKED || since >= DefeatScene.ticks(DefeatScene.ASKED) + ASK_WAIT;
+    public boolean areRewardsDue(ServerPlayer player) {
+        return getLastStep(player) >= STEP_OVER || ticks >= homeSince.getOrDefault(player.getUUID(), ticks) + MAX_OUTSIDE_WAIT;
     }
 
     @Override
-    public int fades() {
-        return DefeatScene.ticks(DefeatScene.BLACK);
+    public void startLeaving(ServerPlayer player) {
+        leavingSince.put(player.getUUID(), ticks);
+        SvRaidReturn.preloadHome(player);
+        Packets.send(player, new Leave());
     }
 
     @Override
-    public void leaves(ServerPlayer player) {
-        leaving.put(player.getUUID(), since);
-        SvRaidReturn.warm(player);
-        if (said(player) < IS_OVER) PacketDistributor.sendToPlayer(player, new Leave());
+    public void onArrivedHome(ServerPlayer player) {
+        homeSince.put(player.getUUID(), ticks);
+        Packets.send(player, new OutsidePacket(SvRaidReturn.getCrystalPos(player), stone));
     }
 
-    @Override
-    public boolean homeDue(ServerPlayer player) {
-        return said(player) >= IS_BLACK || since >= leaving.getOrDefault(player.getUUID(), since) + fades() + BLACK_WAIT;
-    }
-
-    @Override
-    public void outside(ServerPlayer player) {
-        home.put(player.getUUID(), since);
-        if (said(player) >= IS_OVER) return;
-        PacketDistributor.sendToPlayer(player, new Outside(SvRaidReturn.den(player), stone() == null ? "" : stone()));
-        RaidDenPlus.LOGGER.debug("{} is out by the den {} ticks after the last hit", player.getName().getString(), since);
-    }
-
-    @Override
-    public boolean stoneDue(ServerPlayer player) {
-        return said(player) >= IS_TAKEN;
-    }
-
-    @Override
-    public boolean rewardsDue(ServerPlayer player) {
-        return said(player) >= IS_OVER || since >= home.getOrDefault(player.getUUID(), since) + OUTSIDE_WAIT;
-    }
-
-    private int said(ServerPlayer player) {
-        return said.getOrDefault(player.getUUID(), 0);
-    }
-
-    @Override
-    public @Nullable String stone() {
-        return stone;
-    }
-
-    @Override
-    public Component boss() {
-        return fight.bossName;
-    }
-
-    @Override
-    public void home(ServerPlayer player) {
-        if (RaidUtils.isRaidDimension(player.level())) SvRaidWin.home(player);
-    }
-
-    @Override
-    public void left(ServerPlayer player) {
-        if (!player.hasDisconnected() && Packets.canSend(player, Scene.TYPE))
-            PacketDistributor.sendToPlayer(player, new Scene(-1, Vec3.ZERO, Vec3.ZERO));
+    @Override public void onPlayerLeft(ServerPlayer player) {
+        if (!player.hasDisconnected()) Packets.send(player, new WinScenePacket(-1, Vec3.ZERO, Vec3.ZERO));
     }
 }

@@ -8,340 +8,253 @@ import com.cobblemon.mod.common.client.render.models.blockbench.pose.Bone;
 import com.cobblemon.mod.common.client.render.models.blockbench.repository.VaryingModelRepository;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.mixin.ModelPartCubesAccessor;
+import dev.raiddenplus.screen.PokemonIcons;
 import net.minecraft.Util;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.world.entity.Entity;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
-import java.util.TreeSet;
-import java.util.WeakHashMap;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 
-/** Puts the Tera crown on every Pokémon. */
 public final class TeraCrown {
-    public static @Nullable Entity crownEntity;
-
-    public static final String TERAPAGOS = "terapagos";
-
     public static final String LOCATOR = "raid_den_plus_tera_head";
-    public static final String MARKER = "head";
-    static final Map<String, Float> SIZES = Map.of("sephiredge", 1.0f, "azurill", 1.5f);
-    static final float SMALLEST = 1.0f;
-    static final Set<String> CENTRED = Set.of("basculin");
-    static final Map<String, Float> LOWER = Map.of("muk", 1.5f, "rabsca", -39f);
-    static final Set<String> LEVEL = Set.of("dracovish", "barboach", "cradily", "hydreigon", "lileep", "relicanth", "venomoth", "sharpedo",
-            "slaking", "wishiwashi", "scatterbug");
-    private static final int SEEN = 26;
+    public static final String HEAD_LOCATOR = "head";
+    public static final String TERAPAGOS = "terapagos";
+    private static final int MIN_ALPHA = 26;
+    private static final Map<String, Float> SIZES = Map.of("sephiredge", 1.0f, "azurill", 1.5f);
+    private static final Map<String, Float> LOWERED_PIXELS = Map.of("muk", 1.5f, "rabsca", -39f);
+    private static final Set<String> ALWAYS_USE_SPOT = Set.of("basculin");
+    // The crown stays straight up on these instead of tilting with the head
+    private static final Set<String> KEPT_UPRIGHT = Set.of("dracovish", "barboach", "cradily", "hydreigon", "lileep", "relicanth",
+            "venomoth", "sharpedo", "slaking", "wishiwashi", "scatterbug");
+    static final Quaternionf HALF_TURN = Axis.ZP.rotationDegrees(180f);
+
     private static final Map<PosableModel, Optional<TeraCrownSpot.Spot>> SPOTS = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<PosableModel, List<TeraCrownSpot.Spot>> ALTERNATIVES = Collections.synchronizedMap(new WeakHashMap<>());
-    private static final Map<PosableModel, String> LAST_PART = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<PosableModel, PreloadedSpots> PRELOADED = Collections.synchronizedMap(new WeakHashMap<>());
+    public static @Nullable Entity crownEntity;
 
-    private record Early(List<ResourceLocation> textures, @Nullable CompletableFuture<TeraCrownSpot.Decision> decision,
-            @Nullable CompletableFuture<List<TeraCrownSpot.Spot>> alternatives) {
-    }
+    private record PreloadedSpots(List<ResourceLocation> textures, @Nullable CompletableFuture<TeraCrownSpot.Decision> decision,
+            @Nullable CompletableFuture<List<TeraCrownSpot.Spot>> alternatives) {}
 
-    private static final Map<PosableModel, Early> EARLY = Collections.synchronizedMap(new WeakHashMap<>());
+    private record Textures(ResourceLocation species, List<ResourceLocation> locations, @Nullable RuntimeException error) {}
 
-    private record Textures(@Nullable ResourceLocation species, List<ResourceLocation> list, @Nullable RuntimeException failed) {
-    }
-
-    private static final Map<String, String> LOWER_NAMES = new ConcurrentHashMap<>();
-    private static final PoseStack STACK = new PoseStack();
-    private static final Vector3f AT = new Vector3f();
-    private static final MatrixWrapper RAID_SIZED = new MatrixWrapper();
-    static final Quaternionf TURN = Axis.ZP.rotationDegrees(180f);
-    static final TeraCrownSpot.Parts PARTS = new TeraCrownSpot.Parts() {
+    // A model's cubes and all of its textures, for finding where the crown sits. A pixel counts if any of them has it
+    private record Parts(List<int[][]> alphas) implements TeraCrownSpot.Parts {
         @Override
-        public List<ModelPart.Cube> cubes(ModelPart part) {
+        public List<ModelPart.Cube> getCubes(ModelPart part) {
             return ((ModelPartCubesAccessor) (Object) part).raid_den_plus$cubes();
         }
 
         @Override
-        public Map<String, ModelPart> children(ModelPart part) {
-            Map<String, ModelPart> out = new LinkedHashMap<>();
-            for (Map.Entry<String, Bone> child : ((Bone) (Object) part).getChildren().entrySet()) {
-                if ((Object) child.getValue() instanceof ModelPart p) out.put(child.getKey(), p);
-            }
-            return out;
+        public Map<String, ModelPart> getChildren(ModelPart part) {
+            Map<String, ModelPart> children = new LinkedHashMap<>();
+            ((Bone) (Object) part).getChildren().forEach((name, child) -> {
+                if ((Object) child instanceof ModelPart childPart) children.put(name, childPart);
+            });
+            return children;
         }
-    };
 
-    private TeraCrown() {
+        @Override
+        public boolean isVisible(float u, float v) {
+            return alphas.isEmpty() || alphas.stream().anyMatch(rows -> {
+                int[] row = rows[Math.floorMod((int) Math.floor(v * rows.length), rows.length)];
+                return row[Math.floorMod((int) Math.floor(u * row.length), row.length)] >= MIN_ALPHA;
+            });
+        }
     }
 
-    public static @Nullable String aspect(@Nullable Entity entity) {
+    public static @Nullable String getTeraAspect(@Nullable Entity entity) {
         if (!(entity instanceof PokemonEntity pokemon)) return null;
-        for (String aspect : pokemon.getAspects()) {
-            if (aspect.startsWith("msd:tera_")) return aspect;
-        }
+        for (String aspect : pokemon.getAspects()) if (aspect.startsWith("msd:tera_")) return aspect;
         return null;
     }
 
-    public static boolean bare(@Nullable Entity entity) {
-        return species(entity, "ogerpon") || species(entity, TERAPAGOS);
+    // Ogerpon and Terapagos change form instead of getting a crown
+    public static boolean hasNoCrown(@Nullable Entity entity) {
+        return isSpecies(entity, "ogerpon") || isSpecies(entity, TERAPAGOS);
     }
 
-    public static boolean species(@Nullable Entity entity, String name) {
+    public static boolean isSpecies(@Nullable Entity entity, String name) {
         return entity instanceof PokemonEntity pokemon && name.equals(pokemon.getPokemon().getSpecies().getResourceIdentifier().getPath());
     }
 
-    public static void updated(PosableModel model, @Nullable Entity entity, PosableState state, PoseStack base) {
-        if (bare(entity)) return;
-        if (aspect(entity) == null) {
-            warm(model, entity, state);
+    public static void updateLocator(PosableModel model, @Nullable Entity entity, PosableState state, PoseStack basePose) {
+        if (!(entity instanceof PokemonEntity pokemon) || hasNoCrown(entity)) return;
+        if (getTeraAspect(entity) == null) {
+            if (pokemon.isBattling()) preload(model, pokemon, state);
             return;
         }
-        Optional<TeraCrownSpot.Spot> found = SPOTS.get(model);
-        if (found == null) {
-            found = Optional.ofNullable(find(model, entity, state));
-            SPOTS.put(model, found);
-        }
-        if (found.isEmpty()) {
+
+        String species = pokemon.getPokemon().getSpecies().getName().toLowerCase(Locale.ROOT);
+        TeraCrownSpot.Spot spot = SPOTS.computeIfAbsent(model, key -> Optional.ofNullable(findSpot(key, pokemon, species, state)))
+                .orElse(null);
+        if (spot == null) {
             state.getLocatorStates().remove(LOCATOR);
             return;
         }
-        TeraCrownSpot.Spot spot = shown(model, found.get(), entity);
-        String species = LOWER_NAMES.computeIfAbsent(((PokemonEntity) entity).getPokemon().getSpecies().getName(),
-                name -> name.toLowerCase(Locale.ROOT));
-        Float own = SIZES.get(species);
-        float size = own != null ? own : Math.max(SMALLEST, spot.size());
-        boolean main = RenderSystem.isOnRenderThread();
-        PoseStack stack = main ? STACK : new PoseStack();
-        stack.last().pose().set(base.last().pose());
-        stack.last().normal().set(base.last().normal());
-        for (ModelPart part : spot.path()) {
-            part.translateAndRotate(stack);
+        spot = getVisibleSpot(model, spot);
+        PoseStack poseStack = createPose(spot, basePose);
+        if (KEPT_UPRIGHT.contains(species)) {
+            Vector3f pos = poseStack.last().pose().getTranslation(new Vector3f());
+            poseStack.last().pose().set(basePose.last().pose()).setTranslation(pos);
+            poseStack.last().normal().set(basePose.last().normal());
         }
-        stack.translate(spot.x() / 16f, spot.y() / 16f, spot.z() / 16f);
-        stack.mulPose(spot.upright());
-        if (LEVEL.contains(species)) {
-            Vector3f at = stack.last().pose().getTranslation(main ? AT : new Vector3f());
-            stack.last().pose().set(base.last().pose()).setTranslation(at);
-            stack.last().normal().set(base.last().normal());
-        }
-        Float lower = LOWER.get(species);
-        stack.translate(0f, (lower != null ? lower : 0f) / 16f, 0f);
-        stack.mulPose(TURN);
-        stack.scale(size, size, size);
-        state.getLocatorStates().computeIfAbsent(LOCATOR, key -> new MatrixWrapper()).updateMatrix(stack.last().pose());
+
+        float size = SIZES.getOrDefault(species, Math.max(1f, spot.size()));
+        poseStack.translate(0f, LOWERED_PIXELS.getOrDefault(species, 0f) / 16f, 0f);
+        poseStack.mulPose(HALF_TURN);
+        poseStack.scale(size, size, size);
+        state.getLocatorStates().computeIfAbsent(LOCATOR, key -> new MatrixWrapper()).updateMatrix(poseStack.last().pose());
     }
 
-    public static MatrixWrapper scaled(MatrixWrapper at, float scale) {
-        MatrixWrapper scaled = RenderSystem.isOnRenderThread() ? RAID_SIZED : new MatrixWrapper();
-        scaled.getMatrix().set(at.getMatrix()).scale(scale);
+    static PoseStack createPose(TeraCrownSpot.Spot spot, PoseStack basePose) {
+        PoseStack poseStack = new PoseStack();
+        poseStack.last().pose().set(basePose.last().pose());
+        poseStack.last().normal().set(basePose.last().normal());
+        for (ModelPart part : spot.path()) part.translateAndRotate(poseStack);
+        poseStack.translate(spot.x() / 16f, spot.y() / 16f, spot.z() / 16f);
+        poseStack.mulPose(spot.rotation());
+        return poseStack;
+    }
+
+    public static MatrixWrapper scaled(MatrixWrapper matrix, float scale) {
+        MatrixWrapper scaled = new MatrixWrapper();
+        scaled.getMatrix().set(matrix.getMatrix()).scale(scale);
         return scaled;
     }
 
-    private static void warm(PosableModel model, @Nullable Entity entity, PosableState state) {
-        if (!(entity instanceof PokemonEntity pokemon) || !pokemon.isBattling() || EARLY.containsKey(model)) return;
-        if (!((Object) model.getRootPart() instanceof ModelPart root)) return;
-        Textures textures;
+    // Loads in the background or the game would freeze when it Terastallizes
+    private static void preload(PosableModel model, PokemonEntity pokemon, PosableState state) {
+        if (PRELOADED.containsKey(model) || !((Object) model.getRootPart() instanceof ModelPart root)) return;
+        Textures textures = getTextures(pokemon, state);
+        PRELOADED.put(model, textures.error != null ? new PreloadedSpots(List.of(), null, null)
+                : new PreloadedSpots(textures.locations, CompletableFuture.supplyAsync(() ->
+                TeraCrownSpot.decide(root, new Parts(readAllAlphas(textures))), Util.backgroundExecutor()),
+                CompletableFuture.supplyAsync(() -> TeraCrownSpot.findAlternatives(root, new Parts(List.of())),
+                Util.backgroundExecutor())));
+    }
+
+    private static <T> @Nullable T getIfDone(@Nullable CompletableFuture<T> future) {
+        if (future == null || !future.isDone() && future.cancel(false)) return null;
         try {
-            textures = textures(pokemon, state);
+            return future.join();
         } catch (RuntimeException e) {
-            textures = null;
-        }
-        if (textures == null || textures.failed() != null) {
-            EARLY.put(model, new Early(List.of(), null, null));
-            return;
-        }
-        Textures read = textures;
-        EARLY.put(model,
-                new Early(read.list(),
-                        CompletableFuture.supplyAsync(() -> TeraCrownSpot.decide(root, drawn(alphas(read))), Util.backgroundExecutor()),
-                        CompletableFuture.supplyAsync(() -> TeraCrownSpot.alternatives(root, PARTS), Util.backgroundExecutor())));
-    }
-
-    private static <T> @Nullable T early(@Nullable CompletableFuture<T> read) {
-        if (read == null) return null;
-        if (!read.isDone()) {
-            read.cancel(false);
-            return null;
-        }
-        try {
-            return read.join();
-        } catch (RuntimeException failed) {
             return null;
         }
     }
 
-    static TeraCrownSpot.Decision decision(PosableModel model, ModelPart root, @Nullable Entity entity, PosableState state) {
-        Textures textures = textures(entity, state);
-        Early early = EARLY.get(model);
-        if (early != null && textures.failed() == null && early.textures().equals(textures.list())) {
-            TeraCrownSpot.Decision decision = early(early.decision());
-            if (decision != null) return decision;
+    static TeraCrownSpot.Decision getDecision(PosableModel model, ModelPart root, PokemonEntity pokemon, PosableState state) {
+        Textures textures = getTextures(pokemon, state);
+        PreloadedSpots preloaded = PRELOADED.get(model);
+        TeraCrownSpot.Decision decision = null;
+        if (preloaded != null && textures.error == null && preloaded.textures.equals(textures.locations)) {
+            decision = getIfDone(preloaded.decision);
         }
-        return TeraCrownSpot.decide(root, drawn(alphas(textures)));
+        if (decision != null) return decision;
+        return TeraCrownSpot.decide(root, new Parts(readAllAlphas(textures)));
     }
 
-    static List<TeraCrownSpot.Spot> alternatives(PosableModel model) {
-        return ALTERNATIVES.computeIfAbsent(model, m -> {
-            Early early = EARLY.get(m);
-            List<TeraCrownSpot.Spot> read = early == null ? null : early(early.alternatives());
-            if (read != null) return read;
-            return (Object) m.getRootPart() instanceof ModelPart root ? TeraCrownSpot.alternatives(root, PARTS) : List.of();
-        });
+    private static List<TeraCrownSpot.Spot> getAlternatives(PosableModel model) {
+        PreloadedSpots preloaded = PRELOADED.get(model);
+        List<TeraCrownSpot.Spot> alternatives = null;
+        if (preloaded != null) alternatives = getIfDone(preloaded.alternatives);
+        if (alternatives != null) return alternatives;
+        if ((Object) model.getRootPart() instanceof ModelPart root) {
+            return TeraCrownSpot.findAlternatives(root, new Parts(List.of()));
+        }
+        return List.of();
     }
 
-    private static Textures textures(@Nullable Entity entity, PosableState state) {
-        List<ResourceLocation> list = new ArrayList<>();
-        if (!(entity instanceof PokemonEntity pokemon)) return new Textures(null, list, null);
+    private static Textures getTextures(PokemonEntity pokemon, PosableState state) {
         ResourceLocation species = pokemon.getPokemon().getSpecies().getResourceIdentifier();
+        List<ResourceLocation> locations = new ArrayList<>();
         try {
-            ResourceLocation own = VaryingModelRepository.INSTANCE.getTexture(species, state);
-            if (own != null) list.add(own);
+            ResourceLocation baseTexture = VaryingModelRepository.INSTANCE.getTexture(species, state);
+            if (baseTexture != null) locations.add(baseTexture);
             for (ModelLayer layer : VaryingModelRepository.INSTANCE.getLayers(species, state)) {
-                if (!layer.getEnabled() || layer.getTexture() == null) continue;
-                ResourceLocation texture = layer.getTexture().invoke(state);
-                if (texture != null) list.add(texture);
+                ResourceLocation texture = null;
+                if (layer.getEnabled() && layer.getTexture() != null) texture = layer.getTexture().invoke(state);
+                if (texture != null) locations.add(texture);
             }
         } catch (RuntimeException e) {
-            return new Textures(species, list, e);
+            return new Textures(species, locations, e);
         }
-        return new Textures(species, list, null);
+        return new Textures(species, locations, null);
     }
 
-    private static List<int[][]> alphas(Textures textures) {
+    private static List<int[][]> readAllAlphas(Textures textures) {
         List<int[][]> alphas = new ArrayList<>();
-        RuntimeException failed = textures.failed();
+        RuntimeException error = textures.error;
         try {
-            for (ResourceLocation texture : textures.list()) {
-                alpha(texture, alphas);
-            }
+            for (ResourceLocation texture : textures.locations) addAlphas(texture, alphas);
         } catch (RuntimeException e) {
-            failed = e;
+            error = e;
         }
-        if (failed != null) {
-            RaidDenPlus.LOGGER.warn("Couldn't read the textures of {} for the Tera crown: {}", textures.species(), failed.toString());
+        if (error != null) {
+            RaidDenPlus.LOGGER.warn("Couldn't read the textures of {} for the Tera crown: {}", textures.species, error.toString());
         }
         return alphas;
     }
 
-    private static TeraCrownSpot.Parts drawn(List<int[][]> alphas) {
-        return new TeraCrownSpot.Parts() {
-            @Override
-            public List<ModelPart.Cube> cubes(ModelPart part) {
-                return PARTS.cubes(part);
+    private static void addAlphas(ResourceLocation texture, List<int[][]> alphas) {
+        try (NativeImage image = PokemonIcons.readImage(texture)) {
+            if (image == null) return;
+            int[][] alphaRows = new int[image.getHeight()][image.getWidth()];
+            for (int y = 0; y < alphaRows.length; y++) {
+                for (int x = 0; x < alphaRows[y].length; x++) alphaRows[y][x] = image.getPixelRGBA(x, y) >>> 24;
             }
-
-            @Override
-            public Map<String, ModelPart> children(ModelPart part) {
-                return PARTS.children(part);
-            }
-
-            @Override
-            public boolean seen(float u, float v) {
-                if (alphas.isEmpty()) return true;
-                for (int[][] a : alphas) {
-                    if (a[Math.floorMod((int) Math.floor(v * a.length), a.length)][Math.floorMod((int) Math.floor(u * a[0].length),
-                            a[0].length)] >= SEEN)
-                        return true;
-                }
-                return false;
-            }
-        };
-    }
-
-    private static void alpha(ResourceLocation texture, List<int[][]> out) {
-        Optional<Resource> found = Minecraft.getInstance().getResourceManager().getResource(texture);
-        if (found.isEmpty()) return;
-        try (InputStream in = found.get().open(); NativeImage image = NativeImage.read(in)) {
-            int[][] a = new int[image.getHeight()][image.getWidth()];
-            for (int y = 0; y < a.length; y++) {
-                for (int x = 0; x < a[y].length; x++) {
-                    a[y][x] = image.getPixelRGBA(x, y) >>> 24;
-                }
-            }
-            out.add(a);
+            alphas.add(alphaRows);
         } catch (IOException e) {
             RaidDenPlus.LOGGER.warn("Couldn't read {} for the Tera crown: {}", texture, e.toString());
         }
     }
 
-    private static TeraCrownSpot.@Nullable Spot find(PosableModel model, @Nullable Entity entity, PosableState state) {
-        String who = entity instanceof PokemonEntity pokemon
-                ? pokemon.getPokemon().getSpecies().getName() + " " + pokemon.getPokemon().getForm().getName() + " "
-                        + new TreeSet<>(pokemon.getAspects())
-                : String.valueOf(entity);
+    private static TeraCrownSpot.@Nullable Spot findSpot(PosableModel model, PokemonEntity pokemon, String species, PosableState state) {
         try {
             if (!((Object) model.getRootPart() instanceof ModelPart root)) return null;
-            TeraCrownSpot.Decision decision = decision(model, root, entity, state);
-            TeraCrownSpot.Spot spot = decision.spot();
-            boolean centred = spot != null && entity instanceof PokemonEntity p
-                    && CENTRED.contains(p.getPokemon().getSpecies().getName().toLowerCase(Locale.ROOT));
-            if (!decision.use() && !centred) {
-                if (decision.marker() == null) {
-                    RaidDenPlus.LOGGER.warn("{}: no \"head\" locator and no cubes to put the Tera crown on", who);
-                }
-                return null;
+            TeraCrownSpot.Decision decision = getDecision(model, root, pokemon, state);
+            if (decision.useSpot() || decision.spot() != null && ALWAYS_USE_SPOT.contains(species)) return decision.spot();
+            if (!decision.hasHeadLocator()) {
+                RaidDenPlus.LOGGER.warn("{}: no \"head\" locator and no cubes to put the Tera crown on", describe(pokemon));
             }
-            RaidDenPlus.LOGGER.debug("{}: {}, so the Tera crown goes on the {} {} at ({}, {}, {}) px, size {}", who,
-                    decision.why() != null ? decision.why() : "no \"head\" locator", spot.how(), spot.bone(), round(spot.x()),
-                    round(spot.y()), round(spot.z()), round(spot.size()));
-            return spot;
         } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't work out where the Tera crown goes on {}: {}", who, e.toString());
-            return null;
+            RaidDenPlus.LOGGER.warn("Couldn't work out where the Tera crown goes on {}: {}", describe(pokemon), e.toString());
         }
+        return null;
     }
 
-    private static TeraCrownSpot.Spot shown(PosableModel model, TeraCrownSpot.Spot spot, @Nullable Entity entity) {
-        if (visible(spot.path())) return note(model, spot, entity);
-        List<TeraCrownSpot.Spot> others = alternatives(model);
-        for (TeraCrownSpot.Spot other : others) {
-            if (visible(other.path())) return note(model, other, entity);
-        }
-        int shows = 0;
-        while (shows < spot.path().length && visible(spot.path()[shows])) {
-            shows++;
-        }
-        return TeraCrownSpot.heldBy(spot, shows);
+    static String describe(PokemonEntity pokemon) {
+        return pokemon.getPokemon().getSpecies().getName() + " " + pokemon.getPokemon().getForm().getName() + " "
+                + new TreeSet<>(pokemon.getAspects());
     }
 
-    private static TeraCrownSpot.Spot note(PosableModel model, TeraCrownSpot.Spot spot, @Nullable Entity entity) {
-        if (!spot.bone().equals(LAST_PART.put(model, spot.bone())) && entity instanceof PokemonEntity pokemon) {
-            RaidDenPlus.LOGGER.debug("{}: Tera crown on {} ({} {}) at ({}, {}, {}) px in the root's frame, size {}",
-                    pokemon.getPokemon().getSpecies().getName(), spot.bone(), spot.how(), spot.bone(), round(spot.atRest().x),
-                    round(spot.atRest().y), round(spot.atRest().z), round(spot.size()));
+    static TeraCrownSpot.Spot getVisibleSpot(PosableModel model, TeraCrownSpot.Spot spot) {
+        int visibleCount = countVisibleParts(spot.path());
+        if (visibleCount == spot.path().length) return spot;
+        for (TeraCrownSpot.Spot other : ALTERNATIVES.computeIfAbsent(model, TeraCrown::getAlternatives)) {
+            if (countVisibleParts(other.path()) == other.path().length) return other;
         }
-        return spot;
+        return TeraCrownSpot.attachToAncestor(spot, visibleCount);
     }
 
-    static boolean visible(ModelPart[] path) {
-        for (ModelPart part : path) {
-            if (!visible(part)) return false;
-        }
-        return true;
+    private static int countVisibleParts(ModelPart[] path) {
+        int count = 0;
+        while (count < path.length && isVisible(path[count])) count++;
+        return count;
     }
 
-    static boolean visible(ModelPart part) {
+    private static boolean isVisible(ModelPart part) {
         return part.visible && !part.skipDraw && Math.abs(part.xScale) >= 0.01f && Math.abs(part.yScale) >= 0.01f
                 && Math.abs(part.zScale) >= 0.01f;
-    }
-
-    static String round(float f) {
-        return String.format(Locale.ROOT, "%.2f", f);
     }
 }

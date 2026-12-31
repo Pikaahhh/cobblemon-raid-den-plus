@@ -5,76 +5,64 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
-/** Sends the bosses' own acts to the class that draws them. */
 final class BossActsClient {
     interface View {
         void handle(MegaFightNet.Fx fx);
 
         void clear();
 
-        default @Nullable Vec3 focus() {
-            return null;
-        }
-
-        default boolean still() {
-            return false;
-        }
-
-        default boolean hides() {
-            return false;
-        }
+        default @Nullable Vec3 getFocus() { return null; }
+        default boolean keepsCameraStill() { return false; }
+        default boolean hidesBoss() { return false; }
     }
 
-    private static final Map<Integer, View> VIEWS = new HashMap<>();
+    private static final Map<Integer, View> VIEWS_BY_MOVE_NUMBER = new HashMap<>();
 
-    private BossActsClient() {
-    }
+    private BossActsClient() {}
 
     static void register() {
-        ActsGuardClient.add();
-        ActsLeapClient.add();
-        ActsDashClient.add();
-        ActsShotClient.add();
-        ActsAreaClient.add();
-        ActsMindClient.add();
-        ActsBeamClient.add();
+        ActsGuardClient.register();
+        ActsLeapClient.register();
+        ActsShotClient.register();
+        ActsAreaClient.register();
+        ActsMindClient.register();
+        ActsBeamClient.register();
     }
 
-    static void add(String move, View view) {
-        ZaMoves.Move own = ZaMoves.forBoss(move);
-        ZaMoves.Move plain = ZaMoves.own(move);
-        if (own != null) VIEWS.put(own.num(), view);
-        if (plain != null) VIEWS.put(plain.num(), view);
+    static void addView(String move, View view) {
+        ZaMoves.Move bossMove = ZaMoves.getForBoss(move);
+        ZaMoves.Move specialMove = ZaMoves.getOwnMove(move);
+        if (bossMove != null) VIEWS_BY_MOVE_NUMBER.put(bossMove.number, view);
+        if (specialMove != null) VIEWS_BY_MOVE_NUMBER.put(specialMove.number, view);
+    }
+
+    static void addView(String move, Consumer<MegaFightNet.Fx> handle, Runnable clear) {
+        addView(move, new View() {
+            @Override public void handle(MegaFightNet.Fx fx) { handle.accept(fx); }
+            @Override public void clear() { clear.run(); }
+        });
     }
 
     static void handle(MegaFightNet.Fx fx) {
-        View view = VIEWS.get(fx.num());
+        View view = VIEWS_BY_MOVE_NUMBER.get(fx.num());
         if (view != null) view.handle(fx);
     }
 
-    static @Nullable Vec3 focus() {
-        for (View v : VIEWS.values()) {
-            if (v.focus() instanceof Vec3 at) return at;
-        }
+    static @Nullable Vec3 findFocus() {
+        for (View view : VIEWS_BY_MOVE_NUMBER.values()) if (view.getFocus() instanceof Vec3 pos) return pos;
         return null;
     }
 
-    static boolean still() {
-        for (View v : VIEWS.values()) {
-            if (v.still()) return true;
-        }
+    static boolean isCameraStill() { return anyView(View::keepsCameraStill); }
+    static boolean isBossHidden() { return anyView(View::hidesBoss); }
+
+    private static boolean anyView(Predicate<View> condition) {
+        for (View view : VIEWS_BY_MOVE_NUMBER.values()) if (condition.test(view)) return true;
         return false;
     }
 
-    static boolean hidden() {
-        for (View v : VIEWS.values()) {
-            if (v.hides()) return true;
-        }
-        return false;
-    }
-
-    static void clear() {
-        VIEWS.values().forEach(View::clear);
-    }
+    static void clear() { VIEWS_BY_MOVE_NUMBER.values().forEach(View::clear); }
 }

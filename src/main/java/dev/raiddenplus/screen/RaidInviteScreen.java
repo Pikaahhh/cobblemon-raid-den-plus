@@ -2,11 +2,8 @@ package dev.raiddenplus.screen;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.raiddenplus.PacketsClient;
-import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.SvRaidLobby;
 import dev.raiddenplus.compat.SvRaidLobbyClient;
-import dev.raiddenplus.ui.ScrollDrag;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -15,238 +12,156 @@ import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
-/** Group invites: the raid lobby's group button opens this list of the other online players, each with an Invite button. */
-public class RaidInviteScreen extends RaidCardScreen {
-    private static final String KEY = "raid_den_plus.raid_invite.";
-    private static final int HEADER_Y = CONTENT_Y;
-    private static final int ROWS_Y = HEADER_Y + LIST_DY;
-    private static final int ROW_R = RaidLobbyScreen.ROW_R;
-    private static final int VIEW_ROWS = 6;
-    private static final int VIEW_H = VIEW_ROWS * ROW_H;
-    private static final int LIST_B = ROWS_Y + VIEW_H;
-    private static final int BOX_PAD = RaidLobbyScreen.BOX_PAD;
-    private static final int BTN_DY = 3;
-    private static final int BTN_H = 12;
-    private static final int TICK_DX = 9;
-    private static final int TRACK_GAP = 4;
-    private static final int TRACK_W = 2;
-    private static final int THUMB_MIN = 6;
-    private static final int TRACK_X = ROW_R + TRACK_GAP;
-    private static final int SLASH_TOP = 293;
-    private static final int SLASH_CLEAR = 2;
-    private static final int SLASH_BOTTOM = TRACK_X + TRACK_W + SLASH_CLEAR;
+public class RaidInviteScreen extends RaidListScreen {
+    private static final String LANG_PREFIX = "raid_den_plus.raid_invite.";
+    private static final int ROWS_Y = CONTENT_Y + LIST_OFFSET_Y;
+    private static final int LIST_HEIGHT = 6 * ROW_HEIGHT;
+    private static final int LIST_BOTTOM = ROWS_Y + LIST_HEIGHT;
+    private static final int ROW_RIGHT = RaidLobbyScreen.RULE_RIGHT;
+    private static final int TRACK_X = ROW_RIGHT + 4;
+    private static final int BAND_TOP_X = 293;
+    private static final int BAND_BOTTOM_X = TRACK_X + TRACK_WIDTH + 2;
 
     private static @Nullable UUID invitedLobby;
     private static final Set<UUID> INVITED = new HashSet<>();
 
-    private record Row(UUID id, String name, PlayerInfo info) {
-    }
+    private record Row(UUID id, String name, PlayerInfo info) {}
 
     private final List<Row> rows = new ArrayList<>();
-    private @Nullable RaidModel boss;
-    private int picked = -1;
-    private int scroll;
-    private String hovered = "";
-    private boolean drawn;
-    private final ScrollDrag listBar = scrollDrag(() -> scroll, value -> scroll = value);
+    private int pickedRow = -1;
 
-    public RaidInviteScreen() {
-        super(Component.translatable(KEY + "players"));
-    }
+    public RaidInviteScreen() { super(Component.translatable(LANG_PREFIX + "players"), ROWS_Y, LIST_BOTTOM); }
+    @Override int getRowCount() { return rows.size(); }
 
-    private void refresh(SvRaidLobby.State s) {
-        if (!s.lobby().equals(invitedLobby)) {
-            invitedLobby = s.lobby();
+    private void refreshRows(SvRaidLobby.State state) {
+        if (!state.lobbyId().equals(invitedLobby)) {
+            invitedLobby = state.lobbyId();
             INVITED.clear();
         }
         rows.clear();
-        ClientPacketListener connection = Minecraft.getInstance().getConnection();
-        var player = Minecraft.getInstance().player;
-        if (connection == null || player == null) return;
-        Set<UUID> inLobby = new HashSet<>();
-        for (SvRaidLobby.Seat seat : s.seats()) {
-            if (seat.human()) inLobby.add(seat.id());
-        }
+        ClientPacketListener connection = minecraft.getConnection();
+        if (connection == null || minecraft.player == null) return;
+        Set<UUID> inLobby = new HashSet<>(Set.of(minecraft.player.getUUID()));
+        for (SvRaidLobby.Seat seat : state.seats()) if (seat.isHuman()) inLobby.add(seat.id());
         for (PlayerInfo info : connection.getOnlinePlayers()) {
             UUID id = info.getProfile().getId();
-            if (id.equals(player.getUUID()) || inLobby.contains(id)) continue;
-            rows.add(new Row(id, info.getProfile().getName(), info));
+            if (!inLobby.contains(id)) rows.add(new Row(id, info.getProfile().getName(), info));
         }
         rows.sort(Comparator.comparing(Row::name, String.CASE_INSENSITIVE_ORDER));
     }
 
-    private static boolean full(SvRaidLobby.State s) {
-        return RaidLobbyScreen.humans(s) >= SvRaidLobby.most(s.tera());
+    private static boolean isFull(SvRaidLobby.State state) {
+        return RaidLobbyScreen.countPlayers(state) >= SvRaidLobby.getMaxPlayers(state.raidType());
     }
 
-    private boolean invitable(SvRaidLobby.State s, int i) {
-        return i >= 0 && i < rows.size() && !INVITED.contains(rows.get(i).id()) && !full(s);
+    private boolean canInvite(SvRaidLobby.State state, int row) {
+        return row >= 0 && row < rows.size() && !INVITED.contains(rows.get(row).id()) && !isFull(state);
     }
 
-    private void invite(SvRaidLobby.State s, Row row) {
-        if (INVITED.contains(row.id()) || full(s)) return;
-        if (!PacketsClient.canSend(SvRaidLobby.Invite.TYPE)) return;
-        PacketDistributor.sendToServer(new SvRaidLobby.Invite(s.lobby(), row.name()));
+    private void invite(SvRaidLobby.State state, Row row) {
+        if (INVITED.contains(row.id()) || isFull(state) || !PacketsClient.canSend(SvRaidLobby.Invite.TYPE)) return;
+        PacketDistributor.sendToServer(new SvRaidLobby.Invite(state.lobbyId(), row.name()));
         INVITED.add(row.id());
-        RaidDenPlus.LOGGER.debug("Invited {} to the raid lobby", row.name());
     }
 
     @Override
     public void onClose() {
-        back();
-        minecraft.setScreen(SvRaidLobbyClient.state() == null ? null : new RaidLobbyScreen());
+        playBackSound();
+        minecraft.setScreen(SvRaidLobbyClient.getState() == null ? null : new RaidLobbyScreen());
     }
 
     @Override
     public boolean keyPressed(int key, int scanCode, int modifiers) {
-        SvRaidLobby.State s = SvRaidLobbyClient.state();
-        if (s != null && (key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN)) {
-            int step = key == InputConstants.KEY_UP ? -1 : 1;
-            int start = picked < 0 ? (step > 0 ? -1 : rows.size()) : picked;
-            for (int i = start + step; i >= 0 && i < rows.size(); i += step) {
-                if (!invitable(s, i)) continue;
-                if (i != picked) move();
-                picked = i;
-                int top = i * ROW_H;
-                int bottom = top + ROW_H;
-                if (top < scroll) {
-                    scroll = top;
-                } else if (bottom > scroll + VIEW_H) {
-                    scroll = bottom - VIEW_H;
-                }
-                break;
+        SvRaidLobby.State state = SvRaidLobbyClient.getState();
+        if (state == null) return super.keyPressed(key, scanCode, modifiers);
+        switch (key) {
+            case InputConstants.KEY_UP -> pickNext(state, -1);
+            case InputConstants.KEY_DOWN -> pickNext(state, 1);
+            case InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER, InputConstants.KEY_SPACE -> {
+                if (!canInvite(state, pickedRow)) return super.keyPressed(key, scanCode, modifiers);
+                playClickSound();
+                invite(state, rows.get(pickedRow));
             }
-            return true;
+            default -> {
+                return super.keyPressed(key, scanCode, modifiers);
+            }
         }
-        if (s != null && (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER || key == InputConstants.KEY_SPACE)
-                && invitable(s, picked)) {
-            click();
-            invite(s, rows.get(picked));
-            return true;
-        }
-        return super.keyPressed(key, scanCode, modifiers);
-    }
-
-    @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (scrollY != 0) scrollBy(scrollY > 0 ? -ROW_H : ROW_H);
         return true;
     }
 
-    private int maxScroll() {
-        return Math.max(0, rows.size() * ROW_H - VIEW_H);
+    private void pickNext(SvRaidLobby.State state, int step) {
+        int row = (pickedRow < 0 && step < 0 ? rows.size() : pickedRow) + step;
+        while (row >= 0 && row < rows.size() && !canInvite(state, row)) row += step;
+        if (row < 0 || row >= rows.size()) return;
+        if (row != pickedRow) playMoveSound();
+        pickedRow = row;
+        scroll = Math.clamp(scroll, (row + 1) * ROW_HEIGHT - LIST_HEIGHT, row * ROW_HEIGHT);
     }
 
-    private void scrollBy(int pixels) {
-        int before = scroll;
-        scroll = Math.clamp(scroll + pixels, 0, maxScroll());
-        if (scroll != before) move();
-    }
-
-    private static int slash(int y) {
-        return SLASH_TOP - y * (SLASH_TOP - SLASH_BOTTOM) / LIST_B;
+    private static int getBandStart(int y) {
+        return BAND_TOP_X - y * (BAND_TOP_X - BAND_BOTTOM_X) / LIST_BOTTOM;
     }
 
     @Override
-    void drawCard(GuiGraphics graphics, int mx, int my, float partialTick) {
-        SvRaidLobby.State s = SvRaidLobbyClient.state();
-        if (s == null) return;
-        refresh(s);
-        RaidLobbyScreen.card(this, graphics, s, RaidLobbyScreen::slash, RaidInviteScreen::slash);
-        cardTitle(graphics, RaidLobbyScreen.label(s, "title").getString());
-        boss = RaidLobbyScreen.band(this, graphics, s, boss, partialTick);
-        String hover = list(graphics, s, mx, my);
-        int w = keyCap(graphics, Component.translatable("raid_den_plus.screen.key.back"),
-                Component.translatable("raid_den_plus.screen.back"), ML, RaidLobbyScreen.HINT_Y);
-        spot(ML, RaidLobbyScreen.HINT_Y, w, 10, this::onClose);
-        if (over(mx, my, ML, RaidLobbyScreen.HINT_Y, w, 10)) hover += "back";
-        if (!hover.equals(hovered)) {
-            if (drawn && !hover.isEmpty()) move();
-            hovered = hover;
-        }
-        drawn = true;
+    void drawCard(GuiGraphics graphics, int mouseX, int mouseY) {
+        listBar.hide();
+        SvRaidLobby.State state = SvRaidLobbyClient.getState();
+        if (state == null) return;
+        refreshRows(state);
+        drawLobbyCard(graphics, state, RaidInviteScreen::getBandStart);
+        drawLobbyBoss(graphics, state);
+        String hoveredPart = drawList(graphics, state, mouseX, mouseY);
+        if (drawBackHint(graphics, mouseX, mouseY)) hoveredPart += "back";
+        setHovered(hoveredPart);
     }
 
-    private String list(GuiGraphics graphics, SvRaidLobby.State s, int mx, int my) {
-        heading(graphics, Component.translatable(KEY + "players").getString(), ML, HEADER_Y, cream(), 1f);
-        graphics.fill(ML, HEADER_Y + RULE_DY, ROW_R, HEADER_Y + RULE_DY + 1, creamDark());
+    private String drawList(GuiGraphics graphics, SvRaidLobby.State state, int mouseX, int mouseY) {
+        drawHeading(graphics, LANG_PREFIX + "players", CONTENT_Y, ROW_RIGHT);
         if (rows.isEmpty()) {
-            graphics.drawString(font, Component.translatable(KEY + "none"), ML, ROWS_Y + RaidLobbyScreen.NAME_DY, dim(), true);
-            listBar.hide();
-            picked = -1;
+            graphics.drawString(font, Component.translatable(LANG_PREFIX + "none"), LEFT_MARGIN, ROWS_Y + NAME_OFFSET_Y,
+                    look.dimTextColour(), true);
+            pickedRow = -1;
             return "";
         }
-        scroll = Math.clamp(scroll, 0, maxScroll());
-        Component inviteLabel = Component.translatable(KEY + "invite");
-        Component invitedLabel = Component.translatable(KEY + "invited");
-        int btnW = Math.max(font.width(inviteLabel), font.width(invitedLabel)) + 2 * BOX_PAD;
-        int btnX = ROW_R - btnW;
-        int inviteX = btnX + (btnW - font.width(inviteLabel) + 1) / 2;
-        int nameRoom = btnX - RaidLobbyScreen.ARROW_DX - 4 - TEXT_X;
-        boolean full = full(s);
-        boolean inView = my >= ROWS_Y && my < LIST_B;
-        if (inView && !listBar.held()) {
-            for (int i = 0; i < rows.size(); i++) {
-                int y = ROWS_Y + i * ROW_H - scroll;
-                if (invitable(s, i) && over(mx, my, btnX - RaidLobbyScreen.ARROW_DX, y, ROW_R - btnX + RaidLobbyScreen.ARROW_DX, ROW_H))
-                    picked = i;
-            }
+
+        scroll = Math.clamp(scroll, 0, getMaxScroll());
+        Component inviteLabel = Component.translatable(LANG_PREFIX + "invite");
+        Component invitedLabel = Component.translatable(LANG_PREFIX + "invited");
+        int buttonWidth = Math.max(font.width(inviteLabel), font.width(invitedLabel)) + 2 * BOX_PADDING;
+        int buttonX = ROW_RIGHT - buttonWidth;
+        int clickX = buttonX - ARROW_OFFSET_X;
+        int inviteX = buttonX + (buttonWidth - font.width(inviteLabel) + 1) / 2;
+        int hoveredRow = -1;
+        if (mouseY >= ROWS_Y && mouseY < LIST_BOTTOM && mouseX >= clickX && mouseX < ROW_RIGHT) {
+            hoveredRow = (mouseY - ROWS_Y + scroll) / ROW_HEIGHT;
         }
-        if (!invitable(s, picked)) picked = -1;
-        String hover = "";
-        scissor(graphics, 0, ROWS_Y, TRACK_X, LIST_B);
-        for (int i = 0; i < rows.size(); i++) {
-            int y = ROWS_Y + i * ROW_H - scroll;
-            if (y + ROW_H <= ROWS_Y || y >= LIST_B) continue;
+        if (canInvite(state, hoveredRow) && !listBar.isDragging()) pickedRow = hoveredRow;
+        if (!canInvite(state, pickedRow)) pickedRow = -1;
+        enableCardScissor(graphics, 0, ROWS_Y, TRACK_X, LIST_BOTTOM);
+        for (int i = scroll / ROW_HEIGHT; i < rows.size() && i * ROW_HEIGHT < scroll + LIST_HEIGHT; i++) {
             Row row = rows.get(i);
-            PlayerFaceRenderer.draw(graphics, row.info().getSkin(), ML, y + 1, RaidLobbyScreen.FACE);
-            graphics.drawString(font, cut(Component.literal(row.name()), nameRoom), TEXT_X, y + RaidLobbyScreen.NAME_DY, cream(), true);
-            int textY = y + RaidLobbyScreen.NAME_DY;
+            int y = ROWS_Y + i * ROW_HEIGHT - scroll;
+            int textY = y + NAME_OFFSET_Y;
+            PlayerFaceRenderer.draw(graphics, row.info().getSkin(), LEFT_MARGIN, y + 1, 16);
+            graphics.drawString(font, cutToFit(Component.literal(row.name()), clickX - 4 - TEXT_X), TEXT_X, textY, look.textColour(), true);
             if (INVITED.contains(row.id())) {
-                sprite(graphics, RaidLobbyScreen.TICK, btnX + BOX_PAD - TICK_DX + 1, y + RaidLobbyScreen.TICK_DY + 1, 1,
-                        RaidLobbyScreen.TICK_SHADOW);
-                sprite(graphics, RaidLobbyScreen.TICK, btnX + BOX_PAD - TICK_DX, y + RaidLobbyScreen.TICK_DY, 1,
-                        RaidLobbyScreen.TICK_GREEN);
-                graphics.drawString(font, invitedLabel, btnX + BOX_PAD, textY, dim(), true);
-            } else if (full) {
-                graphics.drawString(font, inviteLabel, inviteX, textY, dim(), true);
-            } else if (i == picked) {
-                int y0 = y + BTN_DY;
-                int y1 = y0 + BTN_H;
-                box(graphics, btnX, y0, ROW_R, y1, boxColour(), 1);
-                graphics.fill(btnX + 1, y1 - 1, ROW_R - 1, y1, boxDark());
-                marker(graphics, btnX - RaidLobbyScreen.ARROW_DX, textY, RaidLobbyScreen.ARROW);
-                graphics.drawString(font, inviteLabel, inviteX, textY, ink(), false);
-                if (over(mx, my, btnX - RaidLobbyScreen.ARROW_DX, y, ROW_R - btnX + RaidLobbyScreen.ARROW_DX, ROW_H) && inView)
-                    hover = "invite" + i;
-            } else {
-                graphics.drawString(font, inviteLabel, inviteX, textY, cream(), true);
+                drawTick(graphics, buttonX + BOX_PADDING - 9, textY + 1);
+                graphics.drawString(font, invitedLabel, buttonX + BOX_PADDING, textY, look.dimTextColour(), true);
+                continue;
             }
-            if (invitable(s, i)) {
-                int top = Math.max(y, ROWS_Y);
-                int bottom = Math.min(y + ROW_H, LIST_B);
-                if (bottom > top) {
-                    spot(btnX - RaidLobbyScreen.ARROW_DX, top, ROW_R - btnX + RaidLobbyScreen.ARROW_DX, bottom - top, () -> invite(s, row));
-                }
-            }
+            if (i == pickedRow) drawPickedBox(graphics, inviteLabel, inviteX, buttonX, ROW_RIGHT, y + 3, y + 15, textY);
+            else graphics.drawString(font, inviteLabel, inviteX, textY, isFull(state) ? look.dimTextColour() : look.textColour(), true);
+            if (isFull(state)) continue;
+            int clickY = Math.max(y, ROWS_Y);
+            addClickSpot(clickX, clickY, ROW_RIGHT - clickX, Math.min(y + ROW_HEIGHT, LIST_BOTTOM) - clickY, false,
+                    () -> invite(state, row));
         }
-        endScissor(graphics);
-        int most = maxScroll();
-        if (most > 0) {
-            int content = rows.size() * ROW_H;
-            int thumb = Math.max(THUMB_MIN, Math.round(VIEW_H * VIEW_H / (float) content));
-            int at = ROWS_Y + Math.round((VIEW_H - thumb) * scroll / (float) most);
-            graphics.fill(TRACK_X, ROWS_Y, TRACK_X + TRACK_W, LIST_B, mega ? MEGA_TRACK : plum ? 0xFF2A0F34 : TRACK);
-            graphics.fill(TRACK_X, at, TRACK_X + TRACK_W, at + thumb, cream());
-            listBar.bar(ox + TRACK_X, ox + TRACK_X + TRACK_W, oy + ROWS_Y, oy + LIST_B, thumb, most);
-        }
-        return hover;
+
+        disableCardScissor(graphics);
+        drawScrollBar(graphics, TRACK_X);
+        if (pickedRow >= 0 && pickedRow == hoveredRow) return "invite" + pickedRow;
+        return "";
     }
 }

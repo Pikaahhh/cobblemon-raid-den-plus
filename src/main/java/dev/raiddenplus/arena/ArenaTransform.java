@@ -19,415 +19,335 @@ import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battleanim.BattleTrainers;
 import dev.raiddenplus.compat.MaxRaids;
 import dev.raiddenplus.compat.RaidCam;
+import kotlin.Unit;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.IntStream;
 
-/** Server side of the transformation sequences, for held battles only; other battles are untouched. */
 public final class ArenaTransform {
-    static final float MEGA_REVEAL = 6.2f;
-    static final float TERA_REVEAL = 2.8f;
-    static final float DYNAMAX_REVEAL = 0f;
-    static final float PRIMAL_REVEAL = 4.7f;
-    static final float ASH_REVEAL = 2.9f;
-    static final float COMPLETE_REVEAL = 3.4f;
-    static final float FORM_REVEAL = 1.0f;
-    static final double DEFAULT = 1.5;
-    static final double ANSWER_WAIT = 1.0;
-    static final double MOST = 6.0;
-    static final double DYNAMAX_DEFAULT = 10.0;
-    static final double DYNAMAX_MOST = 11.5;
-    static final float TERA_PAUSE = 6.6f;
-    private static int letKind = -1;
-    private static long letAt;
+    static final double MAX_DYNAMAX_SECONDS = 11.5;
+    private static final double DEN_SIZE_DELAY = 3.4;
+    private static final double ANSWER_WAIT = 1.0;
+    private static final float TERA_PAUSE = 6.6f;
+    private static final Set<String> PLAYED_FORMS = Set.of("primal", "ultra", "complete", "ash");
 
-    private static final class Hold {
-        final int token;
+    private static final String MEGA_SHOWDOWN = "mega_showdown:";
+    private static final String MEGA_BRACELET = MEGA_SHOWDOWN + "mega_bracelet";
+    private static final List<String> MEGA_ITEMS = List.of(MEGA_BRACELET, MEGA_SHOWDOWN + "mega_ring", MEGA_SHOWDOWN + "may_bracelet",
+            MEGA_SHOWDOWN + "lysandre_ring", MEGA_SHOWDOWN + "omni_ring", MEGA_SHOWDOWN + "mega_bracelet_black",
+            MEGA_SHOWDOWN + "mega_bracelet_blue", MEGA_SHOWDOWN + "mega_bracelet_green", MEGA_SHOWDOWN + "mega_bracelet_pink",
+            MEGA_SHOWDOWN + "mega_bracelet_red", MEGA_SHOWDOWN + "mega_bracelet_yellow");
+    private static final Set<String> MAIN_ARM_ITEMS = Set.of("dynamax_band", "omni_ring");
+    private static final Set<String> OFF_ARM_ITEMS = Set.of("mega_bracelet", "mega_bracelet_black", "mega_bracelet_blue",
+            "mega_bracelet_green", "mega_bracelet_pink", "mega_bracelet_red", "mega_bracelet_yellow", "may_bracelet", "mega_ring",
+            "lysandre_ring", "brendan_mega_cuff", "korrina_glove", "z_ring", "z_ring_black", "z_ring_blue", "z_ring_green", "z_ring_pink",
+            "z_ring_red", "z_ring_yellow", "olivias_z_ring", "hapus_z_ring", "z_power_ring", "olivia_z_power_ring", "hapu_z_power_ring",
+            "rocket_z_power_ring", "gladion_z_power_ring", "nanu_z_power_ring");
+
+    private static final Map<Integer, BattlePause> HOLDS = new ConcurrentHashMap<>();
+    private static final Set<UUID> ALREADY_SENT = ConcurrentHashMap.newKeySet(); // Keeps the next event from playing it again
+    private static int lastToken;
+    private static int releasedKind = -1;
+    private static long releasedAt;
+
+    private static final class BattlePause {
+        final int token = ++lastToken;
         final PokemonBattle battle;
-        final String what;
-        final double most;
-        final long began = System.nanoTime();
-        volatile long until;
-        volatile boolean answered, planSent;
-        boolean sized;
+        final double maxSeconds;
+        final long startedAt = System.nanoTime();
+        volatile long endsAt;
+        volatile boolean isAnswered;
+        volatile boolean planSent;
 
-        Hold(int token, PokemonBattle battle, String what, double fallback, double most) {
-            this.token = token;
+        BattlePause(PokemonBattle battle, double fallbackSeconds, double maxSeconds) {
             this.battle = battle;
-            this.what = what;
-            this.most = most;
-            until = began + Math.round(fallback * 1e9);
+            this.maxSeconds = maxSeconds;
+            endsAt = startedAt + Math.round(fallbackSeconds * 1e9);
+            HOLDS.put(token, this);
         }
 
-        boolean done() {
-            long now = System.nanoTime();
-            if (now - began >= most * 1e9) return true;
-            if (!answered && now - began < ANSWER_WAIT * 1e9) return false;
-            if (!answered && !planSent) plan(this, (until - began) / 1e9, "no answer: the default");
-            return now >= until;
+        double getSeconds() { return (System.nanoTime() - startedAt) / 1e9; }
+
+        boolean isDone() {
+            double waited = getSeconds();
+            if (waited >= maxSeconds) return true;
+            if (!isAnswered && waited < ANSWER_WAIT) return false;
+            if (!isAnswered && !planSent) sendPlan((endsAt - startedAt) / 1e9);
+            return System.nanoTime() >= endsAt;
+        }
+
+        void sendPlan(double delay) {
+            planSent = true;
+            for (ServerPlayer player : getAudience(battle)) Packets.send(player, new TransformPackets.TransformPlan(token, (float) delay));
         }
     }
 
-    private static int tokens;
-    private static final Map<Integer, Hold> HOLDS = new ConcurrentHashMap<>();
-    private static final Set<UUID> TOLD = ConcurrentHashMap.newKeySet();
-
-    private ArenaTransform() {
-    }
-
-    static final Set<String> TRANSFORM_FORMES = Set.of("primal", "ultra", "complete", "ash");
-
-    public static void init() {
-        ArenaNet.register();
-        register();
+    public static void register() {
+        Packets.registerToClient(TransformPackets.MegaSeen.TYPE, TransformPackets.MegaSeen.CODEC);
+        Packets.registerToClient(TransformPackets.Transform.TYPE, TransformPackets.Transform.CODEC);
+        Packets.registerToClient(TransformPackets.TransformPlan.TYPE, TransformPackets.TransformPlan.CODEC);
+        Packets.registerToClient(DynamaxShrink.ShrinkPacket.TYPE, DynamaxShrink.ShrinkPacket.CODEC);
+        Packets.registerToServer(TransformPackets.TransformAnswer.TYPE, TransformPackets.TransformAnswer.CODEC,
+                (payload, player) -> player.server.execute(() -> onAnswer(payload, player)));
+        DynamaxBehind.register();
         BattleMega.register();
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
+            HOLDS.clear();
+            ALREADY_SENT.clear();
+            BattleMega.clear();
+            DynamaxBehind.clear();
+            lastToken = 0;
+            releasedKind = -1;
+        });
+
         CobblemonEvents.MEGA_EVOLUTION.subscribe(Priority.NORMAL, event -> {
-            happened(event.getBattle(), event.getPokemon(), ArenaNet.MEGA);
-            return kotlin.Unit.INSTANCE;
+            playWithoutHold(event.getBattle(), event.getPokemon(), TransformPackets.MEGA);
+            return Unit.INSTANCE;
         });
         CobblemonEvents.TERASTALLIZATION.subscribe(Priority.NORMAL, event -> {
-            happened(event.getBattle(), event.getPokemon(), ArenaNet.TERA);
-            return kotlin.Unit.INSTANCE;
+            playWithoutHold(event.getBattle(), event.getPokemon(), TransformPackets.TERA);
+            return Unit.INSTANCE;
         });
+
         CobblemonEvents.FORME_CHANGE.subscribe(Priority.NORMAL, event -> {
-            if (TRANSFORM_FORMES.contains(event.getFormeName().toLowerCase(Locale.ROOT)))
-                happened(event.getBattle(), event.getPokemon(), ArenaNet.FORM);
-            return kotlin.Unit.INSTANCE;
+            if (PLAYED_FORMS.contains(event.getFormeName().toLowerCase(Locale.ROOT))) {
+                playWithoutHold(event.getBattle(), event.getPokemon(), TransformPackets.FORM_CHANGE);
+            }
+            return Unit.INSTANCE;
         });
+
         DynamaxStartCallback.EVENT.register((battle, pokemon, gmax) -> {
-            if (battle != null) dynamax(battle, pokemon, Boolean.TRUE.equals(gmax));
+            if (battle != null) startDynamax(battle, pokemon, Boolean.TRUE.equals(gmax));
         });
     }
 
-    static void register() {
-        DynamaxBehind.register();
-        DynamaxShrink.register();
-        Packets.onServer(ArenaNet.TransformGo.TYPE, (payload, player) -> player.server.execute(() -> answer(payload, player)));
-        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> clear());
-    }
-
-    private static void clear() {
-        HOLDS.clear();
-        TOLD.clear();
-        BattleMega.clear();
-        tokens = 0;
-        letKind = -1;
-        DynamaxBehind.clear();
-    }
-
-    public static void instruction(PokemonBattle battle, BattleMessage message, int kind, @Nullable String form) {
-        if (!covers(battle)) {
-            if (kind == ArenaNet.MEGA) BattleMega.uncovered(battle, message);
+    // Runs just before the battle does its own bit because ours has to play first
+    public static void onInstruction(PokemonBattle battle, BattleMessage message, int kind, @Nullable String form) {
+        if (!BattleTrainers.isHeldInPlace(battle)) {
+            if (kind == TransformPackets.MEGA) BattleMega.playWithoutCamera(battle, message);
             return;
         }
-        if (kind == ArenaNet.FORM && (form == null || !TRANSFORM_FORMES.contains(form))) return;
-        BattlePokemon pokemon;
-        try {
-            pokemon = message.battlePokemon(0, battle);
-        } catch (RuntimeException e) {
-            return;
-        }
+        if (kind == TransformPackets.FORM_CHANGE && (form == null || !PLAYED_FORMS.contains(form))) return;
+
+        BattlePokemon pokemon = getPokemon(battle, message);
         if (pokemon == null) return;
-        boolean quick = kind == ArenaNet.MEGA && !BattleMega.old(battle, pokemon);
-        float reveal = quick ? BattleMega.REVEAL : reveal(kind, form);
-        String what = name(kind, form) + " of " + pokemon.getName().getString();
-        String type = kind == ArenaNet.TERA ? teraType(message) : "";
-        TOLD.add(pokemon.getUuid());
-        battle.dispatch((BattleDispatch) b -> {
-            Hold h = new Hold(++tokens, battle, what, DEFAULT, MOST);
-            HOLDS.put(h.token, h);
-            int sent = send(battle, pokemon, h.token, kind, reveal, true, form, type, 1f, 1f, false, null, quick);
-            RaidDenPlus.LOGGER.debug("{}: battle held for its sequence (reveal {} s after the effect starts, sent to {})", what, reveal,
-                    sent);
+        boolean isQuick = kind == TransformPackets.MEGA && !BattleMega.usesOld(battle, pokemon);
+        float revealDelay = isQuick ? BattleMega.REVEAL_DELAY : getRevealDelay(kind, form);
+        String type = kind == TransformPackets.TERA ? getTeraType(message) : "";
+        ALREADY_SENT.add(pokemon.getUuid());
+        battle.dispatch((BattleDispatch) dispatched -> {
+            BattlePause hold = new BattlePause(battle, 1.5, 6);
+            sendTransform(battle, pokemon, hold.token, kind, revealDelay, true, form, type, 1, 1, false, null, isQuick);
             return new UntilDispatch(() -> {
-                boolean done = h.done();
-                if (done && HOLDS.remove(h.token) != null) {
-                    letKind = kind;
-                    letAt = System.nanoTime();
-                    if (quick) BattleMega.start(pokemon, audience(battle), true);
-                    RaidDenPlus.LOGGER.debug("{}: hold let go after {} s ({})", what,
-                            String.format(Locale.ROOT, "%.2f", (System.nanoTime() - h.began) / 1e9),
-                            h.answered ? "a client's timing" : "no answer: the default");
+                boolean done = hold.isDone();
+                if (done && HOLDS.remove(hold.token) != null) {
+                    releasedKind = kind;
+                    releasedAt = System.nanoTime();
+                    if (isQuick) BattleMega.start(pokemon, getAudience(battle), true);
                 }
                 return done;
             });
         });
     }
 
-    static void dynamax(PokemonBattle battle, @Nullable BattlePokemon pokemon, boolean gmax) {
-        if (pokemon == null || !covers(battle)) return;
-        String what = (gmax ? "Gigantamax of " : "Dynamax of ") + pokemon.getName().getString();
-        Hold h = new Hold(++tokens, battle, what, DYNAMAX_DEFAULT, DYNAMAX_MOST);
-        HOLDS.put(h.token, h);
-        float to = MegaShowdownConfig.dynamaxScaleFactor;
-        float from = to;
+    static @Nullable BattlePokemon getPokemon(PokemonBattle battle, BattleMessage message) {
         try {
-            Pokemon mon = pokemon.getEffectedPokemon();
-            CompoundTag data = mon.getPersistentData();
-            from = data.contains("orignal_size") ? data.getFloat("orignal_size") : mon.getScaleModifier();
+            return message.battlePokemon(0, battle);
         } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't read the original size for the {}, so its Dynamax size is used: {}", what, e.toString());
+            return null;
         }
-        RaidDenPlus.LOGGER.debug("{}: scale {} -> {} ({}x)", what, from, to, String.format(Locale.ROOT, "%.3f", from > 0 ? to / from : 1));
-        PokemonEntity out = pokemon.getEntity();
-        float denSize = out != null && MaxRaids.isMaxDen(out.level(), out.position()) ? MaxRaids.giantScale(pokemon.getEffectedPokemon())
-                : 0;
-        if (denSize > 0) {
-            RaidDenPlus.LOGGER.debug("{}: in a Max den, size {} in place of Mega Showdown's {}", what, denSize, to);
-            to = denSize;
+    }
+
+    private static void startDynamax(PokemonBattle battle, @Nullable BattlePokemon pokemon, boolean isGigantamax) {
+        if (pokemon == null || !BattleTrainers.isHeldInPlace(battle)) return;
+
+        BattlePause hold = new BattlePause(battle, 10, MAX_DYNAMAX_SECONDS);
+        float dynamaxScale = MegaShowdownConfig.dynamaxScaleFactor;
+        float originalScale = dynamaxScale;
+        try {
+            Pokemon effectedPokemon = pokemon.getEffectedPokemon();
+            CompoundTag data = effectedPokemon.getPersistentData();
+            // Mega Showdown spells it like this
+            if (data.contains("orignal_size")) originalScale = data.getFloat("orignal_size");
+            else originalScale = effectedPokemon.getScaleModifier();
+        } catch (RuntimeException e) {
+            RaidDenPlus.LOGGER.warn("Couldn't read {}'s original size, so its Dynamax size is used", pokemon.getName().getString(), e);
         }
-        h.sized = denSize <= 0;
-        LivingEntity trainer = pokemon.getActor() instanceof EntityBackedBattleActor<?> backed ? backed.getEntity() : null;
-        Vec3 behind = DynamaxBehind.spot(trainer, out, from, to);
-        if (behind != null) DynamaxBehind.send(out, behind, () -> h.until, from, to);
-        int sent = send(battle, pokemon, h.token, ArenaNet.DYNAMAX, DYNAMAX_REVEAL, false, null, "", from, to, gmax, behind, false);
-        battle.dispatch((BattleDispatch) b -> new UntilDispatch(() -> {
-            if (!h.sized && (System.nanoTime() - h.began) / 1e9 >= DEN_SIZE_AT) {
-                h.sized = true;
-                PokemonEntity grown = pokemon.getEntity();
-                if (grown != null && !grown.isRemoved()) {
-                    grown.getPokemon().setScaleModifier(denSize);
-                    MaxRaids.holdDenSize(grown, denSize);
-                    RaidDenPlus.LOGGER.debug("{}: Max den size {} applied ({} blocks tall)", what, denSize,
-                            String.format(Locale.ROOT, "%.1f", grown.getBbHeight()));
+
+        PokemonEntity entity = pokemon.getEntity();
+        boolean inMaxDen = entity != null && MaxRaids.isMaxDen(entity.level(), entity.position());
+        float denScale = inMaxDen ? MaxRaids.getGiantScale(pokemon.getEffectedPokemon()) : 0;
+        if (denScale > 0) dynamaxScale = denScale;
+        Vec3 behindTrainer = DynamaxBehind.findSpot(getTrainer(pokemon), entity, dynamaxScale);
+        if (behindTrainer != null) DynamaxBehind.queueMove(entity, behindTrainer, () -> hold.endsAt, originalScale, dynamaxScale);
+        sendTransform(battle, pokemon, hold.token, TransformPackets.DYNAMAX, 0, false, null, "", originalScale, dynamaxScale, isGigantamax,
+                behindTrainer, false);
+        boolean[] isSized = {denScale <= 0};
+        battle.dispatch((BattleDispatch) dispatched -> new UntilDispatch(() -> {
+            // Waits until it's in the ball so nobody sees it jump
+            if (!isSized[0] && hold.getSeconds() >= DEN_SIZE_DELAY) {
+                isSized[0] = true;
+                PokemonEntity grownEntity = pokemon.getEntity();
+                if (grownEntity != null && !grownEntity.isRemoved()) {
+                    grownEntity.getPokemon().setScaleModifier(denScale);
+                    MaxRaids.keepDenSize(grownEntity, denScale);
                 }
             }
-            boolean done = h.done();
-            if (done && HOLDS.remove(h.token) != null) {
-                RaidDenPlus.LOGGER.debug("{}: battle goes on after {} s ({})", what,
-                        String.format(Locale.ROOT, "%.2f", (System.nanoTime() - h.began) / 1e9),
-                        h.answered ? "a client's timing" : "no answer: the default");
-            }
+            boolean done = hold.isDone();
+            if (done) HOLDS.remove(hold.token);
             return done;
         }));
-        RaidDenPlus.LOGGER.debug("{}: sent to {}, battle held after the growth", what, sent);
     }
 
-    static void happened(PokemonBattle battle, @Nullable BattlePokemon pokemon, int kind) {
-        if (pokemon == null || !covers(battle)) return;
-        if (TOLD.remove(pokemon.getUuid())) return;
-        int sent = send(battle, pokemon, ++tokens, kind, reveal(kind, null), false, null, "");
-        RaidDenPlus.LOGGER.debug("{} of {} wasn't held; sent unheld to {}", name(kind, null), pokemon.getName().getString(), sent);
+    private static void playWithoutHold(PokemonBattle battle, @Nullable BattlePokemon pokemon, int kind) {
+        if (pokemon == null || !BattleTrainers.isHeldInPlace(battle) || ALREADY_SENT.remove(pokemon.getUuid())) return;
+        sendTransform(battle, pokemon, ++lastToken, kind, getRevealDelay(kind, null), false, null, "", 1, 1, false, null, false);
     }
 
-    static boolean covers(PokemonBattle battle) {
-        return BattleTrainers.held(battle);
-    }
-
-    private static List<ServerPlayer> playersOf(PokemonBattle battle) {
-        List<ServerPlayer> out = new ArrayList<>();
+    private static List<ServerPlayer> getPlayers(PokemonBattle battle) {
+        List<ServerPlayer> players = new ArrayList<>();
         for (var actor : battle.getActors()) {
-            if (actor instanceof EntityBackedBattleActor<?> backed && backed.getEntity() instanceof ServerPlayer p && !out.contains(p))
-                out.add(p);
+            if (actor instanceof EntityBackedBattleActor<?> backed && backed.getEntity() instanceof ServerPlayer player
+                    && !players.contains(player)) {
+                players.add(player);
+            }
         }
-        return out;
+        return players;
     }
 
-    private static List<ServerPlayer> audience(PokemonBattle battle) {
-        List<ServerPlayer> out = new ArrayList<>(playersOf(battle));
-        out.addAll(RaidCam.audience(battle, out));
-        return out;
+    private static List<ServerPlayer> getAudience(PokemonBattle battle) {
+        List<ServerPlayer> audience = getPlayers(battle);
+        audience.addAll(RaidCam.getExtraWatchers(battle, audience));
+        return audience;
     }
 
-    private static void answer(ArenaNet.TransformGo go, ServerPlayer from) {
-        Hold h = HOLDS.get(go.token());
-        if (h == null || h.answered) return;
-        if (!playersOf(h.battle).contains(from)) return;
-        double delay = Math.max(0, Math.min(h.most, go.delay()));
-        h.until = h.began + Math.round(delay * 1e9);
-        h.answered = true;
-        plan(h, delay, "a client's timing");
+    private static void onAnswer(TransformPackets.TransformAnswer answer, ServerPlayer player) {
+        BattlePause hold = HOLDS.get(answer.token());
+        if (hold == null || hold.isAnswered || !getPlayers(hold.battle).contains(player)) return;
+        double delay = Math.max(0, Math.min(hold.maxSeconds, answer.delay()));
+        hold.endsAt = hold.startedAt + Math.round(delay * 1e9);
+        hold.isAnswered = true;
+        hold.sendPlan(delay);
     }
 
-    private static void plan(Hold h, double delay, String why) {
-        h.planSent = true;
-        ArenaNet.TransformPlan payload = new ArenaNet.TransformPlan(h.token, (float) delay);
-        for (ServerPlayer p : audience(h.battle)) {
-            if (Packets.canSend(p, ArenaNet.TransformPlan.TYPE)) PacketDistributor.sendToPlayer(p, payload);
-        }
-        RaidDenPlus.LOGGER.debug("{}: effect {} s after Transform ({})", h.what, String.format(Locale.ROOT, "%.2f", delay), why);
-    }
-
-    private static String teraType(BattleMessage message) {
+    private static String getTeraType(BattleMessage message) {
         try {
-            String t = message.argumentAt(1);
-            return t == null ? "" : t.trim().toLowerCase(Locale.ROOT);
+            String type = message.argumentAt(1);
+            if (type == null) return "";
+            return type.trim().toLowerCase(Locale.ROOT);
         } catch (RuntimeException e) {
             return "";
         }
     }
 
-    public static float pause(float asked) {
-        if (BattleMega.paused()) return BattleMega.PAUSE;
-        if (letKind < 0 || System.nanoTime() - letAt > 1_000_000_000L) return asked;
-        int kind = letKind;
-        letKind = -1;
-        if (kind != ArenaNet.TERA || asked >= TERA_PAUSE) return asked;
-        RaidDenPlus.LOGGER.debug("Terastallization: the battle waits {} s after its effect starts instead of {}", TERA_PAUSE, asked);
-        return TERA_PAUSE;
+    public static float getPause(float defaultPause) {
+        if (BattleMega.takePause()) return BattleMega.PAUSE_SECONDS;
+        if (releasedKind < 0 || System.nanoTime() - releasedAt > 1_000_000_000L) return defaultPause;
+        boolean isTera = releasedKind == TransformPackets.TERA;
+        releasedKind = -1;
+        if (isTera) return Math.max(defaultPause, TERA_PAUSE);
+        return defaultPause;
     }
 
-    static final double DEN_SIZE_AT = 3.4;
-
-    private static int send(PokemonBattle battle, BattlePokemon pokemon, int token, int kind, float reveal, boolean held,
-            @Nullable String form, String type) {
-        return send(battle, pokemon, token, kind, reveal, held, form, type, 1f, 1f, false, null, false);
+    static @Nullable LivingEntity getTrainer(BattlePokemon pokemon) {
+        if (pokemon.getActor() instanceof EntityBackedBattleActor<?> backed) return backed.getEntity();
+        return null;
     }
 
-    private static int send(PokemonBattle battle, BattlePokemon pokemon, int token, int kind, float reveal, boolean held,
-            @Nullable String form, String type, float fromScale, float toScale, boolean gmax,
-            net.minecraft.world.phys.@Nullable Vec3 behind, boolean quick) {
+    private static void sendTransform(PokemonBattle battle, BattlePokemon pokemon, int token, int kind, float revealDelay,
+            boolean waitsForItem, @Nullable String form, String type, float fromScale, float toScale, boolean isGigantamax,
+            @Nullable Vec3 behindTrainer, boolean isQuick) {
         PokemonEntity entity = pokemon.getEntity();
-        int trainer = -1;
-        LivingEntity who = null;
-        if (pokemon.getActor() instanceof EntityBackedBattleActor<?> backed) {
-            who = backed.getEntity();
-            if (who != null) trainer = who.getId();
+        LivingEntity trainer = getTrainer(pokemon);
+        String item = findItem(trainer, getWantedItems(kind, form, pokemon));
+        Wrist wrist = new Wrist(TransformPackets.IN_HAND, false);
+        if (kind == TransformPackets.MEGA) {
+            if (!OFF_ARM_ITEMS.contains(getPath(item))) item = MEGA_BRACELET;
+            wrist = findMegaWrist(trainer);
         }
-        int wrist = ArenaNet.HELD;
-        String item = item(who, kind, form, pokemon);
-        boolean drawn = false;
-        if (kind == ArenaNet.MEGA) {
-            if (!OFF_WRIST.contains(item.substring(item.indexOf(':') + 1))) item = MEGA_BRACELET;
-            Wrist at = megaWrist(who);
-            wrist = at.wrist;
-            drawn = at.drawn;
-        }
-        ArenaNet.Transform payload = new ArenaNet.Transform(token, kind, trainer, entity == null ? -1 : entity.getId(), reveal, held, item,
-                wrist, type, drawn, fromScale, toScale, gmax, behind, quick);
-        int sent = 0;
-        for (ServerPlayer p : audience(battle)) {
-            if (!Packets.canSend(p, ArenaNet.Transform.TYPE)) continue;
-            PacketDistributor.sendToPlayer(p, payload);
-            sent++;
-        }
-        return sent;
+        int trainerId = trainer == null ? -1 : trainer.getId();
+        int entityId = entity != null ? entity.getId() : -1;
+        TransformPackets.Transform payload = new TransformPackets.Transform(token, kind, trainerId, entityId, revealDelay, waitsForItem,
+                item, wrist.position, type, wrist.drawsBracelet, fromScale, toScale, isGigantamax, behindTrainer, isQuick);
+        for (ServerPlayer player : getAudience(battle)) Packets.send(player, payload);
     }
 
-    static final String MEGA_BRACELET = "mega_showdown:mega_bracelet";
-    static final String[] MEGA_ITEMS = {"mega_showdown:mega_bracelet", "mega_showdown:mega_ring", "mega_showdown:may_bracelet",
-            "mega_showdown:lysandre_ring", "mega_showdown:omni_ring", "mega_showdown:mega_bracelet_black",
-            "mega_showdown:mega_bracelet_blue", "mega_showdown:mega_bracelet_green", "mega_showdown:mega_bracelet_pink",
-            "mega_showdown:mega_bracelet_red", "mega_showdown:mega_bracelet_yellow"};
-    static final String TERA_ITEM = "mega_showdown:tera_orb";
-    static final String DYNAMAX_ITEM = "mega_showdown:dynamax_band";
-
-    static final Set<String> OFF_WRIST = Set.of("mega_bracelet", "mega_bracelet_black", "mega_bracelet_blue", "mega_bracelet_green",
-            "mega_bracelet_pink", "mega_bracelet_red", "mega_bracelet_yellow", "may_bracelet", "mega_ring", "lysandre_ring",
-            "brendan_mega_cuff", "korrina_glove", "z_ring", "z_ring_black", "z_ring_blue", "z_ring_green", "z_ring_pink", "z_ring_red",
-            "z_ring_yellow", "olivias_z_ring", "hapus_z_ring", "z_power_ring", "olivia_z_power_ring", "hapu_z_power_ring",
-            "rocket_z_power_ring", "gladion_z_power_ring", "nanu_z_power_ring");
-    static final Set<String> MAIN_WRIST = Set.of("dynamax_band", "omni_ring");
-
-    static int wristOf(@Nullable LivingEntity who, String id) {
-        String path = id.substring(id.indexOf(':') + 1);
-        boolean rightHanded = who == null || who.getMainArm() == HumanoidArm.RIGHT;
-        if (MAIN_WRIST.contains(path)) return rightHanded ? ArenaNet.RIGHT_WRIST : ArenaNet.LEFT_WRIST;
-        if (OFF_WRIST.contains(path)) return rightHanded ? ArenaNet.LEFT_WRIST : ArenaNet.RIGHT_WRIST;
-        return ArenaNet.WORN_ELSEWHERE;
+    private static List<String> getWantedItems(int kind, @Nullable String form, BattlePokemon pokemon) {
+        if (kind == TransformPackets.MEGA) return MEGA_ITEMS;
+        if (kind == TransformPackets.TERA) return List.of(MEGA_SHOWDOWN + "tera_orb");
+        if (kind == TransformPackets.DYNAMAX) return List.of(MEGA_SHOWDOWN + "dynamax_band");
+        String species = pokemon.getEffectedPokemon().getSpecies().getName().toLowerCase(Locale.ROOT);
+        if (species.contains("groudon")) return List.of(MEGA_SHOWDOWN + "red_orb");
+        if (species.contains("kyogre")) return List.of(MEGA_SHOWDOWN + "blue_orb");
+        if (species.contains("zygarde") || "complete".equals(form)) return List.of(MEGA_SHOWDOWN + "zygarde_cube");
+        if (species.contains("necrozma") || "ultra".equals(form)) return List.of(MEGA_SHOWDOWN + "ultranecrozium_z");
+        if ("primal".equals(form)) return List.of(MEGA_SHOWDOWN + "red_orb");
+        return List.of();
     }
 
-    static String item(@Nullable LivingEntity who, int kind, @Nullable String form, BattlePokemon pokemon) {
-        String[] wanted = switch (kind) {
-            case ArenaNet.MEGA -> MEGA_ITEMS;
-            case ArenaNet.TERA -> new String[]{TERA_ITEM};
-            case ArenaNet.DYNAMAX -> new String[]{DYNAMAX_ITEM};
-            default -> {
-                String species = pokemon.getEffectedPokemon().getSpecies().getName().toLowerCase(Locale.ROOT);
-                String f = form == null ? "" : form;
-                if (species.contains("groudon")) yield new String[]{"mega_showdown:red_orb"};
-                if (species.contains("kyogre")) yield new String[]{"mega_showdown:blue_orb"};
-                if (species.contains("zygarde") || f.equals("complete")) yield new String[]{"mega_showdown:zygarde_cube"};
-                if (species.contains("necrozma") || f.equals("ultra")) yield new String[]{"mega_showdown:ultranecrozium_z"};
-                if (f.equals("primal")) yield new String[]{"mega_showdown:red_orb"};
-                yield new String[0];
-            }
-        };
-        if (wanted.length == 0) return "";
-        if (who instanceof ServerPlayer player) {
-            var inv = player.getInventory();
-            for (String id : wanted) {
-                for (int i = 0; i < inv.getContainerSize(); i++) {
-                    ItemStack s = inv.getItem(i);
-                    if (!s.isEmpty() && id.equals(BuiltInRegistries.ITEM.getKey(s.getItem()).toString())) return id;
-                }
-            }
-        } else if (who != null) {
-            for (String id : wanted) {
-                for (ItemStack s : new ItemStack[]{who.getMainHandItem(), who.getOffhandItem()}) {
-                    if (!s.isEmpty() && id.equals(BuiltInRegistries.ITEM.getKey(s.getItem()).toString())) return id;
-                }
-            }
+    private static String findItem(@Nullable LivingEntity holder, List<String> wanted) {
+        List<ItemStack> stacks = List.of();
+        if (holder instanceof ServerPlayer player) {
+            Inventory inventory = player.getInventory();
+            stacks = IntStream.range(0, inventory.getContainerSize()).mapToObj(inventory::getItem).toList();
+        } else if (holder != null) stacks = List.of(holder.getMainHandItem(), holder.getOffhandItem());
+        List<String> ids = stacks.stream().filter(stack -> !stack.isEmpty()).map(ArenaTransform::getItemId).toList();
+        return wanted.stream().filter(ids::contains).findFirst().orElse(wanted.isEmpty() ? "" : wanted.getFirst());
+    }
+
+    private static String getItemId(ItemStack stack) {
+        return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+    }
+
+    private static String getPath(String id) { return id.substring(id.indexOf(':') + 1); }
+
+    public record Wrist(int position, boolean drawsBracelet) {}
+
+    public static Wrist findMegaWrist(@Nullable LivingEntity trainer) {
+        if (trainer == null) return new Wrist(TransformPackets.LEFT_WRIST, true);
+        ItemStack wornItem = AccessoriesUtils.findFirstItemWithTag(trainer, MegaShowdownTags.Items.MEGA_BRACELET);
+        if (wornItem != null && !wornItem.isEmpty() && !trainer.getOffhandItem().is(MegaShowdownTags.Items.MEGA_BRACELET)) {
+            String itemPath = getPath(getItemId(wornItem));
+            if (MAIN_ARM_ITEMS.contains(itemPath)) return new Wrist(getWrist(trainer, true), false);
+            if (OFF_ARM_ITEMS.contains(itemPath)) return new Wrist(getWrist(trainer, false), false);
         }
-        return wanted[0];
+        ItemStack heldItem = trainer.getMainHandItem();
+        return new Wrist(getWrist(trainer, heldItem.is(MegaShowdownTags.Items.MEGA_BRACELET)
+                && OFF_ARM_ITEMS.contains(getPath(getItemId(heldItem)))), true);
     }
 
-    public record Wrist(int wrist, boolean drawn) {
+    private static int getWrist(LivingEntity holder, boolean isMainArm) {
+        if ((holder.getMainArm() == HumanoidArm.RIGHT) == isMainArm) return TransformPackets.RIGHT_WRIST;
+        return TransformPackets.LEFT_WRIST;
     }
 
-    public static Wrist megaWrist(@Nullable LivingEntity who) {
-        if (who != null) {
-            ItemStack worn = AccessoriesUtils.findFirstItemWithTag(who, MegaShowdownTags.Items.MEGA_BRACELET);
-            if (worn != null && !worn.isEmpty() && !who.getOffhandItem().is(MegaShowdownTags.Items.MEGA_BRACELET)) {
-                int wrist = wristOf(who, BuiltInRegistries.ITEM.getKey(worn.getItem()).toString());
-                if (wrist != ArenaNet.WORN_ELSEWHERE) return new Wrist(wrist, false);
-            }
-            ItemStack held = who.getMainHandItem();
-            if (held.is(MegaShowdownTags.Items.MEGA_BRACELET)
-                    && OFF_WRIST.contains(BuiltInRegistries.ITEM.getKey(held.getItem()).getPath()))
-                return new Wrist(who.getMainArm() == HumanoidArm.RIGHT ? ArenaNet.RIGHT_WRIST : ArenaNet.LEFT_WRIST, true);
-        }
-        return new Wrist(wristOf(who, MEGA_BRACELET), true);
-    }
-
-    static float reveal(int kind, @Nullable String form) {
-        return switch (kind) {
-            case ArenaNet.MEGA -> MEGA_REVEAL;
-            case ArenaNet.TERA -> TERA_REVEAL;
-            case ArenaNet.DYNAMAX -> DYNAMAX_REVEAL;
-            default -> form == null ? FORM_REVEAL : switch (form) {
-                case "primal" -> PRIMAL_REVEAL;
-                case "ash" -> ASH_REVEAL;
-                case "complete" -> COMPLETE_REVEAL;
-                default -> FORM_REVEAL;
-            };
+    private static float getRevealDelay(int kind, @Nullable String form) {
+        if (kind == TransformPackets.MEGA) return 6.2f;
+        if (kind == TransformPackets.TERA) return 2.8f;
+        return switch (form == null ? "" : form) {
+            case "primal" -> 4.7f;
+            case "ash" -> 2.9f;
+            case "complete" -> 3.4f;
+            default -> 1.0f;
         };
     }
 
-    static String name(int kind) {
-        return name(kind, null);
-    }
-
-    private static String name(int kind, @Nullable String form) {
-        return switch (kind) {
-            case ArenaNet.MEGA -> "Mega Evolution";
-            case ArenaNet.TERA -> "Terastallization";
-            case ArenaNet.DYNAMAX -> "Dynamax";
-            default -> form == null ? "a form change" : "form change " + form;
-        };
-    }
-
-    public static @Nullable String formOf(BattleMessage message) {
+    public static @Nullable String getForm(BattleMessage message) {
         String details = message.argumentAt(1);
         if (details == null) return null;
         String species = details.split(",")[0].toLowerCase(Locale.ROOT);
-        int dash = species.lastIndexOf('-');
-        return dash < 0 ? species : species.substring(dash + 1);
+        return species.substring(species.lastIndexOf('-') + 1);
     }
 }

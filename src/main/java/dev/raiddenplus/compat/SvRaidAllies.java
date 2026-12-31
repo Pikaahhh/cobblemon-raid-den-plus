@@ -9,11 +9,11 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.necro.raid.dens.common.raids.RaidInstance;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.dev.DevBuild;
 import dev.raiddenplus.dev.DevCommands;
 import dev.raiddenplus.helper.HelperRoster;
-import io.netty.buffer.ByteBuf;
 import net.minecraft.commands.Commands;
-import net.minecraft.core.UUIDUtil;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -24,146 +24,128 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
-import java.util.UUID;
+import java.util.*;
 
-/** Server side of the raid ally list. */
 public final class SvRaidAllies {
-    static final int MOST = 3;
+    private static final int MAX_ALLIES = 3;
 
     public record Ally(UUID id, String name, String look, String species, List<String> aspects, String nickname, int level, String gender,
-            float hp, String status) {
-        private static final StreamCodec<ByteBuf, List<String>> STRINGS = ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list());
+            float healthShare, String status) {
         static final StreamCodec<RegistryFriendlyByteBuf, Ally> CODEC = StreamCodec.of((buf, a) -> {
-            UUIDUtil.STREAM_CODEC.encode(buf, a.id());
-            ByteBufCodecs.STRING_UTF8.encode(buf, a.name());
-            ByteBufCodecs.STRING_UTF8.encode(buf, a.look());
-            ByteBufCodecs.STRING_UTF8.encode(buf, a.species());
-            STRINGS.encode(buf, a.aspects());
-            ByteBufCodecs.STRING_UTF8.encode(buf, a.nickname());
-            ByteBufCodecs.VAR_INT.encode(buf, a.level());
-            ByteBufCodecs.STRING_UTF8.encode(buf, a.gender());
-            ByteBufCodecs.FLOAT.encode(buf, a.hp());
-            ByteBufCodecs.STRING_UTF8.encode(buf, a.status());
-        }, buf -> new Ally(UUIDUtil.STREAM_CODEC.decode(buf), ByteBufCodecs.STRING_UTF8.decode(buf), ByteBufCodecs.STRING_UTF8.decode(buf),
-                ByteBufCodecs.STRING_UTF8.decode(buf), STRINGS.decode(buf), ByteBufCodecs.STRING_UTF8.decode(buf),
-                ByteBufCodecs.VAR_INT.decode(buf), ByteBufCodecs.STRING_UTF8.decode(buf), ByteBufCodecs.FLOAT.decode(buf),
-                ByteBufCodecs.STRING_UTF8.decode(buf)));
+            buf.writeUUID(a.id).writeUtf(a.name).writeUtf(a.look).writeUtf(a.species).writeCollection(a.aspects, FriendlyByteBuf::writeUtf);
+            buf.writeUtf(a.nickname).writeVarInt(a.level).writeUtf(a.gender).writeFloat(a.healthShare).writeUtf(a.status);
+        }, buf -> new Ally(buf.readUUID(), buf.readUtf(), buf.readUtf(), buf.readUtf(), buf.readList(FriendlyByteBuf::readUtf),
+                buf.readUtf(), buf.readVarInt(), buf.readUtf(), buf.readFloat(), buf.readUtf()));
 
-        static Ally waiting(UUID id, String name, String look) {
+        static Ally withoutPokemon(UUID id, String name, String look) {
             return new Ally(id, name, look, "", List.of(), "", 1, "GENDERLESS", 1f, "");
         }
-
-        Ally at(float left) {
-            return new Ally(id, name, look, species, aspects, nickname, level, gender, left, left <= 0 ? "" : status);
-        }
     }
 
-    public record Show(List<Ally> allies, boolean sample) implements CustomPacketPayload {
-        public static final Type<Show> TYPE = new Type<>(RaidDenPlus.id("sv_raid_allies"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Show> CODEC = StreamCodec.composite(Ally.CODEC.apply(ByteBufCodecs.list()),
-                Show::allies, ByteBufCodecs.BOOL, Show::sample, Show::new);
+    public record AlliesPacket(List<Ally> allies, boolean isSample) implements CustomPacketPayload {
+        public static final Type<AlliesPacket> TYPE = new Type<>(RaidDenPlus.id("sv_raid_allies"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, AlliesPacket> CODEC = StreamCodec.composite(
+                Ally.CODEC.apply(ByteBufCodecs.list()), AlliesPacket::allies,
+                ByteBufCodecs.BOOL, AlliesPacket::isSample,
+                AlliesPacket::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    private static final Map<UUID, List<Ally>> SENT = new HashMap<>();
-    private static final Map<UUID, Ally> LAST = new HashMap<>();
-
-    private SvRaidAllies() {
-    }
+    private static final Map<UUID, List<Ally>> SENT_ALLIES = new HashMap<>();
+    private static final Map<UUID, Ally> LAST_SHOWN = new HashMap<>();
 
     static void register() {
-        Packets.toClient(Show.TYPE, Show.CODEC);
+        Packets.registerToClient(AlliesPacket.TYPE, AlliesPacket.CODEC);
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
-            SENT.clear();
-            LAST.clear();
+            SENT_ALLIES.clear();
+            LAST_SHOWN.clear();
         });
-        DevCommands.register(dev -> dev
-                .then(Commands.literal("svallies").then(Commands.argument("count", IntegerArgumentType.integer(0, MOST)).executes(c -> {
-                    sample(c.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(c, "count"));
+        if (DevBuild.isDevBuild()) DevCommands.register(dev -> dev.then(Commands.literal("svallies")
+                .then(Commands.argument("count", IntegerArgumentType.integer(0, MAX_ALLIES)).executes(context -> {
+                    sendSample(context.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(context, "count"));
                     return 1;
                 }))));
     }
 
     public static void sync(ServerPlayer player, RaidInstance raid) {
-        List<Ally> now = new ArrayList<>();
-        List<PokemonBattle> battles = SvRaidAccess.battles(raid);
-        for (ServerPlayer other : SvRaidAccess.players(raid)) {
-            if (now.size() < MOST && !other.getUUID().equals(player.getUUID()) && !other.hasDisconnected()
-                    && other.level() == player.level())
-                now.add(of(other, battles));
+        List<Ally> allies = new ArrayList<>();
+        List<PokemonBattle> battles = SvRaidAccess.getBattles(raid);
+        for (ServerPlayer other : SvRaidAccess.getPlayers(raid)) {
+            if (allies.size() < MAX_ALLIES && !other.getUUID().equals(player.getUUID()) && !other.hasDisconnected()
+                    && other.level() == player.level()) {
+                allies.add(createAlly(other, battles));
+            }
         }
-        for (Ally helper : SvRaidHelpers.allies(raid)) {
-            if (now.size() < MOST) now.add(helper);
-        }
-        if (now.equals(SENT.get(player.getUUID()))) return;
-        if (!Packets.canSend(player, Show.TYPE)) return;
-        SENT.put(player.getUUID(), now);
-        PacketDistributor.sendToPlayer(player, new Show(now, false));
+        for (Ally helper : SvRaidHelpers.getAllies(raid)) if (allies.size() < MAX_ALLIES) allies.add(helper);
+        if (allies.equals(SENT_ALLIES.get(player.getUUID())) || !Packets.canSend(player, AlliesPacket.TYPE)) return;
+        SENT_ALLIES.put(player.getUUID(), allies);
+        PacketDistributor.sendToPlayer(player, new AlliesPacket(allies, false));
     }
 
-    public static void away(ServerPlayer player) {
-        LAST.remove(player.getUUID());
-        if (SENT.remove(player.getUUID()) != null && Packets.canSend(player, Show.TYPE))
-            PacketDistributor.sendToPlayer(player, new Show(List.of(), false));
+    public static void hideFrom(ServerPlayer player) {
+        LAST_SHOWN.remove(player.getUUID());
+        if (SENT_ALLIES.remove(player.getUUID()) != null) Packets.send(player, new AlliesPacket(List.of(), false));
     }
 
-    static void gone(UUID player) {
-        SENT.remove(player);
-        LAST.remove(player);
+    static void forget(UUID player) {
+        SENT_ALLIES.remove(player);
+        LAST_SHOWN.remove(player);
     }
 
-    private static Ally of(ServerPlayer player, List<PokemonBattle> battles) {
+    private static Ally createAlly(ServerPlayer player, List<PokemonBattle> battles) {
         UUID id = player.getUUID();
+        String name = player.getName().getString();
         PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
-        BattleActor actor = battle == null || !battles.contains(battle) ? null : battle.getActor(player);
-        BattlePokemon mon = actor == null || actor.getActivePokemon().isEmpty() ? null
-                : actor.getActivePokemon().getFirst().getBattlePokemon();
-        Ally last = LAST.get(id);
-        Ally now;
-        if (mon != null) {
-            now = ally(id, player.getName().getString(), "", mon.getEffectedPokemon(),
-                    mon.getHealth() / (float) Math.max(1, mon.getMaxHealth()));
-        } else if (last == null) {
-            now = Ally.waiting(id, player.getName().getString(), "");
-        } else {
-            now = SvRaidTimer.reviving(player) ? last.at(0f) : last;
+        BattleActor actor;
+        if (battle == null || !battles.contains(battle)) actor = null;
+        else actor = battle.getActor(player);
+        BattlePokemon battlePokemon;
+        if (actor == null || actor.getActivePokemon().isEmpty()) battlePokemon = null;
+        else battlePokemon = actor.getActivePokemon().getFirst().getBattlePokemon();
+        Ally lastShown = LAST_SHOWN.get(id);
+        Ally ally = lastShown;
+        if (battlePokemon != null) {
+            ally = createAlly(id, name, "", battlePokemon.getEffectedPokemon(),
+                    battlePokemon.getHealth() / (float) Math.max(1, battlePokemon.getMaxHealth()));
+        } else if (lastShown == null) ally = Ally.withoutPokemon(id, name, "");
+        else if (SvRaidTimer.isReviving(player)) {
+            ally = new Ally(id, lastShown.name, lastShown.look, lastShown.species, lastShown.aspects, lastShown.nickname, lastShown.level,
+                    lastShown.gender, 0f, "");
         }
-        LAST.put(id, now);
-        return now;
+        LAST_SHOWN.put(id, ally);
+        return ally;
     }
 
-    static Ally ally(UUID id, String name, String look, Pokemon pokemon, float hp) {
-        TreeSet<String> aspects = new TreeSet<>(pokemon.getAspects());
-        aspects.removeIf(SvRaidIntro::teraLook);
-        String status = hp <= 0 || pokemon.getStatus() == null ? "" : pokemon.getStatus().getStatus().getShowdownName();
-        return new Ally(id, name, look, pokemon.getSpecies().getResourceIdentifier().toString(), List.copyOf(aspects),
-                pokemon.getNickname() == null ? "" : pokemon.getNickname().getString(), pokemon.getLevel(), pokemon.getGender().name(),
-                hp <= 0 ? 0f : Math.max(1, Math.round(Math.min(1f, hp) * 200)) / 200f, status);
+    static Ally createAlly(UUID id, String name, String look, Pokemon pokemon, float healthShare) {
+        List<String> aspects = pokemon.getAspects().stream().filter(a -> !SvRaidIntro.isTeraLook(a)).sorted().toList();
+        String status;
+        if (healthShare <= 0 || pokemon.getStatus() == null) status = "";
+        else status = pokemon.getStatus().getStatus().getShowdownName();
+        String nickname = pokemon.getNickname() == null ? "" : pokemon.getNickname().getString();
+        float shownHealth;
+        if (healthShare <= 0) shownHealth = 0f;
+        else shownHealth = Math.max(1, Math.round(Math.min(1f, healthShare) * 200)) / 200f;
+        return new Ally(id, name, look, pokemon.getSpecies().getResourceIdentifier().toString(), aspects, nickname, pokemon.getLevel(),
+                pokemon.getGender().name(), shownHealth, status);
     }
 
-    private static void sample(ServerPlayer player, int count) {
-        String[][] rows = {{"cobblemon:azumarill", "female"}, {"cobblemon:umbreon", "male,shiny"}, {"cobblemon:arcanine", "male"}};
-        float[] hp = {0.8f, 0.35f, 1f};
-        Set<String> names = new HashSet<>();
+    private static void sendSample(ServerPlayer player, int count) {
+        String[][] pokemon = {{"cobblemon:azumarill", "female"}, {"cobblemon:umbreon", "male,shiny"}, {"cobblemon:arcanine", "male"}};
+        float[] healthShares = {0.8f, 0.35f, 1f};
+        Set<String> usedNames = new HashSet<>();
         List<Ally> allies = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            String[] person = HelperRoster.stranger(1000L + i, names);
-            allies.add(new Ally(UUID.nameUUIDFromBytes(("svallies" + i).getBytes(StandardCharsets.UTF_8)),
-                    i == 1 ? "SixteenLettersAB" : person != null ? person[0] : "Trainer", person != null ? person[1] : "", rows[i][0],
-                    List.of(rows[i][1].split(",")), "", 75, rows[i][1].startsWith("female") ? "FEMALE" : "MALE",
-                    i == count - 1 ? 0f : hp[i], i == 0 ? "par" : ""));
+            String[] nameAndLook = HelperRoster.createTrainer(1000L + i, usedNames);
+            if (nameAndLook == null) nameAndLook = new String[]{"Trainer", ""};
+            String name = i == 1 ? "SixteenLettersAB" : nameAndLook[0];
+            String gender = pokemon[i][1].startsWith("female") ? "FEMALE" : "MALE";
+            float healthShare = 0f;
+            if (i != count - 1) healthShare = healthShares[i];
+            String status = i == 0 ? "par" : "";
+            allies.add(new Ally(UUID.nameUUIDFromBytes(("svallies" + i).getBytes(StandardCharsets.UTF_8)), name, nameAndLook[1],
+                    pokemon[i][0], List.of(pokemon[i][1].split(",")), "", 75, gender, healthShare, status));
         }
-        PacketDistributor.sendToPlayer(player, new Show(allies, true));
+        Packets.send(player, new AlliesPacket(allies, true));
     }
 }

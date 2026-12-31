@@ -1,118 +1,99 @@
 package dev.raiddenplus.megafight;
 
-import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Arrays;
 import java.util.function.Predicate;
 
-/** What the beams, streams and blasts share: lanes over the arena's floor out to its barrier, and hits that cover them. */
 abstract class BeamAct extends BossAct {
-    static final int OFF = 0;
-    private static final int GRACE = 2;
-    private static final double TALL = 2.6;
+    private static final int GRACE_TICKS = 2;
+    private static final double MAX_HIT_HEIGHT = 2.6;
 
-    BeamAct(MegaFight fight, ZaMoves.Move move, double partner) {
+    final double floorY = fight.arena.getFloorY(fight.wallCentre);
+    @Nullable Shot activeShot;
+
+    BeamAct(MegaFight fight, ZaMoves.Move move, double partnerDamageScale) {
         super(fight, move, MoveAction.Placement.LINE);
-        action.damageScale = partner;
+        action.damageScale = partnerDamageScale;
     }
 
-    final double floor() {
-        return fight.floor(fight.wallCentre);
+    final Vec3 onFloor(Vec3 pos) {
+        Vec3 inside = fight.arena.keepInArena(pos, 0.5);
+        return new Vec3(inside.x, floorY, inside.z);
     }
 
-    final Vec3 onFloor(Vec3 at) {
-        Vec3 in = fight.inside(at, 0.5);
-        return new Vec3(in.x, floor(), in.z);
+    final Vec3 findTargetPos() {
+        Vec3 pos = positionOf(fight.turns.pickFocus());
+        return onFloor(pos == null ? fight.wallCentre : pos);
     }
 
-    final Vec3 aim() {
-        Fighter f = fight.pickFocus();
-        Vec3 at = f == null ? null : fight.standing(f);
-        return onFloor(at == null ? fight.wallCentre : at);
+    final double distanceToWall(Vec3 from, Vec3 direction) {
+        return ShurikenAct.getBarrierDistance(from.x - fight.wallCentre.x, from.z - fight.wallCentre.z, direction.x, direction.z,
+                fight.wallRadius);
     }
 
-    final double reach(Vec3 from, Vec3 way) {
-        return ShurikenAct.reach(from.x - fight.wallCentre.x, from.z - fight.wallCentre.z, way.x, way.z, fight.wallRadius);
+    final Vec3 directionTo(Vec3 from, Vec3 to) {
+        return directionOr(horizontalOffset(from, to), 0.25, boss.forward());
     }
 
-    final Vec3 way(Vec3 from, Vec3 to) {
-        Vec3 off = new Vec3(to.x - from.x, 0, to.z - from.z);
-        return off.lengthSqr() < 0.25 ? boss.forward() : off.normalize();
+    static Vec3 rotate(Vec3 direction, double degrees) {
+        double angle = Math.toRadians(degrees);
+        double cos = Math.cos(angle), sin = Math.sin(angle);
+        return new Vec3(direction.x * cos - direction.z * sin, 0, direction.x * sin + direction.z * cos);
     }
 
-    static Vec3 turned(Vec3 way, double degrees) {
-        double a = Math.toRadians(degrees);
-        double c = Math.cos(a);
-        double s = Math.sin(a);
-        return new Vec3(way.x * c - way.z * s, 0, way.x * s + way.z * c);
+    final Shot addAreaShot(MoveAction shotAction, Vec3 pos, double radius, double trainerDamage, int ticks, int repeatTicks,
+            @Nullable Predicate<AABB> hitArea) {
+        Shot shot = addShot(shotAction, pos.add(0, 0.5, 0), radius, ticks, trainerDamage, repeatTicks);
+        shot.quiet = true;
+        shot.graceTicks = GRACE_TICKS;
+        shot.hitTest = hitArea;
+        return shot;
     }
 
-    final Shot covers(MoveAction use, Vec3 at, double wide, double trainer, int ticks, int every, @Nullable Predicate<AABB> where) {
-        ZaMoves.Attack attack = use.move.attacks().getFirst();
-        Shot s = new Shot(use, attack, attack.bullets().getFirst(), at.add(0, 0.5, 0), Vec3.ZERO, fight.tick + ticks, wide);
-        s.starts = fight.tick;
-        s.quiet = true;
-        s.repeatEvery = every;
-        s.trainer = trainer;
-        s.grace = GRACE;
-        s.where = where;
-        fight.add(s);
-        return s;
+    final int getWaveTicks(Vec3 from, Vec3[] directions, double speed, int lingerTicks) {
+        return (int) Math.ceil(Arrays.stream(directions).mapToDouble(direction -> distanceToWall(from, direction))
+                .reduce(0, Math::max) / speed) + lingerTicks;
     }
 
-    final boolean in(AABB box, Vec3 from, Vec3 way, double near, double far, double wide) {
-        if (far <= near || box.minY > floor() + TALL) return false;
-        double x = (box.minX + box.maxX) / 2 - from.x;
-        double z = (box.minZ + box.maxZ) / 2 - from.z;
-        double half = Math.max(box.getXsize(), box.getZsize()) / 2;
-        return off(x, z, way.x, way.z, near, far) <= wide + half;
+    final boolean isInWaves(AABB box, Vec3 from, Vec3[] directions, long startTick, double speed, int lingerTicks, double halfWidth) {
+        double frontDistance = (fight.tick - startTick) * speed;
+        return Arrays.stream(directions).anyMatch(direction ->
+                isInLane(box, from, direction, Math.max(0, frontDistance - lingerTicks * speed),
+                Math.min(distanceToWall(from, direction), frontDistance), halfWidth));
     }
 
-    static double off(double x, double z, double wx, double wz, double near, double far) {
-        double on = Mth.clamp(x * wx + z * wz, near, far);
-        return Math.hypot(x - wx * on, z - wz * on);
+    final boolean isInLane(AABB box, Vec3 from, Vec3 direction, double near, double far, double halfWidth) {
+        if (far <= near || box.minY > floorY + MAX_HIT_HEIGHT) return false;
+        Vec3 boxPos = bottomCentre(box);
+        return distanceToLane(boxPos.x - from.x, boxPos.z - from.z, direction.x, direction.z, near, far) <= halfWidth + halfWidthOf(box);
     }
 
-    final MegaFightNet.Mark lane(int which, Vec3 from, Vec3 way, double length, double wide, int age, int of) {
-        return new MegaFightNet.Mark(-(action.id * 64 + which), MegaFightNet.MARK_LINE, (float) from.x, (float) floor(), (float) from.z,
-                (float) wide, (float) way.x, (float) way.z, (float) Math.max(0.1, length), Math.max(0, age), of);
+    static double distanceToLane(double x, double z, double directionX, double directionZ, double near, double far) {
+        double along = Mth.clamp(x * directionX + z * directionZ, near, far);
+        return Math.hypot(x - directionX * along, z - directionZ * along);
     }
 
-    final MegaFightNet.Mark ring(int which, Vec3 at, double radius, int age, int of) {
-        return new MegaFightNet.Mark(-(action.id * 64 + which), MegaFightNet.MARK_RING, (float) at.x, (float) floor(), (float) at.z,
-                (float) radius, 0, 0, 0, Math.max(0, age), of);
+    final MegaFightNet.Mark createLaneMark(int index, Vec3 from, Vec3 direction, double length, double halfWidth, int age, int totalTicks) {
+        return createLaneMark(-(action.id * 64 + index), from, floorY, direction, Math.max(0.1, length), halfWidth, Math.max(0, age),
+                totalTicks);
     }
 
-    final void sound(Vec3 at, SoundEvent sound) {
-        MegaFightSounds.play(fight.level, at, sound, SoundSource.HOSTILE, MegaFightSounds.BOSS_VOLUME, 1f);
+    final MegaFightNet.Mark createRingMark(int index, Vec3 pos, double radius, int age, int totalTicks) {
+        return createRingMark(-(action.id * 64 + index), pos, floorY, radius, Math.max(0, age), totalTicks);
     }
 
-    final void charges(ZaMoves.Move which) {
-        sound(boss.centre(), MegaFightSounds.charge(which, true));
+    void stop() {
+        endShot(activeShot);
+        activeShot = null;
     }
 
-    final void releases(ZaMoves.Move which) {
-        sound(boss.centre(), MegaFightSounds.release(which, true));
-    }
-
-    final void says(ZaMoves.Move which) {
-        fight.log(boss,
-                Component.translatable("raid_den_plus.megafight.log.used", boss.pokemon.getDisplayName(false), MegaFight.moveName(which)),
-                which);
-    }
-
-    static void over(@Nullable Shot s) {
-        if (s != null) s.spent = true;
-    }
-
-    final void off() {
-        phase = OFF;
-        age = 0;
-        tell(OFF, boss.entity.position(), Vec3.ZERO, 0, 0, 0, 0);
+    @Override
+    void cleanUp() {
+        stop();
+        sendOff();
     }
 }

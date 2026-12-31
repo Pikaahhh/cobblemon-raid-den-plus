@@ -4,120 +4,85 @@ import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.megafight.MegaDefeatClient;
 import dev.raiddenplus.megafight.MegaEntranceClient;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.sounds.SoundEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
-import java.util.Locale;
-
-/** Client side of the hand-off from the raid lobby into the den. */
+// Covers the screen while the den loads
 public final class SvRaidHandoff {
-    static final double FADE_IN = 0.9;
-    static final double CANCEL_FADE = 0.4;
-    static final double GIVE_UP = 30;
-    private static long whiteFrom = -1;
-    private static long cancelAt = -1;
+    private static final double FADE_IN_SECONDS = 0.9;
+    private static final double FADE_OUT_SECONDS = 0.4;
+    private static final double GIVE_UP_SECONDS = 30;
+    private static long whiteSince = -1;
+    private static long cancelledAt = -1;
 
     public static void register() {
-        Packets.onClient(SvRaidIntro.Handoff.TYPE, payload -> {
-            if (payload.on()) {
-                start("the server's word", payload.max(), payload.mega());
-            } else {
-                cancel("the raid didn't start");
-            }
+        Packets.setClientHandler(SvRaidIntro.Handoff.TYPE, payload -> {
+            if (payload.isActive()) start(payload.isMaxRaid(), payload.isMegaRaid());
+            else cancel();
         });
-        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> tick(Minecraft.getInstance()));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> tick());
     }
 
-    private static double since(long at) {
-        return (System.nanoTime() - at) / 1e9;
-    }
+    private static double getSecondsSince(long startedAt) { return (System.nanoTime() - startedAt) / 1e9; }
+    private static boolean isCovering() { return whiteSince >= 0 && cancelledAt < 0; }
 
-    private static void start(String why, boolean max, boolean mega) {
-        if (whiteFrom >= 0 && cancelAt < 0) return;
-        whiteFrom = System.nanoTime();
-        cancelAt = -1;
-        if (max) {
-            SvRaidIntroClient.maxSfx("start");
-        } else if (mega) {
-            Minecraft.getInstance()
-                    .getSoundManager()
-                    .play(SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(RaidDenPlus.id("megafight.raid_start")), 1f));
-        } else {
-            SvRaidIntroClient.sfx("lobby_all_ready_start");
-        }
-        RaidDenPlus.LOGGER.debug("Raid hand-off: fading to white ({})", why);
+    private static void start(boolean isMax, boolean isMega) {
+        if (isCovering()) return;
+        whiteSince = System.nanoTime();
+        cancelledAt = -1;
+        String path = "sv_raid.lobby_all_ready_start";
+        if (isMax) path = "max_raid.start";
+        else if (isMega) path = "megafight.raid_start";
+        SvRaidIntroClient.playSound(RaidDenPlus.id(path));
     }
 
     static void coverNow() {
-        if (whiteFrom >= 0 && cancelAt < 0) return;
-        whiteFrom = System.nanoTime() - (long) (FADE_IN * 1e9);
-        cancelAt = -1;
-        RaidDenPlus.LOGGER.debug("Raid hand-off: the intro came without a hand-off, covering at once");
+        if (isCovering()) return;
+        whiteSince = System.nanoTime() - (long) (FADE_IN_SECONDS * 1e9);
+        cancelledAt = -1;
     }
 
-    static void cancel(String why) {
-        if (whiteFrom < 0 || cancelAt >= 0) return;
-        cancelAt = System.nanoTime();
-        RaidDenPlus.LOGGER.debug("Raid hand-off: white fading away ({})", why);
+    private static void cancel() { if (isCovering()) cancelledAt = System.nanoTime(); }
+    static void finish() { whiteSince = cancelledAt = -1; }
+
+    public static boolean isScreenCovered() {
+        return isCovering() || SvRaidIntroClient.isCovering() || MegaEntranceClient.isCoveringScreen()
+                || MegaDefeatClient.isCoveringScreen();
     }
 
-    static void handedOver() {
-        if (whiteFrom >= 0) {
-            RaidDenPlus.LOGGER.debug("Hand-off: the intro takes the white after {} s",
-                    String.format(Locale.ROOT, "%.2f", since(whiteFrom)));
-        }
-        whiteFrom = -1;
-        cancelAt = -1;
+    public static boolean shouldHideRaidUi() {
+        return whiteSince >= 0 || SvRaidIntroClient.isCovering() || SvRaidIntroClient.isActive();
     }
 
-    public static boolean seamless() {
-        return whiteFrom >= 0 && cancelAt < 0 || SvRaidIntroClient.covering() || MegaEntranceClient.covering()
-                || MegaDefeatClient.covering();
+    static boolean isFullyWhite() { return isCovering() && getSecondsSince(whiteSince) >= FADE_IN_SECONDS; }
+
+    private static void tick() {
+        // The intro never showed up, stop covering the screen or they'd be stuck on it
+        if (isCovering() && getSecondsSince(whiteSince) - FADE_IN_SECONDS > GIVE_UP_SECONDS) cancel();
+        else if (cancelledAt >= 0 && getSecondsSince(cancelledAt) >= FADE_OUT_SECONDS) finish();
     }
 
-    public static boolean hidesRaidUi() {
-        return whiteFrom >= 0 || SvRaidIntroClient.covering() || SvRaidIntroClient.active();
-    }
-
-    static boolean white() {
-        return whiteFrom >= 0 && cancelAt < 0 && since(whiteFrom) >= FADE_IN;
-    }
-
-    private static void tick(Minecraft mc) {
-        if (whiteFrom < 0) return;
-        if (cancelAt >= 0) {
-            if (since(cancelAt) >= CANCEL_FADE) whiteFrom = cancelAt = -1;
-            return;
-        }
-        double held = since(whiteFrom) - FADE_IN;
-        if (held > GIVE_UP) cancel("no intro after " + (int) GIVE_UP + " s of white");
-    }
-
-    private static double handoffWhite() {
-        if (whiteFrom < 0) return 0;
-        double w = Math.min(1, since(whiteFrom) / FADE_IN);
-        if (cancelAt >= 0) w *= Math.max(0, 1 - since(cancelAt) / CANCEL_FADE);
-        return w;
+    private static double getWhiteOpacity() {
+        if (whiteSince < 0) return 0;
+        double opacity = Math.min(1, getSecondsSince(whiteSince) / FADE_IN_SECONDS);
+        if (cancelledAt < 0) return opacity;
+        return opacity * Math.max(0, 1 - getSecondsSince(cancelledAt) / FADE_OUT_SECONDS);
     }
 
     public static void draw(GuiGraphics graphics) {
-        MegaEntranceClient.title(graphics);
-        MegaDefeatClient.bar(graphics);
-        cover(graphics, MegaDefeatClient.black(), 0);
-        cover(graphics, Math.max(Math.max(handoffWhite(), SvRaidIntroClient.introWhite()), MegaEntranceClient.white()), 0xFFFFFF);
+        MegaEntranceClient.renderTitle(graphics);
+        MegaDefeatClient.renderBossBar(graphics);
+        fillScreen(graphics, MegaDefeatClient.getBlackOpacity(), 0);
+        fillScreen(graphics, Math.max(Math.max(getWhiteOpacity(), SvRaidIntroClient.getScreenWhiteness()),
+                MegaEntranceClient.getWhiteOpacity()), 0xFFFFFF);
     }
 
-    private static void cover(GuiGraphics graphics, double much, int rgb) {
-        if (much <= 0) return;
-        int w = graphics.guiWidth();
-        int h = graphics.guiHeight();
+    private static void fillScreen(GuiGraphics graphics, double opacity, int colour) {
+        if (opacity <= 0) return;
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, 1000);
-        graphics.fill(0, 0, w, h, (int) Math.round(255 * Math.min(1, much)) << 24 | rgb);
+        graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), (int) Math.round(255 * Math.min(1, opacity)) << 24 | colour);
         graphics.pose().popPose();
     }
 }

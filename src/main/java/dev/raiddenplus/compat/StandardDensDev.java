@@ -12,6 +12,7 @@ import com.necro.raid.dens.common.util.IRaidTeleporter;
 import dev.raiddenplus.compat.mixin.RaidCrystalResetAccessor;
 import dev.raiddenplus.config.RaidRules;
 import dev.raiddenplus.dev.DevCommands;
+import dev.raiddenplus.maps.DenKind;
 import dev.raiddenplus.maps.DenRecords;
 import dev.raiddenplus.megaden.MegaDens;
 import net.minecraft.commands.CommandSourceStack;
@@ -22,113 +23,118 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
 
-/** Dev commands for standard dens. */
 final class StandardDensDev {
-    private static final int NEAR = 24;
-
-    private StandardDensDev() {
-    }
-
     static void register() {
         DevCommands.register(dev -> dev.then(Commands.literal("den")
-                .then(Commands.literal("near").executes(StandardDensDev::near))
+                .then(Commands.literal("near").executes(StandardDensDev::findNearest))
                 .then(Commands.literal("win").executes(StandardDensDev::win))
                 .then(Commands.literal("home").executes(context -> {
                     ((IRaidTeleporter) context.getSource().getPlayerOrException()).crd_returnHome();
                     return 1;
                 }))
                 .then(Commands.argument("pos", BlockPosArgument.blockPos())
-                        .executes(StandardDensDev::tell)
+                        .executes(StandardDensDev::describeDen)
                         .then(Commands.literal("reset").executes(StandardDensDev::reset)))));
     }
 
-    private static int tell(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+    private static int describeDen(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         ServerLevel level = context.getSource().getLevel();
         BlockPos pos = BlockPosArgument.getLoadedBlockPos(context, "pos");
         DenRecords records = DenRecords.get(level);
         BlockState state = level.getBlockState(pos);
         if (!(level.getBlockEntity(pos) instanceof RaidCrystalBlockEntity crystal)) {
-            return say(context, at(pos) + ": no den. A natural one here would be " + place(level, pos)
-                    + (records.has(pos) ? ". Still on the maps!" : ""));
+            return sendLine(context, formatPos(pos) + ": no den. A natural one here would be " + getKindAt(level, pos)
+                    + (records.hasDen(pos) ? ". Still on the maps!" : ""));
         }
-        boolean standard = StandardDens.is(crystal);
-        boolean natural = StandardDens.natural(state);
-        DenRecords.Next picked = records.next(pos);
-        String next;
-        if (!MaxRaids.value(state, "can_reset").equals("true") || CobblemonRaidDens.CONFIG.reset_time <= 0) {
-            next = "never resets";
-        } else if (picked != null) {
-            next = "next is the boss already picked for it, " + picked.boss();
-        } else {
-            next = "next "
-                    + (StandardDens.next(records, pos, natural) ? "standard"
-                            : MaxRaids.planned(level, pos, state) ? "Max" : MegaDens.next(records, pos, natural) ? "Mega" : "Tera")
-                    + " in " + crystal.getTicksUntilNextReset() / 20 + " s";
+        boolean natural = StandardDens.isNatural(state);
+        DenRecords.NextBoss pickedBoss = records.getNextBoss(pos);
+        String nextBoss;
+        if (!MaxRaids.getPropertyValue(state, "can_reset").equals("true") || CobblemonRaidDens.CONFIG.reset_time <= 0) {
+            nextBoss = "never resets";
+        } else if (pickedBoss != null) nextBoss = "next is the boss already picked for it, " + pickedBoss.boss();
+        else {
+            if (StandardDens.isStandardNext(records, pos, natural)) nextBoss = "next standard";
+            else if (MaxRaids.isNextBossMax(level, pos, state)) nextBoss = "next Max";
+            else if (MegaDens.isMegaNext(records, pos, natural)) nextBoss = "next Mega";
+            else nextBoss = "next Tera";
+            nextBoss += " in " + crystal.getTicksUntilNextReset() / 20 + " s";
         }
-        boolean raid = RaidHelper.ACTIVE_RAIDS.containsKey(crystal.getUuid());
-        return say(context,
-                at(pos) + ": " + (standard ? "standard" : MaxRaids.isMax(state) ? "Max" : MegaDens.is(crystal) ? "Mega" : "Tera")
-                        + ", boss " + crystal.getRaidBossLocation() + ", " + MaxRaids.value(state, "raid_tier") + ", "
-                        + MaxRaids.value(state, "raid_type") + ", "
-                        + (MaxRaids.value(state, "is_active").equals("true") ? "active" : "inactive") + (natural ? ", natural" : ", placed")
-                        + (raid ? ", raid on" : "") + (SvRaidLobby.hasLobby(crystal) ? ", lobby open" : "") + "; " + next + "; "
-                        + (records.has(pos) ? "on the maps" : "not on the maps")
-                        + (records.standard().containsKey(pos) ? ", noted as standard" : "") + "; rule "
-                        + (RaidRules.preserveStandardRaids(level.getServer()) ? "on" : "off") + ", both pools "
-                        + (StandardDens.loaded() ? "loaded" : "not loaded"));
+
+        String kind;
+        if (StandardDens.isStandard(crystal)) kind = "standard";
+        else if (MaxRaids.isMax(state)) kind = "Max";
+        else if (MegaDens.isMega(crystal)) kind = "Mega";
+        else kind = "Tera";
+        String activeNote = MaxRaids.getPropertyValue(state, "is_active").equals("true") ? ", active" : ", inactive";
+        String origin = natural ? ", natural" : ", placed";
+        String raidNote = RaidHelper.ACTIVE_RAIDS.containsKey(crystal.getUuid()) ? ", raid on" : "";
+        String lobbyNote = SvRaidLobby.hasLobby(crystal) ? ", lobby open" : "";
+        boolean isCleared = context.getSource().getPlayer() != null && SvRaidAccess.hasCleared(context.getSource().getPlayer(), crystal);
+        String clearedNote = isCleared ? ", cleared by you" : "";
+        String mapNote = records.hasDen(pos) ? "on the maps" : "not on the maps";
+        DenKind keptKind = records.getKeptKind(pos);
+        String keptNote = keptKind == null ? "" : ", keeps " + keptKind.getSerializedName();
+        String standardNote = records.getStandardUntil().containsKey(pos) ? ", noted as standard" : "";
+        return sendLine(context, formatPos(pos) + ": " + kind + ", boss " + crystal.getRaidBossLocation() + ", "
+                + MaxRaids.getPropertyValue(state, "raid_tier") + ", "
+                + MaxRaids.getPropertyValue(state, "raid_type") + activeNote + origin + raidNote + lobbyNote + clearedNote + "; " + nextBoss + "; "
+                + mapNote + standardNote + keptNote
+                + "; split " + RaidRules.originalRaidSplitPercentage(level.getServer()) + ", both pools "
+                + (StandardDens.isLoaded() ? "loaded" : "not loaded"));
     }
 
     private static int reset(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         ServerLevel level = context.getSource().getLevel();
         BlockPos pos = BlockPosArgument.getLoadedBlockPos(context, "pos");
-        if (!(level.getBlockEntity(pos) instanceof RaidCrystalBlockEntity crystal)) {
-            return say(context, at(pos) + ": no den");
-        }
-        long ago = CobblemonRaidDens.CONFIG.reset_time + 1L;
+        if (!(level.getBlockEntity(pos) instanceof RaidCrystalBlockEntity crystal)) return sendLine(context, formatPos(pos) + ": no den");
+        long secondsAgo = CobblemonRaidDens.CONFIG.reset_time + 1L;
         long cycle = new RaidResetContext(level.getGameTime()).globalCycle();
         ((RaidCrystalResetAccessor) crystal).raid_den_plus$setLastReset(
-                new RaidResetContext(level.getGameTime() - ago * 20, System.currentTimeMillis() - ago * 1000, cycle - 1));
+                new RaidResetContext(level.getGameTime() - secondsAgo * 20, System.currentTimeMillis() - secondsAgo * 1000, cycle - 1));
         crystal.setChanged();
-        return say(context, at(pos) + ": reset due now");
+        return sendLine(context, formatPos(pos) + ": reset due now");
     }
 
     private static int win(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
-        RaidJoinHelper.Participant in = RaidJoinHelper.getParticipant(context.getSource().getPlayerOrException());
-        RaidSession raid = in == null ? null : RaidHelper.ACTIVE_RAIDS.get(in.raid());
-        if (!StandardDens.is(raid) || raid.getActive() == null) return say(context, "you're in no standard raid with its boss out");
+        RaidJoinHelper.Participant participant = RaidJoinHelper.getParticipant(context.getSource().getPlayerOrException());
+        RaidSession raid = null;
+        if (participant != null) raid = RaidHelper.ACTIVE_RAIDS.get(participant.raid());
+        if (!StandardDens.isStandard(raid) || raid.getActive() == null) {
+            return sendLine(context, "you're in no standard raid with its boss out");
+        }
         raid.getActive().stopInstance(true);
-        return say(context, "the standard raid ends as won");
+        return sendLine(context, "the standard raid ends as won");
     }
 
-    private static int near(CommandContext<CommandSourceStack> context) {
-        BlockPos from = BlockPos.containing(context.getSource().getPosition());
-        String[] kinds = {"standard", "Max", "Mega", "Tera"};
-        StringBuilder out = new StringBuilder("Nearest places for natural dens, with the rule on:");
-        for (String kind : kinds) {
-            BlockPos best = null;
-            for (int dx = -NEAR; dx <= NEAR; dx++) {
-                for (int dz = -NEAR; dz <= NEAR; dz++) {
-                    BlockPos pos = from.offset(dx, 0, dz);
-                    if (place(context.getSource().getLevel(), pos).equals(kind) && (best == null || pos.distSqr(from) < best.distSqr(from)))
-                        best = pos;
+    private static int findNearest(CommandContext<CommandSourceStack> context) {
+        BlockPos start = BlockPos.containing(context.getSource().getPosition());
+        StringBuilder text = new StringBuilder("Nearest places for natural dens with this split:");
+        for (String kind : new String[]{"standard", "Max", "Mega", "Tera"}) {
+            BlockPos nearest = null;
+            for (BlockPos pos : BlockPos.betweenClosed(start.offset(-24, 0, -24), start.offset(24, 0, 24))) {
+                if (getKindAt(context.getSource().getLevel(), pos).equals(kind)
+                        && (nearest == null || pos.distSqr(start) < nearest.distSqr(start))) {
+                    nearest = pos.immutable();
                 }
             }
-            out.append(' ').append(kind).append(' ').append(best == null ? "none" : at(best)).append(';');
+            text.append(' ').append(kind).append(' ').append(nearest == null ? "none" : formatPos(nearest)).append(';');
         }
-        return say(context, out.toString());
+        return sendLine(context, text.toString());
     }
 
-    private static String place(ServerLevel level, BlockPos pos) {
-        return StandardDens.spot(pos) ? "standard"
-                : MaxRaids.spot(pos) ? "Max" : MegaDens.share(DenRecords.get(level), pos) ? "Mega" : "Tera";
+    private static String getKindAt(ServerLevel level, BlockPos pos) {
+        DenRecords records = DenRecords.get(level);
+        int percentage = RaidRules.originalRaidSplitPercentage(level.getServer());
+        if (StandardDens.isStandardSpot(records.getFirstSpot(pos), percentage)) return "standard";
+        if (MaxRaids.canHoldMaxDen(records, pos)) return "Max";
+        if (MegaDens.canBeMega(records, pos)) return "Mega";
+        return "Tera";
     }
 
-    private static String at(BlockPos pos) {
-        return pos.getX() + " " + pos.getY() + " " + pos.getZ();
-    }
+    private static String formatPos(BlockPos pos) { return pos.getX() + " " + pos.getY() + " " + pos.getZ(); }
 
-    private static int say(CommandContext<CommandSourceStack> context, String line) {
-        context.getSource().sendSuccess(() -> Component.literal("[den] " + line), false);
+    private static int sendLine(CommandContext<CommandSourceStack> context, String message) {
+        context.getSource().sendSuccess(() -> Component.literal("[den] " + message), false);
         return 1;
     }
 }

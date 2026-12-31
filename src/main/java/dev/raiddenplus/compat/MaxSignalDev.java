@@ -1,39 +1,26 @@
 package dev.raiddenplus.compat;
 
 import dev.raiddenplus.Packets;
-import dev.raiddenplus.RaidDenPlus;
-import dev.raiddenplus.dev.DevBuild;
 import dev.raiddenplus.dev.DevCommands;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 
-/** Dev-build command that plays the "Dynamax Energy gathered" scene on the caller for every player within RANGE, in a battle or not. */
-public final class MaxSignalDev {
-    static final double RANGE = 96;
+import java.util.List;
 
-    private MaxSignalDev() {
-    }
+public final class MaxSignalDev {
+    private static final double RANGE = 96;
 
     public static void register() {
-        if (!DevBuild.on()) return;
-        DevCommands.register(dev -> dev.then(Commands.literal("maxsignal").executes(c -> {
-            ServerPlayer caller = c.getSource().getPlayerOrException();
-            int sent = send(caller);
-            c.getSource().sendSuccess(() -> Component.literal("Dynamax signal on you, sent to " + sent + " player(s)"), false);
-            return sent;
+        DevCommands.register(dev -> dev.then(Commands.literal("maxsignal").executes(context -> {
+            ServerPlayer caller = context.getSource().getPlayerOrException();
+            List<ServerPlayer> nearby = caller.serverLevel().getPlayers(
+                    player -> player.distanceToSqr(caller) <= RANGE * RANGE && Packets.canSend(player, MaxChance.Signal.TYPE));
+            for (ServerPlayer player : nearby) PacketDistributor.sendToPlayer(player, new MaxChance.Signal(caller.getId()));
+            context.getSource().sendSuccess(() -> Component.literal("Dynamax signal on you, sent to " + nearby.size() + " player(s)"),
+                    false);
+            return nearby.size();
         })));
-    }
-
-    public static int send(ServerPlayer trainer) {
-        int sent = 0;
-        for (ServerPlayer p : trainer.serverLevel().players()) {
-            if (p.distanceToSqr(trainer) > RANGE * RANGE || !Packets.canSend(p, MaxChance.Signal.TYPE)) continue;
-            PacketDistributor.sendToPlayer(p, new MaxChance.Signal(trainer.getId()));
-            sent++;
-        }
-        RaidDenPlus.LOGGER.debug("Dynamax signal on {} sent to {} player(s)", trainer.getName().getString(), sent);
-        return sent;
     }
 }

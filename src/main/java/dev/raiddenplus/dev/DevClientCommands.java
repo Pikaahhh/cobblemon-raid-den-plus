@@ -7,13 +7,11 @@ import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.function.Consumer;
 
-/** Client-side dev commands. */
 public final class DevClientCommands {
-    private DevClientCommands() {
-    }
+    private DevClientCommands() {}
 
     public static void register(Consumer<CommandDispatcher<CommandSourceStack>> commands) {
-        if (DevBuild.on()) {
+        if (DevBuild.isDevBuild()) {
             NeoForge.EVENT_BUS.addListener(RegisterClientCommandsEvent.class, event -> commands.accept(event.getDispatcher()));
         }
     }

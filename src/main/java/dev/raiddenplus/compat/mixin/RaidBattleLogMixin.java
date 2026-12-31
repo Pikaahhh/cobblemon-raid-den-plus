@@ -3,9 +3,9 @@ package dev.raiddenplus.compat.mixin;
 import com.cobblemon.mod.common.client.gui.battle.BattleGUI;
 import com.cobblemon.mod.common.client.gui.battle.subscreen.BattleMoveSelection;
 import com.cobblemon.mod.common.client.gui.battle.widgets.BattleMessagePane;
+import dev.raiddenplus.compat.RaidZaLogClient;
 import dev.raiddenplus.compat.SvRaidBattleLayout;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -13,34 +13,32 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** In a raid den battle, puts Cobblemon's battle log at the bottom centre and leaves it out, not drawn and not clickable, while the moves
- * are up where it would overlap them. */
-@Mixin(value = BattleMessagePane.class, remap = false)
+@Mixin(value = BattleMessagePane.class, remap = false, priority = 500)
 public class RaidBattleLogMixin {
     @Inject(method = "getAppropriateX", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$centred(CallbackInfoReturnable<Integer> info) {
-        if (SvRaidBattleLayout.active()) info.setReturnValue(SvRaidBattleLayout.logX());
+    private void raid_den_plus$centreLog(CallbackInfoReturnable<Integer> info) {
+        if (SvRaidBattleLayout.isActive()) info.setReturnValue(SvRaidBattleLayout.getLogX());
     }
 
     @Unique
-    private static boolean raid_den_plus$hidden() {
-        return SvRaidBattleLayout.active() && SvRaidBattleLayout.logOverMoves() && Minecraft.getInstance().screen instanceof BattleGUI gui
+    private static boolean raid_den_plus$isHidden() {
+        return RaidZaLogClient.isActive() || SvRaidBattleLayout.isActive() && SvRaidBattleLayout.isLogOverMoves()
+                && Minecraft.getInstance().screen instanceof BattleGUI gui
                 && gui.getCurrentActionSelection() instanceof BattleMoveSelection;
     }
 
     @Inject(method = "renderWidget", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$hideDraw(GuiGraphics context, int mx, int my, float delta, CallbackInfo info) {
-        if (raid_den_plus$hidden()) info.cancel();
+    private void raid_den_plus$hideDraw(CallbackInfo info) {
+        if (raid_den_plus$isHidden()) info.cancel();
     }
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$hideClick(double mouseX, double mouseY, int button, CallbackInfoReturnable<Boolean> info) {
-        if (raid_den_plus$hidden()) info.setReturnValue(false);
+    private void raid_den_plus$hideClick(CallbackInfoReturnable<Boolean> info) {
+        if (raid_den_plus$isHidden()) info.setReturnValue(false);
     }
 
     @Inject(method = "mouseDragged", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$hideDrag(double mouseX, double mouseY, int button, double dx, double dy,
-            CallbackInfoReturnable<Boolean> info) {
-        if (raid_den_plus$hidden()) info.setReturnValue(false);
+    private void raid_den_plus$hideDrag(CallbackInfoReturnable<Boolean> info) {
+        if (raid_den_plus$isHidden()) info.setReturnValue(false);
     }
 }

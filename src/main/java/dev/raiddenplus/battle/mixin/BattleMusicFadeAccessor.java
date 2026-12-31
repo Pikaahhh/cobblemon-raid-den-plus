@@ -5,7 +5,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-/** How many ticks Cobblemon's battle music takes to fade out, for RaidMusic.end. */
 @Mixin(value = BattleMusicInstance.class, remap = false)
 public interface BattleMusicFadeAccessor {
     @Mutable

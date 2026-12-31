@@ -27,21 +27,11 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
 
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
-/** Tells clients which entities are trainers in an ongoing battle, for BattleAnims. */
 public final class BattleTrainers {
-    static final int EVERY = 5;
-    private static final String RAID_DENS = "cobblemonraiddens";
-    private static final Map<UUID, Trainers> SENT = new HashMap<>();
+    private static final Map<UUID, int[]> SENT_IDS = new HashMap<>();
     private static MinecraftServer server;
 
     public record Trainers(int[] ids) implements CustomPacketPayload {
@@ -49,74 +39,66 @@ public final class BattleTrainers {
         public static final StreamCodec<FriendlyByteBuf, Trainers> CODEC = StreamCodec.of((buf, t) -> buf.writeVarIntArray(t.ids),
                 buf -> new Trainers(buf.readVarIntArray(4096)));
 
-        boolean same(Trainers other) {
-            return other != null && Arrays.equals(ids, other.ids);
-        }
-
-        @Override
-        public Type<Trainers> type() {
-            return TYPE;
-        }
+        @Override public Type<Trainers> type() { return TYPE; }
     }
 
     public static void register() {
-        Packets.toClient(Trainers.TYPE, Trainers.CODEC);
-        ArenaTransform.init();
-        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick(event.getServer()));
+        Packets.registerToClient(Trainers.TYPE, Trainers.CODEC);
+        ArenaTransform.register();
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> {
+            MinecraftServer currentServer = event.getServer();
+            server = currentServer;
+            if (currentServer.getTickCount() % 5 == 0) sendTrainers(currentServer);
+        });
+
         CobblemonEvents.BATTLE_STARTED_POST.subscribe(Priority.NORMAL, event -> {
-            if (server != null && server.isSameThread()) send(server);
+            if (server != null && server.isSameThread()) sendTrainers(server);
             return Unit.INSTANCE;
         });
-        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> SENT.remove(event.getEntity().getUUID()));
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> SENT_IDS.remove(event.getEntity().getUUID()));
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
-            SENT.clear();
+            SENT_IDS.clear();
             server = null;
         });
     }
 
-    private static void tick(MinecraftServer now) {
-        server = now;
-        if (now.getTickCount() % EVERY == 0) send(now);
-    }
-
-    private static void send(MinecraftServer server) {
-        Set<PokemonBattle> battles = new HashSet<>();
+    private static void sendTrainers(MinecraftServer server) {
         Set<LivingEntity> trainers = new LinkedHashSet<>();
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
-            if (battle == null || battle.getEnded() || !battles.add(battle)) continue;
-            if (!held(battle)) continue;
+            if (battle == null || battle.getEnded() || !isHeldInPlace(battle)) continue;
             for (BattleActor actor : battle.getActors()) {
-                if (!(actor instanceof EntityBackedBattleActor<?> backed)) continue;
-                LivingEntity entity = backed.getEntity();
-                if (entity == null || entity.isRemoved() || !(entity instanceof Player)) continue;
-                trainers.add(entity);
+                if (actor instanceof EntityBackedBattleActor<?> backed && backed.getEntity() instanceof Player trainer
+                        && !trainer.isRemoved()) {
+                    trainers.add(trainer);
+                }
             }
         }
-        trainers.addAll(SvRaidHelpers.trainers());
+
+        trainers.addAll(SvRaidHelpers.getTrainers());
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            Trainers now = new Trainers(trainers.stream().filter(e -> e.level() == player.level()).mapToInt(LivingEntity::getId).toArray());
-            if (now.same(SENT.get(player.getUUID()))) continue;
-            SENT.put(player.getUUID(), now);
-            if (Packets.canSend(player, Trainers.TYPE)) PacketDistributor.sendToPlayer(player, now);
+            int[] ids = trainers.stream().filter(entity -> entity.level() == player.level()).mapToInt(LivingEntity::getId).toArray();
+            if (Arrays.equals(ids, SENT_IDS.put(player.getUUID(), ids))) continue;
+            Packets.send(player, new Trainers(ids));
         }
     }
 
-    public static boolean held(PokemonBattle battle) {
-        boolean any = false;
+    public static boolean isHeldInPlace(PokemonBattle battle) {
+        boolean hasPlayer = false;
         for (BattleActor actor : battle.getActors()) {
             if (!(actor instanceof EntityBackedBattleActor<?> backed) || !(backed.getEntity() instanceof ServerPlayer player)) continue;
-            if (!BattleHold.locked(player)) return false;
-            any = true;
+            if (!BattleHold.isLocked(player)) return false;
+            hasPlayer = true;
         }
-        return any;
+        return hasPlayer;
     }
 
-    public static boolean inRaidDen(Entity entity) {
-        return inRaidDen(entity.level()) && !StandardDens.at(entity) && !MegaRaids.at(entity);
+    public static boolean isInRaidDen(Entity entity) {
+        return isInRaidDen(entity.level()) && !StandardDens.isInStandardDen(entity) && !MegaRaids.isInArena(entity);
     }
 
-    public static boolean inRaidDen(Level level) {
-        return level.dimension().location().getNamespace().equals(RAID_DENS) && !StandardDens.at(level, null) && !MegaRaids.at(level, null);
+    public static boolean isInRaidDen(Level level) {
+        return level.dimension().location().getNamespace().equals("cobblemonraiddens") && !StandardDens.isInStandardDen(level, null)
+                && !MegaRaids.isInArena(level, null);
     }
 }

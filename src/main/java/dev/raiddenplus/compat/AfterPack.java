@@ -4,16 +4,8 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.shaders.FogShape;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.MeshData;
-import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexBuffer;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import com.mojang.blaze3d.vertex.VertexSorting;
+import com.mojang.blaze3d.vertex.*;
 import dev.raiddenplus.RaidDenPlus;
-import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
@@ -22,20 +14,11 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fStack;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL12;
-import org.lwjgl.opengl.GL14;
-import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.*;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
+import java.util.*;
 
-/** Draws the raid effects over a shader pack's finished picture. */
+// Shader packs change how our effects look so these wait until the pack is done and get drawn over the top
 public final class AfterPack {
     public static final int EARLY = 0;
     public static final int BODY = 1;
@@ -46,166 +29,160 @@ public final class AfterPack {
     public static final int LATE = 6;
     public static final int OVER = 7;
     public static final int AS_DRAWN = -1;
+    private static final int FRAMES_BETWEEN_TRIMS = 200;
 
-    private record Draw(int stage, int seq, Type type, VertexBuffer buffer, boolean pooled, boolean offsetUniform, float x, float y,
-            float z, Matrix4f view) {
+    private record Draw(int stage, KeptRenderType type, VertexBuffer buffer, boolean isPooled, boolean offsetUniform, float x, float y,
+            float z, Matrix4f view) {}
+
+    private record Fog(float[] colour, float start, float end, FogShape shape) {
+        static Fog capture() {
+            return new Fog(RenderSystem.getShaderFogColor().clone(), RenderSystem.getShaderFogStart(), RenderSystem.getShaderFogEnd(),
+                    RenderSystem.getShaderFogShape());
+        }
+
+        void apply() {
+            RenderSystem.setShaderFogColor(colour[0], colour[1], colour[2], colour[3]);
+            RenderSystem.setShaderFogStart(start);
+            RenderSystem.setShaderFogEnd(end);
+            RenderSystem.setShaderFogShape(shape);
+        }
     }
 
-    private static final List<Draw> DRAWS = new ArrayList<>();
-    private static final Comparator<Draw> IN_ORDER = (a, b) -> a.stage != b.stage ? Integer.compare(a.stage, b.stage)
-            : Integer.compare(a.seq, b.seq);
-    private static final Map<RenderType, RenderType> WRAPPED = new HashMap<>();
+    private static final List<Draw> KEPT_DRAWS = new ArrayList<>();
+    private static final Map<RenderType, RenderType> WRAPPED_TYPES = new HashMap<>();
+    private static final ArrayDeque<VertexBuffer> FREE_BUFFERS = new ArrayDeque<>();
+    private static int usedBuffers;
+    private static int mostUsedBuffers;
+    private static int framesSinceTrim;
 
-    private static final ArrayDeque<VertexBuffer> FREE = new ArrayDeque<>();
-    private static final int CHECK = 200;
-    private static int used, most, frames;
-
-    private static boolean recording, particlesHeld, drawingParticles, warned;
-    private static int stage = LATE;
+    private static boolean recording;
+    private static boolean particlesHeld;
+    private static boolean drawingParticles;
+    private static boolean warned;
+    private static int currentStage = LATE;
     private static final Matrix4f VIEW = new Matrix4f();
     private static final Matrix4f PROJECTION = new Matrix4f();
-    private static final Matrix4f MOVED = new Matrix4f();
-    private static final float[] FOG = new float[4];
-    private static float fogStart, fogEnd;
-    private static FogShape fogShape = FogShape.SPHERE;
+    private static Fog frameFog;
 
     static @Nullable ShaderInstance denHaze, sceneDepth;
-    private static int colourOnly, scaledTarget, scaledDepth, scaledWidth, scaledHeight;
+    private static int colourFramebuffer;
+    private static int scaledFramebuffer;
+    private static int scaledDepth;
+    private static int scaledWidth, scaledHeight;
 
-    private AfterPack() {
+    public static RenderType wrapType(RenderType real, boolean sorts, int stage, boolean nudged, @Nullable RenderType shadow) {
+        return ShaderPacks.IRIS_INSTALLED ? new KeptRenderType(real, sorts, stage, nudged, shadow) : real;
     }
 
-    public static RenderType type(RenderType real, boolean sorts, int stage, boolean nudged, @Nullable RenderType shadow) {
-        return ShaderPacks.IRIS ? new Type(real, sorts, stage, nudged, shadow) : real;
+    public static RenderType wrapOverlay(RenderType real, boolean sorts) {
+        if (ShaderPacks.IRIS_INSTALLED) {
+            return WRAPPED_TYPES.computeIfAbsent(real,
+                original -> new KeptRenderType(original, sorts, LATE, true, null));
+        }
+        return real;
     }
 
-    public static RenderType overlay(RenderType real, boolean sorts) {
-        return ShaderPacks.IRIS ? WRAPPED.computeIfAbsent(real, k -> new Type(k, sorts, LATE, true, null)) : real;
-    }
-
-    private static final class Type extends RenderType {
-        private static final Runnable NOTHING = () -> {
-        };
+    private static final class KeptRenderType extends RenderType {
         private final RenderType real;
         private final @Nullable RenderType shadow;
         private final int stage;
         private final boolean nudged;
 
-        Type(RenderType real, boolean sorts, int stage, boolean nudged, @Nullable RenderType shadow) {
-            super(real.toString(), real.format(), real.mode(), real.bufferSize(), real.affectsCrumbling(), sorts, NOTHING, NOTHING);
+        KeptRenderType(RenderType real, boolean sorts, int stage, boolean nudged, @Nullable RenderType shadow) {
+            super(real.toString(), real.format(), real.mode(), real.bufferSize(), real.affectsCrumbling(), sorts, () -> {}, () -> {});
             this.real = real;
             this.shadow = shadow;
             this.stage = stage;
             this.nudged = nudged;
         }
 
-        private @Nullable RenderType now() {
-            return ShaderPacks.shadowPass() ? shadow : recording ? null : real;
+        private @Nullable RenderType getCurrentType() {
+            if (ShaderPacks.isShadowPass()) return shadow;
+            if (recording) return null;
+            return real;
         }
 
         @Override
         public void setupRenderState() {
-            RenderType t = now();
-            if (t != null) t.setupRenderState();
+            RenderType renderType = getCurrentType();
+            if (renderType != null) renderType.setupRenderState();
         }
 
         @Override
         public void clearRenderState() {
-            RenderType t = now();
-            if (t != null) t.clearRenderState();
+            RenderType renderType = getCurrentType();
+            if (renderType != null) renderType.clearRenderState();
         }
 
         @Override
         public void draw(MeshData mesh) {
-            RenderType t = now();
-            if (t != null) {
-                t.draw(mesh);
-            } else if (ShaderPacks.shadowPass()) {
+            RenderType renderType = getCurrentType();
+            if (renderType != null) {
+                renderType.draw(mesh);
+            } else if (ShaderPacks.isShadowPass()) {
                 mesh.close();
             } else {
-                keep(this, mesh);
+                usedBuffers++;
+                VertexBuffer buffer;
+                if (FREE_BUFFERS.isEmpty()) buffer = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
+                else buffer = FREE_BUFFERS.removeLast();
+                addDraw(this, RaidRender.upload(buffer, mesh), true, false, 0, 0, 0);
             }
         }
 
-        @Override
-        public Optional<RenderType> outline() {
-            return real.outline();
-        }
-
-        @Override
-        public boolean isOutline() {
-            return real.isOutline();
-        }
+        @Override public Optional<RenderType> outline() { return real.outline(); }
+        @Override public boolean isOutline() { return real.isOutline(); }
     }
 
-    static void begin(RenderLevelStageEvent context) {
-        release();
+    static void beginFrame(RenderLevelStageEvent event) {
+        releaseBuffers();
         particlesHeld = false;
-        recording = ShaderPacks.on();
+        recording = ShaderPacks.isPackOn();
         if (!recording) return;
-        VIEW.set(RenderSystem.getModelViewStack()).mul(context.getModelViewMatrix());
+        VIEW.set(RenderSystem.getModelViewStack()).mul(event.getModelViewMatrix());
         PROJECTION.set(RenderSystem.getProjectionMatrix());
-        System.arraycopy(RenderSystem.getShaderFogColor(), 0, FOG, 0, 4);
-        fogStart = RenderSystem.getShaderFogStart();
-        fogEnd = RenderSystem.getShaderFogEnd();
-        fogShape = RenderSystem.getShaderFogShape();
+        frameFog = Fog.capture();
     }
 
-    static boolean recording() {
-        return recording;
-    }
+    static boolean isRecording() { return recording; }
+    static void setStage(int stage) { currentStage = stage; }
 
-    static void stage(int now) {
-        stage = now;
-    }
-
-    private static void keep(Type type, MeshData mesh) {
-        VertexBuffer buffer = FREE.isEmpty() ? new VertexBuffer(VertexBuffer.Usage.DYNAMIC) : FREE.removeLast();
-        buffer.bind();
-        buffer.upload(mesh);
-        VertexBuffer.unbind();
-        used++;
-        add(type, buffer, true, false, 0, 0, 0);
-    }
-
-    static boolean keep(RenderType type, VertexBuffer buffer, boolean offsetUniform, float x, float y, float z) {
-        if (!recording || !(type instanceof Type t)) return false;
-        add(t, buffer, false, offsetUniform, x, y, z);
+    static boolean keepDraw(RenderType type, VertexBuffer buffer, boolean offsetUniform, float x, float y, float z) {
+        if (!recording || !(type instanceof KeptRenderType wrapped)) return false;
+        addDraw(wrapped, buffer, false, offsetUniform, x, y, z);
         return true;
     }
 
-    private static void add(Type type, VertexBuffer buffer, boolean pooled, boolean offsetUniform, float x, float y, float z) {
-        DRAWS.add(new Draw(type.stage == AS_DRAWN ? stage : type.stage, DRAWS.size(), type, buffer, pooled, offsetUniform, x, y, z,
+    private static void addDraw(KeptRenderType type, VertexBuffer buffer, boolean pooled, boolean offsetUniform, float x,
+            float y, float z) {
+        KEPT_DRAWS.add(new Draw(type.stage == AS_DRAWN ? currentStage : type.stage, type, buffer, pooled, offsetUniform, x, y, z,
                 new Matrix4f(RenderSystem.getModelViewMatrix())));
     }
 
+    // Den particles have to wait too or the haze covers them
     public static boolean holdsParticles() {
-        if (!recording || drawingParticles || SvRaidDensClient.type() == null) return false;
+        if (!recording || drawingParticles || SvRaidDensClient.getDenType() == null) return false;
         particlesHeld = true;
         return true;
     }
 
-    private static void release() {
-        for (Draw d : DRAWS) {
-            if (d.pooled) FREE.addLast(d.buffer);
-        }
-        DRAWS.clear();
+    private static void releaseBuffers() {
+        for (Draw draw : KEPT_DRAWS) if (draw.isPooled) FREE_BUFFERS.addLast(draw.buffer);
+        KEPT_DRAWS.clear();
     }
 
-    public static void finish() {
+    public static void drawOverPack() {
         if (!recording) return;
+
         recording = false;
-        stage = LATE;
-        if (DRAWS.isEmpty() && !particlesHeld) return;
+        currentStage = LATE;
+        if (KEPT_DRAWS.isEmpty() && !particlesHeld) return;
         Minecraft mc = Minecraft.getInstance();
-        RenderTarget main = mc.getMainRenderTarget();
-        float[] fog = RenderSystem.getShaderFogColor().clone();
-        float start = RenderSystem.getShaderFogStart();
-        float end = RenderSystem.getShaderFogEnd();
-        FogShape shape = RenderSystem.getShaderFogShape();
-        Matrix4fStack views = RenderSystem.getModelViewStack();
+        RenderTarget mainTarget = mc.getMainRenderTarget();
+        Fog previousFog = Fog.capture();
+        Matrix4fStack viewStack = RenderSystem.getModelViewStack();
         RenderSystem.backupProjectionMatrix();
-        views.pushMatrix();
+        viewStack.pushMatrix();
         try {
             RenderSystem.depthMask(true);
             RenderSystem.colorMask(true, true, true, true);
@@ -214,70 +191,47 @@ public final class AfterPack {
             RenderSystem.enableCull();
             RenderSystem.depthFunc(GL11.GL_LEQUAL);
             RenderSystem.setShaderColor(1, 1, 1, 1);
-            RenderSystem.setShaderFogColor(FOG[0], FOG[1], FOG[2], FOG[3]);
-            RenderSystem.setShaderFogStart(fogStart);
-            RenderSystem.setShaderFogEnd(fogEnd);
-            RenderSystem.setShaderFogShape(fogShape);
+            frameFog.apply();
             RenderSystem.setProjectionMatrix(PROJECTION, VertexSorting.DISTANCE_TO_ORIGIN);
-            views.set(VIEW);
+            viewStack.set(VIEW);
             RenderSystem.applyModelViewMatrix();
-            main.bindWrite(true);
-            float scale = IrisLink.renderScale();
+            mainTarget.bindWrite(true);
+            float scale = IrisLink.getRenderScale();
             boolean scaled = scale < 1 && sceneDepth != null;
-            if (scaled) scaledTarget(main, scale);
-            haze(mc, main, scaled);
-            DRAWS.sort(IN_ORDER);
-            for (Draw d : DRAWS) {
-                if (d.stage < OVER) draw(d);
-            }
-            if (particlesHeld) particles(mc);
-            for (Draw d : DRAWS) {
-                if (d.stage >= OVER) draw(d);
-            }
+            if (scaled) prepareScaledTarget(mainTarget, scale);
+            drawHaze(mc, mainTarget, scaled);
+            KEPT_DRAWS.sort(Comparator.comparingInt(Draw::stage));
+            for (Draw draw : KEPT_DRAWS) if (draw.stage < OVER) draw(draw);
+            if (particlesHeld) drawParticles(mc);
+            for (Draw draw : KEPT_DRAWS) if (draw.stage >= OVER) draw(draw);
         } catch (RuntimeException e) {
             if (!warned) RaidDenPlus.LOGGER.warn("Couldn't draw the raid effects over the shader pack", e);
             warned = true;
         } finally {
-            release();
-            trim();
+            releaseBuffers();
+            trimBuffers();
             RenderSystem.disablePolygonOffset();
             RenderSystem.depthMask(true);
-            main.bindWrite(true);
-            views.popMatrix();
+            mainTarget.bindWrite(true);
+            viewStack.popMatrix();
             RenderSystem.applyModelViewMatrix();
             RenderSystem.restoreProjectionMatrix();
-            RenderSystem.setShaderFogColor(fog[0], fog[1], fog[2], fog[3]);
-            RenderSystem.setShaderFogStart(start);
-            RenderSystem.setShaderFogEnd(end);
-            RenderSystem.setShaderFogShape(shape);
+            previousFog.apply();
         }
     }
 
-    private static void draw(Draw d) {
-        RenderType type = d.type.real;
-        type.setupRenderState();
-        ShaderInstance shader = RenderSystem.getShader();
-        if (shader != null) {
-            if (d.type.nudged) {
-                RenderSystem.enablePolygonOffset();
-                RenderSystem.polygonOffset(-1.25f, -8f);
-            }
-            Matrix4f view = d.view;
-            if (d.offsetUniform) {
-                RaidRender.denOffset(d.x, d.y, d.z);
-            } else if (!d.pooled) {
-                view = MOVED.set(view).translate(d.x, d.y, d.z);
-            }
-            d.buffer.bind();
-            d.buffer.drawWithShader(view, PROJECTION, shader);
-            VertexBuffer.unbind();
-            if (d.offsetUniform) RaidRender.denOffset(0, 0, 0);
-            if (d.type.nudged) RenderSystem.disablePolygonOffset();
+    private static void draw(Draw draw) {
+        draw.type.real.setupRenderState();
+        if (draw.type.nudged) {
+            RenderSystem.enablePolygonOffset();
+            RenderSystem.polygonOffset(-1.25f, -8f);
         }
-        type.clearRenderState();
+        RaidRender.draw(draw.buffer, draw.view, PROJECTION, draw.offsetUniform, draw.x, draw.y, draw.z);
+        if (draw.type.nudged) RenderSystem.disablePolygonOffset();
+        draw.type.real.clearRenderState();
     }
 
-    private static void particles(Minecraft mc) {
+    private static void drawParticles(Minecraft mc) {
         drawingParticles = true;
         try {
             mc.particleEngine.render(mc.gameRenderer.lightTexture(), mc.gameRenderer.getMainCamera(),
@@ -287,54 +241,52 @@ public final class AfterPack {
         }
     }
 
-    private static void trim() {
-        most = Math.max(most, used);
-        used = 0;
-        if (++frames < CHECK) return;
-        while (FREE.size() > most) {
-            FREE.removeFirst().close();
-        }
-        frames = 0;
-        most = 0;
+    private static void trimBuffers() {
+        mostUsedBuffers = Math.max(mostUsedBuffers, usedBuffers);
+        usedBuffers = 0;
+        if (++framesSinceTrim < FRAMES_BETWEEN_TRIMS) return;
+        while (FREE_BUFFERS.size() > mostUsedBuffers) FREE_BUFFERS.removeFirst().close();
+        framesSinceTrim = 0;
+        mostUsedBuffers = 0;
     }
 
-    private static void haze(Minecraft mc, RenderTarget main, boolean scaled) {
-        String type = SvRaidDensClient.type();
-        Camera camera = mc.gameRenderer.getMainCamera();
-        if (denHaze == null || type == null || SvDenRenderer.fogOff || camera.getFluidInCamera() != FogType.NONE
-                || SvDenRenderer.fogColour(type) < 0)
+    // Shader packs replace the game's fog, which means drawing the den's fog again here
+    private static void drawHaze(Minecraft mc, RenderTarget mainTarget, boolean scaled) {
+        String type = SvRaidDensClient.getDenType();
+        if (denHaze == null || type == null || SvDenRenderer.fogOff || SvDenRenderer.getFogColour(type) < 0
+                || mc.gameRenderer.getMainCamera().getFluidInCamera() != FogType.NONE) {
             return;
-        if (colourOnly == 0) colourOnly = GlStateManager.glGenFramebuffers();
-        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, colourOnly);
-        GlStateManager._glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, main.getColorTextureId(),
-                0);
+        }
+
+        // The den's haze gets drawn onto this one. It has no depth because the haze needs to read it
+        if (colourFramebuffer == 0) colourFramebuffer = GlStateManager.glGenFramebuffers();
+        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, colourFramebuffer);
+        attachTexture(GL30.GL_COLOR_ATTACHMENT0, mainTarget.getColorTextureId());
         denHaze.safeGetUniform("InverseMat").set(new Matrix4f(PROJECTION).mul(VIEW).invert());
-        denHaze.safeGetUniform("Max").set(SvRaidDensClient.max() ? 1f : 0f);
-        denHaze.safeGetUniform("Storm").set(SvRaidHudClient.storm());
+        denHaze.safeGetUniform("Max").set(SvRaidDensClient.isMax() ? 1f : 0f);
+        denHaze.safeGetUniform("Storm").set(SvRaidHudClient.getStormStrength());
         RenderSystem.disableDepthTest();
         RenderSystem.depthMask(false);
         RenderSystem.enableBlend();
         RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
                 GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE);
-        screen(denHaze, scaled ? scaledDepth : main.getDepthTextureId());
+        drawFullScreen(denHaze, scaled ? scaledDepth : mainTarget.getDepthTextureId());
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableBlend();
         RenderSystem.depthMask(true);
-        if (scaled) {
-            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, scaledTarget);
-        } else {
-            main.bindWrite(false);
-        }
+        if (scaled) GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, scaledFramebuffer);
+        else mainTarget.bindWrite(false);
     }
 
-    private static void scaledTarget(RenderTarget main, float scale) {
-        if (scaledTarget == 0) {
-            scaledTarget = GlStateManager.glGenFramebuffers();
+    // Some packs render at a lower resolution and their depth has to be stretched to match
+    private static void prepareScaledTarget(RenderTarget mainTarget, float scale) {
+        if (scaledFramebuffer == 0) {
+            scaledFramebuffer = GlStateManager.glGenFramebuffers();
             scaledDepth = GlStateManager._genTexture();
         }
-        if (scaledWidth != main.width || scaledHeight != main.height) {
-            scaledWidth = main.width;
-            scaledHeight = main.height;
+        if (scaledWidth != mainTarget.width || scaledHeight != mainTarget.height) {
+            scaledWidth = mainTarget.width;
+            scaledHeight = mainTarget.height;
             GlStateManager._bindTexture(scaledDepth);
             GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
             GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
@@ -344,30 +296,34 @@ public final class AfterPack {
             GlStateManager._texImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_DEPTH_COMPONENT32F, scaledWidth, scaledHeight, 0,
                     GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, null);
         }
-        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, scaledTarget);
-        GlStateManager._glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, main.getColorTextureId(),
-                0);
-        GlStateManager._glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_ATTACHMENT, GL11.GL_TEXTURE_2D, scaledDepth, 0);
+
+        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, scaledFramebuffer);
+        attachTexture(GL30.GL_COLOR_ATTACHMENT0, mainTarget.getColorTextureId());
+        attachTexture(GL30.GL_DEPTH_ATTACHMENT, scaledDepth);
         sceneDepth.safeGetUniform("Scale").set(scale);
         RenderSystem.colorMask(false, false, false, false);
         RenderSystem.enableDepthTest();
         RenderSystem.depthFunc(GL11.GL_ALWAYS);
-        screen(sceneDepth, main.getDepthTextureId());
+        drawFullScreen(sceneDepth, mainTarget.getDepthTextureId());
         RenderSystem.depthFunc(GL11.GL_LEQUAL);
         RenderSystem.disableDepthTest();
         RenderSystem.colorMask(true, true, true, true);
     }
 
-    private static void screen(ShaderInstance shader, int texture) {
+    private static void attachTexture(int attachment, int texture) {
+        GlStateManager._glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, attachment, GL11.GL_TEXTURE_2D, texture, 0);
+    }
+
+    private static void drawFullScreen(ShaderInstance shader, int texture) {
         RenderSystem.disableCull();
         RenderSystem.setShader(() -> shader);
         RenderSystem.setShaderTexture(0, texture);
-        BufferBuilder out = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
-        out.addVertex(-1, -1, 0);
-        out.addVertex(1, -1, 0);
-        out.addVertex(1, 1, 0);
-        out.addVertex(-1, 1, 0);
-        BufferUploader.drawWithShader(out.buildOrThrow());
+        BufferBuilder builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
+        builder.addVertex(-1, -1, 0);
+        builder.addVertex(1, -1, 0);
+        builder.addVertex(1, 1, 0);
+        builder.addVertex(-1, 1, 0);
+        BufferUploader.drawWithShader(builder.buildOrThrow());
         RenderSystem.setShaderTexture(0, 0);
         RenderSystem.enableCull();
     }

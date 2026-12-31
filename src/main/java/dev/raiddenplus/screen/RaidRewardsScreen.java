@@ -4,12 +4,8 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.raiddenplus.PacketsClient;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battle.RaidMusic;
-import dev.raiddenplus.compat.RewardItem;
-import dev.raiddenplus.compat.SvRaidIntroClient;
-import dev.raiddenplus.compat.SvRaidWin;
-import dev.raiddenplus.compat.SvRaidWinClient;
+import dev.raiddenplus.compat.*;
 import dev.raiddenplus.megaden.MegaDens;
-import dev.raiddenplus.ui.ScrollDrag;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -18,220 +14,158 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-/** A won raid's rewards, drawn on RaidCardScreen. */
-public class RaidRewardsScreen extends RaidCardScreen {
+public class RaidRewardsScreen extends RaidListScreen {
     private static final float TITLE_SCALE = 1.5f;
-    private static final int TITLE_MID = ICON_Y + ICON / 2;
-    private static final int REWARDS_Y = Math.round(TITLE_MID + 3.5f * TITLE_SCALE) + 9;
-    private static final int ROWS_Y = REWARDS_Y + LIST_DY;
-    private static final int FEET_Y = CH - 7;
-    private static final int VIEW_H = FEET_Y - ROWS_Y;
-    private static final int ICON_DY = 1;
-    private static final int NAME_DX = 20;
-    private static final int NAME_DY = 5;
-    private static final int COUNT_GAP = 7;
-    private static final int TRACK_GAP = 7;
-    private static final int TRACK_W = 2;
-    private static final int THUMB_MIN = 6;
-    private static final int NAMES_MIN = 70;
-    private static final int NAMES_MAX = 116;
-    private static final int SLASH_TOP = 293;
-    private static final int SLASH_CLEAR = 2;
-    private static final int LOBBY_SLASH_TOP = 272;
-    private static final int POKEMON_H = 140;
-    private static final int POKEMON_W = 150;
-    private static final int PROMPT_Y = CH + 7;
-    private static final float BLINK_LOW = 0.35f;
+    private static final float MIN_TITLE_SCALE = TITLE_SCALE * 0.6f;
+    private static final int TITLE_CENTRE_Y = ICON_Y + ICON_SIZE / 2;
+    private static final int REWARDS_Y = Math.round(TITLE_CENTRE_Y + 3.5f * TITLE_SCALE) + 9;
+    private static final int ROWS_Y = REWARDS_Y + LIST_OFFSET_Y;
+    private static final int FEET_Y = CARD_HEIGHT - 7;
+    private static final int NAME_OFFSET_X = 20;
+    private static final float BLINK_MIN_ALPHA = 0.35f;
     private static final float BLINK_SECONDS = 1f;
-    private static final float CLICK_DELAY = 0.5f;
-    private static final float LEAVE_AFTER = 3f;
+    private static final float CLICK_DELAY_SECONDS = 0.5f;
+    private static final float LEAVE_AFTER_SECONDS = 3f;
 
     private final int stars;
-    private final String tera, species;
-    private final boolean max;
+    private final String tera;
+    private final String species;
     private final List<String> aspects;
     private final List<RewardItem> items;
     private final boolean preview;
+    private final boolean isMaxRaid;
     private final @Nullable RaidModel pokemon;
-    private int namesW, countX, countEnd, trackX, slashBottom;
-    private int scroll;
+
+    private int namesWidth;
+    private int countX;
+    private int countRight;
+    private int trackX;
     private long openedAt = -1;
-    private long nextAt = -1;
-    private boolean opened, done;
-    private final ScrollDrag listBar = scrollDrag(() -> scroll, value -> scroll = value);
+    private long continuedAt = -1;
 
     public RaidRewardsScreen(Component name, int stars, String tera, List<RewardItem> items, boolean preview, boolean caught,
-            String species, List<String> aspects, boolean max) {
-        super(Component.translatable(caught ? "raid_den_plus.sv_raid.caught" : "raid_den_plus.sv_raid.defeated", name));
+            String species, List<String> aspects, boolean isMaxRaid) {
+        super(Component.translatable(caught ? "raid_den_plus.sv_raid.caught" : "raid_den_plus.sv_raid.defeated", name), ROWS_Y, FEET_Y);
         this.stars = Math.max(1, Math.min(7, stars));
         this.tera = tera == null ? "normal" : tera;
-        this.max = max;
+        this.isMaxRaid = isMaxRaid;
         this.species = species == null ? "" : species;
         this.aspects = aspects == null ? List.of() : List.copyOf(aspects);
         this.items = List.copyOf(items);
         this.preview = preview;
-        this.pokemon = RaidModel.of(species, aspects, RaidModel.YAW_LEFT);
+        pokemon = RaidModel.create(species, aspects);
     }
+
+    @Override int getRowCount() { return items.size(); }
 
     @Override
     protected void init() {
         super.init();
-        int longest = 0;
-        for (RewardItem entry : items) {
-            longest = Math.max(longest, font.width(entry.stack.getHoverName()));
-        }
-        int counts = 0;
-        for (RewardItem entry : items) {
-            counts = Math.max(counts, font.width(String.valueOf(entry.count)));
-        }
-        namesW = Math.clamp(longest, NAMES_MIN, NAMES_MAX);
-        countX = ML + NAME_DX + namesW + COUNT_GAP;
-        countEnd = countX + font.width("×") + Math.max(counts, font.width("9"));
-        trackX = countEnd + TRACK_GAP;
-        slashBottom = trackX + TRACK_W + SLASH_CLEAR;
-        if (!opened) {
-            openedAt = System.nanoTime();
-            SvRaidIntroClient.sfx("raid_reward_star");
-            SvRaidWinClient.resultMusic();
-        }
-        opened = true;
+        int longestName = items.stream().mapToInt(item -> font.width(item.stack.getHoverName())).max().orElse(0);
+        int longestCount = items.stream().mapToInt(item -> font.width(String.valueOf(item.count))).max().orElse(0);
+        namesWidth = Math.clamp(longestName, 70, 116);
+        countX = LEFT_MARGIN + NAME_OFFSET_X + namesWidth + 7;
+        countRight = countX + font.width("×") + Math.max(longestCount, font.width("9"));
+        trackX = countRight + 7;
+        // init runs again when the window gets resized and the sounds shouldn't play again
+        if (openedAt >= 0) return;
+        openedAt = System.nanoTime();
+        SvRaidIntroClient.playRaidSound("raid_reward_star");
+        SvRaidWinClient.playResultMusic();
     }
 
-    @Override
-    public boolean shouldCloseOnEsc() {
-        return false;
-    }
+    @Override public boolean shouldCloseOnEsc() { return false; }
+    @Override public void onClose() {}
+    private static double getSecondsSince(long startedAt) { return (System.nanoTime() - startedAt) / 1e9; }
 
-    private boolean ready() {
-        return openedAt >= 0 && (System.nanoTime() - openedAt) / 1e9 >= CLICK_DELAY;
-    }
-
-    private void next() {
-        if (done || !ready()) return;
-        done = true;
-        nextAt = System.nanoTime();
-        click();
+    private void pressContinue() {
+        if (continuedAt >= 0 || openedAt < 0 || getSecondsSince(openedAt) < CLICK_DELAY_SECONDS) return;
+        continuedAt = System.nanoTime();
+        playClickSound();
         RaidMusic.stop();
-        SvRaidWinClient.next(preview);
+        SvRaidWinClient.leaveRewards(preview);
     }
 
     @Override
     public void tick() {
         super.tick();
-        if (!done || (System.nanoTime() - nextAt) / 1e9 < LEAVE_AFTER || minecraft.screen != this) return;
+        if (continuedAt < 0 || getSecondsSince(continuedAt) < LEAVE_AFTER_SECONDS || minecraft.screen != this) return;
         RaidDenPlus.LOGGER.warn("The raid rewards screen was still up after Next; closing it");
         minecraft.setScreen(null);
-        if (PacketsClient.canSend(SvRaidWin.Next.TYPE)) PacketDistributor.sendToServer(new SvRaidWin.Next());
+        if (PacketsClient.canSend(SvRaidWin.NextPacket.TYPE)) PacketDistributor.sendToServer(new SvRaidWin.NextPacket());
     }
 
     @Override
     public boolean keyPressed(int key, int scanCode, int modifiers) {
-        if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER || key == InputConstants.KEY_SPACE
-                || key == InputConstants.KEY_E || key == InputConstants.KEY_ESCAPE) {
-            next();
-            return true;
+        switch (key) {
+            case InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER, InputConstants.KEY_SPACE, InputConstants.KEY_E,
+                    InputConstants.KEY_ESCAPE -> pressContinue();
+            case InputConstants.KEY_UP -> scrollBy(-ROW_HEIGHT);
+            case InputConstants.KEY_DOWN -> scrollBy(ROW_HEIGHT);
+            default -> {
+                return super.keyPressed(key, scanCode, modifiers);
+            }
         }
-        if (key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN) {
-            scrollBy(key == InputConstants.KEY_UP ? -ROW_H : ROW_H);
-            return true;
-        }
-        return super.keyPressed(key, scanCode, modifiers);
-    }
-
-    @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (scrollY != 0) scrollBy(scrollY > 0 ? -ROW_H : ROW_H);
         return true;
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (super.mouseClicked(mouseX, mouseY, button)) return true;
-        next();
+        if (!super.mouseClicked(mouseX, mouseY, button)) pressContinue();
         return true;
     }
 
-    private int maxScroll() {
-        return Math.max(0, items.size() * ROW_H - VIEW_H);
-    }
-
-    private void scrollBy(int pixels) {
-        int before = scroll;
-        scroll = Math.clamp(scroll + pixels, 0, maxScroll());
-        if (scroll != before) move();
-    }
-
-    private int slash(int y) {
-        return SLASH_TOP - y * (SLASH_TOP - slashBottom) / FEET_Y;
-    }
+    private int getBandStart(int y) { return 293 - y * (293 - trackX - TRACK_WIDTH - 2) / FEET_Y; }
 
     @Override
-    void drawCard(GuiGraphics graphics, int mx, int my, float partialTick) {
-        boolean megaCard = MegaDens.CARD.equals(tera);
-        if (max) {
-            maxBackground(graphics, y -> LOBBY_SLASH_TOP - y);
-        } else if (megaCard) {
-            megaBackground(graphics, this::slash);
-        } else {
-            background(graphics, stars, this::slash);
-        }
-        Component title = getTitle().copy().withStyle(ChatFormatting.BOLD);
-        Fitted fitted = shrink(title, ICON_X - 4 - ML - (max ? 26 : 0), TITLE_SCALE);
-        text(graphics, fitted.text(), ML, capsTop(TITLE_MID, fitted.scale()), cream(), true, fitted.scale());
-        if (max) {
-            typeIcons(graphics, species, aspects);
-        } else if (megaCard) {
-            megaSymbol(graphics);
-        } else {
-            teraIcon(graphics, tera);
-        }
-        list(graphics);
-        if (pokemon != null) {
-            scissor(graphics, 0, 0, CW, CH);
-            pokemon.draw(graphics, BOSS_CX, FEET_Y, POKEMON_W, POKEMON_H, 0, partialTick);
-            endScissor(graphics);
-        }
-        prompt(graphics);
+    void drawCard(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (isMaxRaid) drawBackground(graphics, CardLook.MAX, stars, y -> RaidLobbyScreen.BAND_TOP_X - y);
+        else drawBackground(graphics, tera.equals(MegaDens.MAP_CARD) ? CardLook.MEGA : CardLook.TERA, stars, this::getBandStart);
+        drawTitle(graphics, getTitle().copy().withStyle(ChatFormatting.BOLD), ICON_X - 4 - LEFT_MARGIN - (isMaxRaid ? 26 : 0));
+        drawIcon(graphics, species, aspects, tera);
+        drawList(graphics);
+        if (pokemon != null) drawBoss(graphics, pokemon, FEET_Y, 150, 140, 0);
+        drawContinuePrompt(graphics);
     }
 
-    private void list(GuiGraphics graphics) {
-        heading(graphics, Component.translatable("raid_den_plus.sv_raid.rewards").getString(), ML, REWARDS_Y, cream(), 1f);
-        graphics.fill(ML, REWARDS_Y + RULE_DY, countEnd, REWARDS_Y + RULE_DY + 1, creamDark());
-        scroll = Math.clamp(scroll, 0, maxScroll());
-        int times = font.width("×");
-        scissor(graphics, 0, ROWS_Y, trackX, FEET_Y);
-        int rows = items.size();
-        for (int k = 0; k < rows; k++) {
-            int y = ROWS_Y + k * ROW_H - scroll;
-            if (y + ROW_H <= ROWS_Y || y >= FEET_Y) continue;
-            if (k < rows - 1) dotted(graphics, ML, countEnd, y + ROW_H - 1);
-            RewardItem entry = items.get(k);
-            graphics.renderItem(entry.stack, ML, y + ICON_DY);
-            graphics.drawString(font, cut(entry.stack.getHoverName(), namesW), ML + NAME_DX, y + NAME_DY, cream(), true);
-            graphics.drawString(font, "×", countX, y + NAME_DY, cream(), true);
-            graphics.drawString(font, String.valueOf(entry.count), countX + times, y + NAME_DY, cream(), true);
+    private void drawTitle(GuiGraphics graphics, Component title, float maxWidth) {
+        float scale = Math.min(TITLE_SCALE, maxWidth / Math.max(1, font.width(title)));
+        if (scale < MIN_TITLE_SCALE) {
+            scale = MIN_TITLE_SCALE;
+            String shortened = font.plainSubstrByWidth(title.getString(), (int) Math.max(0, maxWidth / MIN_TITLE_SCALE - font.width("…")));
+            title = Component.literal(shortened + "…");
         }
-        endScissor(graphics);
-        int max = maxScroll();
-        if (max > 0) {
-            int content = items.size() * ROW_H;
-            int thumb = Math.max(THUMB_MIN, Math.round(VIEW_H * VIEW_H / (float) content));
-            int at = ROWS_Y + Math.round((VIEW_H - thumb) * scroll / (float) max);
-            graphics.fill(trackX, ROWS_Y, trackX + TRACK_W, FEET_Y, mega ? MEGA_TRACK : plum ? 0xFF2A0F34 : TRACK);
-            graphics.fill(trackX, at, trackX + TRACK_W, at + thumb, cream());
-            listBar.bar(ox + trackX, ox + trackX + TRACK_W, oy + ROWS_Y, oy + FEET_Y, thumb, max);
-        }
+        drawText(graphics, title, LEFT_MARGIN, TITLE_CENTRE_Y - 3.5f * scale, look.textColour(), true, scale);
     }
 
-    private void prompt(GuiGraphics graphics) {
-        double t = openedAt < 0 ? 0 : (System.nanoTime() - openedAt) / 1e9;
-        float alpha = BLINK_LOW + (1 - BLINK_LOW) * (float) (0.5 + 0.5 * Math.cos(2 * Math.PI * t / BLINK_SECONDS));
+    private void drawList(GuiGraphics graphics) {
+        drawHeading(graphics, "raid_den_plus.sv_raid.rewards", REWARDS_Y, countRight);
+        scroll = Math.clamp(scroll, 0, getMaxScroll());
+        enableCardScissor(graphics, 0, ROWS_Y, trackX, FEET_Y);
+        for (int i = 0; i < items.size(); i++) {
+            int y = ROWS_Y + i * ROW_HEIGHT - scroll;
+            if (y + ROW_HEIGHT <= ROWS_Y || y >= FEET_Y) continue;
+            if (i < items.size() - 1) {
+                for (int x = LEFT_MARGIN; x < countRight; x += 2) {
+                    graphics.fill(x, y + ROW_HEIGHT - 1, x + 1, y + ROW_HEIGHT, look.dividerColour());
+                }
+            }
+            RewardItem item = items.get(i);
+            graphics.renderItem(item.stack, LEFT_MARGIN, y + 1);
+            graphics.drawString(font, cutToFit(item.stack.getHoverName(), namesWidth), LEFT_MARGIN + NAME_OFFSET_X, y + NAME_OFFSET_Y,
+                    look.textColour(), true);
+            graphics.drawString(font, "×", countX, y + NAME_OFFSET_Y, look.textColour(), true);
+            graphics.drawString(font, String.valueOf(item.count), countX + font.width("×"), y + NAME_OFFSET_Y, look.textColour(), true);
+        }
+        disableCardScissor(graphics);
+        drawScrollBar(graphics, trackX);
+    }
+
+    private void drawContinuePrompt(GuiGraphics graphics) {
+        float alpha = BLINK_MIN_ALPHA + (1 - BLINK_MIN_ALPHA)
+                * (float) (0.5 + 0.5 * Math.cos(2 * Math.PI * getSecondsSince(openedAt) / BLINK_SECONDS));
         Component prompt = Component.translatable("raid_den_plus.sv_raid.continue");
-        int colour = Math.round(alpha * 255) << 24 | (cream() & 0xFFFFFF);
-        text(graphics, prompt, (CW - font.width(prompt)) / 2f, PROMPT_Y, colour, true, 1f);
-    }
-
-    @Override
-    public void onClose() {
+        int colour = Math.round(alpha * 255) << 24 | look.textColour() & 0xFFFFFF;
+        drawText(graphics, prompt, (CARD_WIDTH - font.width(prompt)) / 2f, CARD_HEIGHT + 7, colour, true, 1f);
     }
 }

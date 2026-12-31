@@ -10,77 +10,92 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 
-/** Scarlet/Violet Tera Raid dens. */
 public final class SvRaidDens {
-    private static final List<String> DEFAULT = List.of("#cobblemonraiddens:default");
+    private static final List<String> DEFAULT_DENS = List.of("#cobblemonraiddens:default");
+    private static final String DEN_PREFIX = "raid_den/sv_";
+    private static final String GEM_BLOCK_SUFFIX = "_gem_block";
 
-    private static final String DEN = "raid_den/sv_";
-
-    private SvRaidDens() {
+    public static boolean isInOurDen(Level level, Vec3 pos) {
+        return !StandardDens.isInStandardDen(level, pos)
+                && (OtherDens.getKindAt(level, pos) != null || readDenType(level, getDenCentre(pos)) != null);
     }
 
-    public static boolean isOurs(Level level, Vec3 at) {
-        if (StandardDens.at(level, at)) return false;
-        if (OtherDens.at(level, at) != null) return true;
-        BlockPos c = new BlockPos((int) Math.round(at.x / 2000) * 2000, 0, (int) Math.round(at.z / 2000) * 2000);
-        ResourceLocation id = BuiltInRegistries.BLOCK.getKey(level.getBlockState(c.offset(0, -3, -15)).getBlock());
-        return id.getPath().equals("amethyst_block") && id.getNamespace().equals("minecraft")
-                || id.getNamespace().equals("cobblemon") && id.getPath().endsWith("_gem_block");
+    // Raid Dens keeps its raids 2000 blocks apart
+    static BlockPos getDenCentre(Vec3 pos) {
+        return new BlockPos((int) Math.round(pos.x / 2000) * 2000, 0, (int) Math.round(pos.z / 2000) * 2000);
     }
 
-    public static @Nullable ResourceLocation denFor(RaidBoss boss) {
-        if (MegaDens.is(boss)) {
-            ResourceLocation arena = MegaDens.den(boss);
-            return arena == null || CustomRaidRegistries.RAID_DEN_REGISTRY.isNotValidStructure(arena) ? null : arena;
-        }
-        String kind = kind(boss);
-        if (kind == null) return null;
-        if (!DEFAULT.equals(boss.getDens())) {
-            List<ResourceLocation> own = MegaDens.own(boss);
-            return own.isEmpty() ? null : own.getFirst();
-        }
-        ResourceLocation id = RaidDenPlus.id(DEN + kind);
-        return CustomRaidRegistries.RAID_DEN_REGISTRY.isNotValidStructure(id) ? null : id;
+    // Each of our dens has a block hidden under the floor that says which one it is
+    static BlockState getMarker(Level level, BlockPos centre) {
+        return level.getBlockState(centre.offset(0, -3, -15));
     }
 
-    static @Nullable String kind(RaidBoss boss) {
-        if (MegaDens.is(boss) || StandardDens.is(boss)) return null;
-        String feature = boss.getFeature();
-        if (!DEFAULT.equals(boss.getDens())) {
-            if ("dynamax".equalsIgnoreCase(feature)) return MaxRaids.STELLAR;
-            if (!"tera".equalsIgnoreCase(feature)) return null;
+    static @Nullable String readDenType(Level level, BlockPos centre) {
+        BlockState marker = getMarker(level, centre);
+        if (marker.is(Blocks.AMETHYST_BLOCK)) return MaxRaids.STELLAR;
+        ResourceLocation id = BuiltInRegistries.BLOCK.getKey(marker.getBlock());
+        if (!id.getNamespace().equals("cobblemon") || !id.getPath().endsWith(GEM_BLOCK_SUFFIX)) return null;
+        return id.getPath().substring(0, id.getPath().length() - GEM_BLOCK_SUFFIX.length());
+    }
+
+    public static @Nullable ResourceLocation getDefaultDen(RaidBoss boss) {
+        if (MegaDens.isMega(boss)) return validOrNull(MegaDens.getArena(boss));
+        String denType = getDenType(boss);
+        if (denType == null) return null;
+        if (DEFAULT_DENS.equals(boss.getDens())) return validOrNull(RaidDenPlus.id(DEN_PREFIX + denType));
+        List<ResourceLocation> ownArenas = MegaDens.getOwnArenas(boss);
+        if (ownArenas.isEmpty()) return null;
+        return ownArenas.getFirst();
+    }
+
+    private static @Nullable ResourceLocation validOrNull(@Nullable ResourceLocation den) {
+        if (den == null || CustomRaidRegistries.RAID_DEN_REGISTRY.isNotValidStructure(den)) return null;
+        return den;
+    }
+
+    static @Nullable String getDenType(RaidBoss boss) {
+        if (MegaDens.isMega(boss) || StandardDens.isStandard(boss)) return null;
+        // raid_feature is the only way to tell it's one of ours here
+        if (!DEFAULT_DENS.equals(boss.getDens())) {
+            if ("dynamax".equalsIgnoreCase(boss.getFeature())) return MaxRaids.STELLAR;
+            if (!"tera".equalsIgnoreCase(boss.getFeature())) return null;
         }
-        RaidType type = SvRaidTypes.den();
+        RaidType type = SvRaidTypes.getCrystalType();
         if (type == null) type = boss.getType();
-        return type == null ? null : type.name().toLowerCase(Locale.ROOT);
+        if (type == null) return null;
+        return type.name().toLowerCase(Locale.ROOT);
     }
 
-    public static @Nullable ResourceLocation pick(RaidBoss boss, RandomSource random) {
-        ResourceLocation den = denFor(boss);
+    public static @Nullable ResourceLocation pickDen(RaidBoss boss, RandomSource random) {
+        ResourceLocation den = getDefaultDen(boss);
         if (den == null) return null;
-        List<ResourceLocation> from = MegaDens.own(boss);
-        if (from.isEmpty()) {
-            String kind = kind(boss);
-            String pool = kind == null ? den.getPath().substring(den.getPath().lastIndexOf('/') + 1)
-                    : kind.equals(MaxRaids.STELLAR) ? "max" : "tera_" + kind;
-            from = new ArrayList<>(CustomRaidRegistries.RAID_DEN_REGISTRY.getStructures(RaidDenPlus.id(pool)));
-            from.removeIf(CustomRaidRegistries.RAID_DEN_REGISTRY::isNotValidStructure);
+        List<ResourceLocation> choices = MegaDens.getOwnArenas(boss);
+        if (choices.isEmpty()) {
+            String denType = getDenType(boss);
+            String pool;
+            if (denType == null) pool = den.getPath().substring(den.getPath().lastIndexOf('/') + 1);
+            else if (denType.equals(MaxRaids.STELLAR)) pool = "max";
+            else pool = "tera_" + denType;
+            choices = new ArrayList<>(CustomRaidRegistries.RAID_DEN_REGISTRY.getStructures(RaidDenPlus.id(pool)));
+            choices.removeIf(CustomRaidRegistries.RAID_DEN_REGISTRY::isNotValidStructure);
         }
-        return from.isEmpty() ? den : from.get(random.nextInt(from.size()));
+        if (choices.isEmpty()) return den;
+        return choices.get(random.nextInt(choices.size()));
     }
 
-    public static String feature(@Nullable String feature) {
-        return feature == null || feature.equalsIgnoreCase("dynamax") || feature.equalsIgnoreCase("tera") ? "default" : feature;
+    public static String getFeature(@Nullable String feature) {
+        if (feature == null || feature.equalsIgnoreCase("dynamax") || feature.equalsIgnoreCase("tera")) return "default";
+        return feature;
     }
 
-    public static boolean ours(@Nullable ResourceLocation den) {
-        return den != null && den.getNamespace().equals(RaidDenPlus.NAMESPACE) && den.getPath().startsWith(DEN);
+    public static boolean isOurDen(@Nullable ResourceLocation den) {
+        return den != null && den.getNamespace().equals(RaidDenPlus.NAMESPACE) && den.getPath().startsWith(DEN_PREFIX);
     }
 }

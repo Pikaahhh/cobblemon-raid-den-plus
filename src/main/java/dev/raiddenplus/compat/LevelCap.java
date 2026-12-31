@@ -9,53 +9,43 @@ import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.fml.ModList;
 import org.jetbrains.annotations.Nullable;
 
-/** Keeps to Radical Cobblemon Trainers' level cap in raids. */
 public final class LevelCap {
-    public static final boolean RCT = ModList.get().isLoaded("rctmod");
+    public static final boolean RCT_INSTALLED = ModList.get().isLoaded("rctmod");
     private static boolean warned;
 
-    private LevelCap() {
-    }
-
-    public static int of(ServerPlayer player) {
-        if (!RCT || !RaidsConfig.followRctLevelCap()) return 0;
+    public static int getLevelCap(ServerPlayer player) {
+        if (!RCT_INSTALLED || !RaidsConfig.followRctLevelCap()) return 0;
         try {
-            return RctLevelCap.of(player);
+            return RctLevelCap.getLevelCap(player);
         } catch (RuntimeException | LinkageError e) {
-            if (!warned) {
-                RaidDenPlus.LOGGER.warn("Couldn't ask Radical Cobblemon Trainers for a level cap; raids go on without it", e);
-            }
+            if (!warned) RaidDenPlus.LOGGER.warn("Couldn't ask Radical Cobblemon Trainers for a level cap; raids go on without it", e);
             warned = true;
             return 0;
         }
     }
 
-    public static boolean above(int cap, int level) {
-        return cap > 0 && level > cap;
-    }
+    public static boolean isAboveCap(int cap, int level) { return cap > 0 && level > cap; }
 
-    public static boolean above(@Nullable Pokemon pokemon) {
-        if (!RCT || pokemon == null) return false;
+    public static boolean isAboveCap(@Nullable Pokemon pokemon) {
+        if (!RCT_INSTALLED || pokemon == null) return false;
         ServerPlayer owner = pokemon.getOwnerPlayer();
-        return owner != null && above(of(owner), pokemon.getLevel());
+        return owner != null && isAboveCap(getLevelCap(owner), pokemon.getLevel());
     }
 
-    public static void tell(ServerPlayer player, @Nullable Pokemon pokemon) {
-        int cap = of(player);
-        SvRaidLobby.say(player, pokemon == null ? Component.translatable("raid_den_plus.level_cap.all", cap)
+    public static void sendCapMessage(ServerPlayer player, @Nullable Pokemon pokemon) {
+        int cap = getLevelCap(player);
+        SvRaidLobby.sendMessage(player, pokemon == null ? Component.translatable("raid_den_plus.level_cap.all", cap)
                 : Component.translatable("raid_den_plus.level_cap.above", pokemon.getDisplayName(false), cap));
-        RaidDenPlus.LOGGER.debug("{}: {} above their level cap of {}", player.getName().getString(),
-                pokemon == null ? "every Pokémon" : pokemon.getSpecies().getName() + " Lv." + pokemon.getLevel(), cap);
     }
 
     public static boolean keepsOut(ServerPlayer player) {
-        boolean above = false;
+        boolean hasPokemonAboveCap = false;
         for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
             if (pokemon == null || pokemon.isFainted()) continue;
-            if (!above(pokemon)) return false;
-            above = true;
+            if (!isAboveCap(pokemon)) return false;
+            hasPokemonAboveCap = true;
         }
-        if (above) tell(player, null);
-        return above;
+        if (hasPokemonAboveCap) sendCapMessage(player, null);
+        return hasPokemonAboveCap;
     }
 }

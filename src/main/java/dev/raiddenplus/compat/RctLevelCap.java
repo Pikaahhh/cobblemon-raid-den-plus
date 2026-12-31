@@ -3,12 +3,9 @@ package dev.raiddenplus.compat;
 import com.gitlab.srcmc.rctmod.api.RCTMod;
 import net.minecraft.server.level.ServerPlayer;
 
-/** Reads a player's level cap from Radical Cobblemon Trainers. Only loaded when that mod is installed. */
+// Can only be loaded with Radical Cobblemon Trainers installed
 final class RctLevelCap {
-    private RctLevelCap() {
-    }
-
-    static int of(ServerPlayer player) {
+    static int getLevelCap(ServerPlayer player) {
         return RCTMod.getInstance().getTrainerManager().getData(player).getLevelCap();
     }
 }

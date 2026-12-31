@@ -14,498 +14,525 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Vector3f;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.function.Consumer;
 
-/** Draws the Tera raid scenes' effects in world space, so they have depth and parallax. */
 public final class SvRaidFxRenderer {
-    private static final Blend ADD = Blend.ADDITIVE;
-    private static final Map<String, RenderType> TYPES = new HashMap<>();
+    private static final int[] RAINBOW = {0xFFFFFF, 0xFFA8D8, 0xFFE088, 0x88F0FF, 0xC8A8FF, 0xA8FFC8};
+    private static final int[][] CORNERS = {{-1, -1}, {-1, 1}, {1, 1}, {1, -1}};
+    private static final Vec3 UP = new Vec3(0, 1, 0);
 
-    private SvRaidFxRenderer() {
+    record CameraAxes(Vec3 pos, Vec3 right, Vec3 up) {
+        static CameraAxes getCurrent() {
+            Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+            Vector3f right = new Vector3f(camera.getLookVector()).cross(camera.getUpVector()).normalize();
+            return new CameraAxes(camera.getPosition(), new Vec3(right), new Vec3(camera.getUpVector()));
+        }
     }
 
-    private static RenderType type(String texture, Blend pipeline) {
-        return TYPES.computeIfAbsent("add " + texture,
-                k -> RaidRender.texColor("sv_raid_fx_" + texture, RaidDenPlus.id("textures/sv_fx/" + texture + ".png"), pipeline, false));
+    private static CameraAxes camera;
+    private static int drawOrder;
+
+    public static RenderType getGlowType(ResourceLocation texture) {
+        return RaidRender.getTexColorType("sv_raid_fx_glow", texture, Blend.ADDITIVE, false);
     }
 
-    public static RenderType glowType(ResourceLocation texture) {
-        return TYPES.computeIfAbsent("glow " + texture, k -> RaidRender.texColor("sv_raid_fx_glow", texture, ADD, false));
+    private static void submitEffect(String texture, Consumer<VertexConsumer> drawer) {
+        RaidRender.submit(10 + drawOrder++, RaidRender.getTexColorType("sv_raid_fx_" + texture,
+                RaidDenPlus.id("textures/sv_fx/" + texture + ".png"), Blend.ADDITIVE, false), drawer);
     }
 
-    private record Cam(Vec3 pos, Vector3f right, Vector3f up, Vector3f fwd) {
-    }
+    static void submitScene(RenderLevelStageEvent event) {
+        SvRaidFxClient.Scene scene = SvRaidFxClient.getScene();
+        if (scene == null || Minecraft.getInstance().level == null) return;
 
-    private static int order;
-
-    private static void draw(RenderLevelStageEvent ctx, String texture, Blend pipeline, Consumer<VertexConsumer> body) {
-        RaidRender.submit(10 + order++, type(texture, pipeline), body);
-    }
-
-    static void submit(RenderLevelStageEvent ctx) {
-        SvRaidFxClient.Scene s = SvRaidFxClient.scene();
-        if (s == null) return;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) return;
-        Camera camera = mc.gameRenderer.getMainCamera();
-        Vector3f fwd = new Vector3f(camera.getLookVector());
-        Vector3f up = new Vector3f(camera.getUpVector());
-        Vector3f right = new Vector3f(fwd).cross(up).normalize();
-        Cam cam = new Cam(camera.getPosition(), right, up, fwd);
+        camera = CameraAxes.getCurrent();
+        drawOrder = 0;
         float time = (Util.getMillis() % 600_000L) / 1000f;
-        order = 0;
-        double f = s.frame();
-        Entity boss = SvRaidFxClient.boss(s);
-        Vec3 feet = boss != null ? boss.position() : s.bossFeet;
-        double kb = Math.max(0.8, Math.min(5, s.height / SvRaidFxClient.SIZE));
-        int tera = SvDenRenderer.teraColour(s.tera);
-        if (SvRaidDensClient.max()) {
-            DynamaxPalette before = DynamaxPalette.use(DynamaxPalette.of(boss));
+        double frame = scene.getFrame();
+        Entity boss = SvRaidFxClient.findBoss(scene);
+        Vec3 feet = boss != null ? boss.position() : scene.bossFeet;
+        double bossScale = Math.clamp(scene.height / RaidCamera.NORMAL_HEIGHT, 0.8, 5);
+        int teraColour = SvDenRenderer.getTeraColour(scene.teraType);
+        boolean beaten = scene.kind.equals(SvRaidFx.BEATEN);
+        boolean lose = scene.kind.equals(SvRaidFx.LOSE);
+        if (SvRaidDensClient.isMax() && (beaten || lose || scene.kind.equals(SvRaidFx.GAME_OVER))) {
+            DynamaxPalette previousPalette = DynamaxPalette.use(DynamaxPalette.fromEntity(boss));
             try {
-                if (s.kind.equals(SvRaidFx.BEATEN)) {
-                    MaxFxRenderer.beaten(ctx, s, f, feet, boss);
-                    return;
-                }
-                boolean blast = s.kind.equals(SvRaidFx.LOSE);
-                if (blast || s.kind.equals(SvRaidFx.GAME_OVER)) {
-                    MaxFxRenderer.storm(ctx, s, f, feet, blast);
-                    return;
-                }
+                if (beaten) MaxFxRenderer.drawDefeat(scene, frame, feet, boss);
+                else MaxFxRenderer.drawStorm(scene, frame, feet, lose);
             } finally {
-                DynamaxPalette.use(before);
+                DynamaxPalette.use(previousPalette);
             }
+            return;
         }
-        switch (s.kind) {
-            case SvRaidFx.BEATEN -> beaten(ctx, cam, s, f, feet, kb, tera, time);
-            case SvRaidFx.NO_CATCH -> noCatch(ctx, cam, s, f, feet, kb);
-            case SvRaidFx.TERA -> tera(ctx, cam, s, f, tera, time);
-            case SvRaidFx.GAME_OVER -> gameOver(ctx, cam, s, f, feet, kb, time);
-            case SvRaidFx.LOSE -> lose(ctx, cam, s, f, feet, kb, tera, time);
-            default -> {
-            }
+
+        switch (scene.kind) {
+            case SvRaidFx.BEATEN -> submitBeaten(scene, frame, feet, bossScale, teraColour, time);
+            case SvRaidFx.NO_CATCH -> submitNoCatch(scene, frame, feet, bossScale);
+            case SvRaidFx.TERA -> submitTera(scene, frame, teraColour, time);
+            case SvRaidFx.GAME_OVER -> submitGameOver(scene, frame, feet, bossScale, time);
+            case SvRaidFx.LOSE -> submitLose(scene, frame, feet, bossScale, teraColour, time);
+            default -> {}
         }
     }
 
-    private static void beaten(RenderLevelStageEvent ctx, Cam cam, SvRaidFxClient.Scene s, double f, Vec3 feet, double kb, int tera,
-            float time) {
-        Vec3 centre = feet.add(0, s.height * 0.5 + 0.2 * kb, 0);
-        Vec3 head = feet.add(0, s.height * 0.85, 0);
-        Vec3 crown = feet.add(0, s.height * 1.05, 0);
-        int shardRgb = mix(tera, 0xFFFFFF, 0.45f);
-        float white = SvRaidFxClient.bossLight(s);
-        if (white > 0.02f) {
-            Vec3 mid = feet.add(0, s.height * 0.5, 0);
-            draw(ctx, "glow", ADD, out -> {
-                bill(out, cam, mid, s.height * 0.62, 0, 0xFFFFFF, 0.3f * white);
-                bill(out, cam, mid, s.height * 0.95, 0, mix(tera, 0xFFFFFF, 0.6f), 0.1f * white);
+    private static void submitBeaten(SvRaidFxClient.Scene scene, double frame, Vec3 feet, double bossScale, int teraColour, float time) {
+        BeatenBoss boss = new BeatenBoss(scene, frame, time, feet.add(0, scene.height * 0.5 + 0.2 * bossScale, 0),
+                feet.add(0, scene.height * 0.85, 0), feet.add(0, scene.height * 1.05, 0), bossScale, teraColour);
+        float whiteness = BossGlow.getBossLight(scene);
+        if (whiteness > 0.02f) boss.submitGlow(feet.add(0, scene.height * 0.5, 0), whiteness);
+        if (frame < 63) boss.submitShards();
+        if (frame >= 34 && frame < 83) boss.submitCrownBreak();
+        if (frame >= 45 && frame < 70) boss.submitShockwave();
+        if (frame >= 88 && frame < 151) boss.submitRays();
+        if (frame >= 83 && frame < 182) boss.submitExplosion();
+        if (frame >= 153 && frame < 233) {
+            double progress = (frame - 153) / 80;
+            submitRing(feet.add(0, 0.05, 0), UP, (0.6 + 2.4 * ease(progress)) * bossScale, 0xBFE8FF, 1 - progress);
+        }
+
+        if (frame >= 243 && frame < 290) {
+            double progress = (frame - 243) / 47;
+            submitSprite("star6", boss.head, 0.7 * bossScale * Math.sin(Math.PI * progress), time, 0xFFFFFF, 1 - progress);
+        }
+    }
+
+    private record BeatenBoss(SvRaidFxClient.Scene scene, double frame, float time, Vec3 centre, Vec3 head, Vec3 crown, double bossScale,
+            int teraColour) {
+        void submitGlow(Vec3 middle, float whiteness) {
+            submitEffect("glow", buffer -> {
+                drawBillboard(buffer, middle, scene.height * 0.62, 0, 0xFFFFFF, 0.3f * whiteness);
+                drawBillboard(buffer, middle, scene.height * 0.95, 0, mixColours(teraColour, 0xFFFFFF, 0.6f), 0.1f * whiteness);
             });
         }
-        if (f < 63) {
-            draw(ctx, "shards", ADD, out -> {
-                double t = f / 60;
+
+        void submitShards() {
+            submitEffect("shards", buffer -> {
+                double seconds = frame / 60;
                 for (int i = 0; i < 18; i++) {
-                    Vec3 dir = fib(i, 18).add(0, 0.25, 0).normalize();
-                    double v = (2.4 + 1.6 * rnd(i, 1)) * kb;
-                    double tau = 0.32;
-                    double d = v * tau * (1 - Math.exp(-t / tau));
-                    Vec3 p = centre.add(dir.scale(d + 0.25 * s.height)).add(0, -1.6 * t * t, 0);
-                    float b = (float) Math.min(1, (63 - f) / 18);
-                    double size = (0.07 + 0.07 * rnd(i, 2)) * kb;
-                    Vec3[] ax = tumble(i, t * (5 + 4 * rnd(i, 3)));
-                    quad(out, cam, p, ax[0].scale(size), ax[1].scale(size), shardRgb, b, (i & 1) * 0.5f, (i >> 1 & 1) * 0.5f, 0.5f);
+                    Vec3 direction = getSpreadDirection(i, 18).add(0, 0.25, 0).normalize();
+                    double distance = (2.4 + 1.6 * pseudoRandom(i, 1)) * bossScale * 0.32 * (1 - Math.exp(-seconds / 0.32));
+                    Vec3 pos = centre.add(direction.scale(distance + 0.25 * scene.height)).add(0, -1.6 * seconds * seconds, 0);
+                    drawShard(buffer, pos, i, seconds * (5 + 4 * pseudoRandom(i, 3)), (0.07 + 0.07 * pseudoRandom(i, 2)) * bossScale,
+                            mixColours(teraColour, 0xFFFFFF, 0.45f), Math.min(1, (63 - frame) / 18));
                 }
             });
         }
-        if (f >= 34 && f < 83) {
-            double t = (f - 34) / 60;
-            draw(ctx, "shards", ADD, out -> {
+
+        void submitCrownBreak() {
+            double seconds = (frame - 34) / 60;
+            double remaining = 1 - (frame - 34) / 49;
+            submitEffect("shards", buffer -> {
                 for (int i = 0; i < 10; i++) {
-                    double a = i * 2.39996;
-                    Vec3 dir = new Vec3(Math.cos(a) * 0.6, 1, Math.sin(a) * 0.6).normalize();
-                    Vec3 p = crown.add(dir.scale(1.8 * kb * t)).add(0, -2.2 * t * t, 0);
-                    Vec3[] ax = tumble(i + 40, t * 9);
-                    double size = 0.06 * kb;
-                    quad(out, cam, p, ax[0].scale(size), ax[1].scale(size), tera, (float) (1 - (f - 34) / 49), (i & 1) * 0.5f,
-                            (i >> 1 & 1) * 0.5f, 0.5f);
+                    Vec3 direction = new Vec3(Math.cos(i * 2.39996) * 0.6, 1, Math.sin(i * 2.39996) * 0.6).normalize();
+                    drawShard(buffer, crown.add(direction.scale(1.8 * bossScale * seconds)).add(0, -2.2 * seconds * seconds, 0), i + 40,
+                            seconds * 9, 0.06 * bossScale, teraColour, remaining);
                 }
             });
-            draw(ctx, "star6", ADD,
-                    out -> bill(out, cam, crown, 0.9 * kb * (1 - (f - 34) / 49), time * 0.5, 0xFFFFFF, (float) (1 - (f - 34) / 49)));
-            float fan = (float) Math.min(1, Math.min((f - 34) / 10, (83 - f) / 15));
-            draw(ctx, "rays", ADD, out -> {
-                bill(out, cam, crown, 1.8 * kb, 0.2 + time * 0.05, 0xFFFFFF, 0.3f * fan);
-                bill(out, cam, crown, 2.0 * kb, -0.3 - time * 0.04, 0xFF9ADF, 0.16f * fan);
-                bill(out, cam, crown, 1.7 * kb, 0.9, 0x8AE8FF, 0.16f * fan);
+            submitSprite("star6", crown, 0.9 * bossScale * remaining, time * 0.5, 0xFFFFFF, remaining);
+            float rayBrightness = (float) Math.min(1, Math.min((frame - 34) / 10, (83 - frame) / 15));
+            submitEffect("rays", buffer -> {
+                drawBillboard(buffer, crown, 1.8 * bossScale, 0.2 + time * 0.05, 0xFFFFFF, 0.3f * rayBrightness);
+                drawBillboard(buffer, crown, 2.0 * bossScale, -0.3 - time * 0.04, 0xFF9ADF, 0.16f * rayBrightness);
+                drawBillboard(buffer, crown, 1.7 * bossScale, 0.9, 0x8AE8FF, 0.16f * rayBrightness);
             });
         }
-        if (f >= 45 && f < 70) {
-            double u = (f - 45) / 25;
-            draw(ctx, "glow", ADD, out -> bill(out, cam, centre, (0.2 + 0.7 * u) * kb, 0, 0xFFFFFF, (float) (0.6 * (1 - u))));
-            draw(ctx, "ring_soft", ADD, out -> ring(out, cam, centre, s.fwd, (0.5 + 2.2 * u) * kb, 0xFFFFFF, (float) (0.7 * (1 - u))));
+
+        void submitShockwave() {
+            double progress = (frame - 45) / 25;
+            submitSprite("glow", centre, (0.2 + 0.7 * progress) * bossScale, 0, 0xFFFFFF, 0.6 * (1 - progress));
+            submitRing(centre, scene.toPlayer, (0.5 + 2.2 * progress) * bossScale, 0xFFFFFF, 0.7 * (1 - progress));
         }
-        if (f >= 88 && f < 151) {
-            float b = (float) Math.min(1, Math.min((f - 88) / 7, (151 - f) / 20));
-            double r = (2.4 + 0.2 * (f - 88) / 63) * kb;
-            draw(ctx, "rays", ADD, out -> {
-                bill(out, cam, centre, r, time * 0.15, 0xFFFFFF, 0.32f * b);
-                bill(out, cam, centre, r * 1.08, -time * 0.1 + 0.3, 0xFF9ADF, 0.16f * b);
-                bill(out, cam, centre, r * 0.94, time * 0.12 + 0.7, 0x8AE8FF, 0.16f * b);
+
+        void submitRays() {
+            float brightness = (float) Math.min(1, Math.min((frame - 88) / 7, (151 - frame) / 20));
+            double radius = (2.4 + 0.2 * (frame - 88) / 63) * bossScale;
+            submitEffect("rays", buffer -> {
+                drawBillboard(buffer, centre, radius, time * 0.15, 0xFFFFFF, 0.32f * brightness);
+                drawBillboard(buffer, centre, radius * 1.08, -time * 0.1 + 0.3, 0xFF9ADF, 0.16f * brightness);
+                drawBillboard(buffer, centre, radius * 0.94, time * 0.12 + 0.7, 0x8AE8FF, 0.16f * brightness);
             });
         }
-        if (f >= 83 && f < 182) {
-            double t = (f - 83) / 60;
-            draw(ctx, "trail", ADD, out -> {
+
+        void submitExplosion() {
+            double seconds = (frame - 83) / 60;
+            submitEffect("trail", buffer -> {
                 for (int i = 0; i < 180; i++) {
-                    Vec3 dir = fib(i, 180);
-                    double v = (3 + 7 * rnd(i, 5)) * kb;
-                    double tau = 0.5;
-                    double d0 = v * tau * (1 - Math.exp(-Math.max(0, t - 0.05) / tau));
-                    double d1 = v * tau * (1 - Math.exp(-t / tau));
-                    Vec3 a = centre.add(dir.scale(0.3 * s.height + d0));
-                    Vec3 b = centre.add(dir.scale(0.3 * s.height + d1 + 0.05 * kb));
-                    beam(out, cam, a, b, 0.07 * kb, RAINBOW[i % RAINBOW.length], (float) Math.max(0, 1 - t / 1.65));
+                    Vec3 direction = getSpreadDirection(i, 180);
+                    double maxDistance = (3 + 7 * pseudoRandom(i, 5)) * bossScale * 0.5;
+                    double tailDistance = maxDistance * (1 - Math.exp(-Math.max(0, seconds - 0.05) / 0.5));
+                    double tipDistance = maxDistance * (1 - Math.exp(-seconds / 0.5));
+                    drawBeam(buffer, centre.add(direction.scale(0.3 * scene.height + tailDistance)),
+                            centre.add(direction.scale(0.3 * scene.height + tipDistance + 0.05 * bossScale)), 0.07 * bossScale,
+                            RAINBOW[i % RAINBOW.length], Math.max(0, 1 - seconds / 1.65));
                 }
             });
-            draw(ctx, "star4", ADD, out -> {
+
+            submitEffect("star4", buffer -> {
                 for (int i = 0; i < 24; i++) {
-                    Vec3 p = head.add(0, -0.4 * kb, 0).add(fib(i, 24).multiply(1.6, 1.1, 1.6).scale(1.4 * kb * (0.6 + 0.4 * rnd(i, 7))));
-                    double tw = Math.max(0, Math.sin((f - 83) * 0.18 + i * 1.7));
-                    bill(out, cam, p, 0.22 * kb * tw, 0, i % 3 == 0 ? tera : 0xFFFFFF, (float) (tw * Math.min(1, (182 - f) / 30)));
+                    Vec3 pos = head.add(0, -0.4 * bossScale, 0)
+                            .add(getSpreadDirection(i, 24).multiply(1.6, 1.1, 1.6)
+                            .scale(1.4 * bossScale * (0.6 + 0.4 * pseudoRandom(i, 7))));
+                    double twinkle = Math.max(0, Math.sin((frame - 83) * 0.18 + i * 1.7));
+                    drawBillboard(buffer, pos, 0.22 * bossScale * twinkle, 0, i % 3 == 0 ? teraColour : 0xFFFFFF,
+                            twinkle * Math.min(1, (182 - frame) / 30));
                 }
             });
         }
-        if (f >= 153 && f < 233) {
-            double u = (f - 153) / 80;
-            draw(ctx, "ring_soft", ADD,
-                    out -> ring(out, cam, feet.add(0, 0.05, 0), new Vec3(0, 1, 0), (0.6 + 2.4 * ease(u)) * kb, 0xBFE8FF, (float) (1 - u)));
-        }
-        if (f >= 243 && f < 290) {
-            double u = (f - 243) / 47;
-            draw(ctx, "star6", ADD, out -> bill(out, cam, head, 0.7 * kb * Math.sin(Math.PI * u), time, 0xFFFFFF, (float) (1 - u)));
-        }
     }
 
-    private static void noCatch(RenderLevelStageEvent ctx, Cam cam, SvRaidFxClient.Scene s, double f, Vec3 feet, double kb) {
-        Vec3 centre = feet.add(0, s.height * 0.5, 0);
-        if (f >= 19 && f < 100) {
-            draw(ctx, "star4", ADD, out -> {
+    private static void submitNoCatch(SvRaidFxClient.Scene scene, double frame, Vec3 feet, double bossScale) {
+        Vec3 centre = feet.add(0, scene.height * 0.5, 0);
+        if (frame >= 19 && frame < 100) {
+            submitEffect("star4", buffer -> {
                 for (int i = 0; i < 30; i++) {
-                    double life = 40;
-                    double born = 19 + (i * 7) % 50;
-                    double u = (f - born) / life;
-                    if (u < 0 || u > 1) continue;
-                    double a = i * 2.39996;
-                    double r = s.width * (0.35 + 0.3 * rnd(i, 3));
-                    Vec3 p = feet.add(Math.cos(a) * r, s.height * (0.1 + 0.8 * rnd(i, 4)) + 1.2 * kb * u, Math.sin(a) * r);
-                    bill(out, cam, p, 0.16 * kb, 0, 0xA8D4FF, (float) Math.sin(Math.PI * u));
+                    double progress = (frame - (19 + (i * 7) % 50)) / 40;
+                    if (progress < 0 || progress > 1) continue;
+                    double angle = i * 2.39996;
+                    double radius = scene.width * (0.35 + 0.3 * pseudoRandom(i, 3));
+                    Vec3 pos = feet.add(Math.cos(angle) * radius,
+                            scene.height * (0.1 + 0.8 * pseudoRandom(i, 4)) + 1.2 * bossScale * progress, Math.sin(angle) * radius);
+                    drawBillboard(buffer, pos, 0.16 * bossScale, 0, 0xA8D4FF, Math.sin(Math.PI * progress));
                 }
             });
         }
-        if (f >= 98 && f < 155) {
-            double u = (f - 98) / 57;
-            draw(ctx, "orb", ADD, out -> bill(out, cam, centre, s.height * (0.6 + 0.5 * u), 0, 0xCFE6FF, (float) Math.max(0, 1 - u * 2.2)));
-            draw(ctx, "star4", ADD, out -> {
+
+        if (frame >= 98 && frame < 155) {
+            double progress = (frame - 98) / 57;
+            submitSprite("orb", centre, scene.height * (0.6 + 0.5 * progress), 0, 0xCFE6FF, Math.max(0, 1 - progress * 2.2));
+            submitEffect("star4", buffer -> {
                 for (int i = 0; i < 36; i++) {
-                    Vec3 p = centre.add(fib(i, 36).scale(s.height * (0.2 + 1.1 * ease(u)) * (0.7 + 0.3 * rnd(i, 8))));
-                    bill(out, cam, p, 0.18 * kb, 0, i % 2 == 0 ? 0xFFFFFF : 0x9FD0FF, (float) (1 - u));
+                    Vec3 pos = centre.add(getSpreadDirection(i, 36)
+                            .scale(scene.height * (0.2 + 1.1 * ease(progress)) * (0.7 + 0.3 * pseudoRandom(i, 8))));
+                    drawBillboard(buffer, pos, 0.18 * bossScale, 0, i % 2 == 0 ? 0xFFFFFF : 0x9FD0FF, 1 - progress);
                 }
             });
         }
     }
 
-    private static void tera(RenderLevelStageEvent ctx, Cam cam, SvRaidFxClient.Scene s, double f, int tera, float time) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null) return;
-        Vec3 front = s.fwd.scale(-1);
-        Vec3 x = s.side.scale(-1);
-        Vec3 hand = mc.player.position().add(0, 1.05, 0).add(x.scale(-0.38)).add(front.scale(0.3));
-        Entity mine = mc.level.getEntity(s.entity);
-        Vec3 feet = mine != null ? mine.position() : mc.player.position().add(front.scale(3.5));
-        double h = s.height;
-        double w = s.width;
-        double k = Math.max(0.6, Math.min(4, h / 1.2));
-        Vec3 centre = feet.add(0, h * 0.5, 0);
-        Vec3 top = feet.add(0, h * 1.02, 0);
-        int light = mix(tera, 0xFFFFFF, 0.55f);
-        if (f >= 17 && f < 300) {
-            double charge = ease((f - 17) / 122);
-            Vec3 orb = f < 251 ? hand : hand.add(0, 6 * Math.pow((f - 251) / 49, 2), 0).add(front.scale(1.5 * (f - 251) / 49));
-            float b = (float) Math.min(1, (300 - f) / 15);
-            draw(ctx, "orb", ADD, out -> {
-                bill(out, cam, orb, 0.07 + 0.08 * charge, 0, 0xFFFFFF, b);
-                bill(out, cam, orb, 0.16 + 0.22 * charge, 0, tera, 0.7f * b);
-            });
-            draw(ctx, "rays", ADD, out -> bill(out, cam, orb, 0.3 + 0.5 * charge, time * 0.8, light, (float) (0.4 + 0.4 * charge) * b));
-            if (f < 139) {
-                draw(ctx, "star4", ADD, out -> {
-                    for (int i = 0; i < 26; i++) {
-                        double u = ((f - 17) / 26.0 + rnd(i, 1)) % 1;
-                        Vec3 p = orb.add(fib(i, 26).scale(0.9 * (1 - ease(u)) + 0.08));
-                        bill(out, cam, p, 0.04, 0, i % 2 == 0 ? light : 0xFFFFFF, (float) Math.sin(Math.PI * u));
-                    }
-                });
-            }
-            if (f >= 139 && f < 165) {
-                double u = (f - 139) / 26;
-                draw(ctx, "orb", ADD, out -> bill(out, cam, orb, 0.2 + 0.7 * u, 0, 0xFFFFFF, (float) (1 - u)));
-                draw(ctx, "star4", ADD, out -> {
-                    for (int i = 0; i < 20; i++) {
-                        bill(out, cam, orb.add(fib(i, 20).scale(0.1 + 0.8 * u)), 0.05, 0, light, (float) (1 - u));
-                    }
-                });
-            }
-        }
-        if (f >= 306 && f < 330) {
-            double u = (f - 306) / 24;
-            draw(ctx, "orb", ADD, out -> bill(out, cam, top.add(0, 0.3 * k, 0), (0.4 + 1.4 * u) * k, 0, 0xFFFFFF, (float) (1 - u)));
-            draw(ctx, "star6", ADD, out -> bill(out, cam, top.add(0, 0.3 * k, 0), 1.4 * k * (1 - u), time, light, (float) (1 - u)));
-        }
-        if (f >= 323 && f < 450) {
-            double u = ease((f - 323) / 30);
-            draw(ctx, "ring_soft", ADD,
-                    out -> ring(out, cam, feet.add(0, 0.04, 0), new Vec3(0, 1, 0), (0.4 + 1.1 * u) * Math.max(w, 0.8) * 1.2, tera, 0.9f));
-        }
-        if (f >= 358 && f < 444) {
-            double grow = ease((f - 358) / 60);
-            draw(ctx, "crystal", ADD, out -> {
-                for (int i = 0; i < 20; i++) {
-                    double a = i * 2 * Math.PI / 20 + 0.15 * rnd(i, 1);
-                    Vec3 out1 = new Vec3(Math.cos(a), 0, Math.sin(a));
-                    double rad = Math.max(w, 0.6) * (0.55 + 0.1 * rnd(i, 2));
-                    double tall = h * (0.7 + 0.5 * rnd(i, 3)) * grow;
-                    Vec3 base = feet.add(out1.scale(rad));
-                    Vec3 tan = new Vec3(-Math.sin(a), 0, Math.cos(a)).scale(rad * 0.38);
-                    Vec3 upv = new Vec3(0, tall / 2, 0).add(out1.scale(-0.12 * tall));
-                    quad(out, cam, base.add(upv), tan, upv, light, 0.8f, (i & 1) * 0.5f, (i >> 1 & 1) * 0.5f, 0.5f);
-                }
-            });
-        }
-        if (f >= 376 && f < 400) {
-            double u = (f - 376) / 24;
-            draw(ctx, "orb", ADD, out -> bill(out, cam, centre, h * (0.7 + 0.5 * u), 0, 0xFFFFFF, (float) (0.8 * (1 - u))));
-        }
-        if (f >= 444 && f < 520) {
-            double t = (f - 444) / 60;
-            draw(ctx, "crystal", ADD, out -> {
-                for (int i = 0; i < 18; i++) {
-                    Vec3 dir = fib(i, 18).multiply(1, 0.6, 1).add(0, 0.3, 0).normalize();
-                    Vec3 p = centre.add(dir.scale(h * 0.4 + 3.0 * k * (1 - Math.exp(-t / 0.3)))).add(0, -1.5 * t * t, 0);
-                    Vec3[] ax = tumble(i + 120, t * 7);
-                    quad(out, cam, p, ax[0].scale(0.25 * k), ax[1].scale(0.25 * k), light, (float) (1 - (f - 444) / 76), (i & 1) * 0.5f,
-                            (i >> 1 & 1) * 0.5f, 0.5f);
-                }
-            });
-            draw(ctx, "star4", ADD, out -> {
-                for (int i = 0; i < 40; i++) {
-                    Vec3 p = centre.add(fib(i, 40).scale(h * (0.5 + 1.8 * ease(t)) * (0.6 + 0.4 * rnd(i, 4))));
-                    bill(out, cam, p, 0.1 * k, 0, i % 3 == 0 ? tera : 0xFFFFFF,
-                            (float) (1 - (f - 444) / 76) * (float) (0.5 + 0.5 * Math.sin(f * 0.3 + i)));
-                }
-            });
-            if (f < 470) {
-                draw(ctx, "orb", ADD,
-                        out -> bill(out, cam, centre, h * (0.8 + 1.2 * (f - 444) / 26), 0, 0xFFFFFF, (float) (1 - (f - 444) / 26)));
-            }
-        }
-        if (f >= 784 && f < 840) {
-            double u = (f - 784) / 56;
-            draw(ctx, "ring_soft", ADD, out -> bill(out, cam, centre, h * (0.5 + 2.2 * ease(u)), 0, light, (float) (1 - u)));
-            draw(ctx, "star6", ADD,
-                    out -> bill(out, cam, top, 1.1 * k * Math.sin(Math.PI * Math.min(1, u * 1.5)), time, 0xFFFFFF, (float) (1 - u)));
-            draw(ctx, "rays", ADD, out -> bill(out, cam, centre, h * 1.6, time * 0.3, tera, (float) (0.6 * (1 - u))));
-        }
-    }
-
-    private static void gameOver(RenderLevelStageEvent ctx, Cam cam, SvRaidFxClient.Scene s, double f, Vec3 feet, double kb, float time) {
-        Vec3 centre = feet.add(0, s.height * 0.5, 0);
-        int light = 0xDCE8FF;
-        if (f >= 12 && f < 160) {
-            draw(ctx, "trail", ADD, out -> {
-                for (int i = 0; i < 44; i++) {
-                    double u = ((f - 12) / 34.0 + rnd(i, 1)) % 1;
-                    Vec3 dir = fib(i, 44);
-                    double r = 3.2 * kb * (1 - ease(u)) + 0.2 * s.height;
-                    Vec3 a = centre.add(dir.scale(r + 0.5 * kb));
-                    Vec3 b = centre.add(dir.scale(r));
-                    beam(out, cam, a, b, 0.06 * kb, i % 3 == 0 ? 0xFFC8F0 : light,
-                            (float) (Math.sin(Math.PI * u) * Math.min(1, (160 - f) / 30)));
-                }
-            });
-            double ru = ((f - 12) % 40) / 40;
-            draw(ctx, "ring_soft", ADD, out -> ring(out, cam, feet.add(0, 0.05, 0), new Vec3(0, 1, 0), (3.2 - 2.4 * ru) * kb, light,
-                    (float) Math.sin(Math.PI * ru)));
-        }
-        double grow = f < 12 ? 0 : f < 104 ? ease((f - 12) / 92) : 1;
-        double pulse = 1 + 0.08 * Math.sin(time * 9);
-        if (grow > 0) {
-            draw(ctx, "glow", ADD, out -> {
-                bill(out, cam, centre, s.height * (0.1 + 0.25 * grow) * pulse, 0, 0xFFFFFF, (float) (0.35 + 0.35 * grow));
-                bill(out, cam, centre, s.height * (0.3 + 0.5 * grow) * pulse, 0, light, (float) (0.2 + 0.25 * grow));
-                bill(out, cam, centre, s.height * (0.6 + 0.8 * grow), 0, 0xC8A8FF, (float) (0.12 * grow));
-            });
-        }
-        if (f >= 104 && f < 130) {
-            double u = (f - 104) / 26;
-            draw(ctx, "glow", ADD, out -> bill(out, cam, centre, s.height * (0.6 + 1.4 * u), 0, 0xFFFFFF, (float) (0.8 * (1 - u))));
-            draw(ctx, "ring_soft", ADD, out -> ring(out, cam, centre, s.fwd, s.height * (0.3 + 1.4 * ease(u)), 0xFFFFFF, (float) (1 - u)));
-        }
-        if (f >= 129) {
-            float b = (float) Math.min(1, (f - 129) / 20);
-            draw(ctx, "rays", ADD, out -> {
-                bill(out, cam, centre, 2.0 * kb * pulse, time * 0.35, light, 0.4f * b);
-                bill(out, cam, centre, 1.7 * kb * pulse, -time * 0.25, 0xFFB8EC, 0.22f * b);
-            });
-        }
-    }
-
-    private static void lose(RenderLevelStageEvent ctx, Cam cam, SvRaidFxClient.Scene s, double f, Vec3 feet, double kb, int tera,
-            float time) {
+    private static void submitTera(SvRaidFxClient.Scene scene, double frame, int teraColour, float time) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
-        Vec3 head = feet.add(0, s.height * 0.85, 0);
-        Vec3 mouth = head.add(s.fwd.scale(s.width * 0.35));
-        Vec3 target = mc.player.position().add(0, 1.0, 0);
-        int light = 0xE4F0FF;
-        if (f >= 10 && f < 140) {
-            double grow = ease((f - 10) / 70) * (f >= 68 ? 1.15 : 1);
-            draw(ctx, "glow", ADD, out -> {
-                bill(out, cam, mouth, (0.08 + 0.22 * grow) * kb * (1 + 0.1 * Math.sin(time * 20)), 0, 0xFFFFFF, 0.9f);
-                bill(out, cam, mouth, (0.15 + 0.45 * grow) * kb, 0, light, 0.45f);
-                bill(out, cam, mouth, (0.3 + 0.8 * grow) * kb, 0, tera, 0.3f);
+
+        Vec3 front = scene.toPlayer.scale(-1);
+        Entity teraPokemon = mc.level.getEntity(scene.entityId);
+        Vec3 feet;
+        if (teraPokemon != null) feet = teraPokemon.position();
+        else feet = mc.player.position().add(front.scale(3.5));
+        double height = scene.height;
+        TeraPokemon pokemon = new TeraPokemon(frame, time, feet, feet.add(0, height * 0.5, 0), feet.add(0, height * 1.02, 0), height,
+                scene.width, Math.clamp(height / 1.2, 0.6, 4), teraColour, mixColours(teraColour, 0xFFFFFF, 0.55f));
+        if (frame >= 17 && frame < 300) {
+            pokemon.submitOrb(mc.player.position().add(0, 1.05, 0).add(scene.sideways.scale(0.38)).add(front.scale(0.3)), front);
+        }
+        if (frame >= 306 && frame < 330) pokemon.submitOrbLanding();
+        if (frame >= 323 && frame < 450) {
+            double growth = 0.4 + 1.1 * ease((frame - 323) / 30);
+            submitRing(feet.add(0, 0.04, 0), UP, growth * Math.max(scene.width, 0.8) * 1.2, teraColour, 0.9f);
+        }
+
+        if (frame >= 358 && frame < 444) pokemon.submitCrystals();
+        if (frame >= 376 && frame < 400) {
+            double progress = (frame - 376) / 24;
+            submitSprite("orb", pokemon.centre, height * (0.7 + 0.5 * progress), 0, 0xFFFFFF, 0.8 * (1 - progress));
+        }
+        if (frame >= 444 && frame < 520) pokemon.submitCrystalBreak();
+        if (frame >= 784 && frame < 840) pokemon.submitLastGlow();
+    }
+
+    private record TeraPokemon(double frame, float time, Vec3 feet, Vec3 centre, Vec3 top, double height, double width, double pokemonScale,
+            int teraColour, int lightColour) {
+        void submitOrb(Vec3 hand, Vec3 front) {
+            double charge = ease((frame - 17) / 122);
+            Vec3 orb;
+            if (frame < 251) orb = hand;
+            else orb = hand.add(0, 6 * Math.pow((frame - 251) / 49, 2), 0).add(front.scale(1.5 * (frame - 251) / 49));
+            float brightness = (float) Math.min(1, (300 - frame) / 15);
+            submitEffect("orb", buffer -> {
+                drawBillboard(buffer, orb, 0.07 + 0.08 * charge, 0, 0xFFFFFF, brightness);
+                drawBillboard(buffer, orb, 0.16 + 0.22 * charge, 0, teraColour, 0.7f * brightness);
             });
-            if (f < 80) {
-                draw(ctx, "trail", ADD, out -> {
-                    for (int i = 0; i < 24; i++) {
-                        double u = ((f - 10) / 20.0 + rnd(i, 2)) % 1;
-                        Vec3 dir = fib(i, 24);
-                        double r = 1.6 * kb * (1 - ease(u)) + 0.1;
-                        beam(out, cam, mouth.add(dir.scale(r + 0.3 * kb)), mouth.add(dir.scale(r)), 0.05 * kb, light,
-                                (float) Math.sin(Math.PI * u));
+
+            submitSprite("rays", orb, 0.3 + 0.5 * charge, time * 0.8, lightColour, (float) (0.4 + 0.4 * charge) * brightness);
+            if (frame < 139) {
+                submitEffect("star4", buffer -> {
+                    for (int i = 0; i < 26; i++) {
+                        double progress = ((frame - 17) / 26.0 + pseudoRandom(i, 1)) % 1;
+                        Vec3 pos = orb.add(getSpreadDirection(i, 26).scale(0.9 * (1 - ease(progress)) + 0.08));
+                        drawBillboard(buffer, pos, 0.04, 0, i % 2 == 0 ? lightColour : 0xFFFFFF, Math.sin(Math.PI * progress));
+                    }
+                });
+            }
+
+            if (frame >= 139 && frame < 165) {
+                double progress = (frame - 139) / 26;
+                submitSprite("orb", orb, 0.2 + 0.7 * progress, 0, 0xFFFFFF, 1 - progress);
+                submitEffect("star4", buffer -> {
+                    for (int i = 0; i < 20; i++) {
+                        drawBillboard(buffer, orb.add(getSpreadDirection(i, 20).scale(0.1 + 0.8 * progress)), 0.05, 0, lightColour,
+                                1 - progress);
                     }
                 });
             }
         }
-        if (f >= 80 && f < 100) {
-            double u = (f - 80) / 20;
-            draw(ctx, "glow", ADD, out -> bill(out, cam, mouth, (0.4 + 1.0 * u) * kb, 0, 0xFFFFFF, (float) (0.9 * (1 - u))));
-            draw(ctx, "ring_soft", ADD, out -> ring(out, cam, mouth, s.fwd, (0.3 + 1.6 * u) * kb, light, (float) (1 - u)));
-            draw(ctx, "star6", ADD, out -> bill(out, cam, mouth, 1.2 * kb * (1 - u), time, 0xFFFFFF, (float) (1 - u)));
+
+        void submitOrbLanding() {
+            double progress = (frame - 306) / 24;
+            Vec3 above = top.add(0, 0.3 * pokemonScale, 0);
+            submitSprite("orb", above, (0.4 + 1.4 * progress) * pokemonScale, 0, 0xFFFFFF, 1 - progress);
+            submitSprite("star6", above, 1.4 * pokemonScale * (1 - progress), time, lightColour, 1 - progress);
         }
-        if (f >= 140 && f < 260) {
-            double w = 0.55 * kb * (1 + 0.12 * Math.sin(time * 30));
-            float b = (float) Math.min(1, (260 - f) / 20);
-            draw(ctx, "beam", ADD, out -> {
-                beam(out, cam, mouth, target, w * 2.4, tera, 0.45f * b);
-                beam(out, cam, mouth, target, w * 1.2, light, 0.7f * b);
-                beam(out, cam, mouth, target, w * 0.45, 0xFFFFFF, b);
+
+        void submitCrystals() {
+            double growth = ease((frame - 358) / 60);
+            submitEffect("crystal", buffer -> {
+                for (int i = 0; i < 20; i++) {
+                    double angle = i * 2 * Math.PI / 20 + 0.15 * pseudoRandom(i, 1);
+                    Vec3 outwards = new Vec3(Math.cos(angle), 0, Math.sin(angle));
+                    double distance = Math.max(width, 0.6) * (0.55 + 0.1 * pseudoRandom(i, 2));
+                    double crystalHeight = height * (0.7 + 0.5 * pseudoRandom(i, 3)) * growth;
+                    Vec3 sideways = new Vec3(-Math.sin(angle), 0, Math.cos(angle)).scale(distance * 0.38);
+                    Vec3 up = new Vec3(0, crystalHeight / 2, 0).add(outwards.scale(-0.12 * crystalHeight));
+                    drawTexturePart(buffer, feet.add(outwards.scale(distance)).add(up), sideways, up, i, lightColour, 0.8f);
+                }
             });
         }
-        if (f >= 140 && f < 330) {
-            double scale = f < 180 ? 1.0 + 0.4 * ease((f - 141) / 39)
-                    : f < 260 ? 1.4 - 0.4 * ease((f - 180) / 80) : 1.0 + 1.3 * ease((f - 260) / 70);
-            draw(ctx, "glow", ADD, out -> {
-                bill(out, cam, target, 0.35 * scale, 0, 0xFFFFFF, 0.9f);
-                bill(out, cam, target, 0.8 * scale, 0, light, 0.5f);
-                bill(out, cam, target, 1.5 * scale, 0, tera, 0.25f);
+
+        void submitCrystalBreak() {
+            double seconds = (frame - 444) / 60;
+            float remaining = (float) (1 - (frame - 444) / 76);
+            submitEffect("crystal", buffer -> {
+                for (int i = 0; i < 18; i++) {
+                    Vec3 direction = getSpreadDirection(i, 18).multiply(1, 0.6, 1).add(0, 0.3, 0).normalize();
+                    Vec3 pos = centre.add(direction.scale(height * 0.4 + 3.0 * pokemonScale * (1 - Math.exp(-seconds / 0.3))))
+                            .add(0, -1.5 * seconds * seconds, 0);
+                    drawShard(buffer, pos, i + 120, seconds * 7, 0.25 * pokemonScale, lightColour, remaining);
+                }
             });
-            draw(ctx, "rays", ADD, out -> bill(out, cam, target, 1.4 * scale, time * 0.6, light, 0.35f));
-            draw(ctx, "smoke", ADD, out -> {
+
+            submitEffect("star4", buffer -> {
+                for (int i = 0; i < 40; i++) {
+                    Vec3 pos = centre.add(getSpreadDirection(i, 40)
+                            .scale(height * (0.5 + 1.8 * ease(seconds)) * (0.6 + 0.4 * pseudoRandom(i, 4))));
+                    drawBillboard(buffer, pos, 0.1 * pokemonScale, 0, i % 3 == 0 ? teraColour : 0xFFFFFF,
+                            remaining * (float) (0.5 + 0.5 * Math.sin(frame * 0.3 + i)));
+                }
+            });
+            if (frame < 470) submitSprite("orb", centre, height * (0.8 + 1.2 * (frame - 444) / 26), 0, 0xFFFFFF, 1 - (frame - 444) / 26);
+        }
+
+        void submitLastGlow() {
+            double progress = (frame - 784) / 56;
+            submitSprite("ring_soft", centre, height * (0.5 + 2.2 * ease(progress)), 0, lightColour, 1 - progress);
+            submitSprite("star6", top, 1.1 * pokemonScale * Math.sin(Math.PI * Math.min(1, progress * 1.5)), time, 0xFFFFFF, 1 - progress);
+            submitSprite("rays", centre, height * 1.6, time * 0.3, teraColour, 0.6 * (1 - progress));
+        }
+    }
+
+    private static void submitGameOver(SvRaidFxClient.Scene scene, double frame, Vec3 feet, double bossScale, float time) {
+        Vec3 centre = feet.add(0, scene.height * 0.5, 0);
+        int lightColour = 0xDCE8FF;
+        if (frame >= 12 && frame < 160) {
+            submitEffect("trail", buffer -> {
+                for (int i = 0; i < 44; i++) {
+                    double progress = ((frame - 12) / 34.0 + pseudoRandom(i, 1)) % 1;
+                    Vec3 direction = getSpreadDirection(i, 44);
+                    double distance = 3.2 * bossScale * (1 - ease(progress)) + 0.2 * scene.height;
+                    drawBeam(buffer, centre.add(direction.scale(distance + 0.5 * bossScale)), centre.add(direction.scale(distance)),
+                            0.06 * bossScale, i % 3 == 0 ? 0xFFC8F0 : lightColour,
+                            Math.sin(Math.PI * progress) * Math.min(1, (160 - frame) / 30));
+                }
+            });
+            double progress = ((frame - 12) % 40) / 40;
+            submitRing(feet.add(0, 0.05, 0), UP, (3.2 - 2.4 * progress) * bossScale, lightColour, Math.sin(Math.PI * progress));
+        }
+
+        double growth;
+        if (frame < 12) growth = 0;
+        else if (frame < 104) growth = ease((frame - 12) / 92);
+        else growth = 1;
+        double pulse = 1 + 0.08 * Math.sin(time * 9);
+        if (growth > 0) {
+            submitEffect("glow", buffer -> {
+                drawBillboard(buffer, centre, scene.height * (0.1 + 0.25 * growth) * pulse, 0, 0xFFFFFF, 0.35 + 0.35 * growth);
+                drawBillboard(buffer, centre, scene.height * (0.3 + 0.5 * growth) * pulse, 0, lightColour, 0.2 + 0.25 * growth);
+                drawBillboard(buffer, centre, scene.height * (0.6 + 0.8 * growth), 0, 0xC8A8FF, 0.12 * growth);
+            });
+        }
+
+        if (frame >= 104 && frame < 130) {
+            double progress = (frame - 104) / 26;
+            submitSprite("glow", centre, scene.height * (0.6 + 1.4 * progress), 0, 0xFFFFFF, 0.8 * (1 - progress));
+            submitRing(centre, scene.toPlayer, scene.height * (0.3 + 1.4 * ease(progress)), 0xFFFFFF, 1 - progress);
+        }
+        if (frame >= 129) {
+            float brightness = (float) Math.min(1, (frame - 129) / 20);
+            submitEffect("rays", buffer -> {
+                drawBillboard(buffer, centre, 2.0 * bossScale * pulse, time * 0.35, lightColour, 0.4f * brightness);
+                drawBillboard(buffer, centre, 1.7 * bossScale * pulse, -time * 0.25, 0xFFB8EC, 0.22f * brightness);
+            });
+        }
+    }
+
+    private static void submitLose(SvRaidFxClient.Scene scene, double frame, Vec3 feet, double bossScale, int teraColour, float time) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) return;
+
+        Vec3 mouth = feet.add(0, scene.height * 0.85, 0).add(scene.toPlayer.scale(scene.width * 0.35));
+        Vec3 target = mc.player.position().add(0, 1.0, 0);
+        int lightColour = 0xE4F0FF;
+        if (frame >= 10 && frame < 140) {
+            double growth = ease((frame - 10) / 70) * (frame >= 68 ? 1.15 : 1);
+            submitEffect("glow", buffer -> {
+                drawBillboard(buffer, mouth, (0.08 + 0.22 * growth) * bossScale * (1 + 0.1 * Math.sin(time * 20)), 0, 0xFFFFFF, 0.9f);
+                drawBillboard(buffer, mouth, (0.15 + 0.45 * growth) * bossScale, 0, lightColour, 0.45f);
+                drawBillboard(buffer, mouth, (0.3 + 0.8 * growth) * bossScale, 0, teraColour, 0.3f);
+            });
+            if (frame < 80) {
+                submitEffect("trail", buffer -> {
+                    for (int i = 0; i < 24; i++) {
+                        double progress = ((frame - 10) / 20.0 + pseudoRandom(i, 2)) % 1;
+                        Vec3 direction = getSpreadDirection(i, 24);
+                        double distance = 1.6 * bossScale * (1 - ease(progress)) + 0.1;
+                        drawBeam(buffer, mouth.add(direction.scale(distance + 0.3 * bossScale)), mouth.add(direction.scale(distance)),
+                                0.05 * bossScale, lightColour, Math.sin(Math.PI * progress));
+                    }
+                });
+            }
+        }
+
+        if (frame >= 80 && frame < 100) {
+            double progress = (frame - 80) / 20;
+            submitSprite("glow", mouth, (0.4 + progress) * bossScale, 0, 0xFFFFFF, 0.9 * (1 - progress));
+            submitRing(mouth, scene.toPlayer, (0.3 + 1.6 * progress) * bossScale, lightColour, 1 - progress);
+            submitSprite("star6", mouth, 1.2 * bossScale * (1 - progress), time, 0xFFFFFF, 1 - progress);
+        }
+
+        if (frame >= 140 && frame < 260) {
+            double beamWidth = 0.55 * bossScale * (1 + 0.12 * Math.sin(time * 30));
+            float brightness = (float) Math.min(1, (260 - frame) / 20);
+            submitEffect("beam", buffer -> {
+                drawBeam(buffer, mouth, target, beamWidth * 2.4, teraColour, 0.45f * brightness);
+                drawBeam(buffer, mouth, target, beamWidth * 1.2, lightColour, 0.7f * brightness);
+                drawBeam(buffer, mouth, target, beamWidth * 0.45, 0xFFFFFF, brightness);
+            });
+        }
+
+        if (frame >= 140 && frame < 330) {
+            double scale;
+            if (frame < 180) scale = 1.0 + 0.4 * ease((frame - 141) / 39);
+            else if (frame < 260) scale = 1.4 - 0.4 * ease((frame - 180) / 80);
+            else scale = 1.0 + 1.3 * ease((frame - 260) / 70);
+            submitEffect("glow", buffer -> {
+                drawBillboard(buffer, target, 0.35 * scale, 0, 0xFFFFFF, 0.9f);
+                drawBillboard(buffer, target, 0.8 * scale, 0, lightColour, 0.5f);
+                drawBillboard(buffer, target, 1.5 * scale, 0, teraColour, 0.25f);
+            });
+            submitSprite("rays", target, 1.4 * scale, time * 0.6, lightColour, 0.35f);
+            submitEffect("smoke", buffer -> {
                 for (int i = 0; i < 10; i++) {
-                    double a = i * 2.39996 + time * 0.4;
-                    Vec3 p = target.add(Math.cos(a) * 0.9 * scale, (rnd(i, 4) - 0.3) * scale, Math.sin(a) * 0.9 * scale);
-                    bill(out, cam, p, 0.7 * scale, a, 0x8890A8, 0.3f);
+                    double angle = i * 2.39996 + time * 0.4;
+                    Vec3 pos = target.add(Math.cos(angle) * 0.9 * scale, (pseudoRandom(i, 4) - 0.3) * scale, Math.sin(angle) * 0.9 * scale);
+                    drawBillboard(buffer, pos, 0.7 * scale, angle, 0x8890A8, 0.3f);
                 }
             });
         }
     }
 
-    private static void bill(VertexConsumer out, Cam cam, Vec3 c, double h, double rot, int rgb, float bright) {
-        if (bright <= 0.01f || h <= 0) return;
-        double cs = Math.cos(rot) * h;
-        double sn = Math.sin(rot) * h;
-        Vec3 r = new Vec3(cam.right().x(), cam.right().y(), cam.right().z());
-        Vec3 u = new Vec3(cam.up().x(), cam.up().y(), cam.up().z());
-        quad(out, cam, c, r.scale(cs).add(u.scale(sn)), u.scale(cs).subtract(r.scale(sn)), rgb, bright, 0, 0, 1);
+    private static void submitSprite(String texture, Vec3 centre, double size, double rotation, int colour, double brightness) {
+        submitEffect(texture, buffer -> drawBillboard(buffer, centre, size, rotation, colour, brightness));
     }
 
-    private static void ring(VertexConsumer out, Cam cam, Vec3 c, Vec3 n, double r, int rgb, float bright) {
-        if (bright <= 0.01f || r <= 0) return;
-        Vec3 a = Math.abs(n.y) > 0.9 ? new Vec3(1, 0, 0).cross(n).normalize() : new Vec3(0, 1, 0).cross(n).normalize();
-        Vec3 b = n.cross(a).normalize();
-        quad(out, cam, c, a.scale(r), b.scale(r), rgb, bright, 0, 0, 1);
+    private static void submitRing(Vec3 centre, Vec3 normal, double radius, int colour, double brightness) {
+        submitEffect("ring_soft", buffer -> {
+            if (radius > 0) {
+                drawQuad(buffer, centre, getPerpendicular(normal).scale(radius),
+                        normal.cross(getPerpendicular(normal)).normalize().scale(radius), colour, (float) brightness, 0, 0, 1);
+            }
+        });
     }
 
-    private static void beam(VertexConsumer out, Cam cam, Vec3 p, Vec3 q, double w, int rgb, float bright) {
-        if (bright <= 0.01f) return;
-        Vec3 axis = q.subtract(p);
+    private static void drawBillboard(VertexConsumer buffer, Vec3 centre, double size, double rotation, int colour, double brightness) {
+        if (size <= 0) return;
+        double cos = Math.cos(rotation) * size, sin = Math.sin(rotation) * size;
+        drawQuad(buffer, centre, camera.right.scale(cos).add(camera.up.scale(sin)), camera.up.scale(cos).subtract(camera.right.scale(sin)),
+                colour, (float) brightness, 0, 0, 1);
+    }
+
+    private static void drawBeam(VertexConsumer buffer, Vec3 from, Vec3 to, double width, int colour, double brightness) {
+        Vec3 axis = to.subtract(from);
         if (axis.lengthSqr() < 1e-8) return;
-        Vec3 mid = p.add(axis.scale(0.5));
-        Vec3 view = mid.subtract(cam.pos());
-        Vec3 side = axis.cross(view);
-        if (side.lengthSqr() < 1e-8) return;
-        side = side.normalize().scale(w / 2);
-        quad(out, cam, mid, side, axis.scale(0.5), rgb, bright, 0, 0, 1);
+        Vec3 middle = from.add(axis.scale(0.5));
+        Vec3 sideways = axis.cross(middle.subtract(camera.pos));
+        if (sideways.lengthSqr() < 1e-8) return;
+        drawQuad(buffer, middle, sideways.normalize().scale(width / 2), axis.scale(0.5), colour, (float) brightness, 0, 0, 1);
     }
 
-    private static void quad(VertexConsumer out, Cam cam, Vec3 c, Vec3 a, Vec3 b, int rgb, float bright, float u0, float v0, float s) {
-        if (bright <= 0.01f) return;
-        int col = 0xFF000000 | scale(rgb >> 16 & 255, bright) << 16 | scale(rgb >> 8 & 255, bright) << 8 | scale(rgb & 255, bright);
-        if (SvRaidDensClient.max()) col = MaxDenRenderer.tint(col);
-        float x = (float) (c.x - cam.pos().x);
-        float y = (float) (c.y - cam.pos().y);
-        float z = (float) (c.z - cam.pos().z);
-        float ax = (float) a.x;
-        float ay = (float) a.y;
-        float az = (float) a.z;
-        float bx = (float) b.x;
-        float by = (float) b.y;
-        float bz = (float) b.z;
-        out.addVertex(x - ax - bx, y - ay - by, z - az - bz).setUv(u0, v0).setColor(col);
-        out.addVertex(x - ax + bx, y - ay + by, z - az + bz).setUv(u0, v0 + s).setColor(col);
-        out.addVertex(x + ax + bx, y + ay + by, z + az + bz).setUv(u0 + s, v0 + s).setColor(col);
-        out.addVertex(x + ax - bx, y + ay - by, z + az - bz).setUv(u0 + s, v0).setColor(col);
+    private static void drawShard(VertexConsumer buffer, Vec3 centre, int i, double angle, double size, int colour, double brightness) {
+        Vec3[] axes = getTumbleAxes(i, angle);
+        drawTexturePart(buffer, centre, axes[0].scale(size), axes[1].scale(size), i, colour, brightness);
     }
 
-    private static final int[] RAINBOW = {0xFFFFFF, 0xFFA8D8, 0xFFE088, 0x88F0FF, 0xC8A8FF, 0xA8FFC8};
-
-    static Vec3 fib(int i, int n) {
-        double y = 1 - 2 * (i + 0.5) / n;
-        double r = Math.sqrt(Math.max(0, 1 - y * y));
-        double th = i * 2.399963;
-        return new Vec3(Math.cos(th) * r, y, Math.sin(th) * r);
+    private static void drawTexturePart(VertexConsumer buffer, Vec3 centre, Vec3 right, Vec3 up, int i, int colour, double brightness) {
+        drawQuad(buffer, centre, right, up, colour, (float) brightness, (i & 1) * 0.5f, (i >> 1 & 1) * 0.5f, 0.5f);
     }
 
-    static Vec3[] tumble(int i, double a) {
-        Vec3 axis = fib((i * 7) % 18, 18);
-        Vec3 u = Math.abs(axis.y) > 0.9 ? new Vec3(1, 0, 0).cross(axis).normalize() : new Vec3(0, 1, 0).cross(axis).normalize();
-        Vec3 v = axis.cross(u).normalize();
-        double c = Math.cos(a);
-        double s = Math.sin(a);
-        Vec3 ru = u.scale(c).add(axis.scale(s * 0.7)).normalize();
-        Vec3 rv = v.scale(c).add(u.scale(-s)).normalize();
-        return new Vec3[]{ru, rv};
+    private static void drawQuad(VertexConsumer buffer, Vec3 centre, Vec3 right, Vec3 up, int colour, float brightness, float u, float v,
+            float size) {
+        if (brightness <= 0.01f) return;
+        int tinted = 0xFF000000 | scaleChannel(colour >> 16 & 255, brightness) << 16 | scaleChannel(colour >> 8 & 255,
+                brightness) << 8 | scaleChannel(colour & 255, brightness);
+        if (SvRaidDensClient.isMax()) tinted = MaxDenRenderer.tintPink(tinted);
+        Vector3f origin = centre.subtract(camera.pos).toVector3f();
+        Vector3f rightOffset = right.toVector3f();
+        Vector3f upOffset = up.toVector3f();
+        for (int[] corner : CORNERS) {
+            float cornerU = corner[0] > 0 ? u + size : u;
+            float cornerV = corner[1] > 0 ? v + size : v;
+            buffer.addVertex(origin.x + corner[0] * rightOffset.x + corner[1] * upOffset.x,
+                    origin.y + corner[0] * rightOffset.y + corner[1] * upOffset.y,
+                    origin.z + corner[0] * rightOffset.z + corner[1] * upOffset.z).setUv(cornerU, cornerV).setColor(tinted);
+        }
     }
 
-    static double rnd(int i, int salt) {
+    private static int scaleChannel(int channel, float brightness) {
+        return Math.clamp(Math.round(channel * brightness), 0, 255);
+    }
+
+    private static Vec3 getPerpendicular(Vec3 direction) {
+        return (Math.abs(direction.y) > 0.9 ? new Vec3(1, 0, 0) : UP).cross(direction).normalize();
+    }
+
+    static Vec3 getSpreadDirection(int i, int count) {
+        double y = 1 - 2 * (i + 0.5) / count;
+        double radius = Math.sqrt(Math.max(0, 1 - y * y));
+        double angle = i * 2.399963;
+        return new Vec3(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+    }
+
+    static Vec3[] getTumbleAxes(int i, double angle) {
+        Vec3 axis = getSpreadDirection((i * 7) % 18, 18);
+        Vec3 u = getPerpendicular(axis), v = axis.cross(u).normalize();
+        double cos = Math.cos(angle);
+        double sin = Math.sin(angle);
+        return new Vec3[]{u.scale(cos).add(axis.scale(sin * 0.7)).normalize(), v.scale(cos).add(u.scale(-sin)).normalize()};
+    }
+
+    static double pseudoRandom(int i, int salt) {
         double x = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453;
         return x - Math.floor(x);
     }
 
     static double ease(double x) {
-        x = Math.max(0, Math.min(1, x));
+        x = Math.clamp(x, 0, 1);
         return x * x * (3 - 2 * x);
     }
 
-    private static int mix(int a, int b, float t) {
-        int r = Math.round((a >> 16 & 255) + ((b >> 16 & 255) - (a >> 16 & 255)) * t);
-        int g = Math.round((a >> 8 & 255) + ((b >> 8 & 255) - (a >> 8 & 255)) * t);
-        int bl = Math.round((a & 255) + ((b & 255) - (a & 255)) * t);
-        return r << 16 | g << 8 | bl;
-    }
-
-    private static int scale(int c, float s) {
-        return Math.max(0, Math.min(255, Math.round(c * s)));
+    static int mixColours(int a, int b, float t) {
+        int mixed = 0;
+        for (int shift = 16; shift >= 0; shift -= 8) {
+            mixed = mixed << 8 | Math.round((a >> shift & 255) + ((b >> shift & 255) - (a >> shift & 255)) * t);
+        }
+        return mixed;
     }
 }

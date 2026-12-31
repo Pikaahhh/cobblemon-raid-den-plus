@@ -1,760 +1,569 @@
 package dev.raiddenplus.megafight;
 
-import java.util.Map;
-import java.util.Optional;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
 
-/** Works out one of the fight's particle effects at a point in time. */
+import static dev.raiddenplus.maxmove.MaxMoveFx.add;
+import static dev.raiddenplus.maxmove.MaxMoveFx.clamp01;
+import static dev.raiddenplus.maxmove.MaxMoveFx.cross;
+import static dev.raiddenplus.maxmove.MaxMoveFx.lengthOf;
+import static dev.raiddenplus.maxmove.MaxMoveFx.mul;
+import static dev.raiddenplus.maxmove.MaxMoveFx.normalise;
+import static dev.raiddenplus.maxmove.MaxMoveFx.sub;
+
+// Big pictures get drawn as lots of small chunks to look like Minecraft up close
 final class ZaFxSim {
     static final double FPS = 30;
-    static final int MAX_EVENTS = 120;
-    static final int MAX_PARTICLES = 200;
-    static final int MAX_MESH_PARTICLES = 6;
-    static final double NEAR_EYE = 1.5;
-    static final double NEAR_FADE = 1.0;
-    static final double NEAR_REACH = 0.6;
-    static final double NEAR_FADE_ADD = 3.0;
-    static final double GLOW_MOST = 0.25;
+    static final double NEAR_FADE_START = 1.5;
     static final float MIN_ALPHA = 0.02f;
+    private static final double TEXEL = 1.0 / 16;
+    private static final double MAX_WHOLE_SIZE = 1.4;
+    private static final double MIN_SIZE = 2 * TEXEL;
+    private static final double CHUNK_SPACING = 0.42;
+    private static final double MIN_COVERAGE = 0.3;
 
-    static final double TEXEL = 1.0 / 16;
-    static final double SPLIT_OVER = 1.4;
-    static final double MIN_PIECE = 2 * TEXEL;
-    static final double STREAK_ASPECT = 3;
-    static final double CHUNK = 0.42;
-    static final double CHUNK_FILL = 0.9;
-    static final double CHUNK_JITTER = 0.18;
-    static final double COVER = 0.3;
-    static final double FULL_COVER = 0.7;
-    static final int CHUNKS_MOST = 40;
-    static final int MESH_CHUNKS_MOST = 120;
-    static final int CHUNKS_PER_PARTICLE = 160;
-    static final double MESH_CHUNK_OVER = 4;
-    static final double MIN_DENSITY = 10;
-    static final double MESH_ADD_CHUNK_OVER = 2.5;
-    static final double MESH_CHUNK = 0.25;
-    static final double ADD_MOST = 0.75;
-    static final double GLOW_SHRINK = 0.4;
-    static final double GLOW_CORE = 0.75;
-    static final float CHUNK_TINT_KEEP = 0.7f;
-    static final float ADD_FLOOR = 0.8f;
-    static final float HARD_ALPHA = 0.5f;
-    static final float SOFT_ALPHA = 0.18f;
-    static final String CHUNK_TEX = "rdp_chunk";
-    static final String ORB_TEX = "rdp_orb";
-    static final double ORB_FILL = 0.9;
-    static final double ORB_MOST = 1.0;
-    static final int CHUNK_FRAMES = 4;
+    private static final double MAX_GLOW_SIZE = 0.75;
+    private static final int MAX_BURSTS = 120;
+    private static final int MAX_PARTICLES = 200;
+    private static final int MAX_MESHES = 6;
 
-    record Anchor(double[] origin, double[] left, double[] up, double[] fwd, double scale) {
-        double[] world(double[] local) {
-            return new double[]{origin[0] + scale * (left[0] * local[0] + up[0] * local[1] + fwd[0] * local[2]),
-                    origin[1] + scale * (left[1] * local[0] + up[1] * local[1] + fwd[1] * local[2]),
-                    origin[2] + scale * (left[2] * local[0] + up[2] * local[1] + fwd[2] * local[2])};
-        }
+    private static final int OWN_TURN = 3;
+    private static final int OWN_TURN_LYING = 4;
+    private static final int ALONG_FLIGHT = 5;
+    private static final int MESH_ALONG_FLIGHT = 6;
+    private static final int PLAY_ONCE = 1;
 
-        double[] dir(double[] local) {
-            return new double[]{scale * (left[0] * local[0] + up[0] * local[1] + fwd[0] * local[2]),
-                    scale * (left[1] * local[0] + up[1] * local[1] + fwd[1] * local[2]),
-                    scale * (left[2] * local[0] + up[2] * local[1] + fwd[2] * local[2])};
+    private static final int MAX_PICTURE_CHUNKS = 40;
+    private static final int MAX_MESH_CHUNKS = 120;
+    private static final int MAX_PARTICLE_CHUNKS = 160;
+    private static final float MIN_GLOW_BRIGHTNESS = 0.8f;
+    private static final Map<String, Optional<Texels>> TEXTURES = new ConcurrentHashMap<>();
+
+    record Anchor(double[] origin, double[] left, double[] forward, double scale) {
+        double[] toWorld(double[] local) {
+            return new double[]{scale * (left[0] * local[0] + forward[0] * local[2]), scale * local[1],
+                    scale * (left[2] * local[0] + forward[2] * local[2])};
         }
     }
 
-    interface Track {
-        Anchor at(double seconds);
+    interface QuadSink {
+        void addQuad(String texture, boolean isGlowing, double[] corners, float[] uv, int argb);
+    }
 
-        default boolean follows() {
-            return false;
+    record View(double[] eye, double[] right, double[] up, QuadSink out) {}
+
+    private ZaFxSim() {}
+
+    static double getLengthSeconds(List<ZaFxData.Emitter> emitters, double stopSeconds) {
+        double latest = 0;
+        double stopFrame = stopSeconds < 0 ? 10 * FPS : stopSeconds * FPS;
+        for (ZaFxData.Emitter emitter : emitters) {
+            double lastSpawn = emitter.emission()[1] + emitter.emission()[2];
+            double end;
+            if (emitter.emission()[0] == 0) end = stopFrame;
+            else if (stopSeconds < 0) end = lastSpawn;
+            else end = Math.min(lastSpawn, stopFrame);
+            latest = Math.max(latest, end + emitter.life() + emitter.maxExtraLife());
         }
-
-        default boolean carries() {
-            return false;
-        }
+        return latest / FPS;
     }
 
-    interface Out {
-        void quad(String tex, boolean add, double[] p, float[] uv, int argb);
-    }
-
-    record Eye(double[] pos, double[] right, double[] up) {
-    }
-
-    private ZaFxSim() {
-    }
-
-    static double length(ZaFxData.Set set, double stop) {
-        double most = 0;
-        for (ZaFxData.Emitter e : set.emitters()) {
-            double end = e.em()[0] != 0 ? e.em()[1] + e.em()[2] : (stop >= 0 ? stop * FPS : 10 * FPS);
-            if (stop >= 0) end = Math.min(end, stop * FPS);
-            most = Math.max(most, end + e.life() + e.lifeRand());
-        }
-        return most / FPS;
-    }
-
-    static void play(ZaFxData.Set set, Track track, double t, double stop, long seed, double[] rot, float fade, Eye eye, Out out) {
-        double frame = t * FPS;
-        double stopFrame = stop >= 0 ? stop * FPS : Double.MAX_VALUE;
-        int index = 0;
-        for (ZaFxData.Emitter e : set.emitters()) {
-            emitter(e, index++, track, frame, stopFrame, seed, rot, fade, eye, out);
+    static void draw(List<ZaFxData.Emitter> emitters, Anchor anchor, double seconds, double stopSeconds, long seed, View view) {
+        long salt = seed * 31;
+        for (ZaFxData.Emitter emitter : emitters) {
+            drawEmitter(emitter, anchor, seconds * FPS, stopSeconds >= 0 ? stopSeconds * FPS : Double.MAX_VALUE, salt, view);
+            salt += 0x9E3779B9L;
         }
     }
 
-    private static void emitter(ZaFxData.Emitter e, int index, Track track, double frame, double stopFrame, long seed, double[] phaseRot,
-            float fade, Eye eye, Out out) {
-        float[] em = e.em();
-        boolean once = em[0] != 0;
-        double start = em[1];
-        double end = once ? start + Math.max(1, em[2]) : Double.MAX_VALUE;
-        end = Math.min(end, stopFrame);
-        int step = Math.max(1, Math.round(em[4]));
-        double rate = Math.max(0, em[3]);
+    private static void drawEmitter(ZaFxData.Emitter emitter, Anchor anchor, double frame, double stopFrame, long salt, View view) {
+        float[] emission = emitter.emission();
+        double start = emission[1];
+        double end = stopFrame;
+        if (emission[0] != 0) end = Math.min(start + Math.max(1, emission[2]), stopFrame);
+        double rate = emission[3];
+        int burstInterval = Math.max(1, Math.round(emission[4]));
         int drawn = 0;
-        int most = e.prim() != null ? MAX_MESH_PARTICLES : MAX_PARTICLES;
-        long es = seed * 31 + index * 0x9E3779B9L;
-        int maxLife = e.life() + e.lifeRand();
-        int firstK = (int) Math.max(0, Math.floor((frame - maxLife - start) / step) - 1);
-        for (int k = firstK; k < MAX_EVENTS + firstK && drawn < most; k++) {
-            double born = start + (double) k * step + (em[5] > 0 ? Math.floor(hash(es, k, 7) * em[5]) : 0);
-            if (born >= end || born > frame) break;
-            int count = (int) Math.floor(rate) + (hash(es, k, 3) < rate - Math.floor(rate) ? 1 : 0);
-            for (int j = 0; j < count && drawn < most; j++) {
-                long ps = es * 1_000_003L + k * 977L + j;
-                int life = e.life() + (e.lifeRand() > 0 ? (int) Math.floor(hash(ps, 1, 0) * (e.lifeRand() + 1)) : 0);
-                double age = frame - born;
-                if (age < 0 || age >= life) continue;
-                Anchor a = track.at(track.follows() || (once && track.carries()) ? frame / FPS : born / FPS);
-                if (particle(e, ps, j, count, age, age / life, a, phaseRot, fade, eye, out)) drawn++;
+        int maxDrawn = MAX_PARTICLES;
+        if (emitter.mesh() != null) maxDrawn = MAX_MESHES;
+        int firstBurst = (int) Math.max(0, Math.floor((frame - (emitter.life() + emitter.maxExtraLife()) - start) / burstInterval) - 1);
+        for (int burst = firstBurst; burst < MAX_BURSTS + firstBurst && drawn < maxDrawn; burst++) {
+            double bornAt = start + (double) burst * burstInterval + Math.floor(hash(salt, burst, 7) * emission[5]);
+            double age = frame - bornAt;
+            if (bornAt >= end || age < 0) break;
+            int count = (int) Math.floor(rate) + (hash(salt, burst, 3) < rate - Math.floor(rate) ? 1 : 0);
+            for (int index = 0; index < count && drawn < maxDrawn; index++) {
+                long seed = salt * 1_000_003L + burst * 977L + index;
+                int life = emitter.life() + (int) Math.floor(hash(seed, 1) * (emitter.maxExtraLife() + 1));
+                if (age < life && new Particle(emitter, seed, anchor, view).draw(index, count, age, age / life)) drawn++;
             }
         }
     }
 
-    private static boolean particle(ZaFxData.Emitter e, long ps, int j, int count, double age, double u, Anchor a, double[] phaseRot,
-            float fade, Eye eye, Out out) {
-        float alpha = key1(e.alp(), u) * fade;
-        if (alpha < MIN_ALPHA) return false;
-        double[] p0 = volume(e.sh(), ps, j, count);
-        for (int i = 0; i < 3; i++) {
-            p0[i] += e.tr()[i] + e.trr()[i] * (2 * hash(ps, 20 + i, 0) - 1);
+    private static final class Particle {
+        private final ZaFxData.Emitter emitter;
+        private final long seed;
+        private final Anchor anchor;
+        private final View view;
+        private double[] centre;
+        private float[] rgb;
+        private float alpha;
+        private float nearFade;
+        private int chunksDrawn;
+
+        Particle(ZaFxData.Emitter emitter, long seed, Anchor anchor, View view) {
+            this.emitter = emitter;
+            this.seed = seed;
+            this.anchor = anchor;
+            this.view = view;
         }
-        float[] v = e.v();
-        double[] out0 = norm(p0);
-        if (len(p0) < 1e-6) out0 = randomDir(ps, 30);
-        double[] dir = norm(new double[]{v[2], v[3], v[4]});
-        if (v[5] > 0) dir = spread(dir, Math.toRadians(v[5]), ps);
-        double rand = 1 - Math.max(0, Math.min(1, v[6])) * hash(ps, 33, 0);
-        double[] vel = {(out0[0] * v[0] + dir[0] * v[1]) * rand, (out0[1] * v[0] + dir[1] * v[1]) * rand,
-                (out0[2] * v[0] + dir[2] * v[1]) * rand};
-        double air = e.air();
-        double travel = air >= 0.999 ? age : (1 - Math.pow(air, age)) / (1 - air);
-        double[] pos = new double[3];
-        double[] velNow = new double[3];
-        double slow = air >= 0.999 ? 1 : Math.pow(air, age);
-        for (int i = 0; i < 3; i++) {
-            pos[i] = p0[i] + vel[i] * travel + 0.5 * e.grav()[i] * age * age;
-            velNow[i] = vel[i] * slow + e.grav()[i] * age;
-        }
-        double[] er = {e.er()[0], e.er()[1], e.er()[2]};
-        pos = rotate(rotate(pos, er), phaseRot);
-        velNow = rotate(rotate(velNow, er), phaseRot);
-        double[] centre = a.world(pos);
-        float[] sc = e.sc();
-        double shrink = 1 - e.scr()[0] * hash(ps, 40, 0);
-        float[] sk = e.sca().length > 0 ? key3(e.sca(), u) : new float[]{1, 1, 1};
-        double sx = sc[0] * shrink * sk[0];
-        double sy = sc[1] * shrink * sk[1];
-        double sz = sc[2] * shrink * sk[2];
-        if (Math.abs(sx) + Math.abs(sy) + Math.abs(sz) < 1e-4) return false;
-        double reach = a.scale() * Math.max(Math.abs(sx), Math.max(Math.abs(sy), Math.abs(sz))) * NEAR_REACH;
-        double edge = len(sub(centre, eye.pos())) - reach;
-        double near = Math.max(0, Math.min(1, (edge - NEAR_EYE) / (e.add() ? NEAR_FADE_ADD : NEAR_FADE)));
-        if (alpha * near < MIN_ALPHA) return false;
-        float[] r = e.rot();
-        double[] prot = new double[3];
-        for (int i = 0; i < 3; i++) {
-            prot[i] = r[i] + r[3 + i] * (2 * hash(ps, 50 + i, 0) - 1) + (r[6 + i] + r[9 + i] * (2 * hash(ps, 60 + i, 0) - 1)) * age;
-        }
-        Look look = new Look(e, ps, colour(e.col(), ps, u), alpha, (float) near, eye, out);
-        float[] uv = uvRect(e, ps, age, u);
-        if (e.prim() != null) {
-            ZaFxData.Prim m = ZaFxData.prim(e.prim());
-            if (m == null) return false;
-            mesh(look, m, centre, meshAxes(e.billboard(), a, centre, velNow, prot, er, phaseRot, eye), new double[]{sx, sy, sz}, uv);
+
+        boolean draw(int index, int count, double age, double lifeProgress) {
+            alpha = getAlpha(emitter.alphaKeys(), lifeProgress);
+            if (alpha < MIN_ALPHA) return false;
+
+            float[] launch = emitter.launch();
+            float[] baseSize = emitter.baseSize();
+            float[] growth;
+            if (emitter.sizeKeys().length > 0) growth = interpolateKeys(emitter.sizeKeys(), lifeProgress);
+            else growth = new float[]{1, 1, 1};
+            float[] rotation = emitter.rotation();
+            double[] startPos = getSpawnOffset(index, count);
+            double[] pos = new double[3];
+            double[] velocity = new double[3];
+            double[] angles = new double[3];
+            for (int i = 0; i < 3; i++) startPos[i] += emitter.offset()[i];
+            double[] outwards = lengthOf(startPos) < 1e-6 ? getRandomDirection(30) : normalise(startPos);
+            double[] direction = normalise(new double[]{launch[2], launch[3], launch[4]});
+            if (launch[5] > 0) direction = spreadDirection(direction, Math.toRadians(launch[5]));
+            double speedScale = 1 - clamp01(launch[6]) * hash(seed, 33);
+            double air = emitter.speedKept();
+            double dragLeft = Math.pow(air, age);
+            double travelTime = air >= 0.999 ? age : (1 - dragLeft) / (1 - air);
+            for (int i = 0; i < 3; i++) {
+                double speed = (outwards[i] * launch[0] + direction[i] * launch[1]) * speedScale;
+                pos[i] = startPos[i] + speed * travelTime + 0.5 * emitter.gravity()[i] * age * age;
+                velocity[i] = speed * dragLeft + emitter.gravity()[i] * age;
+                angles[i] = rotation[i] + rotation[3 + i] * (2 * hash(seed, 50 + i) - 1)
+                        + (rotation[6 + i] + rotation[9 + i] * (2 * hash(seed, 60 + i) - 1)) * age;
+            }
+
+            centre = add(anchor.origin, anchor.toWorld(tilt(pos)));
+            velocity = anchor.toWorld(tilt(velocity));
+            double shrink = 1 - emitter.sizeRandomness()[0] * hash(seed, 40);
+            double sizeX = baseSize[0] * shrink * growth[0];
+            double sizeY = baseSize[1] * shrink * growth[1];
+            double sizeZ = baseSize[2] * shrink * growth[2];
+            if (Math.abs(sizeX) + Math.abs(sizeY) + Math.abs(sizeZ) < 1e-4) return false;
+            double cameraDistance = lengthOf(sub(centre, view.eye));
+            double radius = anchor.scale * Math.max(Math.abs(sizeX), Math.max(Math.abs(sizeY), Math.abs(sizeZ))) * 0.6;
+            double visibility = clamp01((cameraDistance - radius - NEAR_FADE_START) / (emitter.isGlowing() ? 3 : 1));
+            if (alpha * visibility < MIN_ALPHA) return false;
+            nearFade = (float) visibility;
+            rgb = getColour(emitter.colourKeys(), lifeProgress);
+            float[] uv = getUv(age, lifeProgress);
+            if (emitter.mesh() != null) {
+                drawMesh(ZaFxData.getMesh(emitter.mesh()), getAxes(velocity, angles), new double[]{sizeX, sizeY, sizeZ}, uv);
+            } else if (emitter.facing() == ALONG_FLIGHT) {
+                double[] along = normalise(lengthOf(velocity) < 1e-6 ? anchor.toWorld(new double[]{0, 1, 0}) : velocity);
+                double[] across = cross(along, sub(view.eye, centre));
+                double acrossLength = lengthOf(across);
+                drawPiece(mul(acrossLength < 1e-6 ? view.right : mul(across, 1 / acrossLength), anchor.scale * sizeX / 2),
+                        mul(along, anchor.scale * sizeY / 2), uv, false);
+            } else {
+                double cos = Math.cos(angles[2]), sin = Math.sin(angles[2]);
+                double maxHalfSize = 0.25 * cameraDistance;
+                double halfWidth = Math.min(anchor.scale * Math.abs(sizeX) / 2, maxHalfSize);
+                double halfHeight = Math.min(anchor.scale * Math.abs(sizeY) / 2, maxHalfSize);
+                drawPiece(add(mul(view.right, cos * halfWidth), mul(view.up, sin * halfWidth)),
+                        add(mul(view.right, -sin * halfHeight), mul(view.up, cos * halfHeight)), uv, true);
+            }
             return true;
         }
-        double k = a.scale();
-        switch (e.billboard()) {
-            case 2 -> {
-                double dx = eye.pos()[0] - centre[0];
-                double dz = eye.pos()[2] - centre[2];
-                double n = Math.hypot(dx, dz);
-                double[] across = n < 1e-6 ? eye.right() : new double[]{dz / n, 0, -dx / n};
-                look.piece(centre, mul(across, k * sx / 2), mul(a.up(), k * sy / 2), uv, true);
-            }
-            case 3, 4 -> {
-                double[] ax = rotate(rotate(rotate(new double[]{sx / 2, 0, 0}, prot), er), phaseRot);
-                double[] bx = rotate(
-                        rotate(rotate(e.billboard() == 3 ? new double[]{0, sy / 2, 0} : new double[]{0, 0, (sz != 0 ? sz : sy) / 2}, prot),
-                                er),
-                        phaseRot);
-                look.piece(centre, a.dir(ax), a.dir(bx), uv);
-            }
-            case 5, 6 -> {
-                double[] d = a.dir(velNow);
-                double dl = len(d);
-                if (dl < 1e-6) d = a.dir(new double[]{0, 1, 0});
-                d = norm(d);
-                double[] across = cross(d, sub(eye.pos(), centre));
-                double n = len(across);
-                across = n < 1e-6 ? eye.right() : mul(across, 1 / n);
-                look.piece(centre, mul(across, k * sx / 2), mul(d, k * sy / 2), uv);
-            }
-            case 0, 1 -> {
-                double ang = prot[2];
-                double cs = Math.cos(ang);
-                double sn = Math.sin(ang);
-                double most = GLOW_MOST * len(sub(centre, eye.pos()));
-                double hx = Math.min(k * Math.abs(sx) / 2, most);
-                double hy = Math.min(k * Math.abs(sy) / 2, most);
-                double[] ax = add(mul(eye.right(), cs * hx), mul(eye.up(), sn * hx));
-                double[] bx = add(mul(eye.right(), -sn * hy), mul(eye.up(), cs * hy));
-                look.piece(centre, ax, bx, uv, true);
-            }
-            default -> {
-                return false;
-            }
-        }
-        return true;
-    }
 
-    private static float[] uvRect(ZaFxData.Emitter e, long ps, double age, double u) {
-        int frames = e.divU() * e.divV();
-        if (frames > 1) {
-            int f;
-            int[] t = e.frames();
-            if (t.length > 0) {
-                f = switch (e.frameMode()) {
-                    case 1 -> t[Math.min(t.length - 1, (int) Math.floor(u * t.length))];
-                    case 2 -> t[Math.min(t.length - 1, (int) Math.floor(age / e.frameRate()))];
-                    case 4 -> t[(int) ((Math.floor(hash(ps, 71, 0) * t.length) + Math.floor(age / e.frameRate())) % t.length)];
-                    default -> t[(int) (Math.floor(age / e.frameRate()) % t.length)];
-                };
-            } else if (e.randomFrame()) {
-                f = (int) Math.floor(hash(ps, 70, 0) * frames);
+        private double[] tilt(double[] local) {
+            return rotate(local, emitter.tilt()[0], emitter.tilt()[1], emitter.tilt()[2]);
+        }
+
+        private float[] getUv(double age, double lifeProgress) {
+            int columns = emitter.sheetGrid()[0];
+            int rows = emitter.sheetGrid()[1];
+            int pictureCount = emitter.getPictureCount();
+            if (pictureCount == 1) {
+                float[] scroll = emitter.uvWindow();
+                float x = (float) (scroll[2] + scroll[0] * age), y = (float) (scroll[3] + scroll[1] * age);
+                return new float[]{x, y, x + scroll[4], y + scroll[5]};
+            }
+
+            int[] pictures = emitter.frames().pictures();
+            int picture;
+            if (pictures == null) picture = (int) Math.floor(hash(seed, 70) * pictureCount);
+            else if (emitter.frames().playMode() == PLAY_ONCE) {
+                picture = pictures[Math.min(pictures.length - 1, (int) Math.floor(lifeProgress * pictures.length))];
             } else {
-                f = 0;
+                picture = pictures[(int) (Math.floor(age / emitter.frames().framesEach()) % pictures.length)];
             }
-            f = Math.floorMod(f, frames);
-            float cu = f % e.divU();
-            float cv = f / e.divU();
-            return new float[]{cu / e.divU(), cv / e.divV(), (cu + 1) / e.divU(), (cv + 1) / e.divV()};
+            float column = picture % pictureCount % columns, row = picture % pictureCount / columns;
+            return new float[]{column / columns, row / rows, (column + 1) / columns, (row + 1) / rows};
         }
-        float[] s = e.uv();
-        float u0 = (float) (s[2] + s[0] * age);
-        float v0 = (float) (s[3] + s[1] * age);
-        return new float[]{u0, v0, u0 + s[4], v0 + s[5]};
-    }
 
-    record Texels(int w, int h, int[] argb) {
-        float[] sample(double u0, double v0, double u1, double v1) {
-            int x0 = (int) Math.floor(Math.min(u0, u1) * w);
-            int x1 = (int) Math.ceil(Math.max(u0, u1) * w) - 1;
-            int y0 = (int) Math.floor(Math.min(v0, v1) * h);
-            int y1 = (int) Math.ceil(Math.max(v0, v1) * h) - 1;
-            if (x1 < x0) x0 = x1 = (int) Math.floor((u0 + u1) / 2 * w);
-            if (y1 < y0) y0 = y1 = (int) Math.floor((v0 + v1) / 2 * h);
-            double a = 0;
-            double r = 0;
-            double g = 0;
-            double b = 0;
-            int n = 0;
-            for (int y = y0; y <= y1; y++) {
-                for (int x = x0; x <= x1; x++) {
-                    int c = argb[Math.floorMod(y, h) * w + Math.floorMod(x, w)];
-                    double al = (c >>> 24) / 255.0;
-                    a += al;
-                    r += al * (c >> 16 & 255);
-                    g += al * (c >> 8 & 255);
-                    b += al * (c & 255);
-                    n++;
+        private double[][] getAxes(double[] velocity, double[] angles) {
+            double scale = anchor.scale;
+            if (emitter.facing() == OWN_TURN || emitter.facing() == OWN_TURN_LYING) {
+                double[][] ownAxes = new double[3][];
+                for (int i = 0; i < 3; i++) {
+                    double[] axis = new double[3];
+                    axis[i] = 1;
+                    ownAxes[i] = anchor.toWorld(tilt(rotate(axis, angles[0], angles[1], angles[2])));
+                }
+                if (emitter.facing() == OWN_TURN) return ownAxes;
+                return new double[][]{ownAxes[0], mul(ownAxes[2], -1), ownAxes[1]};
+            }
+
+            if (emitter.facing() == MESH_ALONG_FLIGHT) {
+                double[] y = lengthOf(velocity) < 1e-9 ? new double[]{0, 1, 0} : normalise(velocity);
+                double[] x = normalise(cross(y, anchor.forward));
+                return new double[][]{mul(x, scale), mul(y, scale), mul(cross(x, y), scale)};
+            }
+
+            double[] z = normalise(sub(view.eye, centre));
+            double[] x = normalise(cross(new double[]{0, 1, 0}, z));
+            double[] y = cross(z, x);
+            double cos = Math.cos(angles[2]), sin = Math.sin(angles[2]);
+            return new double[][]{mul(add(mul(x, cos), mul(y, sin)), scale), mul(add(mul(x, -sin), mul(y, cos)), scale), mul(z, scale)};
+        }
+
+        private void drawPiece(double[] halfWidth, double[] halfHeight, float[] uv, boolean canGlow) {
+            double width = 2 * lengthOf(halfWidth), height = 2 * lengthOf(halfHeight);
+            double size = Math.max(width, height);
+            double scale = 1;
+            if (size < 1e-5) return;
+            if (size < MIN_SIZE) scale = MIN_SIZE / size;
+            else if (size > MAX_WHOLE_SIZE && canGlow && emitter.isGlowing() && emitter.getPictureCount() == 1) {
+                scale = Math.min(0.75, size * 0.4) / size;
+            }
+
+            halfWidth = mul(halfWidth, scale);
+            halfHeight = mul(halfHeight, scale);
+            width *= scale;
+            height *= scale;
+            size *= scale;
+            Texels texture = getTexture(emitter.texture());
+            if (size > MAX_WHOLE_SIZE && texture != null && size < 3 * Math.max(1e-6, Math.min(width, height))) {
+                drawAsChunks(texture, halfWidth, halfHeight, width, height, uv);
+                return;
+            }
+            boolean isGlowing = emitter.isGlowing() && size <= MAX_GLOW_SIZE;
+            int argb = getColourInSteps(isGlowing, alpha);
+            double[] corners = getCorners(centre, mul(halfWidth, snapToPixels(width) / Math.max(1e-6, width)),
+                    mul(halfHeight, snapToPixels(height) / Math.max(1e-6, height)));
+            if (argb != 0) {
+                view.out.addQuad(emitter.texture(), isGlowing, corners,
+                        new float[]{uv[0], uv[3], uv[2], uv[3], uv[2], uv[1], uv[0], uv[1]}, argb);
+            }
+        }
+
+        private int getColourInSteps(boolean isGlowing, float wantedAlpha) {
+            float steppedAlpha = 0;
+            if (wantedAlpha >= 0.5f) steppedAlpha = 1;
+            else if (wantedAlpha >= 0.18f) steppedAlpha = 0.5f;
+            float shownAlpha = (isGlowing ? (float) Math.ceil(clamp01(wantedAlpha * Math.min(1.5f, emitter.glowStrength())) * 4 - 1e-6) / 4f
+                    : steppedAlpha) * nearFade;
+            if (shownAlpha < MIN_ALPHA) return 0;
+            return ZaFxSim.packColour(emitter.isGlowing() && !isGlowing ? brighten(rgb) : rgb, shownAlpha);
+        }
+
+        private void drawAsChunks(Texels texture, double[] halfWidth, double[] halfHeight, double width, double height, float[] uv) {
+            double chunkScale = getChunkScale(alpha);
+            if (chunkScale <= 0 || nearFade < MIN_ALPHA) return;
+
+            int columns = Math.max(1, (int) Math.round(width / CHUNK_SPACING));
+            int rows = Math.max(1, (int) Math.round(height / CHUNK_SPACING));
+            if (columns * rows > MAX_PICTURE_CHUNKS) {
+                double shrink = Math.sqrt(MAX_PICTURE_CHUNKS / (double) (columns * rows));
+                columns = Math.max(1, (int) Math.floor(columns * shrink));
+                rows = Math.max(1, (int) Math.floor(rows * shrink));
+            }
+
+            double cell = Math.min(width / columns, height / rows);
+            double jitter = cell * 0.18;
+            double[] widthDirection = normalise(halfWidth);
+            double[] heightDirection = normalise(halfHeight);
+            for (int column = 0; column < columns; column++) {
+                for (int row = 0; row < rows; row++) {
+                    double left = column / (double) columns;
+                    double right = (column + 1) / (double) columns;
+                    double low = row / (double) rows;
+                    double high = (row + 1) / (double) rows;
+                    float[] sampled = texture.sample(uv[0] + (uv[2] - uv[0]) * left, uv[3] + (uv[1] - uv[3]) * low,
+                            uv[0] + (uv[2] - uv[0]) * right, uv[3] + (uv[1] - uv[3]) * high);
+                    if (sampled[0] < MIN_COVERAGE) continue;
+                    long salt = seed * 131 + column * 977L + row;
+                    double[] pos = add(centre, add(mul(halfWidth, (left + right) - 1), mul(halfHeight, (low + high) - 1)));
+                    pos = add(pos, add(mul(widthDirection, jitter * (2 * hash(salt, 1) - 1)),
+                            mul(heightDirection, jitter * (2 * hash(salt, 2) - 1))));
+                    double halfSize = snapToPixels(cell * 0.9 * chunkScale * (sampled[0] >= 0.7 ? 1 : 0.75)) / 2;
+                    drawChunk(pos, mul(widthDirection, halfSize), mul(heightDirection, halfSize), sampled, salt);
                 }
             }
-            if (a <= 0) return new float[]{0, 1, 1, 1};
-            return new float[]{(float) (a / n), (float) (r / a / 255), (float) (g / a / 255), (float) (b / a / 255)};
+        }
+
+        private void drawChunk(double[] pos, double[] halfWidth, double[] halfHeight, float[] sampled, long salt) {
+            if (chunksDrawn++ >= MAX_PARTICLE_CHUNKS) return;
+            float[] base = rgb;
+            if (emitter.isGlowing()) base = brighten(rgb);
+            float[] colour = new float[3];
+            float brightest = Math.max(1e-3f, Math.max(sampled[1], Math.max(sampled[2], sampled[3])));
+            float brightness = 0.7f + (1 - 0.7f) * brightest;
+            for (int i = 0; i < 3; i++) colour[i] = base[i] * sampled[i + 1] / brightest * brightness;
+            for (int turns = (int) (hash(salt, 4) * 4); turns > 0; turns--) {
+                double[] previous = halfWidth;
+                halfWidth = halfHeight;
+                halfHeight = mul(previous, -1);
+            }
+            float x = (int) (hash(salt, 3) * 4) / 4f;
+            view.out.addQuad("rdp_chunk", false, getCorners(pos, halfWidth, halfHeight), new float[]{x, 1, x + 0.25f, 1, x + 0.25f, 0, x, 0},
+                    ZaFxSim.packColour(colour, nearFade));
+        }
+
+        private void drawMesh(ZaFxData.Prim mesh, double[][] axes, double[] size, float[] uvRect) {
+            float[] positions = mesh.positions();
+            float[] uvs = mesh.uvs();
+            float[] alphas = mesh.alphas();
+            int[] triangles = mesh.triangles();
+            double[][] corners = new double[positions.length / 3][];
+            float[][] cornerUvs = new float[corners.length][];
+            double[] min = {Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE}, max = mul(min, -1);
+            for (int i = 0; i < corners.length; i++) {
+                double x = positions[i * 3] * size[0], y = positions[i * 3 + 1] * size[1], z = positions[i * 3 + 2] * size[2];
+                corners[i] = new double[3];
+                for (int axis = 0; axis < 3; axis++) {
+                    corners[i][axis] = centre[axis] + axes[0][axis] * x + axes[1][axis] * y + axes[2][axis] * z;
+                    min[axis] = Math.min(min[axis], corners[i][axis]);
+                    max[axis] = Math.max(max[axis], corners[i][axis]);
+                }
+                cornerUvs[i] = new float[]{uvRect[0] + uvs[i * 2] * (uvRect[2] - uvRect[0]),
+                        uvRect[1] + (1 - uvs[i * 2 + 1]) * (uvRect[3] - uvRect[1])};
+            }
+
+            double extent = lengthOf(sub(max, min));
+            double chunkedArea = 0;
+            boolean isGlowing = emitter.isGlowing() && extent <= MAX_GLOW_SIZE;
+            Texels texture = getTexture(emitter.texture());
+            double[] chunkedAreas = new double[triangles.length / 3]; // How big each triangle is if it'd be blurry up close, 0 if it's fine
+            for (int triangle = 0; triangle < chunkedAreas.length && texture != null
+                    && extent > (emitter.isGlowing() ? 2.5 : 4); triangle++) {
+                int a = triangles[triangle * 3];
+                int b = triangles[triangle * 3 + 1];
+                int c = triangles[triangle * 3 + 2];
+                double triangleArea = 0.5 * lengthOf(cross(sub(corners[b], corners[a]), sub(corners[c], corners[a])));
+                double texelCount = 0.5 * Math.abs((cornerUvs[b][0] - cornerUvs[a][0]) * (cornerUvs[c][1] - cornerUvs[a][1])
+                        - (cornerUvs[c][0] - cornerUvs[a][0]) * (cornerUvs[b][1] - cornerUvs[a][1])) * texture.width * texture.height;
+                if (triangleArea <= 1e-6 || texelCount / triangleArea >= 100) continue;
+                chunkedAreas[triangle] = triangleArea;
+                chunkedArea += triangleArea;
+            }
+
+            double spacing = Math.max(CHUNK_SPACING, Math.sqrt(chunkedArea / MAX_MESH_CHUNKS));
+            for (int triangle = 0; triangle < chunkedAreas.length; triangle++) {
+                int a = triangles[triangle * 3];
+                int b = triangles[triangle * 3 + 1];
+                int c = triangles[triangle * 3 + 2];
+                float shownAlpha = alpha * (alphas == null ? 1 : (float) clamp01((alphas[a] + alphas[b] + alphas[c]) / 3f));
+                if (chunkedAreas[triangle] > 0) {
+                    drawTriangleChunks(texture, new double[][]{corners[a], corners[b], corners[c]},
+                            new float[][]{cornerUvs[a], cornerUvs[b], cornerUvs[c]}, triangle, chunkedAreas[triangle] / (spacing * spacing),
+                            getChunkScale(shownAlpha));
+                    continue;
+                }
+                int argb = getColourInSteps(isGlowing, shownAlpha);
+                if (argb == 0) continue;
+                double[] quad = {corners[a][0], corners[a][1], corners[a][2], corners[b][0], corners[b][1], corners[b][2], corners[c][0],
+                        corners[c][1], corners[c][2], corners[c][0], corners[c][1], corners[c][2]};
+                view.out.addQuad(emitter.texture(), isGlowing, quad,
+                        new float[]{cornerUvs[a][0], cornerUvs[a][1], cornerUvs[b][0], cornerUvs[b][1], cornerUvs[c][0], cornerUvs[c][1],
+                        cornerUvs[c][0], cornerUvs[c][1]}, argb);
+            }
+        }
+
+        private void drawTriangleChunks(Texels texture, double[][] corners, float[][] cornerUvs, int triangle, double wantedCount,
+                double chunkScale) {
+            if (chunkScale <= 0) return;
+
+            int count = (int) Math.floor(wantedCount) + (hash(seed, 900 + triangle, 1) < wantedCount - Math.floor(wantedCount) ? 1 : 0);
+            for (int i = 0; i < count; i++) {
+                long salt = seed * 7919 + triangle * 131L + i;
+                double weight1 = hash(salt, 5);
+                double weight2 = hash(salt, 6);
+                if (weight1 + weight2 > 1) {
+                    weight1 = 1 - weight1;
+                    weight2 = 1 - weight2;
+                }
+                double weight0 = 1 - weight1 - weight2;
+                double u = cornerUvs[0][0] * weight0 + cornerUvs[1][0] * weight1 + cornerUvs[2][0] * weight2;
+                double v = cornerUvs[0][1] * weight0 + cornerUvs[1][1] * weight1 + cornerUvs[2][1] * weight2;
+                float[] sampled = texture.sample(u - 0.5 / texture.width, v - 0.5 / texture.height, u + 0.5 / texture.width,
+                        v + 0.5 / texture.height);
+                if (sampled[0] < MIN_COVERAGE) continue;
+                double halfSize = snapToPixels(0.25 * chunkScale) / 2;
+                drawChunk(add(add(mul(corners[0], weight0), mul(corners[1], weight1)), mul(corners[2], weight2)), mul(view.right, halfSize),
+                        mul(view.up, halfSize), sampled, salt);
+            }
+        }
+
+        private double[] getSpawnOffset(int index, int count) {
+            float[] shape = emitter.spawnShape();
+            int type = (int) shape[0];
+            double share;
+            if (type == 2 || type == 13) share = (index + 0.5) / Math.max(1, count);
+            else share = hash(seed, 80);
+            double angle = shape[5] + share * shape[6];
+            double distanceShare = 1;
+            if (type == 3 || type == 9) distanceShare = Math.sqrt(hash(seed, 81));
+            return switch (type) {
+                case 1, 2, 3 -> new double[]{shape[1] * distanceShare * Math.cos(angle), 0, shape[3] * distanceShare * Math.sin(angle)};
+                case 7 -> {
+                    double[] direction = getRandomDirection(82);
+                    double depthProgress = Math.cbrt(hash(seed, 83));
+                    yield new double[]{direction[0] * shape[1] * depthProgress, direction[1] * shape[2] * depthProgress,
+                            direction[2] * shape[3] * depthProgress};
+                }
+                case 8, 9 -> new double[]{shape[1] * distanceShare * Math.cos(angle), shape[2] * (2 * hash(seed, 84) - 1),
+                        shape[3] * distanceShare * Math.sin(angle)};
+                case 12, 13 -> new double[]{0, 0, shape[8] * (share - 0.5)};
+                default -> new double[3];
+            };
+        }
+
+        private double[] getRandomDirection(int salt) {
+            double y = 2 * hash(seed, salt, 1) - 1;
+            double angle = 2 * Math.PI * hash(seed, salt, 2);
+            double radius = Math.sqrt(Math.max(0, 1 - y * y));
+            return new double[]{radius * Math.cos(angle), y, radius * Math.sin(angle)};
+        }
+
+        private double[] spreadDirection(double[] direction, double maxAngle) {
+            double[] side = normalise(cross(direction, Math.abs(direction[1]) < 0.9 ? new double[]{0, 1, 0} : new double[]{1, 0, 0}));
+            double[] up = cross(side, direction);
+            double angle = maxAngle * Math.sqrt(hash(seed, 90));
+            double around = 2 * Math.PI * hash(seed, 91);
+            double sin = Math.sin(angle);
+            return normalise(add(mul(direction, Math.cos(angle)), add(mul(side, sin * Math.cos(around)), mul(up, sin * Math.sin(around)))));
+        }
+
+        private float[] getColour(float[][] keys, double lifeProgress) {
+            float[] last = keys[keys.length - 1];
+            if (keys.length == 1 || last[0] != keys[0][0]) return interpolateKeys(keys, lifeProgress);
+            float[] randomKey = keys[(int) Math.floor(hash(seed, 95) * keys.length)];
+            return new float[]{randomKey[1], randomKey[2], randomKey[3]};
         }
     }
 
-    static volatile Function<String, Texels> TEXELS = name -> null;
-    private static final Map<String, Optional<Texels>> TEXEL_CACHE = new ConcurrentHashMap<>();
-
-    static Texels texels(String name) {
-        return TEXEL_CACHE.computeIfAbsent(name, n -> {
-            try {
-                return Optional.ofNullable(TEXELS.apply(n));
-            } catch (RuntimeException ex) {
-                return Optional.empty();
+    record Texels(int width, int height, int[] pixels) {
+        float[] sample(double u0, double v0, double u1, double v1) {
+            int x0 = (int) Math.floor(Math.min(u0, u1) * width);
+            int x1 = (int) Math.ceil(Math.max(u0, u1) * width) - 1;
+            int y0 = (int) Math.floor(Math.min(v0, v1) * height);
+            int y1 = (int) Math.ceil(Math.max(v0, v1) * height) - 1;
+            if (x1 < x0) x0 = x1 = (int) Math.floor((u0 + u1) / 2 * width);
+            if (y1 < y0) y0 = y1 = (int) Math.floor((v0 + v1) / 2 * height);
+            double a = 0;
+            double r = 0, g = 0, b = 0;
+            for (int y = y0; y <= y1; y++) {
+                for (int x = x0; x <= x1; x++) {
+                    int pixel = pixels[Math.floorMod(y, height) * width + Math.floorMod(x, width)];
+                    double alpha = (pixel >>> 24) / 255.0;
+                    a += alpha;
+                    r += alpha * (pixel >> 16 & 255);
+                    g += alpha * (pixel >> 8 & 255);
+                    b += alpha * (pixel & 255);
+                }
             }
-        }).orElse(null);
+
+            if (a <= 0) return new float[]{0, 1, 1, 1};
+            int pixelCount = (x1 - x0 + 1) * (y1 - y0 + 1);
+            return new float[]{(float) (a / pixelCount), (float) (r / a / 255), (float) (g / a / 255), (float) (b / a / 255)};
+        }
     }
 
-    static void clearTexels() {
-        TEXEL_CACHE.clear();
+    private static Texels getTexture(String name) {
+        return TEXTURES.computeIfAbsent(name, key -> Optional.ofNullable(ZaFxClient.readTexels(key))).orElse(null);
     }
 
-    static float hardAlpha(float a) {
-        return a >= HARD_ALPHA ? 1f : a >= SOFT_ALPHA ? 0.5f : 0f;
+    static void clearTexels() { TEXTURES.clear(); }
+
+    private static double getChunkScale(float alpha) {
+        if (alpha < 0.18f) return 0;
+        if (alpha >= 0.7f) return 1;
+        return alpha >= 0.4f ? 0.75 : 0.5;
     }
 
-    static float quarterAlpha(float a) {
-        return (float) Math.ceil(Math.max(0, Math.min(1, a)) * 4 - 1e-6) / 4f;
+    private static float[] brighten(float[] colour) {
+        float brightest = Math.max(colour[0], Math.max(colour[1], colour[2]));
+        if (brightest >= MIN_GLOW_BRIGHTNESS) return colour;
+        if (brightest < 1e-3f) return new float[]{MIN_GLOW_BRIGHTNESS, MIN_GLOW_BRIGHTNESS, MIN_GLOW_BRIGHTNESS};
+        float scale = MIN_GLOW_BRIGHTNESS / brightest;
+        return new float[]{colour[0] * scale, colour[1] * scale, colour[2] * scale};
     }
 
-    static double chunkSize(float a) {
-        return a >= 0.7f ? 1 : a >= 0.4f ? 0.75 : a >= SOFT_ALPHA ? 0.5 : 0;
-    }
-
-    static float[] lift(float[] c) {
-        float most = Math.max(c[0], Math.max(c[1], c[2]));
-        if (most >= ADD_FLOOR) return c;
-        if (most < 1e-3f) return new float[]{ADD_FLOOR, ADD_FLOOR, ADD_FLOOR};
-        float k = ADD_FLOOR / most;
-        return new float[]{c[0] * k, c[1] * k, c[2] * k};
-    }
-
-    static double snap(double size) {
+    private static double snapToPixels(double size) {
         double step = size < 1 ? TEXEL : 2 * TEXEL;
         return Math.max(TEXEL, Math.round(size / step) * step);
     }
 
-    static final class Look {
-        final ZaFxData.Emitter e;
-        final long ps;
-        final float[] rgb;
-        final float alpha, near;
-        final Eye eye;
-        final Out out;
-        int chunks;
-
-        Look(ZaFxData.Emitter e, long ps, float[] rgb, float alpha, float near, Eye eye, Out out) {
-            this.e = e;
-            this.ps = ps;
-            this.rgb = rgb;
-            this.alpha = alpha;
-            this.near = near;
-            this.eye = eye;
-            this.out = out;
+    static double[] getCorners(double[] centre, double[] halfWidth, double[] halfHeight) {
+        double[] corners = new double[12];
+        for (int i = 0; i < 3; i++) {
+            corners[i] = centre[i] - halfWidth[i] - halfHeight[i];
+            corners[3 + i] = centre[i] + halfWidth[i] - halfHeight[i];
+            corners[6 + i] = centre[i] + halfWidth[i] + halfHeight[i];
+            corners[9 + i] = centre[i] - halfWidth[i] + halfHeight[i];
         }
-
-        void piece(double[] at, double[] a, double[] b, float[] uv) {
-            piece(at, a, b, uv, false);
-        }
-
-        void piece(double[] at, double[] a, double[] b, float[] uv, boolean faceCam) {
-            double la = 2 * len(a);
-            double lb = 2 * len(b);
-            double size = Math.max(la, lb);
-            if (size < 1e-5) return;
-            Texels tx = texels(e.tex());
-            double spanU = Math.abs(uv[2] - uv[0]);
-            double spanV = Math.abs(uv[3] - uv[1]);
-            boolean tiled = spanU > 1.01 || spanV > 1.01;
-            double k = 1;
-            if (size < MIN_PIECE) k = MIN_PIECE / size;
-            if (k != 1) {
-                a = mul(a, k);
-                b = mul(b, k);
-                la *= k;
-                lb *= k;
-                size *= k;
-            }
-            if (size > SPLIT_OVER && e.add() && !tiled && e.divU() * e.divV() == 1 && faceCam) {
-                double g = Math.min(GLOW_CORE, size * GLOW_SHRINK) / size;
-                a = mul(a, g);
-                b = mul(b, g);
-                la *= g;
-                lb *= g;
-                size *= g;
-            }
-            boolean streak = Math.max(la, lb) >= STREAK_ASPECT * Math.max(1e-6, Math.min(la, lb));
-            if (size <= SPLIT_OVER || tx == null || tiled || streak) {
-                double na = snap(la) / Math.max(1e-6, la);
-                double nb = snap(lb) / Math.max(1e-6, lb);
-                single(at, mul(a, na), mul(b, nb), uv, size);
-                return;
-            }
-            mosaic(tx, at, a, b, la, lb, uv);
-        }
-
-        private void single(double[] at, double[] a, double[] b, float[] uv, double size) {
-            boolean add = e.add() && size <= ADD_MOST;
-            float al = add ? quarterAlpha(alpha * Math.min(1.5f, e.glow())) : hardAlpha(alpha);
-            al *= near;
-            if (al < MIN_ALPHA) return;
-            float[] c = e.add() && !add ? lift(rgb) : rgb;
-            double[] p = corners(at, a, b);
-            out.quad(e.tex(), add, p, new float[]{uv[0], uv[3], uv[2], uv[3], uv[2], uv[1], uv[0], uv[1]}, argb(c, al));
-        }
-
-        private void mosaic(Texels tx, double[] at, double[] a, double[] b, double la, double lb, float[] uv) {
-            double grow = chunkSize(alpha);
-            if (grow <= 0 || near < MIN_ALPHA) return;
-            int na = Math.max(1, (int) Math.round(la / CHUNK));
-            int nb = Math.max(1, (int) Math.round(lb / CHUNK));
-            if (na * nb > CHUNKS_MOST) {
-                double f = Math.sqrt(CHUNKS_MOST / (double) (na * nb));
-                na = Math.max(1, (int) Math.floor(na * f));
-                nb = Math.max(1, (int) Math.floor(nb * f));
-            }
-            double cell = Math.min(la / na, lb / nb);
-            double[] ua = norm(a);
-            double[] ub = norm(b);
-            for (int i = 0; i < na; i++) {
-                for (int j = 0; j < nb; j++) {
-                    double s0 = i / (double) na;
-                    double s1 = (i + 1) / (double) na;
-                    double t0 = j / (double) nb;
-                    double t1 = (j + 1) / (double) nb;
-                    float[] smp = tx.sample(uv[0] + (uv[2] - uv[0]) * s0, uv[3] + (uv[1] - uv[3]) * t0, uv[0] + (uv[2] - uv[0]) * s1,
-                            uv[3] + (uv[1] - uv[3]) * t1);
-                    if (smp[0] < COVER) continue;
-                    long cs = ps * 131 + i * 977L + j;
-                    double jit = cell * CHUNK_JITTER;
-                    double s = (s0 + s1) - 1;
-                    double t = (t0 + t1) - 1;
-                    double[] c = add(at, add(mul(a, s), mul(b, t)));
-                    c = add(c, add(mul(ua, jit * (2 * hash(cs, 1, 0) - 1)), mul(ub, jit * (2 * hash(cs, 2, 0) - 1))));
-                    double half = snap(cell * CHUNK_FILL * grow * (smp[0] >= FULL_COVER ? 1 : 0.75)) / 2;
-                    chunk(c, mul(ua, half), mul(ub, half), new float[]{smp[1], smp[2], smp[3]}, cs);
-                }
-            }
-        }
-
-        void chunk(double[] at, double[] a, double[] b, float[] tint, long cs) {
-            if (chunks >= CHUNKS_PER_PARTICLE) return;
-            chunks++;
-            float[] base = e.add() ? lift(rgb) : rgb;
-            float most = Math.max(1e-3f, Math.max(tint[0], Math.max(tint[1], tint[2])));
-            float keep = CHUNK_TINT_KEEP + (1 - CHUNK_TINT_KEEP) * most;
-            float[] c = {base[0] * tint[0] / most * keep, base[1] * tint[1] / most * keep, base[2] * tint[2] / most * keep};
-            int f = (int) Math.floor(hash(cs, 3, 0) * CHUNK_FRAMES);
-            int turn = (int) Math.floor(hash(cs, 4, 0) * 4);
-            for (int q = 0; q < turn; q++) {
-                double[] na = b;
-                double[] nb = mul(a, -1);
-                a = na;
-                b = nb;
-            }
-            float u0 = f / (float) CHUNK_FRAMES;
-            float u1 = (f + 1) / (float) CHUNK_FRAMES;
-            out.quad(CHUNK_TEX, false, corners(at, a, b), new float[]{u0, 1, u1, 1, u1, 0, u0, 0}, argb(c, near));
-        }
+        return corners;
     }
 
-    static double[] corners(double[] at, double[] a, double[] b) {
-        return new double[]{at[0] - a[0] - b[0], at[1] - a[1] - b[1], at[2] - a[2] - b[2], at[0] + a[0] - b[0], at[1] + a[1] - b[1],
-                at[2] + a[2] - b[2], at[0] + a[0] + b[0], at[1] + a[1] + b[1], at[2] + a[2] + b[2], at[0] - a[0] + b[0],
-                at[1] - a[1] + b[1], at[2] - a[2] + b[2]};
+    private static double[] rotate(double[] vector, double angleX, double angleY, double angleZ) {
+        double cos = Math.cos(angleX), sin = Math.sin(angleX);
+        double x = vector[0], y = vector[1] * cos - vector[2] * sin, z = vector[1] * sin + vector[2] * cos;
+        cos = Math.cos(angleY);
+        sin = Math.sin(angleY);
+        double rotatedX = x * cos + z * sin, rotatedZ = -x * sin + z * cos;
+        cos = Math.cos(angleZ);
+        sin = Math.sin(angleZ);
+        return new double[]{rotatedX * cos - y * sin, rotatedX * sin + y * cos, rotatedZ};
     }
 
-    private static double[][] meshAxes(int bb, Anchor a, double[] centre, double[] vel, double[] prot, double[] er, double[] phaseRot,
-            Eye eye) {
-        double k = a.scale();
-        switch (bb) {
-            case 3, 4 -> {
-                double[] x = a.dir(rotate(rotate(rotate(new double[]{1, 0, 0}, prot), er), phaseRot));
-                double[] y = a.dir(rotate(rotate(rotate(new double[]{0, 1, 0}, prot), er), phaseRot));
-                double[] z = a.dir(rotate(rotate(rotate(new double[]{0, 0, 1}, prot), er), phaseRot));
-                return bb == 3 ? new double[][]{x, y, z} : new double[][]{x, mul(z, -1), y};
-            }
-            case 5, 6 -> {
-                double[] y = a.dir(vel);
-                y = len(y) < 1e-9 ? a.up() : norm(y);
-                double[] x = norm(cross(y, bb == 5 ? norm(sub(eye.pos(), centre)) : a.fwd()));
-                if (len(x) < 1e-6) x = eye.right();
-                double[] z = cross(x, y);
-                return new double[][]{mul(x, k), mul(y, k), mul(z, k)};
-            }
-            default -> {
-                double[] z = norm(sub(eye.pos(), centre));
-                double[] x = norm(cross(new double[]{0, 1, 0}, z));
-                if (len(x) < 1e-6) x = eye.right();
-                double[] y = cross(z, x);
-                double c = Math.cos(prot[2]);
-                double sn = Math.sin(prot[2]);
-                double[] x2 = add(mul(x, c), mul(y, sn));
-                double[] y2 = add(mul(x, -sn), mul(y, c));
-                return new double[][]{mul(x2, k), mul(y2, k), mul(z, k)};
-            }
-        }
-    }
-
-    private static void mesh(Look look, ZaFxData.Prim m, double[] centre, double[][] axes, double[] size, float[] rect) {
-        ZaFxData.Emitter e = look.e;
-        float[] pos = m.pos();
-        float[] uvs = m.uv();
-        int verts = pos.length / 3;
-        double[][] w = new double[verts][];
-        float[][] t = new float[verts][];
-        boolean frames = e.divU() * e.divV() > 1;
-        float du = rect[2] - rect[0];
-        float dv = rect[3] - rect[1];
-        double[] x = axes[0];
-        double[] y = axes[1];
-        double[] z = axes[2];
-        double[] lo = {Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE};
-        double[] hi = {-Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
-        for (int i = 0; i < verts; i++) {
-            double vx = pos[i * 3] * size[0];
-            double vy = pos[i * 3 + 1] * size[1];
-            double vz = pos[i * 3 + 2] * size[2];
-            w[i] = new double[]{centre[0] + x[0] * vx + y[0] * vy + z[0] * vz, centre[1] + x[1] * vx + y[1] * vy + z[1] * vz,
-                    centre[2] + x[2] * vx + y[2] * vy + z[2] * vz};
-            for (int k = 0; k < 3; k++) {
-                lo[k] = Math.min(lo[k], w[i][k]);
-                hi[k] = Math.max(hi[k], w[i][k]);
-            }
-            float u = uvs.length > i * 2 + 1 ? uvs[i * 2] : 0;
-            float v = uvs.length > i * 2 + 1 ? 1 - uvs[i * 2 + 1] : 0;
-            if (frames) {
-                u = rect[0] + Math.max(0, Math.min(1, u)) * du;
-                v = rect[1] + Math.max(0, Math.min(1, v)) * dv;
-            } else {
-                u = rect[0] + u * du;
-                v = rect[1] + v * dv;
-            }
-            t[i] = new float[]{u, v};
-        }
-        double extent = len(sub(hi, lo));
-        boolean add = e.add() && extent <= ADD_MOST;
-        if (e.prim() != null && e.prim().contains("sphere")) {
-            double r = 0;
-            for (int i = 0; i < verts; i++) {
-                r = Math.max(r, len(sub(w[i], centre)));
-            }
-            r = snap(2 * r * ORB_FILL) / 2;
-            if (r <= 0 || r > ORB_MOST || look.alpha < HARD_ALPHA) return;
-            float al = (r * 2 <= ADD_MOST && e.add() ? quarterAlpha(look.alpha) : hardAlpha(look.alpha)) * look.near;
-            if (al < MIN_ALPHA) return;
-            boolean glow = e.add() && r * 2 <= ADD_MOST;
-            look.out.quad(ORB_TEX, glow, corners(centre, mul(look.eye.right(), r), mul(look.eye.up(), r)),
-                    new float[]{0, 1, 1, 1, 1, 0, 0, 0}, argb(e.add() && !glow ? lift(look.rgb) : look.rgb, al));
-            return;
-        }
-        Texels tx = texels(e.tex());
-        int[] tris = m.tris();
-        float[] alpha = m.alpha();
-        double stretched = 0;
-        boolean[] chunked = new boolean[tris.length / 3];
-        double[] area = new double[tris.length / 3];
-        if (tx != null && extent > (e.add() ? MESH_ADD_CHUNK_OVER : MESH_CHUNK_OVER)) {
-            for (int i = 0, n = 0; i + 2 < tris.length; i += 3, n++) {
-                int i0 = tris[i];
-                int i1 = tris[i + 1];
-                int i2 = tris[i + 2];
-                if (i0 >= verts || i1 >= verts || i2 >= verts) continue;
-                double ar = 0.5 * len(cross(sub(w[i1], w[i0]), sub(w[i2], w[i0])));
-                double uvArea = 0.5
-                        * Math.abs((t[i1][0] - t[i0][0]) * (t[i2][1] - t[i0][1]) - (t[i2][0] - t[i0][0]) * (t[i1][1] - t[i0][1])) * tx.w()
-                        * tx.h();
-                area[n] = ar;
-                if (ar > 1e-6 && uvArea / ar < MIN_DENSITY * MIN_DENSITY) {
-                    chunked[n] = true;
-                    stretched += ar;
-                }
-            }
-        }
-        double spacing = Math.max(CHUNK, Math.sqrt(stretched / MESH_CHUNKS_MOST));
-        double cellArea = spacing * spacing;
-        float keyA = look.alpha;
-        for (int i = 0, n = 0; i + 2 < tris.length; i += 3, n++) {
-            int i0 = tris[i];
-            int i1 = tris[i + 1];
-            int i2 = tris[i + 2];
-            if (i0 >= verts || i1 >= verts || i2 >= verts) continue;
-            float va = alpha == null ? 1 : Math.max(0, Math.min(1, (alpha[i0] + alpha[i1] + alpha[i2]) / 3f));
-            float a = keyA * va;
-            if (chunked[n]) {
-                double grow = chunkSize(a);
-                if (grow <= 0) continue;
-                double want = area[n] / cellArea;
-                int count = (int) Math.floor(want) + (hash(look.ps, 900 + n, 1) < want - Math.floor(want) ? 1 : 0);
-                for (int c = 0; c < count; c++) {
-                    long cs = look.ps * 7919 + n * 131L + c;
-                    double r1 = hash(cs, 5, 0);
-                    double r2 = hash(cs, 6, 0);
-                    if (r1 + r2 > 1) {
-                        r1 = 1 - r1;
-                        r2 = 1 - r2;
-                    }
-                    double r0 = 1 - r1 - r2;
-                    double[] p = {w[i0][0] * r0 + w[i1][0] * r1 + w[i2][0] * r2, w[i0][1] * r0 + w[i1][1] * r1 + w[i2][1] * r2,
-                            w[i0][2] * r0 + w[i1][2] * r1 + w[i2][2] * r2};
-                    double u = t[i0][0] * r0 + t[i1][0] * r1 + t[i2][0] * r2;
-                    double v = t[i0][1] * r0 + t[i1][1] * r1 + t[i2][1] * r2;
-                    double hu = 0.5 / tx.w();
-                    double hv = 0.5 / tx.h();
-                    float[] smp = tx.sample(u - hu, v - hv, u + hu, v + hv);
-                    if (smp[0] < COVER) continue;
-                    double half = snap(MESH_CHUNK * grow) / 2;
-                    look.chunk(p, mul(look.eye.right(), half), mul(look.eye.up(), half), new float[]{smp[1], smp[2], smp[3]}, cs);
-                }
-                continue;
-            }
-            float al = add ? quarterAlpha(a * Math.min(1.5f, e.glow())) : hardAlpha(a);
-            al *= look.near;
-            if (al < MIN_ALPHA) continue;
-            int c = argb(e.add() && !add ? lift(look.rgb) : look.rgb, al);
-            double[] p = {w[i0][0], w[i0][1], w[i0][2], w[i1][0], w[i1][1], w[i1][2], w[i2][0], w[i2][1], w[i2][2], w[i2][0], w[i2][1],
-                    w[i2][2]};
-            look.out.quad(e.tex(), add, p, new float[]{t[i0][0], t[i0][1], t[i1][0], t[i1][1], t[i2][0], t[i2][1], t[i2][0], t[i2][1]}, c);
-        }
-    }
-
-    private static double[] volume(float[] sh, long ps, int j, int count) {
-        int type = (int) sh[0];
-        double rx = sh[1];
-        double ry = sh[2];
-        double rz = sh[3];
-        double sweep = sh[6] > 1e-4 ? sh[6] : Math.PI * 2;
-        double from = sh[5];
-        boolean even = type == 2 || type == 5 || type == 6 || type == 13;
-        double h = even ? (j + 0.5) / Math.max(1, count) : hash(ps, 80, 0);
-        double ang = from + h * sweep;
-        return switch (type) {
-            case 1, 2 -> new double[]{rx * Math.cos(ang), 0, rz * Math.sin(ang)};
-            case 3 -> {
-                double rr = Math.sqrt(hash(ps, 81, 0));
-                yield new double[]{rx * rr * Math.cos(ang), 0, rz * rr * Math.sin(ang)};
-            }
-            case 4, 5, 6, 15 -> {
-                double[] d = even ? evenSphere(j, count) : randomDir(ps, 82);
-                yield new double[]{d[0] * rx, d[1] * ry, d[2] * rz};
-            }
-            case 7 -> {
-                double[] d = randomDir(ps, 82);
-                double rr = Math.cbrt(hash(ps, 83, 0));
-                yield new double[]{d[0] * rx * rr, d[1] * ry * rr, d[2] * rz * rr};
-            }
-            case 8, 9 -> {
-                double rr = type == 9 ? Math.sqrt(hash(ps, 81, 0)) : 1;
-                yield new double[]{rx * rr * Math.cos(ang), ry * (2 * hash(ps, 84, 0) - 1), rz * rr * Math.sin(ang)};
-            }
-            case 10, 11, 14 -> new double[]{rx * (2 * hash(ps, 85, 0) - 1), type == 14 ? 0 : ry * (2 * hash(ps, 86, 0) - 1),
-                    rz * (2 * hash(ps, 87, 0) - 1)};
-            case 12, 13 -> new double[]{0, 0, sh[8] * (h - 0.5)};
-            default -> new double[]{0, 0, 0};
-        };
-    }
-
-    private static double[] evenSphere(int j, int count) {
-        double y = 1 - 2 * (j + 0.5) / Math.max(1, count);
-        double r = Math.sqrt(Math.max(0, 1 - y * y));
-        double a = j * 2.399963;
-        return new double[]{r * Math.cos(a), y, r * Math.sin(a)};
-    }
-
-    private static double[] randomDir(long ps, int salt) {
-        double y = 2 * hash(ps, salt, 1) - 1;
-        double a = 2 * Math.PI * hash(ps, salt, 2);
-        double r = Math.sqrt(Math.max(0, 1 - y * y));
-        return new double[]{r * Math.cos(a), y, r * Math.sin(a)};
-    }
-
-    private static double[] spread(double[] d, double angle, long ps) {
-        double[] side = Math.abs(d[1]) < 0.9 ? norm(cross(d, new double[]{0, 1, 0})) : norm(cross(d, new double[]{1, 0, 0}));
-        double[] up = cross(side, d);
-        double off = angle * Math.sqrt(hash(ps, 90, 0));
-        double around = 2 * Math.PI * hash(ps, 91, 0);
-        double s = Math.sin(off);
-        return norm(add(mul(d, Math.cos(off)), add(mul(side, s * Math.cos(around)), mul(up, s * Math.sin(around)))));
-    }
-
-    static double[] rotate(double[] p, double[] r) {
-        if (r == null) return p;
-        double x = p[0];
-        double y = p[1];
-        double z = p[2];
-        if (r[0] != 0) {
-            double c = Math.cos(r[0]);
-            double s = Math.sin(r[0]);
-            double ny = y * c - z * s;
-            double nz = y * s + z * c;
-            y = ny;
-            z = nz;
-        }
-        if (r[1] != 0) {
-            double c = Math.cos(r[1]);
-            double s = Math.sin(r[1]);
-            double nx = x * c + z * s;
-            double nz = -x * s + z * c;
-            x = nx;
-            z = nz;
-        }
-        if (r[2] != 0) {
-            double c = Math.cos(r[2]);
-            double s = Math.sin(r[2]);
-            double nx = x * c - y * s;
-            double ny = x * s + y * c;
-            x = nx;
-            y = ny;
-        }
-        return new double[]{x, y, z};
-    }
-
-    private static float key1(float[][] keys, double u) {
-        if (keys.length == 0) return 1;
-        if (u <= keys[0][0] || keys.length == 1) return keys[0][1];
+    private static float getAlpha(float[][] keys, double lifeProgress) {
+        if (lifeProgress <= keys[0][0]) return keys[0][1];
         for (int i = 1; i < keys.length; i++) {
-            if (u <= keys[i][0]) {
-                double k = (u - keys[i - 1][0]) / Math.max(1e-6, keys[i][0] - keys[i - 1][0]);
-                return (float) (keys[i - 1][1] + (keys[i][1] - keys[i - 1][1]) * k);
+            float[] before = keys[i - 1];
+            float[] after = keys[i];
+            if (lifeProgress <= after[0]) {
+                return (float) (before[1] + (after[1] - before[1]) * ((lifeProgress - before[0]) / Math.max(1e-6, after[0] - before[0])));
             }
         }
         return keys[keys.length - 1][1];
     }
 
-    static float[] colour(float[][] keys, long ps, double u) {
-        if (keys.length > 1) {
-            boolean random = true;
-            for (float[] k : keys) {
-                random &= k[0] == keys[0][0];
-            }
-            if (random) {
-                float[] k = keys[(int) Math.floor(hash(ps, 95, 0) * keys.length)];
-                return new float[]{k[1], k[2], k[3]};
-            }
-        }
-        return key3(keys, u);
+    // Gets the size or colour at this point in a particle's life. Each key is the time and then three values
+    private static float[] interpolateKeys(float[][] keys, double lifeProgress) {
+        int i = 0;
+        while (i < keys.length - 1 && lifeProgress > keys[i][0]) i++;
+        float[] after = keys[i];
+        float[] before;
+        if (i == 0 || lifeProgress > after[0]) before = after;
+        else before = keys[i - 1];
+        float progress = (float) ((lifeProgress - before[0]) / Math.max(1e-6, after[0] - before[0]));
+        return new float[]{before[1] + (after[1] - before[1]) * progress, before[2] + (after[2] - before[2]) * progress,
+                before[3] + (after[3] - before[3]) * progress};
     }
 
-    private static float[] key3(float[][] keys, double u) {
-        if (keys.length == 0) return new float[]{1, 1, 1};
-        if (u <= keys[0][0] || keys.length == 1) return new float[]{keys[0][1], keys[0][2], keys[0][3]};
-        for (int i = 1; i < keys.length; i++) {
-            if (u <= keys[i][0]) {
-                float k = (float) ((u - keys[i - 1][0]) / Math.max(1e-6, keys[i][0] - keys[i - 1][0]));
-                float[] a = keys[i - 1];
-                float[] b = keys[i];
-                return new float[]{a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k};
-            }
-        }
-        float[] l = keys[keys.length - 1];
-        return new float[]{l[1], l[2], l[3]};
+    private static int packColour(float[] rgb, float alpha) {
+        return toByte(alpha) << 24 | toByte(rgb[0]) << 16 | toByte(rgb[1]) << 8 | toByte(rgb[2]);
     }
 
-    static int argb(float[] rgb, float a) {
-        int r = clamp255(rgb[0]);
-        int g = clamp255(rgb[1]);
-        int b = clamp255(rgb[2]);
-        int al = clamp255(a);
-        return al << 24 | r << 16 | g << 8 | b;
-    }
-
-    private static int clamp255(float x) {
-        return Math.max(0, Math.min(255, Math.round(x * 255)));
-    }
+    private static int toByte(float x) { return Math.max(0, Math.min(255, Math.round(x * 255))); }
+    static double hash(long a, long b) { return hash(a, b, 0); }
 
     static double hash(long a, long b, long c) {
         long h = a * 0x9E3779B97F4A7C15L + b * 0xC2B2AE3D27D4EB4FL + c * 0x165667B19E3779F9L;
@@ -762,30 +571,5 @@ final class ZaFxSim {
         h *= 0x94D049BB133111EBL;
         h ^= h >>> 29;
         return (h >>> 11) / (double) (1L << 53);
-    }
-
-    static double[] add(double[] a, double[] b) {
-        return new double[]{a[0] + b[0], a[1] + b[1], a[2] + b[2]};
-    }
-
-    static double[] sub(double[] a, double[] b) {
-        return new double[]{a[0] - b[0], a[1] - b[1], a[2] - b[2]};
-    }
-
-    static double[] mul(double[] a, double k) {
-        return new double[]{a[0] * k, a[1] * k, a[2] * k};
-    }
-
-    static double len(double[] a) {
-        return Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-    }
-
-    static double[] norm(double[] a) {
-        double n = len(a);
-        return n < 1e-9 ? new double[]{0, 0, 1} : mul(a, 1 / n);
-    }
-
-    static double[] cross(double[] a, double[] b) {
-        return new double[]{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
     }
 }

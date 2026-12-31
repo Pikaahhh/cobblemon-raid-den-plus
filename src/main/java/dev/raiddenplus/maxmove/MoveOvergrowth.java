@@ -1,391 +1,374 @@
 package dev.raiddenplus.maxmove;
 
 import static dev.raiddenplus.maxmove.MaxMoveFx.*;
-import static dev.raiddenplus.maxmove.MoveSheets.*;
+import static dev.raiddenplus.maxmove.MaxMoveKit.drawShock;
+import static dev.raiddenplus.maxmove.MoveShapes.*;
 
-/** Max Overgrowth's effect, timed like Sword and Shield's. */
-final class MoveOvergrowth extends MaxMoveFx.Move {
+class MoveOvergrowth extends Move {
     static final double CHARGE = 5 / 60.0;
     static final double SEEDS = 40 / 60.0;
     static final double GROW = 160 / 60.0;
     static final double BLAST = 205 / 60.0;
     static final double SMOKE = 237 / 60.0;
-    static final double WILT = 259 / 60.0;
-    static final double LAST = 312 / 60.0;
-    private static final int GREEN = 0x58E048;
-    private static final int LIME = 0xC8FF50;
-    private static final int YELLOW = 0xFFF27A;
-    private static final int WHITE = 0xFFFFFF;
-    private static final int MINT = 0x9CFFD0;
-    private static final double[][] SHOTS = {{40, 106, 137, 209}, {50, 123, 142, 215}, {56, 129, 142, 215}, {60, 142, 152, 212}};
-    private static final double[][] PLACES = {{136, 2.2, 2.0, 1.15, 0.82}, {-64, 2.5, 3.0, 1.25, 0.46}, {-122, 2.9, 2.5, 0.95, 0.5},
-            {178, 3.0, 1.6, 0.8, 0.6}};
+    static final double SHOCKWAVE = 312 / 60.0;
 
-    private static final int T = 512 * CELL;
-    private static final int CAPS = T;
-    private static final int CAP_TOP = T + 32;
-    private static final int SEED = T + 96;
-    private static final int CLODS = T + 128;
-    private static final int SPLASHES = T + 160;
-    private static final int TUFTS = T + 224;
-    private static final int LIGHTS = T + 288;
-    private static final int STARS = T + 416;
-    private static final int GROUNDS = T + 544;
-    private static final int WHIRL = T + 672;
-    private static final int SMOKES = T + 800;
-    private static final int FIRES = T + 864;
-    private static final int GUSTS = T + 928;
-    private static final int NEEDLES = T + 992;
+    static final int GREEN = 0x58E048;
+    static final int LIME = 0xC8FF50;
+    static final int YELLOW = 0xFFF27A;
+
+    private static final double WILT = 259 / 60.0;
+    private static final double SEED_SIZE = 0.40;
+    private static final int MINT = 0x9CFFD0;
+    // The four seeds in Max Overgrowth. When each one is shot, lands, lights up and blows up
+    private static final double[][] SEED_TIMES = {{40, 106, 137, 209}, {50, 123, 142, 215}, {56, 129, 142, 215}, {60, 142, 152, 212}};
+    // The giant mushrooms in Max Overgrowth. Angle, distance, height, width, how thick the stem is
+    private static final double[][] MUSHROOMS = {{136, 2.2, 2.0, 1.15, 0.82}, {-64, 2.5, 3.0, 1.25, 0.46}, {-122, 2.9, 2.5, 0.95, 0.5},
+            {178, 3.0, 1.6, 0.8, 0.6}};
+    private static final int CAPS_Y = 512 * CELL_SIZE;
+    private static final int CAP_TOP_Y = CAPS_Y + 32;
+    private static final int SEED_Y = CAPS_Y + 96;
+    private static final int CLODS_Y = CAPS_Y + 128;
+    private static final int SPLASHES_Y = CAPS_Y + 160;
+    private static final int TUFTS_Y = CAPS_Y + 224;
+    private static final int LIGHTS_Y = CAPS_Y + 288;
+    private static final int STARS_Y = CAPS_Y + 416;
+    private static final int GROUNDS_Y = CAPS_Y + 544;
+    private static final int WHIRL_Y = CAPS_Y + 672;
+    private static final int SMOKES_Y = CAPS_Y + 800;
+    private static final int FIRES_Y = CAPS_Y + 864;
+    private static final int GUSTS_Y = CAPS_Y + 928;
+    private static final int NEEDLES_Y = CAPS_Y + 992;
+
+    private static final int[] WOOD = {128, CAP_TOP_Y, 64, 64};
+    private static final int[] GILLS = {64, CAP_TOP_Y, 64, 64};
+    private static final int[] LIP = {128, CAPS_Y, 16, 16};
+    private static final BoxPictures STEM = new BoxPictures(WOOD, WOOD, WOOD);
+    private static final BoxPictures EDGE = new BoxPictures(LIP, LIP, GILLS);
+    private static final BoxPictures TOP = new BoxPictures(new int[]{0, CAPS_Y, 128, 32}, new int[]{0, CAP_TOP_Y, 64, 64}, GILLS);
+    private static final double[] LAYER_SIZES = {1, 0.8, 0.5};
 
     MoveOvergrowth() {
-        super("maxovergrowth", "Max Overgrowth", 773, 6.6);
+        this(userShot(0, 1.4, createPose(-18, 1.55, 0.3, 0.5, 64), createPose(-14, 1.65, 0.32, 0.6, 66)),
+                targetShot(1.4, GROW, createPose(24, 5.0, 1.9, 0.3, 62), createPose(20, 4.6, 1.5, 0.3, 62)),
+                targetShot(GROW, BLAST, createPose(18, 4.7, 0.3, 1.2, 66), createPose(14, 5.0, 0.3, 1.3, 66)),
+                targetShot(BLAST, SHOCKWAVE, createPose(14, 5.2, 0.6, 1.1, 64), createPose(9, 5.6, 0.8, 1.2, 64)),
+                targetShot(SHOCKWAVE, 6.6, createPose(4, 5.6, 2.1, 0.6, 62), createPose(-3, 6.8, 2.5, 0.5, 64)));
+    }
+
+    MoveOvergrowth(Shot... shots) {
+        super("Max Overgrowth", 6.6, SEEDS, flinchAt(BLAST, SHOCKWAVE), shots, playOnHit("overgrowth_shock", 8 / 60.0),
+                playOnMiss("overgrowth", 6 / 60.0));
     }
 
     @Override
-    public double launch() {
-        return SEEDS;
-    }
+    void drawUser(Scene scene, Painter painter, double t) {
+        double userSize = scene.getUserSize();
+        double opacity = fadeInOut(t, CHARGE, 1.6, 0.15, 0.25);
+        if (opacity <= 0) return;
 
-    @Override
-    public Beat[] beats() {
-        return new Beat[]{new Beat("green power gathers", CHARGE), new Beat("seeds shot out", SEEDS), new Beat("the mushrooms grow", GROW),
-                new Beat("hit: the blast", BLAST), new Beat("leafy smoke", SMOKE), new Beat("shock: green over the field", LAST)};
-    }
-
-    @Override
-    public Cue[] sounds() {
-        return new Cue[]{new Cue("overgrowth_shock", 8 / 60.0, Cue.HIT), new Cue("overgrowth", 6 / 60.0, Cue.MISS)};
-    }
-
-    @Override
-    public MaxMoveCam.Shot[] shots() {
-        return new MaxMoveCam.Shot[]{
-                MaxMoveCam.shot(0, 1.4, MaxMoveCam.USER, MaxMoveCam.pose(-18, 1.55, 0.3, 0.5, 64),
-                        MaxMoveCam.pose(-14, 1.65, 0.32, 0.6, 66)),
-                MaxMoveCam.shot(1.4, GROW, MaxMoveCam.TARGET, MaxMoveCam.pose(24, 5.0, 1.9, 0.3, 62),
-                        MaxMoveCam.pose(20, 4.6, 1.5, 0.3, 62)),
-                MaxMoveCam.shot(GROW, BLAST, MaxMoveCam.TARGET, MaxMoveCam.pose(18, 4.7, 0.3, 1.2, 66),
-                        MaxMoveCam.pose(14, 5.0, 0.3, 1.3, 66)),
-                MaxMoveCam.shot(BLAST, LAST, MaxMoveCam.TARGET, MaxMoveCam.pose(14, 5.2, 0.6, 1.1, 64),
-                        MaxMoveCam.pose(9, 5.6, 0.8, 1.2, 64)),
-                MaxMoveCam.shot(LAST, 6.6, MaxMoveCam.TARGET, MaxMoveCam.pose(4, 5.6, 2.1, 0.6, 62),
-                        MaxMoveCam.pose(-3, 6.8, 2.5, 0.5, 64))};
-    }
-
-    @Override
-    public void draw(Scene s, double t, Painter p) {
-        user(s, p, t);
-        for (Body b : s.targets.length > 0 ? s.targets : new Body[]{s.user}) {
-            seeds(s, p, b, t);
-            target(s, p, b, t);
-        }
-    }
-
-    private static void user(Scene s, Painter p, double t) {
-        double ku = s.ku();
-        double left = window(t, CHARGE, 1.6, 0.15, 0.25);
-        if (left <= 0) return;
-        double[] front = s.atStart(0.25);
-        p.light(front, p.fit(front, ku * (0.25 + 0.15 * smooth(t / SEEDS))), MINT, 0.5 * left);
+        double[] front = scene.getMoveStart(0.25);
+        painter.drawLight(front, painter.limitGlowSize(front, userSize * (0.25 + 0.15 * smooth(t / SEEDS))), MINT, 0.5 * opacity);
         for (int i = 0; i < 20; i++) {
-            double born = 1.1 * i / 20;
-            double a = (t - CHARGE - born) / 0.42;
-            if (a < 0 || a >= 1) continue;
-            double ang = 2 * Math.PI * hash(s.seed + 802, i);
-            double far = ku * (0.15 + 0.95 * (1 - a));
-            double[] way = add(mul(p.right, Math.cos(ang)), mul(p.up, Math.sin(ang)));
-            double[] at = add(front, mul(way, far));
-            card(p, at, ku * (0.10 + 0.12 * hash(s.seed + 803, i)), ang + Math.PI / 4, 0, NEEDLES, 32, argb(WHITE, left * near(p, at, 0.1)),
-                    false);
-        }
-        double heart = smooth((t - CHARGE) / 0.4) * left * (t < SEEDS + 0.5 ? 1 : 0);
-        if (heart > 0) {
-            card(p, front, ku * 0.17 * heart, 0, 64 * Math.floorMod((int) Math.floor(t * 12), 2), FIRES, 64, argb(WHITE, 1), false);
-        }
-        for (int i = 0; i < SHOTS.length; i++) {
-            double since = t - SHOTS[i][0] / 60.0;
-            double u = since / 0.3;
-            if (u >= 0 && u < 1) {
-                card(p, front, ku * (0.34 + 0.12 * u), i * Math.PI / 2, 64 * (int) (u * 4), FIRES, 64, argb(WHITE, near(p, front, 0.2)),
-                        false);
+            double age = getLifeProgress(t - CHARGE, 1.1 * i / 20, 0.42);
+            double angle = scene.randomAngle(802, i);
+            double[] pos = add(front, mul(getTurnedAxes(painter.right, painter.up, 1, angle)[0], userSize * (0.15 + 0.95 * (1 - age))));
+            if (age >= 0) {
+                drawSolidCard(painter, pos, userSize * (0.10 + 0.12 * scene.hash(803, i)), angle + Math.PI / 4, 0, NEEDLES_Y, 32,
+                        opacity * getNearFade(painter, pos, 0.1));
             }
-            leaves(s, p, front, ku * 0.6, 5, since, 0.8, 806 + i);
         }
-    }
 
-    private static double[] place(Scene s, Body b, int i) {
-        double az = Math.toRadians(PLACES[i][0]);
-        double d = s.kt(b) * PLACES[i][1];
-        double c = Math.cos(az) * d;
-        double q = Math.sin(az) * d;
-        return new double[]{b.x() - s.fwd[0] * c + s.side[0] * q, b.y() + 0.03, b.z() - s.fwd[2] * c + s.side[2] * q};
-    }
-
-    private static void seeds(Scene s, Painter p, Body b, double t) {
-        double ku = s.ku();
-        double kt = s.kt(b);
-        double[] front = s.atStart(0.3);
-        for (int i = 0; i < SHOTS.length; i++) {
-            double shot = SHOTS[i][0] / 60;
-            double land = SHOTS[i][1] / 60;
-            double open = SHOTS[i][2] / 60;
-            double[] spot = place(s, b, i);
-            if (t >= shot && t < land) {
-                double k = (t - shot) / (land - shot);
-                double r = lerp(ku * 0.24, kt * SEED_SIZE, smooth(k));
-                double[] apex = add(lerp(front, spot, 0.5), new double[]{0, Math.max(ku, kt) * 2.4, 0});
-                double[] at = curve(front, apex, add(spot, new double[]{0, r * 0.4, 0}), k);
-                seed(p, at, r, (int) Math.floor(t * 14) + 3 * i);
+        if (t < SEEDS + 0.5) {
+            drawSolidCard(painter, front, userSize * 0.17 * (smooth((t - CHARGE) / 0.4) * opacity), 0, 64 * getLoopFrame(t, 12, 2),
+                    FIRES_Y, 64, 1);
+        }
+        for (int i = 0; i < SEED_TIMES.length; i++) {
+            double sinceShot = t - SEED_TIMES[i][0] / 60;
+            double progress = sinceShot / 0.3;
+            if (progress >= 0 && progress < 1) {
+                drawSolidCard(painter, front, userSize * (0.34 + 0.12 * progress), i * Math.PI / 2, 64 * (int) (progress * 4), FIRES_Y, 64,
+                        getNearFade(painter, front, 0.2));
             }
-            double since = t - land;
-            if (since < 0 || t >= WILT) continue;
-            double up = smooth((t - GROW) / 0.15);
-            if (up < 1) {
-                seed(p, add(spot, new double[]{0, kt * SEED_SIZE * (0.35 - up), 0}), kt * SEED_SIZE, 2 + i);
-            }
-            for (int k = 0; k < 9; k++) {
-                double az = 2 * Math.PI * (k + 0.3 * hash(s.seed + 813 + i, k)) / 9;
-                double half = kt * (0.17 + 0.08 * hash(s.seed + 814 + i, k));
-                double rise = outCubic(since / 0.12);
-                double wide = kt * (0.46 + PLACES[i][3] * PLACES[i][4] * 0.75 * up);
-                double[] c = {spot[0] + Math.cos(az) * wide, spot[1] + half * (1.5 * rise - 0.9), spot[2] + Math.sin(az) * wide};
-                card(p, c, half, 0, 32 * ((k * 3 + i) % 8), CLODS, 32, argb(WHITE, near(p, c, half)), false);
-            }
-            for (int k = 0; k < 7; k++) {
-                double az = 2 * Math.PI * (k + 0.5) / 7;
-                double u = (since - 0.02 * (k % 3)) / 0.42;
-                if (u < 0 || u >= 1) continue;
-                double half = kt * 0.46;
-                double d = kt * (0.4 + 0.45 * outCubic(u));
-                double[] foot = {spot[0] + Math.cos(az) * d, spot[1] + half * 0.82, spot[2] + Math.sin(az) * d};
-                card(p, foot, half, 0, 64 * (int) (u * 4), SPLASHES, 64, argb(WHITE, near(p, foot, half)), false);
-            }
-            if (since < 0.2) {
-                p.light(add(spot, new double[]{0, kt * 0.3, 0}), kt * 0.7, YELLOW, 0.5 * (1 - since / 0.2));
-            }
-            clods(s, p, add(spot, new double[]{0, kt * 0.2, 0}), kt, 9, since, 1.0, 831 + 3 * i);
-            double lit = t - open;
-            if (lit >= 0 && lit < 0.55) {
-                double h = kt * 3.0 * outCubic(lit / 0.12);
-                double w = kt * 0.5 * quarter((0.55 - lit) / 0.2);
-                pillar(p, spot, w, h, 64 * Math.floorMod((int) Math.floor(t * 14) + i, 2), LIGHTS, 64, 128, argb(WHITE, 0.94), false);
-                p.light(add(spot, new double[]{0, kt * 0.35, 0}), kt * 0.9, MINT, 0.25 * quarter((0.55 - lit) / 0.2));
-            }
+            drawLeaves(scene, painter, front, userSize * 0.6, 5, sinceShot, 0.8, 806 + i);
         }
     }
 
-    private static final double SEED_SIZE = 0.40;
-
-    private static void seed(Painter p, double[] at, double r, int f) {
-        card(p, at, r, 0, 32 * Math.floorMod(f, 8), SEED, 32, argb(WHITE, near(p, at, r)), false);
+    private static double[] getMushroomPos(Scene scene, Body body, int i) {
+        return scene.getPosBeside(body, Math.toRadians(MUSHROOMS[i][0]), scene.getTargetSize(body) * MUSHROOMS[i][1], 0.03);
     }
 
-    private static void target(Scene s, Painter p, Body b, double t) {
-        double kt = s.kt(b);
-        double[] feet = {b.x(), b.y() + 0.04, b.z()};
-        grass(s, p, b, t);
-        for (int i = 0; i < PLACES.length; i++) {
-            double up = t - GROW - 0.05 * i;
-            if (up < 0 || t >= WILT + 0.1) continue;
-            double grow = up < 0.16 ? 1.14 * outCubic(up / 0.16) : 1 + 0.14 * Math.cos((up - 0.16) * 22) * Math.exp(-(up - 0.16) * 9);
-            double gone = 1 - smooth((t - WILT + 0.05) / 0.15);
-            double size = kt * PLACES[1][3] / CAP_TEXELS;
-            int r = (int) Math.round(PLACES[i][3] * kt / size);
-            mushroom(p, place(s, b, i), size, (2 - grow) * Math.min(1, up / 0.1) * gone, grow * gone, r,
-                    (int) Math.round(PLACES[i][2] * kt / size), (int) Math.round(r * PLACES[i][4] * 0.62), 0.5 + 0.4 * i);
+    private static void drawSeed(Scene scene, Painter painter, Body body, double t, int i) {
+        double userSize = scene.getUserSize();
+        double targetSize = scene.getTargetSize(body);
+        double shotAt = SEED_TIMES[i][0] / 60;
+        double landsAt = SEED_TIMES[i][1] / 60;
+        double sinceLanding = t - landsAt;
+        double sinceLit = t - SEED_TIMES[i][2] / 60;
+        double mushroomGrowth = smooth((t - GROW) / 0.15);
+        double[] spot = getMushroomPos(scene, body, i);
+        double[] front = scene.getMoveStart(0.3);
+        if (t >= shotAt && t < landsAt) {
+            double progress = (t - shotAt) / (landsAt - shotAt);
+            double radius = lerp(userSize * 0.24, targetSize * SEED_SIZE, smooth(progress));
+            double[] above = add(lerp(front, spot, 0.5), up(Math.max(userSize, targetSize) * 2.4));
+            drawFadingCard(painter, getCurvePoint(front, above, add(spot, up(radius * 0.4)), progress), radius, 0,
+                    32 * ((getLoopFrame(t, 14, 8) + 3 * i) % 8), SEED_Y, 32, 1);
         }
-        if (t >= GROW) leaves(s, p, b.at(0.6), kt * 1.5, 16, t - GROW, 1.1, 845);
-        if (t < BLAST) return;
-        double since = t - BLAST;
-        double flash = since < 0.08 ? since / 0.08 : 1 - (since - 0.08) / 0.4;
-        blast(p, p.onFront(b, 0.6, 0.5), kt * 2.7, since, 0.5, 0);
-        beams(s, p, b.at(0.5), kt, since);
-        if (flash > 0) p.lightOn(b, 0.45, kt * 1.4, YELLOW, flash);
-        for (int i = 0; i < SHOTS.length; i++) {
-            blast(p, add(place(s, b, i), new double[]{0, kt * PLACES[i][2] * 0.8, 0}), kt * 1.35, t - SHOTS[i][3] / 60, 0.38, i + 1);
+
+        if (sinceLanding < 0 || t >= WILT) return;
+        if (mushroomGrowth < 1) {
+            drawFadingCard(painter, add(spot, up(targetSize * SEED_SIZE * (0.35 - mushroomGrowth))), targetSize * SEED_SIZE, 0, 32 * (2 + i),
+                    SEED_Y, 32, 1);
         }
-        double wide = 1 - smooth((t - LAST) / 0.1);
-        if (since < 1.5 && wide > 0) {
-            int f = since < 0.07 ? 0 : since < 0.75 ? 1 : 2;
-            flat(p, feet, kt * 3.2, 0.5, 128 * (f % 2), GROUNDS + 128 * (f / 2), 128, argb(WHITE, 1), false);
+        for (int index = 0; index < 9; index++) {
+            double halfSize = targetSize * (0.17 + 0.08 * scene.hash(814 + i, index));
+            double distance = targetSize * (0.46 + MUSHROOMS[i][3] * MUSHROOMS[i][4] * 0.75 * mushroomGrowth);
+            drawFadingCard(painter, pointAround(spot, scene.getSliceAngle(index, 0.3, 813 + i, 9), distance,
+                    spot[1] + halfSize * (1.5 * easeOut(sinceLanding / 0.12) - 0.9)), halfSize, 0, 32 * ((index * 3 + i) % 8),
+                    CLODS_Y, 32, 1);
         }
-        leaves(s, p, b.at(0.5), kt * 2.6, 40, since, 2.2, 851);
-        clods(s, p, b.at(0.2), kt * 1.4, 16, since, 1.3, 857);
-        smoke(s, p, b, t - SMOKE);
-        wind(s, p, b, feet, t - LAST);
+
+        for (int index = 0; index < 7; index++) {
+            double progress = (sinceLanding - 0.02 * (index % 3)) / 0.42;
+            double halfSize = targetSize * 0.46;
+            if (progress >= 0 && progress < 1) {
+                drawFadingCard(painter, pointAround(spot, 2 * Math.PI * (index + 0.5) / 7, targetSize * (0.4 + 0.45 * easeOut(progress)),
+                        spot[1] + halfSize * 0.82), halfSize, 0, 64 * (int) (progress * 4), SPLASHES_Y, 64, 1);
+            }
+        }
+
+        painter.drawLight(add(spot, up(targetSize * 0.3)), targetSize * 0.7, YELLOW, 0.5 * (1 - sinceLanding / 0.2));
+        drawClods(scene, painter, add(spot, up(targetSize * 0.2)), targetSize, 9, sinceLanding, 1.0, 831 + 3 * i);
+        if (sinceLit < 0) return;
+        double opacity = toQuarters((0.55 - sinceLit) / 0.2);
+        drawPillar(painter, spot, targetSize * 0.5 * opacity, targetSize * 3.0 * easeOut(sinceLit / 0.12),
+                64 * ((getLoopFrame(t, 14, 2) + i) % 2), LIGHTS_Y, 64, 128, white(0.94));
+        painter.drawLight(add(spot, up(targetSize * 0.35)), targetSize * 0.9, MINT, 0.25 * opacity);
     }
 
-    private static void blast(Painter p, double[] at, double half, double since, double life, int i) {
-        if (since < 0 || since >= life) return;
-        double u = since / life;
-        int f = u < 0.45 ? 0 : 1;
-        card(p, at, half * (0.55 + 0.45 * outCubic(u * 3)), 0.9 * i + Math.PI / 2 * f, 128 * f, STARS, 128,
-                argb(WHITE, near(p, at, half * 0.3)), false);
+    @Override
+    void drawTarget(Scene scene, Painter painter, Body body, double t) {
+        double targetSize = scene.getTargetSize(body);
+        double sinceBlast = t - BLAST;
+        for (int i = 0; i < SEED_TIMES.length; i++) drawSeed(scene, painter, body, t, i);
+        drawGrass(scene, painter, body, t, targetSize);
+        for (int i = 0; i < MUSHROOMS.length; i++) {
+            double sinceGrow = t - GROW - 0.05 * i;
+            double shrink = 1 - smooth((t - WILT + 0.05) / 0.15);
+            double pixelSize = targetSize * MUSHROOMS[1][3] / 32;
+            if (sinceGrow < 0 || t >= WILT + 0.1) continue;
+            double growth;
+            if (sinceGrow < 0.16) growth = 1.14 * easeOut(sinceGrow / 0.16);
+            else growth = 1 + 0.14 * Math.cos((sinceGrow - 0.16) * 22) * Math.exp(-(sinceGrow - 0.16) * 9);
+            int radius = (int) Math.round(MUSHROOMS[i][3] * targetSize / pixelSize);
+            drawMushroom(painter, getMushroomPos(scene, body, i), pixelSize, (2 - growth) * Math.min(1, sinceGrow / 0.1) * shrink,
+                    growth * shrink, radius, (int) Math.round(MUSHROOMS[i][2] * targetSize / pixelSize),
+                    (int) Math.round(radius * MUSHROOMS[i][4] * 0.62), 0.5 + 0.4 * i);
+        }
+
+        drawLeaves(scene, painter, body.atHeight(0.6), targetSize * 1.5, 16, t - GROW, 1.1, 845);
+        if (sinceBlast < 0) return;
+        drawBlast(painter, painter.getPosInFront(body, 0.6, 0.5), targetSize * 2.7, sinceBlast, 0.5, 0);
+        drawBeams(scene, painter, body.atHeight(0.5), targetSize, sinceBlast);
+        painter.drawLightOn(body, 0.45, targetSize * 1.4, YELLOW, getFlashStrength(sinceBlast, 0.08, 0.4));
+        for (int i = 0; i < SEED_TIMES.length; i++) {
+            drawBlast(painter, add(getMushroomPos(scene, body, i), up(targetSize * MUSHROOMS[i][2] * 0.8)), targetSize * 1.35,
+                    t - SEED_TIMES[i][3] / 60, 0.38, i + 1);
+        }
+
+        if (sinceBlast < 1.5) {
+            int frame = 2;
+            if (sinceBlast < 0.07) frame = 0;
+            else if (sinceBlast < 0.75) frame = 1;
+            drawGroundFrame(painter, body.feet(0.04), targetSize * 3.2, 0.5, GROUNDS_Y, frame, 1);
+        }
+
+        drawLeaves(scene, painter, body.atHeight(0.5), targetSize * 2.6, 40, sinceBlast, 2.2, 851);
+        drawClods(scene, painter, body.atHeight(0.2), targetSize * 1.4, 16, sinceBlast, 1.3, 857);
+        drawSmoke(scene, painter, body, t - SMOKE, targetSize);
+        if (body == scene.getTarget()) drawShock(scene, painter, t - SHOCKWAVE, 3.6, 0x98FFFF, LEAF, 0xA0F060);
+        if (scene.isHit) drawWind(scene, painter, body, t - SHOCKWAVE, targetSize);
     }
 
-    private static void beams(Scene s, Painter p, double[] from, double kt, double since) {
-        if (since < 0 || since >= 0.5) return;
-        double u = since / 0.5;
+    private static void drawBlast(Painter painter, double[] pos, double halfSize, double since, double life, int variant) {
+        double progress = since / life;
+        int frame = progress < 0.45 ? 0 : 1;
+        if (progress >= 0 && since < life) {
+            drawSolidCard(painter, pos, halfSize * (0.55 + 0.45 * easeOut(progress * 3)), 0.9 * variant + Math.PI / 2 * frame, 128 * frame,
+                    STARS_Y, 128, getNearFade(painter, pos, halfSize * 0.3));
+        }
+    }
+
+    private static void drawBeams(Scene scene, Painter painter, double[] from, double targetSize, double sinceBlast) {
+        if (sinceBlast >= 0.5) return;
         for (int i = 0; i < 14; i++) {
-            double az = 2 * Math.PI * (i + 0.6 * hash(s.seed + 891, i)) / 14;
-            double el = Math.toRadians(4 + 70 * hash(s.seed + 892, i));
-            double late = 0.1 * hash(s.seed + 893, i);
-            double k = clamp01((u - late) / (1 - late));
-            if (k <= 0) continue;
-            double[] way = {Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)};
-            double near = kt * 4.2 * inCubic(k * 1.05);
-            double far = kt * (1.2 + 3.6 * outCubic(k * 1.6)) * (0.7 + 0.3 * hash(s.seed + 894, i));
-            if (far <= near) continue;
-            double[] a = add(from, mul(way, near));
-            double[] b = add(from, mul(way, far));
-            ribbon(p, a, b, kt * 0.26 * quarter((1 - k) / 0.4), 128 + 64 * (i % 2), LIGHTS, 64, 128,
-                    argb(WHITE, 0.94 * Math.min(near(p, a, 0.5), near(p, b, 0.5))), false);
+            double delay = 0.1 * scene.hash(893, i);
+            double progress = clamp01((sinceBlast / 0.5 - delay) / (1 - delay));
+            double startDistance = targetSize * 4.2 * easeIn(progress * 1.05);
+            double endDistance = targetSize * (1.2 + 3.6 * easeOut(progress * 1.6)) * (0.7 + 0.3 * scene.hash(894, i));
+            if (progress <= 0 || endDistance <= startDistance) continue;
+            double[] direction = getDirection(scene.getSliceAngle(i, 0.6, 891, 14), Math.toRadians(4 + 70 * scene.hash(892, i)));
+            double[] start = add(from, mul(direction, startDistance)), end = add(from, mul(direction, endDistance));
+            drawRibbon(painter, start, end, targetSize * 0.26 * toQuarters((1 - progress) / 0.4), 128 + 64 * (i % 2), LIGHTS_Y, 64, 128,
+                    0.94 * Math.min(getNearFade(painter, start, 0.5), getNearFade(painter, end, 0.5)));
         }
     }
 
-    private static void grass(Scene s, Painter p, Body b, double t) {
-        double kt = s.kt(b);
-        double wind = t - LAST;
-        double left = quarter((6.6 - t) / 0.25);
-        if (t < GROW || wind > 0 && !s.hit && wind > 0.3) return;
-        double reach = kt * (3.6 + 2.6 * outCubic(wind / 0.8));
-        double[] see = sub(p.eye, b.feet());
+    private static void drawGrass(Scene scene, Painter painter, Body body, double t, double targetSize) {
+        double sinceShockwave = t - SHOCKWAVE;
+        double opacity = toQuarters((6.6 - t) / 0.25);
+        double blastPush;
+        if (t < BLAST) blastPush = 0;
+        else blastPush = Math.max(1 - (t - BLAST) / 0.5, sinceShockwave > 0 ? 1 - sinceShockwave / 0.7 : 0);
+        double push = toQuarters(blastPush);
+        double[] toEye = sub(painter.cameraPos, body.feet());
+        if (t < GROW || !scene.isHit && sinceShockwave > 0.3) return;
         for (int i = 0; i < 74; i++) {
-            double az = 2.39996 * i + 0.5 * hash(s.seed + 871, i);
-            double d = kt * (0.75 + 5.4 * Math.sqrt(i / 74.0));
-            if (d > reach || t >= BLAST + 0.1 && wind <= 0.2 && d < kt * 1.7) continue;
-            double side = Math.cos(az) * -s.fwd[0] + Math.sin(az) * -s.fwd[2];
-            double ahead = (Math.cos(az) * see[0] + Math.sin(az) * see[2]) / Math.max(1e-6, Math.hypot(see[0], see[2]));
-            double small = (side > 0.4 ? 0.62 : 1) * (1 - 0.7 * smooth((ahead - 0.88) / 0.09));
-            double from = d > kt * 3.6 ? LAST + 0.8 * (d / kt - 3.6) / 3.2 : GROW + 0.08 * d / kt;
-            double up = t - from;
-            if (up <= 0) continue;
-            double grow = up < 0.12 ? 1.2 * outCubic(up / 0.12) : 1 + 0.2 * Math.max(0, 1 - (up - 0.12) / 0.1);
-            double h = kt * (0.60 + 0.45 * hash(s.seed + 872, i)) * grow * small;
-            double half = kt * (0.42 + 0.12 * hash(s.seed + 873, i)) * small;
-            double[] foot = {b.x() + Math.cos(az) * d, b.y(), b.z() + Math.sin(az) * d};
-            double push = Math.max(1 - (t - BLAST) / 0.5, wind > 0 ? 1 - wind / 0.7 : 0);
-            double lean = h * 0.5 * quarter(t < BLAST ? 0 : push) + h * 0.10 * Math.round(Math.sin(t * 4 + d * 2));
-            double[] eye = sub(p.eye, foot);
-            double[] right = norm(new double[]{eye[2], 0, -eye[0]});
-            double[] tip = {Math.cos(az) * lean / 2, h / 2, Math.sin(az) * lean / 2};
-            double[] at = add(foot, tip);
-            plane(p, at, mul(right, half), tip, 64 * (i % 4), TUFTS, 64, 64, argb(WHITE, left * near(p, at, half)), false);
+            // Spreads them out evenly like the seeds of a sunflower
+            double angle = 2.39996 * i + 0.5 * scene.hash(871, i);
+            double distance = targetSize * (0.75 + 5.4 * Math.sqrt(i / 74.0));
+            double sinceGrown = t - (distance > targetSize * 3.6 ? SHOCKWAVE + 0.8 * (distance / targetSize - 3.6) / 3.2
+                    : GROW + 0.08 * distance / targetSize);
+            if (distance > targetSize * (3.6 + 2.6 * easeOut(sinceShockwave / 0.8))
+                    || t >= BLAST + 0.1 && sinceShockwave <= 0.2 && distance < targetSize * 1.7 || sinceGrown <= 0) {
+                continue;
+            }
+            double towardsUser = Math.cos(angle) * -scene.forward[0] + Math.sin(angle) * -scene.forward[2];
+            double towardsCamera = (Math.cos(angle) * toEye[0] + Math.sin(angle) * toEye[2])
+                    / Math.max(1e-6, Math.hypot(toEye[0], toEye[2]));
+            double sizeFactor = (towardsUser > 0.4 ? 0.62 : 1) * (1 - 0.7 * smooth((towardsCamera - 0.88) / 0.09));
+            double growth;
+            if (sinceGrown < 0.12) growth = 1.2 * easeOut(sinceGrown / 0.12);
+            else growth = 1 + 0.2 * Math.max(0, 1 - (sinceGrown - 0.12) / 0.1);
+            double height = targetSize * (0.60 + 0.45 * scene.hash(872, i)) * growth * sizeFactor;
+            double halfSize = targetSize * (0.42 + 0.12 * scene.hash(873, i)) * sizeFactor;
+            double lean = height * 0.5 * push + height * 0.10 * Math.round(Math.sin(t * 4 + distance * 2));
+            double[] foot = body.pointAround(angle, distance, body.y());
+            double[] bladeToEye = sub(painter.cameraPos, foot);
+            double[] tip = {Math.cos(angle) * lean / 2, height / 2, Math.sin(angle) * lean / 2};
+            double[] pos = add(foot, tip);
+            drawPlane(painter, pos, mul(normalise(new double[]{bladeToEye[2], 0, -bladeToEye[0]}), halfSize), tip, 64 * (i % 4), TUFTS_Y, 64,
+                    64, white(opacity * getNearFade(painter, pos, halfSize)));
         }
     }
 
-    private static final int CAP_TEXELS = 32;
-    private static final Skin BARK = new Skin(new int[]{128, CAP_TOP, 64, 64}, new int[]{128, CAP_TOP, 64, 64});
-    private static final int[] GILLS = {64, CAP_TOP, 64, 64};
-    private static final int[] LIP = {128, CAPS, 16, 16};
-    private static final Skin CAP = new Skin(new int[]{0, CAPS, 128, 32}, new int[]{0, CAP_TOP, 64, 64}, GILLS);
-    private static final Skin EDGE = new Skin(LIP, LIP, GILLS);
+    // Draws a mushroom out of boxes. It's sized in pixels to keep it blocky like a block model
+    private static void drawMushroom(Painter painter, double[] base, double pixelSize, double widthScale, double heightScale, int radius,
+            int height, int stemRadius, double yaw) {
+        if (widthScale <= 0.02 || heightScale <= 0.02) return;
 
-    private static void mushroom(Painter p, double[] base, double size, double wide, double high, int r, int h, int stem, double yaw) {
-        if (wide <= 0.02 || high <= 0.02) return;
-        int tall = (int) Math.round(r * 0.9);
-        int foot = h - tall;
-        double[][] way = turned(yaw, 0, 0);
-        way = new double[][]{mul(way[0], wide), mul(way[1], high), mul(way[2], wide)};
+        int capHeight = (int) Math.round(radius * 0.9);
+        int stemHeight = height - capHeight;
+        int layerBottom = stemHeight;
+        int lipInset = radius - Math.max(1, (int) Math.round(radius * 0.2)) - 1;
+        double[][] axes = getAxes(yaw, 0, 0);
+        axes = new double[][]{mul(axes[0], widthScale), mul(axes[1], heightScale), mul(axes[2], widthScale)};
         int[][] cap = new int[6][];
-        int under = foot;
         for (int j = 0; j < 3; j++) {
-            int half = (int) Math.round(r * new double[]{1, 0.8, 0.5}[j]);
-            int in = half - Math.max(1, (int) Math.round(r * (j < 2 ? 0.2 : 0.16)));
-            int top = j == 2 ? h : foot + (int) Math.round(tall * (j == 0 ? 0.45 : 0.78));
-            cap[2 * j] = new int[]{-half, under, -in, half, top, in};
-            cap[2 * j + 1] = new int[]{-in, under, -half, in, top, half};
-            under = top;
+            int halfSize = (int) Math.round(radius * LAYER_SIZES[j]);
+            int inner = halfSize - Math.max(1, (int) Math.round(radius * (j < 2 ? 0.2 : 0.16)));
+            int layerTop = height;
+            if (j != 2) layerTop = stemHeight + (int) Math.round(capHeight * (j == 0 ? 0.45 : 0.78));
+            cap[2 * j] = new int[]{-halfSize, layerBottom, -inner, halfSize, layerTop, inner};
+            cap[2 * j + 1] = new int[]{-inner, layerBottom, -halfSize, inner, layerTop, halfSize};
+            layerBottom = layerTop;
         }
-        int c = r - Math.max(1, (int) Math.round(r * 0.2)) - 1;
-        model(p, base, way, size, new int[][]{{-stem, 0, -stem, stem, foot, stem}, {-stem - 2, 0, -stem - 2, stem + 2, 5, stem + 2},
-                {-stem - 1, foot - 4, -stem - 1, stem + 1, foot, stem + 1}}, BARK, h, argb(WHITE, 1));
-        model(p, base, way, size, cap, CAP, h, argb(WHITE, 1));
-        model(p, base, way, size, new int[][]{{-r - 1, foot, -c, r + 1, foot + 2, c}, {-c, foot, -r - 1, c, foot + 2, r + 1}}, EDGE, h,
-                argb(WHITE, 1));
+
+        drawModel(painter, base, axes, pixelSize,
+                new int[][]{{-stemRadius, 0, -stemRadius, stemRadius, stemHeight, stemRadius},
+                {-stemRadius - 2, 0, -stemRadius - 2, stemRadius + 2, 5, stemRadius + 2},
+                {-stemRadius - 1, stemHeight - 4, -stemRadius - 1, stemRadius + 1, stemHeight, stemRadius + 1}}, STEM, height, UNTINTED);
+        drawModel(painter, base, axes, pixelSize, cap, TOP, height, UNTINTED);
+        drawModel(painter, base, axes, pixelSize,
+                new int[][]{{-radius - 1, stemHeight, -lipInset, radius + 1, stemHeight + 2, lipInset},
+                {-lipInset, stemHeight, -radius - 1, lipInset, stemHeight + 2, radius + 1}}, EDGE, height, UNTINTED);
     }
 
-    private static void smoke(Scene s, Painter p, Body b, double since) {
-        double kt = s.kt(b);
-        if (since < 0 || since > 1.75) return;
+    private static void drawSmoke(Scene scene, Painter painter, Body body, double sinceSmoke, double targetSize) {
+        if (sinceSmoke < 0 || sinceSmoke > 1.75) return;
+
         for (int i = 0; i < 16; i++) {
-            double age = since - 0.35 * hash(s.seed + 861, i);
-            double life = 1.15;
-            if (age < 0 || age >= life) continue;
-            double u = age / life;
-            double az = 2 * Math.PI * (i + hash(s.seed + 862, i)) / 18;
-            double d = kt * (0.5 + 1.7 * hash(s.seed + 863, i)) * (0.5 + 0.5 * outCubic(u * 1.5));
-            double half = kt * (0.55 + 0.35 * hash(s.seed + 864, i)) * Math.min(1, age / 0.1) * (1 - 0.4 * smooth((u - 0.72) / 0.28));
-            double[] at = {b.x() + Math.cos(az) * d, b.y() + kt * (0.3 + 1.9 * hash(s.seed + 865, i) * outCubic(u * 1.2)),
-                    b.z() + Math.sin(az) * d};
-            card(p, at, half, 0, 64 * (i % 4), SMOKES, 64, argb(WHITE, 0.94 * quarter((1 - u) / 0.2) * near(p, at, half)), false);
+            double age = sinceSmoke - 0.35 * scene.hash(861, i);
+            double progress = age / 1.15;
+            if (age < 0 || age >= 1.15) continue;
+            double[] pos = body.pointAround(scene.getSliceAngle(i, 1, 862, 18),
+                    targetSize * (0.5 + 1.7 * scene.hash(863, i)) * (0.5 + 0.5 * easeOut(progress * 1.5)),
+                    body.y() + targetSize * (0.3 + 1.9 * scene.hash(865, i) * easeOut(progress * 1.2)));
+            double halfSize = targetSize * (0.55 + 0.35 * scene.hash(864, i)) * Math.min(1, age / 0.1)
+                    * (1 - 0.4 * smooth((progress - 0.72) / 0.28));
+            drawFadingCard(painter, pos, halfSize, 0, 64 * (i % 4), SMOKES_Y, 64, 0.94 * toQuarters((1 - progress) / 0.2));
         }
+
         for (int i = 0; i < 22; i++) {
-            double az = 2 * Math.PI * hash(s.seed + 866, i);
-            double d = kt * (0.4 + 2.4 * hash(s.seed + 867, i));
-            double u = (since - 0.4 * hash(s.seed + 868, i)) / 1.1;
-            if (u < 0 || u >= 1) continue;
-            double[] at = {b.x() + Math.cos(az) * d, b.y() + kt * (0.2 + 2.2 * u * hash(s.seed + 869, i)), b.z() + Math.sin(az) * d};
-            card(p, at, kt * 0.13 * quarter((1 - u) / 0.3), 0, 128 + 32 * (i % 4), NEEDLES, 32, argb(WHITE, near(p, at, 0.1)), false);
+            double progress = (sinceSmoke - 0.4 * scene.hash(868, i)) / 1.1;
+            double[] pos = body.pointAround(scene.randomAngle(866, i), targetSize * (0.4 + 2.4 * scene.hash(867, i)),
+                    body.y() + targetSize * (0.2 + 2.2 * progress * scene.hash(869, i)));
+            if (progress >= 0 && progress < 1) {
+                drawSolidCard(painter, pos, targetSize * 0.13 * toQuarters((1 - progress) / 0.3), 0, 128 + 32 * (i % 4), NEEDLES_Y, 32,
+                        getNearFade(painter, pos, 0.1));
+            }
         }
     }
 
-    private static void wind(Scene s, Painter p, Body b, double[] feet, double since) {
-        if (b == s.target()) shock(s, p, since, GREEN, LIME, 3.6);
-        if (!s.hit || since < 0 || since >= 1.3) return;
-        double kt = s.kt(b);
-        double u = since / 1.3;
-        double gone = quarter((1 - u) / 0.25);
-        double r = kt * (1.5 + 3.6 * outCubic(u * 1.3));
-        double spin = -Math.floor(since * 20) / 20 * 2.2;
-        flat(p, feet, r, spin, 128, WHIRL, 128, argb(WHITE, gone), false);
-        flat(p, add(feet, new double[]{0, 0.03 * kt, 0}), r * 0.56, spin * 1.7 + 1, 128, WHIRL, 128, argb(WHITE, gone), false);
+    private static void drawWind(Scene scene, Painter painter, Body body, double sinceShockwave, double targetSize) {
+        double progress = sinceShockwave / 1.3;
+        double opacity = toQuarters((1 - progress) / 0.25);
+        double radius = targetSize * (1.5 + 3.6 * easeOut(progress * 1.3));
+        double spin = -Math.floor(sinceShockwave * 20) / 20 * 2.2;
+        if (sinceShockwave < 0 || sinceShockwave >= 1.3) return;
+        drawFlat(painter, body.feet(0.04), radius, spin, 128, WHIRL_Y, 128, opacity);
+        drawFlat(painter, body.feet(0.04, 0.03 * targetSize), radius * 0.56, spin * 1.7 + 1, 128, WHIRL_Y, 128, opacity);
         for (int i = 0; i < 6; i++) {
-            double az = 2 * Math.PI * i / 6 + spin * 2.4;
-            double q = r * (0.34 + 0.07 * (i % 3));
-            double[] way = {Math.cos(az), 0, Math.sin(az)};
-            double[] at = {b.x() + way[0] * q, b.y() + kt * (0.15 + 0.22 * i), b.z() + way[2] * q};
-            plane(p, at, new double[]{way[2] * q * 0.95, 0, -way[0] * q * 0.95}, mul(way, q * 0.5), 128 * (i % 2), GUSTS, 128, 64,
-                    argb(WHITE, gone), false);
+            double angle = 2 * Math.PI * i / 6 + spin * 2.4;
+            double distance = radius * (0.34 + 0.07 * (i % 3));
+            drawPlane(painter, body.pointAround(angle, distance, body.y() + targetSize * (0.15 + 0.22 * i)),
+                    new double[]{Math.sin(angle) * distance * 0.95, 0, -Math.cos(angle) * distance * 0.95},
+                    mul(getDirection(angle, 0), distance * 0.5), 128 * (i % 2), GUSTS_Y, 128, 64, white(opacity));
         }
+
         for (int i = 0; i < 34; i++) {
-            double k = clamp01((since - 0.25 * hash(s.seed + 881, i)) / 1.0);
-            if (k <= 0 || k >= 1) continue;
-            double az = 2 * Math.PI * hash(s.seed + 882, i) + k * 3.4;
-            double d = r * (0.35 + 0.6 * hash(s.seed + 883, i));
-            double[] at = {b.x() + Math.cos(az) * d, b.y() + kt * (0.1 + 1.9 * k * hash(s.seed + 884, i)), b.z() + Math.sin(az) * d};
-            leaf(p, at, kt * 0.17, i, since, gone);
+            double leafProgress = clamp01(sinceShockwave - 0.25 * scene.hash(881, i));
+            if (leafProgress > 0 && leafProgress < 1) {
+                drawLeaf(painter, body.pointAround(scene.randomAngle(882, i) + leafProgress * 3.4,
+                        radius * (0.35 + 0.6 * scene.hash(883, i)), body.y() + targetSize * (0.1 + 1.9 * leafProgress * scene.hash(884, i))),
+                        targetSize * 0.17, i, sinceShockwave, opacity);
+            }
         }
     }
 
-    private static void leaf(Painter p, double[] at, double half, int i, double t, double a) {
-        int k = i % 7 == 0 ? 3 : i % 3;
-        card(p, at, half, Math.PI / 4 * Math.floorMod((int) Math.floor(t * 7 + i * 1.7), 8), 192 + 32 * (k % 2), CAP_TOP + 32 * (k / 2), 32,
-                argb(WHITE, a * near(p, at, half)), false);
+    private static void drawLeaf(Painter painter, double[] pos, double halfSize, int i, double t, double alpha) {
+        int kind = i % 7 != 0 ? i % 3 : 3;
+        drawFadingCard(painter, pos, halfSize, Math.PI / 4 * getLoopFrame(t * 7 + i * 1.7, 1, 8), 192 + 32 * (kind % 2),
+                CAP_TOP_Y + 32 * (kind / 2), 32, alpha);
     }
 
-    private static void leaves(Scene s, Painter p, double[] from, double k, int n, double since, double life, long salt) {
-        if (since < 0 || since >= life) return;
-        for (int i = 0; i < n; i++) {
-            double az = 2 * Math.PI * (i + hash(s.seed + salt, i)) / n;
-            double u = since / life;
-            double d = k * (0.25 + 1.0 * hash(s.seed + salt + 1, i)) * outCubic(u * 1.6);
-            double y = k * (0.9 * hash(s.seed + salt + 2, i) * outCubic(u * 2) - 0.55 * u * u);
-            double[] at = {from[0] + Math.cos(az) * d + 0.07 * k * Math.sin(since * 5 + i), from[1] + y, from[2] + Math.sin(az) * d};
-            leaf(p, at, Math.min(0.22, 0.10 + 0.02 * k) * Math.max(1, k * 0.55) * quarter((1 - u) / 0.2), i, since, 1);
+    private static void drawLeaves(Scene scene, Painter painter, double[] from, double size, int count, double since, double life,
+            long salt) {
+        double progress = since / life;
+        if (since >= 0 && since < life) {
+            for (int i = 0; i < count; i++) {
+                double angle = scene.getSliceAngle(i, 1, salt, count);
+                double distance = size * (0.25 + scene.hash(salt + 1, i)) * easeOut(progress * 1.6);
+                double[] pos = {from[0] + Math.cos(angle) * distance + 0.07 * size * Math.sin(since * 5 + i),
+                        from[1] + size * (0.9 * scene.hash(salt + 2, i) * easeOut(progress * 2) - 0.55 * progress * progress),
+                        from[2] + Math.sin(angle) * distance};
+                drawLeaf(painter, pos, Math.min(0.22, 0.10 + 0.02 * size) * Math.max(1, size * 0.55) * toQuarters((1 - progress) / 0.2),
+                        i, since, 1);
+            }
         }
     }
 
-    private static void clods(Scene s, Painter p, double[] from, double k, int n, double since, double life, long salt) {
-        if (since < 0 || since >= life) return;
-        for (int i = 0; i < n; i++) {
-            double az = 2 * Math.PI * hash(s.seed + salt, i);
-            double v = k * (0.8 + 1.8 * hash(s.seed + salt + 1, i));
-            double y = k * (2.4 + 2.8 * hash(s.seed + salt + 2, i)) * since - 0.5 * k * 8 * since * since;
-            if (y < -0.3 * k) continue;
-            double half = k * (0.07 + 0.09 * hash(s.seed + salt + 1, i + 50));
-            double[] at = {from[0] + Math.cos(az) * v * since, from[1] + y, from[2] + Math.sin(az) * v * since};
-            card(p, at, half, Math.PI / 4 * Math.floor(since * 8 + i), 32 * (i % 8), CLODS, 32, argb(WHITE, near(p, at, half)), false);
+    private static void drawClods(Scene scene, Painter painter, double[] from, double size, int count, double since, double life,
+            long salt) {
+        for (int i = 0; i < count && since >= 0 && since < life; i++) {
+            double angle = scene.randomAngle(salt, i);
+            double speed = size * (0.8 + 1.8 * scene.hash(salt + 1, i));
+            double y = size * (2.4 + 2.8 * scene.hash(salt + 2, i)) * since - 0.5 * size * 8 * since * since;
+            double[] pos = {from[0] + Math.cos(angle) * speed * since, from[1] + y, from[2] + Math.sin(angle) * speed * since};
+            if (y >= -0.3 * size) {
+                drawFadingCard(painter, pos, size * (0.07 + 0.09 * scene.hash(salt + 1, i + 50)), Math.PI / 4 * Math.floor(since * 8 + i),
+                        32 * (i % 8), CLODS_Y, 32, 1);
+            }
         }
     }
 }

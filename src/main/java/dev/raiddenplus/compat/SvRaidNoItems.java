@@ -3,109 +3,80 @@ package dev.raiddenplus.compat;
 import com.cobblemon.mod.common.api.battles.model.actor.BattleActor;
 import com.cobblemon.mod.common.battles.actor.PlayerBattleActor;
 import com.cobblemon.mod.common.item.PokeBallItem;
+import com.necro.raid.dens.common.util.RaidUtils;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.block.MegaArenaBlocks;
 import net.minecraft.ChatFormatting;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.Entity;
+import net.minecraft.world.*;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.neoforged.bus.api.ICancellableEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import org.jetbrains.annotations.Nullable;
 
-import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 
-/** No items in the raid dens, as in Scarlet and Violet. */
 public final class SvRaidNoItems {
-    private static final String RAID_DIMENSION = "cobblemonraiddens:raid_dimension";
-    public static final String KEY = "raid_den_plus.sv_raid.no_items";
-    private static final Set<UUID> LOGGED = ConcurrentHashMap.newKeySet();
-    private static volatile int clientLogged;
-
-    private SvRaidNoItems() {
-    }
-
     public static void register() {
-        NeoForge.EVENT_BUS.addListener(PlayerInteractEvent.RightClickItem.class, event -> {
-            ItemStack held = event.getItemStack();
-            if (!inRaid(event.getEntity()) || allowed(held)) return;
-            refuse(event.getEntity(), held, "use");
-            event.setCancellationResult(InteractionResult.FAIL);
+        stopUsing(event -> {
+            if (isAllowed(event.getEntity(), event.getHand())) return false;
+            if (event instanceof PlayerInteractEvent.RightClickBlock
+                    && isRaidBlock(event.getLevel().getBlockState(event.getPos()).getBlock())) return false;
+            sendRefusal(event.getEntity());
+            return true;
+        });
+    }
+
+    static void stopUsing(Predicate<PlayerInteractEvent> shouldStop) {
+        stopUsing(PlayerInteractEvent.RightClickItem.class, shouldStop, PlayerInteractEvent.RightClickItem::setCancellationResult);
+        stopUsing(PlayerInteractEvent.RightClickBlock.class, shouldStop, PlayerInteractEvent.RightClickBlock::setCancellationResult);
+        // Using an item on an entity sets off both of these
+        stopUsing(PlayerInteractEvent.EntityInteractSpecific.class, shouldStop,
+                PlayerInteractEvent.EntityInteractSpecific::setCancellationResult);
+        stopUsing(PlayerInteractEvent.EntityInteract.class, shouldStop, PlayerInteractEvent.EntityInteract::setCancellationResult);
+    }
+
+    private static <E extends PlayerInteractEvent & ICancellableEvent> void stopUsing(Class<E> eventClass,
+            Predicate<PlayerInteractEvent> shouldStop, BiConsumer<E, InteractionResult> setResult) {
+        NeoForge.EVENT_BUS.addListener(eventClass, event -> {
+            if (!shouldStop.test(event)) return;
+            setResult.accept(event, InteractionResult.FAIL);
             event.setCanceled(true);
         });
-        NeoForge.EVENT_BUS.addListener(PlayerInteractEvent.RightClickBlock.class, event -> {
-            ItemStack held = event.getItemStack();
-            if (!inRaid(event.getEntity()) || allowed(held) || raidBlock(event.getLevel(), event.getPos())) return;
-            refuse(event.getEntity(), held, "use on a block");
-            event.setCancellationResult(InteractionResult.FAIL);
-            event.setCanceled(true);
-        });
-        NeoForge.EVENT_BUS.addListener(PlayerInteractEvent.EntityInteractSpecific.class, event -> {
-            if (refusedOn(event.getEntity(), event.getItemStack(), event.getTarget())) {
-                event.setCancellationResult(InteractionResult.FAIL);
-                event.setCanceled(true);
-            }
-        });
-        NeoForge.EVENT_BUS.addListener(PlayerInteractEvent.EntityInteract.class, event -> {
-            if (refusedOn(event.getEntity(), event.getItemStack(), event.getTarget())) {
-                event.setCancellationResult(InteractionResult.FAIL);
-                event.setCanceled(true);
-            }
-        });
-        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerChangedDimensionEvent.class, event -> LOGGED.remove(event.getEntity().getUUID()));
-        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> LOGGED.remove(event.getEntity().getUUID()));
     }
 
-    private static boolean inRaid(Player player) {
-        return player.level().dimension().location().toString().equals(RAID_DIMENSION) && !StandardDens.at(player);
+    private static boolean isInRaid(Player player) {
+        return RaidUtils.isRaidDimension(player.level())
+                && !StandardDens.isInStandardDen(player);
     }
 
-    private static boolean allowed(ItemStack held) {
-        return held.isEmpty() || held.getItem() instanceof PokeBallItem;
+    private static boolean isAllowed(Player player, InteractionHand hand) {
+        ItemStack held = player.getItemInHand(hand);
+        return !isInRaid(player) || held.isEmpty() || held.getItem() instanceof PokeBallItem;
     }
 
-    private static boolean refusedOn(Player player, ItemStack held, Entity entity) {
-        if (!inRaid(player) || allowed(held)) return false;
-        refuse(player, held, "use on " + entity.getName().getString());
-        return true;
-    }
-
-    private static boolean raidBlock(Level level, BlockPos pos) {
-        Block block = level.getBlockState(pos).getBlock();
+    // Raid Dens has a block that takes you home
+    private static boolean isRaidBlock(Block block) {
         if (block instanceof MegaArenaBlocks.Floor) return false;
-        String ns = BuiltInRegistries.BLOCK.getKey(block).getNamespace();
-        return ns.equals("cobblemonraiddens") || ns.equals(RaidDenPlus.NAMESPACE);
+        String namespace = BuiltInRegistries.BLOCK.getKey(block).getNamespace();
+        return namespace.equals("cobblemonraiddens") || namespace.equals(RaidDenPlus.NAMESPACE);
     }
 
-    public static boolean battleBlocked(BattleActor actor) {
-        if (SvRaidCheer.running() || !(actor instanceof PlayerBattleActor side)) return false;
-        ServerPlayer player = side.getEntity();
-        if (player == null || !inRaid(player)) return false;
-        refuse(player, null, "a bag item in battle");
+    public static boolean blockBattleItem(BattleActor actor) {
+        // Raid Dens' cheers are items too
+        if (SvRaidCheer.isCheering() || !(actor instanceof PlayerBattleActor playerActor)) return false;
+        ServerPlayer player = playerActor.getEntity();
+        if (player == null || !isInRaid(player)) return false;
+        sendRefusal(player);
         return true;
     }
 
-    public static void refuse(Player player, @Nullable ItemStack item, String how) {
-        player.displayClientMessage(Component.translatable(KEY).withStyle(ChatFormatting.RED), true);
-        String what = item == null || item.isEmpty() ? "" : " (" + BuiltInRegistries.ITEM.getKey(item.getItem()) + ")";
-        if (player.level().isClientSide()) {
-            int here = System.identityHashCode(player.level());
-            if (clientLogged == here) return;
-            clientLogged = here;
-            RaidDenPlus.LOGGER.debug("Raid den items: {}{} refused on the client (logged once per raid)", how, what);
-        } else if (LOGGED.add(player.getUUID())) {
-            RaidDenPlus.LOGGER.debug("Raid den items: {} tried {}{}, refused (logged once per raid)", player.getName().getString(), how,
-                    what);
-        }
+    private static void sendRefusal(Player player) {
+        player.displayClientMessage(Component.translatable("raid_den_plus.sv_raid.no_items").withStyle(ChatFormatting.RED), true);
     }
 }

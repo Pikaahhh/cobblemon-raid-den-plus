@@ -1,59 +1,52 @@
 package dev.raiddenplus.arena;
 
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.PacketsClient;
-import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.RenderStages;
 import dev.raiddenplus.battleanim.BattleAnims;
 import dev.raiddenplus.config.RaidsConfig;
 import dev.raiddenplus.megafight.MegaEvolveFx;
 import net.minecraft.client.Minecraft;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
 
-/** Client side of the transformation sequences. */
 public final class ArenaClient {
-    private ArenaClient() {
-    }
+    private static boolean toldOldStyle;
 
     public static void register() {
         ArenaCamera.register();
         DynamaxShrinkClient.register();
-        Packets.onClient(ArenaNet.Transform.TYPE, payload -> Minecraft.getInstance().execute(() -> transform(payload)));
-        Packets.onClient(ArenaNet.TransformPlan.TYPE, payload -> Minecraft.getInstance().execute(() -> ArenaShow.plan(payload)));
-        Packets.onClient(ArenaNet.MegaSeen.TYPE, payload -> Minecraft.getInstance().execute(() -> seen(payload)));
-        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> Minecraft.getInstance().execute(() -> {
-            ArenaShow.clear();
-            told = false;
-        }));
-        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> {
-            ArenaShow.update();
-            if (Minecraft.getInstance().getConnection() != null) style();
+        Packets.setClientHandler(TransformPackets.Transform.TYPE,
+                payload -> Minecraft.getInstance().execute(() -> TransformTiming.start(payload)));
+        Packets.setClientHandler(TransformPackets.TransformPlan.TYPE,
+                payload -> Minecraft.getInstance().execute(() -> TransformTiming.followPlan(payload)));
+        Packets.setClientHandler(TransformPackets.MegaSeen.TYPE, payload -> Minecraft.getInstance().execute(() -> playMega(payload)));
+        LeftWorld.onLeave(() -> {
+            TransformTiming.clear();
+            toldOldStyle = false;
         });
-        RenderStages.afterEntities(ArenaFx::submit);
+
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> {
+            TransformTiming.update();
+            if (Minecraft.getInstance().getConnection() != null) sendMegaStyle();
+        });
+        RenderStages.onAfterEntities(ArenaFx::submit);
         ArenaFx.registerFlush();
     }
 
-    private static boolean told;
-
-    private static void style() {
-        boolean old = RaidsConfig.useOldMegaAnimations();
-        if (old == told || !PacketsClient.canSend(ArenaNet.MegaStyle.TYPE)) return;
-        PacketDistributor.sendToServer(new ArenaNet.MegaStyle(old));
-        told = old;
+    private static void sendMegaStyle() {
+        boolean usesOld = RaidsConfig.useOldMegaAnimations();
+        if (usesOld == toldOldStyle || !PacketsClient.canSend(TransformPackets.MegaStyle.TYPE)) return;
+        PacketDistributor.sendToServer(new TransformPackets.MegaStyle(usesOld));
+        toldOldStyle = usesOld;
     }
 
-    private static void seen(ArenaNet.MegaSeen m) {
-        if (m.trainer() >= 0 && BattleAnims.megaRing(m.trainer(), m.pokemon(), m.wrist(), m.drawn()))
-            MegaEvolveFx.ring(m.trainer(), m.pokemon(), m.wrist(), 0);
-        MegaEvolveFx.play(m.pokemon());
-    }
-
-    private static void transform(ArenaNet.Transform t) {
-        RaidDenPlus.LOGGER.debug("Transformation sequence: {} (trainer {}, Pokemon {}, {})", ArenaTransform.name(t.kind()), t.trainer(),
-                t.pokemon(), t.held() ? "held" : "unheld");
-        ArenaShow.start(t);
+    private static void playMega(TransformPackets.MegaSeen mega) {
+        if (mega.trainer() >= 0 && BattleAnims.startMegaRing(mega.trainer(), mega.pokemon(), mega.wrist(), mega.drawsBracelet())) {
+            MegaEvolveFx.addRing(mega.trainer(), mega.pokemon(), mega.wrist(), 0);
+        }
+        MegaEvolveFx.play(mega.pokemon());
     }
 }

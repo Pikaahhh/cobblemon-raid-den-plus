@@ -17,35 +17,33 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Which kind of battle a Mega raid is. */
 public final class MegaChoice {
-    public record Wants(boolean za) implements CustomPacketPayload {
+    public record Wants(boolean realTime) implements CustomPacketPayload {
         public static final Type<Wants> TYPE = new Type<>(RaidDenPlus.id("mega_battle_choice"));
-        public static final StreamCodec<ByteBuf, Wants> CODEC = StreamCodec.composite(ByteBufCodecs.BOOL, Wants::za, Wants::new);
+        public static final StreamCodec<ByteBuf, Wants> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BOOL, Wants::realTime,
+                Wants::new);
 
-        @Override
-        public Type<Wants> type() {
-            return TYPE;
-        }
+        @Override public Type<Wants> type() { return TYPE; }
     }
 
-    private static final Map<UUID, Boolean> WANTS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Boolean> REAL_TIME_BY_HOST = new ConcurrentHashMap<>();
 
-    private MegaChoice() {
-    }
+    private MegaChoice() {}
 
     static void register() {
-        Packets.toServer(Wants.TYPE, Wants.CODEC);
-        Packets.onServer(Wants.TYPE, (payload, player) -> {
-            WANTS.put(player.getUUID(), payload.za());
-            SvRaidLobby.battleChanged(player);
+        Packets.registerToServer(Wants.TYPE, Wants.CODEC, (payload, player) -> {
+            REAL_TIME_BY_HOST.put(player.getUUID(), payload.realTime());
+            SvRaidLobby.onBattleModeChanged(player);
         });
-        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> WANTS.remove(event.getEntity().getUUID()));
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class,
+                event -> REAL_TIME_BY_HOST.remove(event.getEntity().getUUID()));
     }
 
-    public static boolean za(@Nullable UUID host) {
-        RaidsConfig.reread();
-        MegaBattle server = RaidsConfig.zaBattleInMegaRaid();
-        return server.forced() || host == null ? server.on() : WANTS.getOrDefault(host, true);
+    public static boolean isRealTime(@Nullable UUID host) {
+        RaidsConfig.reloadIfChanged();
+        MegaBattle serverSetting = RaidsConfig.zaBattleInMegaRaid();
+        if (serverSetting.isForced() || host == null) return serverSetting.isOn();
+        return REAL_TIME_BY_HOST.getOrDefault(host, true);
     }
 }

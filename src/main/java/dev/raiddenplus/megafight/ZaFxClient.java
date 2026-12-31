@@ -5,7 +5,9 @@ import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.RaidRender;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -14,513 +16,413 @@ import org.joml.Vector3f;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
-import java.util.function.Supplier;
+import java.util.*;
 
-/** Draws the Mega fight's effects on the client. */
+import static dev.raiddenplus.maxmove.MaxMoveFx.*;
+
 final class ZaFxClient {
-    static final double ZA_HEIGHT = 1.2;
-    static final double SCALE_MIN = 0.6;
-    static final double SCALE_MAX = 2.2;
-    static final int STRONG_POWER = 70;
-    static final int BOSS_NUM = 2000;
-    static final int MAX_RUNS = 96;
-    static final double KEEP_OVERLAP = 0.3;
-    static final double MAX_SECONDS = 12;
-    static final int ORDER_BLEND = 32;
-    static final int ORDER_ADD = 33;
-    static final String[] HIT_NAMES = {"normal", "kakutou", "hikou", "doku", "jimen", "iwa", "mushi", "ghost", "hagane", "fire", "water",
-            "kusa", "thunder", "esper", "kori", "dragon", "aku", "fairy"};
+    private static final int TYPE_COUNT = 18;
+    private static final int STRONG_POWER = 70;
+    private static final int BOSS_NUMBER_OFFSET = 2000;
+    private static final int MAX_EFFECTS = 96;
+    private static final int MAX_PIECES = 48;
 
-    static final class Run {
-        final ZaFxData.Set set;
-        final ZaFxSim.Track track;
-        final double start;
-        double stop;
-        final long seed;
-        final double[] rot;
-        final int owner;
-        final String tag;
-        final float fade;
+    private static final double AURA_OVERLAP_SECONDS = 0.3;
+    private static final double MAX_SECONDS = 12;
+    private static final double BEAM_MERGE_SECONDS = 0.5;
+    private static final double BEAM_MIN_LENGTH = 3;
 
-        Run(ZaFxData.Set set, ZaFxSim.Track track, double start, double stop, long seed, double[] rot, int owner, String tag, float fade) {
-            this.set = set;
-            this.track = track;
-            this.start = start;
-            this.stop = stop;
-            this.seed = seed;
-            this.rot = rot;
-            this.owner = owner;
-            this.tag = tag;
-            this.fade = fade;
+    private static final Set<Integer> STREAM_MOVES = Set.of(60, 61, 62, 406, 430);
+    private static final Set<Integer> PROTECT_MOVES = Set.of(182, 197, 588, 596, 661, 792, 852, 908);
+    private static final List<RunningEffect> EFFECTS = new ArrayList<>();
+    private static final List<EffectPiece> PIECES = new ArrayList<>();
+
+    private static long nextSeed = 1;
+    private static float partialTick;
+    private static @Nullable RunningEffect aura;
+    private static int lastPhase;
+
+    private static final class RunningEffect {
+        final String name;
+        final List<ZaFxData.Emitter> emitters;
+        final Entity entity;
+        final double[] left;
+        final double[] forward;
+        final double scale;
+        final double startedAt;
+        final long seed = nextSeed++;
+        final boolean isDash;
+        double stopsAt;
+
+        RunningEffect(String name, List<ZaFxData.Emitter> emitters, Entity entity, Vec3 toward, double startedAt, double stopsAt,
+                boolean isDash) {
+            this.name = name;
+            this.emitters = emitters;
+            this.entity = entity;
+            this.startedAt = startedAt;
+            this.stopsAt = stopsAt;
+            this.isDash = isDash;
+            Vec3 direction = toward.subtract(entity.position());
+            double length = Math.hypot(direction.x, direction.z);
+            double x;
+            double z;
+            if (length < 1.0E-6) {
+                x = 0;
+                z = 1;
+            } else {
+                x = direction.x / length;
+                z = direction.z / length;
+            }
+
+            left = new double[]{z, 0, -x};
+            forward = new double[]{x, 0, z};
+            scale = getScale(entity);
         }
 
-        double end() {
-            double length = ZaFxSim.length(set, stop < 0 ? -1 : stop - start);
-            return start + Math.min(MAX_SECONDS, length);
+        double getDuration() {
+            if (stopsAt < 0) return -1;
+            return stopsAt - startedAt;
+        }
+
+        double getEndTime() {
+            return startedAt + Math.min(MAX_SECONDS, ZaFxSim.getLengthSeconds(emitters, getDuration()));
+        }
+
+        void draw(double now, ZaFxSim.View view) {
+            ZaFxSim.draw(emitters, new ZaFxSim.Anchor(getPosAtHeight(entity, isDash ? 0 : 0.5), left, forward, scale), now - startedAt,
+                    getDuration(), seed, view);
         }
     }
 
-    static final List<Run> RUNS = new ArrayList<>();
-    private static long seeds = 1;
-    private static float partial;
+    private abstract static class EffectPiece {
+        final int ownerId;
+        final double startedAt;
+        final long seed = nextSeed++;
+        double life;
 
-    private ZaFxClient() {
+        EffectPiece(int ownerId, double startedAt, double life) {
+            this.ownerId = ownerId;
+            this.startedAt = startedAt;
+            this.life = life;
+        }
+
+        abstract void draw(double since, ZaFxSim.View view);
     }
+
+    private static final class Beam extends EffectPiece {
+        final int type;
+        final int shotId;
+        final double width;
+        final double[] from;
+        double[] to;
+
+        Beam(MegaFightNet.Fx fx, int type, double startedAt, double life, double width, Vec3 from, Vec3 to) {
+            super(fx.user(), startedAt, life);
+            this.type = type;
+            this.shotId = fx.target();
+            this.width = width;
+            this.from = toArray(from);
+            this.to = toArray(to);
+        }
+
+        @Override void draw(double since, ZaFxSim.View view) {
+            HitAndBeamFx.drawBeam(from, to, type, width, since, life, seed, view);
+        }
+
+        void cutOffAt(Vec3 pos) {
+            double[] direction = sub(to, from);
+            double length = lengthOf(direction);
+            double along = dot(sub(toArray(pos), from), direction) / length;
+            if (length >= 1e-6 && along > 0.5 && along < length) to = add(from, mul(direction, along / length));
+        }
+    }
+
+    private static final class Bubble extends EffectPiece {
+        final double size;
+
+        Bubble(Entity entity, int ownerId, double startedAt, double life) {
+            super(ownerId, startedAt, Math.max(1.2, life));
+            size = Math.max(0.9, entity.getBbHeight() * 0.75);
+        }
+
+        @Override
+        void draw(double since, ZaFxSim.View view) {
+            HitAndBeamFx.drawBubble(getPosAtHeight(Minecraft.getInstance().level.getEntity(ownerId), 0.5), size, since, life, view);
+        }
+    }
+
+    private ZaFxClient() {}
 
     static void register() {
         RaidRender.init();
-        RaidRender.collect(false, ZaFxClient::submit);
-        ZaFxSim.TEXELS = ZaFxClient::readTexels;
+        RaidRender.addCollector(false, ZaFxClient::submit);
         HandFxClient.register();
         RuinBeamClient.register();
         BossActsClient.register();
-        StandsClient.register();
+        ObstaclesClient.register();
     }
 
     static void clear() {
-        RUNS.clear();
-        BITS.clear();
-        KEPT.clear();
+        EFFECTS.clear();
+        PIECES.clear();
+        aura = null;
         lastPhase = 0;
         ZaFxSim.clearTexels();
         HandFxClient.clear();
-        ArenaSolids.seen(List.of());
+        ArenaSolids.setClientSolids(List.of());
         BossActsClient.clear();
-        StandsClient.clear();
+        ObstaclesClient.clear();
     }
 
-    private static ZaFxSim.@Nullable Texels readTexels(String name) {
-        Minecraft mc = Minecraft.getInstance();
-        var res = mc.getResourceManager().getResource(RaidDenPlus.id("textures/za_fx/" + name + ".png"));
-        if (res.isEmpty()) return null;
-        try (InputStream in = res.get().open(); NativeImage img = NativeImage.read(in)) {
-            int w = img.getWidth();
-            int h = img.getHeight();
-            int[] argb = new int[w * h];
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    int c = img.getPixelRGBA(x, y);
-                    argb[y * w + x] = (c & 0xFF00FF00) | (c & 0xFF) << 16 | (c >> 16 & 0xFF);
-                }
-            }
-            return new ZaFxSim.Texels(w, h, argb);
+    static ZaFxSim.@Nullable Texels readTexels(String name) {
+        var file = Minecraft.getInstance().getResourceManager().getResource(getTexture(name));
+        if (file.isEmpty()) return null;
+        try (InputStream in = file.get().open(); NativeImage img = NativeImage.read(in)) {
+            return new ZaFxSim.Texels(img.getWidth(), img.getHeight(), img.makePixelArray());
         } catch (IOException | RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Mega fight: couldn't read effect texture {}", name, e);
             return null;
         }
     }
 
-    static final class Bit {
-        final int kind, type, owner, shot;
-        final double start;
-        double life;
-        final long seed;
-        final double[] from;
-        double[] to;
-        final double size;
-        final boolean big;
-
-        Bit(int kind, int type, int owner, int shot, double start, double life, long seed, double[] from, double[] to, double size,
-                boolean big) {
-            this.kind = kind;
-            this.type = type;
-            this.owner = owner;
-            this.shot = shot;
-            this.start = start;
-            this.life = life;
-            this.seed = seed;
-            this.from = from;
-            this.to = to;
-            this.size = size;
-            this.big = big;
-        }
-    }
-
-    static final int BIT_BURST = 0;
-    static final int BIT_BEAM = 1;
-    static final int BIT_BUBBLE = 2;
-    static final List<Bit> BITS = new ArrayList<>();
-    static final int MAX_BITS = 48;
-    static final double BURST_OUT = 0.2;
-    static final double BEAM_WIDTH = 0.9;
-    static final double BEAM_THIN = 0.5;
-    static final double BEAM_THICK = 1.6;
-    static final double BEAM_MIN_LENGTH = 3;
-    static final double BEAM_MERGE = 0.5;
-    static final java.util.Set<Integer> STREAM_MOVES = java.util.Set.of(60, 61, 62, 406, 430);
-    static final java.util.Set<Integer> PROTECT_MOVES = java.util.Set.of(182, 197, 588, 596, 661, 792, 852, 908);
-    static final double PROTECT_SECONDS = 1.2;
-    static final double BUBBLE_SIZE = 0.75;
-    static final double BUBBLE_LEAST = 0.9;
-
-    private static void bit(Bit b) {
-        if (BITS.size() >= MAX_BITS) BITS.removeFirst();
-        BITS.add(b);
-    }
-
-    private static ZaMoves.@Nullable Bullet beamBullet(int num) {
-        int base = num >= BOSS_NUM ? num - BOSS_NUM : num;
-        try {
-            for (ZaMoves.Move m : ZaMoves.all().values()) {
-                if (m.num() != base) continue;
-                for (ZaMoves.Attack a : m.attacks()) {
-                    for (ZaMoves.Bullet b : a.bullets()) {
-                        if (b.shape() == 1 && b.velocity() > 0) return b;
-                    }
-                }
-            }
-        } catch (RuntimeException | LinkageError ignored) {
-        }
-        return null;
-    }
-
-    private static final Map<String, Run> KEPT = new HashMap<>();
-    private static int lastPhase;
-
-    static void state(MegaFightNet.State s) {
-        HandFxClient.state(s);
+    static void onState(MegaFightNet.State state) {
+        HandFxClient.onState(state);
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
-        double t = now();
-        Map<String, Supplier<Run>> want = new HashMap<>();
-        Entity boss = mc.level.getEntity(s.boss());
-        if (boss != null) {
-            Vec3 ahead = boss.position().add(boss.getLookAngle());
-            if (s.bossPhase() > 0) {
-                want.put("aura", () -> kept("bousou_aura_heatup01", onEntity(boss, ahead, "eff_center01", null, 1), s.boss()));
-            }
-            if (s.bossPhase() > lastPhase) {
-                for (String name : new String[]{"heatup01_roar01", "heatup01_transition01"}) {
-                    ZaFxData.Set set = ZaFxData.common(name);
-                    if (set != null) start(set, onEntity(boss, ahead, "eff_center01", null, 1), t, -1, null, s.boss(), "heat");
-                }
-            }
+
+        double now = getSeconds();
+        Entity boss = mc.level.getEntity(state.boss().entity());
+        if (boss != null && state.boss().phase() > lastPhase) {
+            startAngryEffect("heatup01_roar01", boss, now);
+            startAngryEffect("heatup01_transition01", boss, now);
         }
-        lastPhase = s.bossPhase();
-        for (Iterator<Map.Entry<String, Run>> it = KEPT.entrySet().iterator(); it.hasNext();) {
-            Map.Entry<String, Run> e = it.next();
-            if (want.containsKey(e.getKey())) continue;
-            e.getValue().stop = t;
-            it.remove();
-        }
-        for (Map.Entry<String, Supplier<Run>> e : want.entrySet()) {
-            Run r = KEPT.get(e.getKey());
-            if (r != null && RUNS.contains(r) && t < r.end() - KEEP_OVERLAP) continue;
-            Run next = e.getValue().get();
-            if (next == null) continue;
-            KEPT.put(e.getKey(), next);
+
+        lastPhase = state.boss().phase();
+        if (boss == null || state.boss().phase() <= 0) {
+            if (aura != null) aura.stopsAt = now;
+            aura = null;
+        } else if (aura == null || !EFFECTS.contains(aura) || now >= aura.getEndTime() - AURA_OVERLAP_SECONDS) {
+            RunningEffect nextAura = startAngryEffect("bousou_aura_heatup01", boss, now);
+            if (nextAura != null) aura = nextAura;
         }
     }
 
-    private static @Nullable Run kept(String name, ZaFxSim.Track track, int owner) {
-        ZaFxData.Set set = ZaFxData.common(name);
-        if (set == null) return null;
-        start(set, track, now(), -1, null, owner, "kept");
-        return RUNS.getLast();
-    }
-
-    private static double now() {
-        return MegaFightClock.millis() / 1000.0;
+    private static @Nullable RunningEffect startAngryEffect(String name, Entity boss, double now) {
+        return startEffect(name, boss, boss.position().add(boss.getLookAngle()), now, -1, false);
     }
 
     static void handle(MegaFightNet.Fx fx) {
-        if (fx.kind() == MegaFightNet.FX_RUIN) {
-            RuinBeamClient.handle(fx);
-            return;
-        }
-        if (fx.kind() == MegaFightNet.FX_ACT) {
-            BossActsClient.handle(fx);
-            return;
-        }
-        if (fx.kind() == MegaFightNet.FX_STAND) {
-            StandsClient.handle(fx);
-            return;
-        }
-        HandFxClient.handle(fx);
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) return;
-        if ((fx.flags() & MegaFightNet.FX_ALONE) != 0) {
-            stop(fx.user(), "dash", now());
-            return;
-        }
-        Entity user = fx.user() >= 0 ? mc.level.getEntity(fx.user()) : null;
-        Entity target = fx.target() >= 0 ? mc.level.getEntity(fx.target()) : null;
-        int type = Math.floorMod(fx.moveType(), HIT_NAMES.length);
-        Vec3 aim = new Vec3(fx.x(), fx.y(), fx.z());
-        double t = now();
         switch (fx.kind()) {
-            case MegaFightNet.FX_CHARGE, MegaFightNet.FX_STOP -> stop(fx.user(), "dash", t);
-            case MegaFightNet.FX_SHOT -> shot(fx, user, type, t);
-            case MegaFightNet.FX_HIT -> hit(fx, target, type, t);
+            case MegaFightNet.FX_RUIN -> RuinBeamClient.handlePacket(fx);
+            case MegaFightNet.FX_ACT -> BossActsClient.handle(fx);
+            case MegaFightNet.FX_STAND -> ObstaclesClient.handle(fx);
+            default -> {
+                HandFxClient.handle(fx);
+                if (Minecraft.getInstance().level != null) handleMove(fx, getSeconds());
+            }
+        }
+    }
+
+    private static void handleMove(MegaFightNet.Fx fx, double now) {
+        if (hasFlag(fx, MegaFightNet.FX_ALONE)) {
+            stopDash(fx.user(), now);
+            return;
+        }
+
+        Entity user = findEntity(fx.user());
+        Entity target = findEntity(fx.target());
+        int type = Math.floorMod(fx.moveType(), TYPE_COUNT);
+        Vec3 pos = new Vec3(fx.x(), fx.y(), fx.z());
+        switch (fx.kind()) {
+            case MegaFightNet.FX_CHARGE, MegaFightNet.FX_STOP -> stopDash(fx.user(), now);
+            case MegaFightNet.FX_SHOT -> handleShot(fx, user, type, pos, now);
+            case MegaFightNet.FX_HIT -> showHit(fx, target, type, toArray(pos), now);
             case MegaFightNet.FX_DASH -> {
                 if (user == null) return;
-                ZaFxData.Set set = ZaFxData.dash(type);
-                if (set == null) return;
-                stop(fx.user(), "dash", t);
-                Vec3 to = fx.target() >= 0 && target != null ? target.position() : aim;
-                start(set, onEntity(user, to, "origin", null, 1), t, t + fx.ticks() / 20.0, null, fx.user(), "dash");
+                stopDash(fx.user(), now);
+                String name = "cmn_attack_move_main" + (type == 10 || type == 12 || type == 15 ? "_tp" + type : "");
+                startEffect(name, user, target == null ? pos : target.position(), now, now + fx.ticks() / 20.0, true);
             }
             case MegaFightNet.FX_SHOT_END -> {
-                if ((fx.flags() & MegaFightNet.FX_AREA) == 0) {
-                    for (Bit b : BITS) {
-                        if (b.kind == BIT_BEAM && b.shot == fx.target()) clip(b, aim);
-                    }
-                }
+                if (hasFlag(fx, MegaFightNet.FX_AREA)) return;
+                for (EffectPiece bit : PIECES) if (bit instanceof Beam beam && beam.shotId == fx.target()) beam.cutOffAt(pos);
             }
             default -> {
             }
         }
     }
 
-    private static void shot(MegaFightNet.Fx fx, @Nullable Entity user, int type, double t) {
-        Vec3 from = new Vec3(fx.x(), fx.y(), fx.z());
-        Vec3 vel = new Vec3(fx.dx(), fx.dy(), fx.dz());
+    private static void handleShot(MegaFightNet.Fx fx, @Nullable Entity user, int type, Vec3 from, double now) {
+        Vec3 velocity = new Vec3(fx.dx(), fx.dy(), fx.dz());
         double life = Math.max(1, fx.ticks()) / 20.0;
-        double radius = fx.radius();
-        int baseNum = fx.num() >= BOSS_NUM ? fx.num() - BOSS_NUM : fx.num();
-        if (PROTECT_MOVES.contains(baseNum) && user != null) {
-            BITS.removeIf(b -> b.kind == BIT_BUBBLE && b.owner == fx.user());
-            double r = Math.max(BUBBLE_LEAST, user.getBbHeight() * BUBBLE_SIZE);
-            bit(new Bit(BIT_BUBBLE, type, fx.user(), fx.target(), t, Math.max(PROTECT_SECONDS, life), seeds++, null, null, r, false));
+        int moveNumber = fx.num() >= BOSS_NUMBER_OFFSET ? fx.num() - BOSS_NUMBER_OFFSET : fx.num();
+        if (PROTECT_MOVES.contains(moveNumber) && user != null) {
+            PIECES.removeIf(bit -> bit instanceof Bubble && bit.ownerId == fx.user());
+            addPiece(new Bubble(user, fx.user(), now, life));
         }
-        if (vel.lengthSqr() <= 1.0E-6) return;
-        if ((fx.flags() & MegaFightNet.FX_FULL) == 0) return;
-        ZaMoves.Move scripted = ZaMoves.byNum(fx.num());
-        if (scripted != null && (fx.flags() & MegaFightNet.FX_FULL) != 0
-                && FxScripts.script(FxScripts.look(scripted.id(), fx.num()), fx.num()) != null)
-            return;
-        ZaMoves.Bullet bb = beamBullet(fx.num());
-        if (bb == null && !STREAM_MOVES.contains(baseNum)) return;
-        double reach = Math.max(vel.length() * fx.ticks(), bb != null && bb.height() >= BEAM_MIN_LENGTH ? bb.height() : 0);
-        Vec3 end = from.add(vel.normalize().scale(Math.min(ZaFxBits.BEAM_MOST, reach)));
-        if (BodyPoints.shift(user, from, vel) instanceof Vec3 off) {
-            Entity target = HandFxClient.target(fx.user());
-            double meets = target == null ? -1
-                    : BodyPoints.meets(target.getX(), target.getZ(), radius + target.getBbWidth() / 2 + 1, from, vel);
-            double far = end.distanceTo(from);
-            Vec3 through = meets > 0 && meets * vel.length() < far ? from.add(vel.scale(meets)) : end;
-            from = from.add(off);
-            if (through != end) end = from.add(through.subtract(from).normalize().scale(far));
+
+        if (velocity.lengthSqr() <= 1.0E-6 || !hasFlag(fx, MegaFightNet.FX_FULL)) return;
+        ZaMoves.Move move = ZaMoves.getByNumber(fx.num());
+        if (move != null && FxScripts.getScript(FxScripts.getScriptedMove(move.id, fx.num()), fx.num()) != null) return;
+        ZaMoves.Bullet beam = findBeamBullet(moveNumber);
+        if (beam == null && !STREAM_MOVES.contains(moveNumber)) return;
+        double reach = Math.max(velocity.length() * fx.ticks(), beam != null && beam.height() >= BEAM_MIN_LENGTH ? beam.height() : 0);
+        Vec3 end = from.add(velocity.normalize().scale(Math.min(HitAndBeamFx.MAX_BEAM_LENGTH, reach)));
+        Vec3 mouthOffset = BodyPoints.getMuzzleOffset(user, from, velocity);
+        // Comes out of the mouth but it still has to go through whatever it's aimed at
+        if (mouthOffset != null) {
+            Entity target = HandFxClient.getTarget(fx.user());
+            double ticksToTarget = -1;
+            if (target != null) {
+                ticksToTarget = BodyPoints.getSecondsUntilPassing(target.getX(), target.getZ(),
+                        (double) fx.radius() + target.getBbWidth() / 2 + 1, from, velocity);
+            }
+            double length = end.distanceTo(from);
+            Vec3 aimedThrough = null;
+            if (ticksToTarget > 0 && ticksToTarget * velocity.length() < length) {
+                aimedThrough = from.add(velocity.scale(ticksToTarget));
+            }
+            from = from.add(mouthOffset);
+            if (aimedThrough != null) end = from.add(aimedThrough.subtract(from).normalize().scale(length));
         }
-        double width = Math.max(BEAM_THIN, Math.min(BEAM_THICK, radius * 2 * BEAM_WIDTH));
-        Bit same = null;
-        for (Bit b : BITS) {
-            if (b.kind == BIT_BEAM && b.owner == fx.user() && t - b.start < BEAM_MERGE + b.life) same = b;
+
+        Beam existing = null;
+        for (EffectPiece bit : PIECES) {
+            if (bit instanceof Beam old && bit.ownerId == fx.user() && now - bit.startedAt < BEAM_MERGE_SECONDS + bit.life) existing = old;
         }
-        if (same != null) {
-            same.life = Math.max(same.life, t - same.start + life);
-        } else {
-            bit(new Bit(BIT_BEAM, type, fx.user(), fx.target(), t, life, seeds++, new double[]{from.x, from.y, from.z},
-                    new double[]{end.x, end.y, end.z}, width, false));
+        if (existing != null) existing.life = Math.max(existing.life, now - existing.startedAt + life);
+        else addPiece(new Beam(fx, type, now, life, Math.max(0.5, Math.min(1.6, fx.radius() * 2.0 * 0.9)), from, end));
+    }
+
+    private static ZaMoves.@Nullable Bullet findBeamBullet(int moveNumber) {
+        for (ZaMoves.Move move : ZaMoves.getAll().values()) {
+            if (move.number != moveNumber) continue;
+            for (ZaMoves.Attack attack : move.attacks) {
+                for (ZaMoves.Bullet bullet : attack.bullets()) if (bullet.shape() == 1 && bullet.velocity() > 0) return bullet;
+            }
         }
+        return null;
     }
 
-    private static final double SOFT_BURST = 0.12;
-
-    private static void hit(MegaFightNet.Fx fx, @Nullable Entity victim, int type, double t) {
-        Vec3 at = new Vec3(fx.x(), fx.y(), fx.z());
-        double k = victim != null ? scaleOf(victim) : 1;
-        boolean trainer = (fx.flags() & MegaFightNet.FX_TRAINER) != 0;
-        boolean crit = (fx.flags() & MegaFightNet.FX_CRIT) != 0;
-        boolean strong = (fx.flags() & MegaFightNet.FX_SUPER) != 0 || fx.radius() >= STRONG_POWER;
-        double out = victim != null ? victim.getBbWidth() / 2 + BURST_OUT : BURST_OUT;
-        boolean soft = fx.ticks() == MegaFightNet.HIT_SOFT;
-        if (soft) {
-            trainer = strong = crit = false;
-            k = SOFT_BURST;
-        }
-        bit(new Bit(BIT_BURST, trainer ? 0 : type, fx.target(), -1, t, ZaFxBits.BURST_LIFE, seeds++, new double[]{at.x, at.y, at.z}, null,
-                k * (trainer ? 0.8 : 1), strong || crit));
-        BITS.getLast().to = new double[]{out, 0, 0};
-    }
-
-    private static void start(ZaFxData.Set set, ZaFxSim.Track track, double at, double stop, double @Nullable [] rot, int owner,
-            String tag) {
-        if (RUNS.size() >= MAX_RUNS) RUNS.removeFirst();
-        RUNS.add(new Run(set, track, at, stop, seeds++, rot, owner, tag, 1f));
-    }
-
-    private static void stop(int owner, String tag, double t) {
-        for (Run r : RUNS) {
-            if (r.owner == owner && r.tag.equals(tag) && (r.stop < 0 || r.stop > t)) r.stop = Math.max(r.start, t);
-        }
-    }
-
-    private static void clip(Bit b, Vec3 at) {
-        double[] d = ZaFxSim.sub(b.to, b.from);
-        double[] p = {at.x - b.from[0], at.y - b.from[1], at.z - b.from[2]};
-        double full = ZaFxSim.len(d);
-        if (full < 1e-6) return;
-        double along = (p[0] * d[0] + p[1] * d[1] + p[2] * d[2]) / full;
-        if (along > 0.5 && along < full) b.to = ZaFxSim.add(b.from, ZaFxSim.mul(d, along / full));
-    }
-
-    static double scaleOf(Entity e) {
-        return Math.max(SCALE_MIN, Math.min(SCALE_MAX, e.getBbHeight() / ZA_HEIGHT));
-    }
-
-    private static double[][] basis(Vec3 fwd) {
-        double fx = fwd.x;
-        double fz = fwd.z;
-        double n = Math.hypot(fx, fz);
-        if (n < 1.0E-6) {
-            fx = 0;
-            fz = 1;
-        } else {
-            fx /= n;
-            fz /= n;
-        }
-        return new double[][]{{fz, 0, -fx}, {0, 1, 0}, {fx, 0, fz}};
-    }
-
-    private static ZaFxSim.Track onEntity(Entity e, Vec3 toward, String node, float @Nullable [] off, float scale) {
-        return onEntity(e, toward, node, off, scale, false);
-    }
-
-    private static ZaFxSim.Track onEntity(Entity e, Vec3 toward, String node, float @Nullable [] off, float scale, boolean away) {
-        Vec3 dir = away ? e.position().subtract(toward) : toward.subtract(e.position());
-        double[][] b = basis(dir);
-        double k = scale < 0 ? -scale : scaleOf(e) * scale;
-        return new ZaFxSim.Track() {
+    private static void showHit(MegaFightNet.Fx fx, @Nullable Entity victim, int type, double[] hitPos, double now) {
+        boolean isSoft = fx.ticks() == MegaFightNet.HIT_SOFT;
+        boolean hitsTrainer = !isSoft && hasFlag(fx, MegaFightNet.FX_TRAINER);
+        boolean isBig = !isSoft && (hasFlag(fx, MegaFightNet.FX_SUPER) || hasFlag(fx, MegaFightNet.FX_CRIT) || fx.radius() >= STRONG_POWER);
+        double scale = 1;
+        if (isSoft) scale = 0.12;
+        else if (victim != null) scale = getScale(victim);
+        double size = scale * (hitsTrainer ? 0.8 : 1);
+        double surfaceDistance = victim == null ? 0.2 : victim.getBbWidth() / 2 + 0.2;
+        addPiece(new EffectPiece(fx.target(), now, HitAndBeamFx.BURST_SECONDS) {
             @Override
-            public ZaFxSim.Anchor at(double seconds) {
-                double[] o = node(e, node, b[2], away);
-                if (off != null) {
-                    for (int i = 0; i < 3; i++) {
-                        o[i] += k * (b[0][i] * off[0] + b[1][i] * off[1] + b[2][i] * off[2]);
-                    }
-                }
-                return new ZaFxSim.Anchor(o, b[0], b[1], b[2], k);
+            void draw(double since, ZaFxSim.View view) {
+                // Closer to the camera or it would be inside of them
+                double[] toEye = sub(view.eye(), hitPos);
+                double[] front = add(hitPos, mul(normalise(toEye), Math.min(surfaceDistance, 0.3 * lengthOf(toEye))));
+                HitAndBeamFx.drawBurst(front, hitsTrainer ? 0 : type, size, isBig, since, seed, view);
             }
-
-            @Override
-            public boolean follows() {
-                return true;
-            }
-        };
+        });
     }
 
-    static double[] node(Entity e, String node, double[] fwd, boolean away) {
-        Vec3 p = e.getPosition(partial);
-        double h = e.getBbHeight();
-        double half = e.getBbWidth() / 2;
-        String n = node.toLowerCase();
-        double up;
-        double out = 0;
-        if (n.equals("origin") || n.contains("foot")) {
-            up = 0;
-        } else if (n.contains("head")) {
-            up = 0.85;
-        } else if (n.contains("attack") || n.contains("front") || n.contains("mouth") || n.contains("hand")) {
-            up = 0.55;
-            out = away ? -half : half + 0.1;
-        } else {
-            up = 0.5;
+    private static void addPiece(EffectPiece bit) {
+        if (PIECES.size() >= MAX_PIECES) PIECES.removeFirst();
+        PIECES.add(bit);
+    }
+
+    private static @Nullable RunningEffect startEffect(String name, Entity entity, Vec3 toward, double startedAt, double stopsAt,
+            boolean isDash) {
+        List<ZaFxData.Emitter> emitters = ZaFxData.getEmitters(name);
+        if (emitters == null) return null;
+        if (EFFECTS.size() >= MAX_EFFECTS) EFFECTS.removeFirst();
+        RunningEffect effect = new RunningEffect(name, emitters, entity, toward, startedAt, stopsAt, isDash);
+        EFFECTS.add(effect);
+        return effect;
+    }
+
+    private static void stopDash(int ownerId, double now) {
+        for (RunningEffect effect : EFFECTS) {
+            if (effect.isDash && effect.entity.getId() == ownerId && effect.stopsAt > now) effect.stopsAt = Math.max(effect.startedAt, now);
         }
-        return new double[]{p.x + fwd[0] * out, p.y + h * up, p.z + fwd[2] * out};
     }
 
-    private static ZaFxSim.Track moving(Vec3 from, Vec3 vel, Vec3 fwd, double k, double life) {
-        double[][] b = basis(fwd);
-        return seconds -> {
-            double s = Math.min(seconds, life) * 20;
-            return new ZaFxSim.Anchor(new double[]{from.x + vel.x * s, from.y + vel.y * s, from.z + vel.z * s}, b[0], b[1], b[2], k);
-        };
+    private static double getSeconds() { return MegaFightClock.getMillis() / 1000.0; }
+    private static boolean hasFlag(MegaFightNet.Fx fx, int flag) { return (fx.flags() & flag) != 0; }
+
+    private static @Nullable Entity findEntity(int id) {
+        if (id < 0) return null;
+        return Minecraft.getInstance().level.getEntity(id);
     }
 
-    private record Quad(float[] p, float[] uv, int argb) {
+    private static double getScale(Entity entity) {
+        return Math.max(0.6, Math.min(2.2, entity.getBbHeight() / 1.2));
     }
 
-    private record Key(String tex, boolean add) {
+    private static double[] toArray(Vec3 vector) { return new double[]{vector.x, vector.y, vector.z}; }
+    private static double[] toArray(Vector3f vector) { return new double[]{vector.x, vector.y, vector.z}; }
+
+    private static ResourceLocation getTexture(String name) {
+        return RaidDenPlus.id("textures/za_fx/" + name + ".png");
     }
 
-    static void submit(RenderLevelStageEvent ctx) {
-        if (RUNS.isEmpty() && BITS.isEmpty()) return;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) return;
-        double t = now();
-        for (Iterator<Run> it = RUNS.iterator(); it.hasNext();) {
-            if (t > it.next().end()) it.remove();
-        }
-        if (RUNS.isEmpty() && BITS.isEmpty()) return;
-        partial = ctx.getPartialTick().getGameTimeDeltaPartialTick(false);
-        Camera camera = ctx.getCamera();
-        Vec3 cam = camera.getPosition();
-        Vector3f look = new Vector3f(camera.getLookVector());
-        Vector3f upv = new Vector3f(camera.getUpVector());
-        Vector3f right = new Vector3f(look).cross(upv).normalize();
-        ZaFxSim.Eye eye = new ZaFxSim.Eye(new double[]{cam.x, cam.y, cam.z}, new double[]{right.x(), right.y(), right.z()},
-                new double[]{upv.x(), upv.y(), upv.z()});
-        Map<Key, List<Quad>> groups = new HashMap<>();
-        ZaFxSim.Out out = (tex, add, p, uv, argb) -> {
-            float[] q = new float[12];
-            for (int k = 0; k < 4; k++) {
-                q[k * 3] = (float) (p[k * 3] - cam.x);
-                q[k * 3 + 1] = (float) (p[k * 3 + 1] - cam.y);
-                q[k * 3 + 2] = (float) (p[k * 3 + 2] - cam.z);
+    private static double[] getPosAtHeight(Entity entity, double heightShare) {
+        Vec3 pos = entity.getPosition(partialTick);
+        return new double[]{pos.x, pos.y + entity.getBbHeight() * heightShare, pos.z};
+    }
+
+    static double[][] getCameraAxes(Camera camera) {
+        Vector3f up = new Vector3f(camera.getUpVector());
+        Vector3f right = new Vector3f(camera.getLookVector()).cross(up).normalize();
+        return new double[][]{toArray(camera.getPosition()), toArray(right), toArray(up)};
+    }
+
+    private record Quad(float[] corners, float[] uv, int argb) {}
+
+    private record Key(String texture, boolean isGlowing) {}
+
+    private static void submit(RenderLevelStageEvent event) {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level == null || EFFECTS.isEmpty() && PIECES.isEmpty()) return;
+
+        double now = getSeconds();
+        EFFECTS.removeIf(run -> now > run.getEndTime());
+        PIECES.removeIf(bit -> now - bit.startedAt > bit.life + 1 || bit instanceof Bubble && level.getEntity(bit.ownerId) == null);
+        partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        double[][] cameraAxes = getCameraAxes(event.getCamera());
+        Map<Key, List<Quad>> quadsByTexture = new HashMap<>();
+        ZaFxSim.View view = new ZaFxSim.View(cameraAxes[0], cameraAxes[1], cameraAxes[2], (texture, isGlowing, corners, uv, argb) -> {
+            float[] relativeCorners = new float[12];
+            for (int i = 0; i < 12; i++) relativeCorners[i] = (float) (corners[i] - cameraAxes[0][i % 3]);
+            quadsByTexture.computeIfAbsent(new Key(texture, isGlowing), key -> new ArrayList<>()).add(new Quad(relativeCorners, uv, argb));
+        });
+        EFFECTS.removeIf(run -> !tryDraw(run.name, () -> run.draw(now, view)));
+        PIECES.removeIf(bit -> !tryDraw("piece", () -> bit.draw(now - bit.startedAt, view)));
+        quadsByTexture.forEach((key, quads) -> {
+            String namePrefix = "b_";
+            RaidRender.Blend blend = RaidRender.Blend.TRANSLUCENT;
+            if (key.isGlowing) {
+                namePrefix = "a_";
+                blend = RaidRender.Blend.LIGHTNING;
             }
-            groups.computeIfAbsent(new Key(tex, add), x -> new ArrayList<>()).add(new Quad(q, uv, argb));
-        };
-        for (Run r : new ArrayList<>(RUNS)) {
-            if (t < r.start) continue;
-            try {
-                ZaFxSim.play(r.set, r.track, t - r.start, r.stop < 0 ? -1 : r.stop - r.start, r.seed, r.rot, r.fade, eye, out);
-            } catch (RuntimeException e) {
-                RUNS.remove(r);
-                RaidDenPlus.LOGGER.error("Mega fight: Z-A effect {} failed and was stopped", r.set.name(), e);
-            }
-        }
-        for (Iterator<Bit> it = BITS.iterator(); it.hasNext();) {
-            Bit b = it.next();
-            double since = t - b.start;
-            if (since > b.life + 1) {
-                it.remove();
-                continue;
-            }
-            try {
-                switch (b.kind) {
-                    case BIT_BURST -> {
-                        double[] at = b.from;
-                        double[] toEye = ZaFxSim.norm(ZaFxSim.sub(eye.pos(), at));
-                        double reach = Math.min(b.to[0], 0.3 * ZaFxSim.len(ZaFxSim.sub(eye.pos(), at)));
-                        ZaFxBits.burst(ZaFxSim.add(at, ZaFxSim.mul(toEye, reach)), b.type, b.size, b.big, since, b.seed, eye, out);
-                    }
-                    case BIT_BEAM -> ZaFxBits.beam(b.from, b.to, b.type, b.size, since, b.life, b.seed, eye, out);
-                    case BIT_BUBBLE -> {
-                        Entity e = mc.level.getEntity(b.owner);
-                        if (e == null) {
-                            it.remove();
-                            continue;
-                        }
-                        Vec3 p = e.getPosition(partial);
-                        ZaFxBits.bubble(new double[]{p.x, p.y + e.getBbHeight() / 2, p.z}, b.size, since, b.life, eye, out);
-                    }
-                    default -> {
-                    }
-                }
-            } catch (RuntimeException e) {
-                it.remove();
-                RaidDenPlus.LOGGER.error("Mega fight: an effect piece failed and was stopped", e);
-            }
-        }
-        for (Map.Entry<Key, List<Quad>> g : groups.entrySet()) {
-            Key key = g.getKey();
-            List<Quad> quads = g.getValue();
-            RenderType type = RaidRender.texColor("za_fx_" + (key.add ? "a_" : "b_") + key.tex,
-                    RaidDenPlus.id("textures/za_fx/" + key.tex + ".png"),
-                    key.add ? RaidRender.Blend.LIGHTNING : RaidRender.Blend.TRANSLUCENT, false);
-            RaidRender.submit(key.add ? ORDER_ADD : ORDER_BLEND, type, vc -> {
-                for (Quad q : quads) {
-                    for (int k = 0; k < 4; k++) {
-                        vc.addVertex(q.p[k * 3], q.p[k * 3 + 1], q.p[k * 3 + 2]).setUv(q.uv[k * 2], q.uv[k * 2 + 1]).setColor(q.argb);
+            RenderType type = RaidRender.getTexColorType("za_fx_" + namePrefix + key.texture, getTexture(key.texture), blend, false);
+            RaidRender.submit(key.isGlowing ? 33 : 32, type, vertices -> {
+                for (Quad quad : quads) {
+                    for (int corner = 0; corner < 4; corner++) {
+                        vertices.addVertex(quad.corners[corner * 3], quad.corners[corner * 3 + 1], quad.corners[corner * 3 + 2])
+                                .setUv(quad.uv[corner * 2], quad.uv[corner * 2 + 1]).setColor(quad.argb);
                     }
                 }
             });
+        });
+    }
+
+    // If one breaks it gets dropped instead of being tried again every frame
+    private static boolean tryDraw(String name, Runnable draw) {
+        try {
+            draw.run();
+            return true;
+        } catch (RuntimeException e) {
+            RaidDenPlus.LOGGER.error("Mega fight: effect {} failed and was stopped", name, e);
+            return false;
         }
     }
 }

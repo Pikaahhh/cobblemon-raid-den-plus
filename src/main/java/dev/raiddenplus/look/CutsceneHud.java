@@ -1,187 +1,127 @@
 package dev.raiddenplus.look;
 
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battle.BattleTransition;
 import dev.raiddenplus.compat.SvRaidIntroClient;
-import dev.raiddenplus.dialogue.TalkScreen;
+import dev.raiddenplus.dialogue.DialogueScreen;
 import dev.raiddenplus.megafight.MegaDefeatClient;
 import dev.raiddenplus.megafight.MegaEntranceClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.Toast;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.List;
-import java.util.Objects;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 
-/** One HUD rule for every raid cutscene, scripted camera and talk box. */
 public final class CutsceneHud {
-    static final int HOLD_MAX = 64;
-    private static final CutsceneHold HOLD = new CutsceneHold();
+    private record Cutscene(String name, BooleanSupplier isPlaying) {}
 
-    record Scene(String name, BooleanSupplier on) {
-    }
+    private static final List<Cutscene> CUTSCENES = List.of(new Cutscene("raid intro", SvRaidIntroClient::isActive),
+            new Cutscene("mega entrance", MegaEntranceClient::isActive), new Cutscene("mega defeat", MegaDefeatClient::isActive));
+    private static final int MAX_HELD = 64;
+    private static final int HIDE_LINGER_TICKS = 12;
+    private static final int RELEASE_DELAY_TICKS = 20;
+    private static final int TICKS_PER_TOAST = 12;
+    private static final int TICKS_PER_LINE = 5;
+    private static final Deque<Toast> HELD_TOASTS = new ArrayDeque<>();
+    private static final Deque<Component> HELD_LINES = new ArrayDeque<>();
 
-    private static final class Scenes {
-        static final List<Scene> ALL = List.of(new Scene("raid intro", SvRaidIntroClient::active),
-                new Scene("mega entrance", MegaEntranceClient::active), new Scene("mega defeat", MegaDefeatClient::active),
-                new Scene("battle transition", BattleTransition::covering), new Scene("scene screen", CutsceneHud::sceneScreen));
-    }
-
-    private static final Deque<Toast> TOASTS = new ArrayDeque<>();
-    private static final Deque<Component> LINES = new ArrayDeque<>();
-    private static final Set<String> FAILED = ConcurrentHashMap.newKeySet();
-    private static boolean releasing;
+    public static volatile boolean cameraTaken;
+    private static long ticks;
+    private static long lastSceneAt = -1000;
+    private static long nextToastAt;
+    private static long nextLineAt;
     private static long cachedAt;
-    private static boolean cached;
-    private static String which = "";
-    private static boolean lookLocked;
-    private static boolean rawDuringFrame, inFrame;
-
-    private CutsceneHud() {
-    }
+    private static boolean cachedInScene;
+    private static boolean releasing;
+    private static boolean hidGuiBefore;
+    private static boolean inFrame;
 
     public static void register() {
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> tick());
-        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
-            TOASTS.clear();
-            LINES.clear();
-            HOLD.lastScene = HOLD.ticks - 1000;
+        LeftWorld.onLeave(() -> {
+            HELD_TOASTS.clear();
+            HELD_LINES.clear();
+            lastSceneAt = ticks - 1000;
         });
     }
 
-    private static boolean sceneScreen() {
-        Screen s = Minecraft.getInstance().screen;
-        return s instanceof TalkScreen;
-    }
-
-    public static boolean scene() {
+    // Gets asked a lot every frame so it's only worked out once a millisecond
+    private static boolean isInScene() {
         long now = System.nanoTime();
-        if (now - cachedAt < 1_000_000L) return cached;
-        boolean on = false;
-        String name = "";
-        if (Minecraft.getInstance().level != null) {
-            for (Scene s : Scenes.ALL) {
-                if (on(s)) {
-                    on = true;
-                    name = s.name;
-                    break;
-                }
-            }
-        }
-        cached = on;
+        if (now - cachedAt < 1_000_000L) return cachedInScene;
+        Minecraft mc = Minecraft.getInstance();
+        cachedInScene = mc.level != null && (getPlayingFilm() != null || BattleTransition.isCovering()
+                || mc.screen instanceof DialogueScreen);
         cachedAt = now;
-        if (on) {
-            HOLD.on();
-            which = name;
-        }
-        return on;
+        if (cachedInScene) lastSceneAt = ticks;
+        return cachedInScene;
     }
 
-    private static boolean on(Scene s) {
-        try {
-            return s.on.getAsBoolean();
-        } catch (RuntimeException e) {
-            if (FAILED.add(s.name)) {
-                RaidDenPlus.LOGGER.warn("Couldn't tell whether scene {} is on, counting it as off", s.name, e);
-            }
-            return false;
-        }
-    }
-
-    private static final Set<String> NOT_FILMS = Set.of("scene screen", "battle transition");
-
-    public static String film() {
+    public static @Nullable String getPlayingFilm() {
         if (Minecraft.getInstance().level == null) return null;
-        for (Scene s : Scenes.ALL) {
-            if (!NOT_FILMS.contains(s.name) && on(s)) return s.name;
+        for (Cutscene cutscene : CUTSCENES) {
+            if (cutscene.isPlaying.getAsBoolean()) return cutscene.name;
         }
         return null;
     }
 
-    public static volatile boolean cameraTaken;
-    private static final Set<String> LOOK_FREE = Set.of("scene screen");
-
-    public static boolean locksLook() {
-        if (Minecraft.getInstance().level == null) return false;
-        if (cameraTaken) return true;
-        for (Scene s : Scenes.ALL) {
-            if (!LOOK_FREE.contains(s.name) && on(s)) return true;
-        }
-        return false;
+    // You can still look around while someone's talking
+    public static boolean shouldLockLook() {
+        return Minecraft.getInstance().level != null && (cameraTaken || getPlayingFilm() != null || BattleTransition.isCovering());
     }
 
-    public static boolean hidden() {
-        return HOLD.hidden(scene());
+    // Stays on a bit longer or things flash up between two scenes
+    public static boolean isHidden() { return isInScene() || ticks - lastSceneAt <= HIDE_LINGER_TICKS; }
+
+    public static boolean isHolding() {
+        return !releasing && (isInScene() || ticks - lastSceneAt <= RELEASE_DELAY_TICKS);
     }
 
-    public static boolean holding() {
-        return !releasing && HOLD.holding(scene());
-    }
-
-    public static boolean rawHidden() {
-        return inFrame ? rawDuringFrame : Minecraft.getInstance().options.hideGui;
-    }
-
-    public static void rawHidden(boolean hidden) {
-        if (inFrame) rawDuringFrame = hidden;
-        Minecraft.getInstance().options.hideGui = hidden || inFrame && hidden();
-    }
-
-    public static void frameStart() {
-        Minecraft mc = Minecraft.getInstance();
-        rawDuringFrame = mc.options.hideGui;
+    public static void onFrameStart() {
+        hidGuiBefore = Minecraft.getInstance().options.hideGui;
         inFrame = true;
-        if (!rawDuringFrame && hidden()) mc.options.hideGui = true;
+        if (!hidGuiBefore && isHidden()) Minecraft.getInstance().options.hideGui = true;
     }
 
-    public static void frameEnd() {
+    public static void onFrameEnd() {
         if (!inFrame) return;
         inFrame = false;
-        Minecraft.getInstance().options.hideGui = rawDuringFrame;
+        Minecraft.getInstance().options.hideGui = hidGuiBefore;
     }
 
-    public static void hold(Toast toast) {
-        if (TOASTS.size() < HOLD_MAX) TOASTS.addLast(toast);
-    }
+    public static void hold(Toast toast) { if (HELD_TOASTS.size() < MAX_HELD) HELD_TOASTS.addLast(toast); }
+    public static void hold(Component line) { if (HELD_LINES.size() < MAX_HELD) HELD_LINES.addLast(line); }
 
-    public static Toast held(Class<?> type, Object token) {
-        for (Toast t : TOASTS) {
-            if (type.isInstance(t) && Objects.equals(t.getToken(), token)) return t;
-        }
+    public static @Nullable Toast findHeldToast(Class<?> type, Object token) {
+        for (Toast toast : HELD_TOASTS) if (type.isInstance(toast) && Objects.equals(toast.getToken(), token)) return toast;
         return null;
-    }
-
-    public static void hold(Component line) {
-        if (LINES.size() < HOLD_MAX) LINES.addLast(line);
     }
 
     private static void tick() {
-        HOLD.ticks++;
+        ticks++;
         cachedAt = 0;
-        if (locksLook() != lookLocked) {
-            lookLocked = !lookLocked;
-            RaidDenPlus.LOGGER.debug("Mouse look {}", lookLocked ? "locked" : "free");
-        }
-        if (holding()) return;
-        boolean first = HOLD.releaseStarts();
+        if (isHolding()) return;
+
         Minecraft mc = Minecraft.getInstance();
-        if (TOASTS.isEmpty() && LINES.isEmpty() || mc.player == null) return;
-        if (first) {
-            RaidDenPlus.LOGGER.debug("HUD back after {}, releasing {} toasts and {} chat lines", which, TOASTS.size(), LINES.size());
-        }
+        if (mc.player == null) return;
         releasing = true;
         try {
-            if (!TOASTS.isEmpty() && HOLD.toastDue()) mc.getToasts().addToast(TOASTS.pollFirst());
-            if (!LINES.isEmpty() && HOLD.lineDue()) mc.getChatListener().handleSystemMessage(LINES.pollFirst(), false);
+            Toast toast = ticks >= nextToastAt ? HELD_TOASTS.pollFirst() : null;
+            if (toast != null) {
+                nextToastAt = ticks + TICKS_PER_TOAST;
+                mc.getToasts().addToast(toast);
+            }
+            Component line = ticks >= nextLineAt ? HELD_LINES.pollFirst() : null;
+            if (line != null) {
+                nextLineAt = ticks + TICKS_PER_LINE;
+                mc.getChatListener().handleSystemMessage(line, false);
+            }
         } finally {
             releasing = false;
         }

@@ -1,7 +1,6 @@
 package dev.raiddenplus.megafight;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
@@ -9,419 +8,393 @@ import net.minecraft.world.phys.Vec3;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Client side of the acts that cover the ground. */
+import static dev.raiddenplus.maxmove.MaxMoveFx.clamp01;
+
 final class ActsAreaClient {
-    private ActsAreaClient() {
+    private ActsAreaClient() {}
+
+    static void register() {
+        ActsGuardClient.addView("rockslide", new Water());
+        ActsGuardClient.addView("blizzard", new Blizzard());
+        ActsGuardClient.addView("iciclecrash", new Icicles());
+        ActsGuardClient.addView("toxicspikes", new Spikes());
+        ActsGuardClient.addView("spikes", new Spikes());
+        ActsGuardClient.addView("discharge", new Discharge());
+        ActsGuardClient.addView("thunder", new Thunder());
+        ActsGuardClient.addView("leafstorm", new Storms());
+        ActsGuardClient.addView("smokescreen", new Smoke());
+        ActsGuardClient.addView("firespin", new FireSpin());
     }
 
-    static void add() {
-        ActsGuardClient.view("rockslide", new Water());
-        ActsGuardClient.view("blizzard", new Blizzard());
-        ActsGuardClient.view("iciclecrash", new Icicles());
-        ActsGuardClient.view("toxicspikes", new Spikes());
-        ActsGuardClient.view("spikes", new Spikes());
-        ActsGuardClient.view("discharge", new Discharge());
-        ActsGuardClient.view("thunder", new Thunder());
-        ActsGuardClient.view("leafstorm", new Storms());
-        ActsGuardClient.view("smokescreen", new Smoke());
-        ActsGuardClient.view("firespin", new FireSpin());
-    }
-
-    private static final class Water extends ActsGuardClient.Shown {
-        private double turn;
-        private double arena;
-        private double landedAt = -1;
-        private double goneAt = -1;
-        private boolean stand;
+    private static final class Water extends ActView {
+        private double angle;
+        private double arenaRadius;
+        private double landedAt = -1, goneAt = -1;
+        private boolean standing;
 
         @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            if (next == GuardAct.OFF) {
-                if (stand) goneAt = t;
-                stand = false;
-                step = next;
+        void onStep(MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            if (nextStep == GuardAct.OFF) {
+                if (standing) goneAt = now;
+                standing = false;
+                step = nextStep;
                 return;
             }
-            if (next == MuddyWaterAct.ROCKS) {
-                landedAt = goneAt = -1;
-            } else if (step == MuddyWaterAct.ROCKS) {
-                landedAt = t;
-            }
-            stand = next != MuddyWaterAct.ROCKS;
-            goes(next, fx, at, way, t);
-            turn = Math.atan2(way.z, way.x);
-            arena = fx.radius();
+            if (nextStep == MuddyWaterAct.DROP_ROCKS) landedAt = goneAt = -1;
+            else if (step == MuddyWaterAct.DROP_ROCKS) landedAt = now;
+            standing = nextStep != MuddyWaterAct.DROP_ROCKS;
+            updateStep(nextStep, fx, pos, direction, now);
+            angle = Math.atan2(direction.z, direction.x);
+            arenaRadius = fx.radius();
         }
 
         @Override
-        void draw(GuardPen p, double t) {
-            double age = t - since;
+        void draw(GuardPen pen, double now) {
+            double age = now - startedAt;
             switch (step) {
-                case MuddyWaterAct.ROCKS ->
-                    FieldFx.rocks(p, at.x, at.y, at.z, arena, turn, Math.min(0.999, k(t)), 1 - (lasts - age) * 20 / MuddyWaterAct.FALLS, t);
-                case MuddyWaterAct.DRAWS -> {
-                    Entity e = ActsGuardClient.entity(user);
-                    FieldFx.waterComes(p, at.x, at.y, at.z, arena, turn, e == null ? 1.5 : e.getBbWidth(), k(t), t);
-                }
-                case MuddyWaterAct.FLOODS -> FieldFx.flood(p, at.x, at.y, at.z, arena, turn, FieldShape.water(age * 20), 1, t);
-                case MuddyWaterAct.EBBS -> FieldFx.flood(p, at.x, at.y, at.z, arena, turn, 1.0E3, 1 - k(t), t);
+                case MuddyWaterAct.DROP_ROCKS ->
+                    AreaAttackRenderer.drawRocks(pen, pos, arenaRadius, angle, Math.min(0.999, getProgress(now)),
+                            1 - (duration - age) * 20 / MuddyWaterAct.ROCK_FALL_TICKS, now);
+                case MuddyWaterAct.GATHER_WATER ->
+                    AreaAttackRenderer.drawWaterWarning(pen, pos, arenaRadius, angle,
+                            getEntity(userId) instanceof Entity entity ? entity.getBbWidth() : 1.5, getProgress(now), now);
+                case MuddyWaterAct.FLOOD -> AreaAttackRenderer.drawFlood(pen, pos, arenaRadius, angle,
+                        FieldShape.floodRadius(age * 20), 1, now);
+                case MuddyWaterAct.DRAIN -> AreaAttackRenderer.drawFlood(pen, pos, arenaRadius, angle, 1e3, 1 - getProgress(now), now);
                 default -> {
                 }
             }
-            if (stand) FieldFx.rocks(p, at.x, at.y, at.z, arena, turn, 1, 1.2, t);
-            if (landedAt >= 0) FieldFx.rocksLand(p, at.x, at.y, at.z, arena, turn, t - landedAt);
-            if (goneAt >= 0) FieldFx.rocksGone(p, at.x, at.y, at.z, arena, turn, t - goneAt);
+
+            if (standing) AreaAttackRenderer.drawRocks(pen, pos, arenaRadius, angle, 1, 1.2, now);
+            if (landedAt >= 0) AreaAttackRenderer.drawRockLanding(pen, pos, arenaRadius, angle, now - landedAt);
+            if (goneAt >= 0) AreaAttackRenderer.drawRocksCrumbling(pen, pos, arenaRadius, angle, now - goneAt);
         }
 
         @Override
         public void clear() {
             super.clear();
-            stand = false;
+            standing = false;
             landedAt = goneAt = -1;
         }
     }
 
-    private static final class Blizzard extends ActsGuardClient.Shown {
-        private double wide;
-        private int place;
+    private static final class Blizzard extends ActView {
+        private double safeRadius;
+        private int safeSpot;
 
         @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            if (next == BlizzardAct.BLOWS && fx.flags() != place) step = GuardAct.OFF;
-            place = fx.flags();
-            goes(next, fx, at, way, t);
-            wide = fx.radius();
+        void onStep(MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            if (nextStep == BlizzardAct.BLOW && fx.flags() != safeSpot) step = GuardAct.OFF;
+            safeSpot = fx.flags();
+            updateStep(nextStep, fx, pos, direction, now);
+            safeRadius = fx.radius();
         }
 
         @Override
-        void draw(GuardPen p, double t) {
+        void draw(GuardPen pen, double now) {
             if (step == GuardAct.OFF) return;
-            MegaFightNet.State s = MegaFightClient.state();
-            double left = (lasts - (t - since)) * 20;
-            double next = step == BlizzardAct.BLOWS && way.lengthSqr() > 0.01 && left < BlizzardAct.AHEAD
-                    ? 1 - Math.max(0, left) / BlizzardAct.AHEAD
-                    : -1;
-            double there = switch (step) {
-                case BlizzardAct.WARN -> 0;
-                case BlizzardAct.BLOWS -> place == 0 ? Mth.clamp((t - since) / 0.4, 0, 1) : 1;
-                default -> 1 - k(t);
-            };
-            if (step == BlizzardAct.WARN) {
-                FieldFx.blizzard(p, s.wallX(), at.y, s.wallZ(), s.wallRadius(), at.x, at.z, wide, at.x, at.z, k(t), 0.2 * k(t), t);
-            } else {
-                FieldFx.blizzard(p, s.wallX(), at.y, s.wallZ(), s.wallRadius(), at.x, at.z, wide, at.x + way.x, at.z + way.z, next, there,
-                        t);
+
+            double arenaRadius = MegaFightClient.getState().wall().radius();
+            double ticksLeft = (duration - (now - startedAt)) * 20;
+            boolean isBlowing = step == BlizzardAct.BLOW;
+            boolean isWarning = step == BlizzardAct.WARN;
+            double nextSpotProgress = -1;
+            if (isWarning) nextSpotProgress = getProgress(now);
+            if (isBlowing && direction.lengthSqr() > 0.01 && ticksLeft < BlizzardAct.NEXT_SPOT_WARNING_TICKS) {
+                nextSpotProgress = 1 - Math.max(0, ticksLeft) / BlizzardAct.NEXT_SPOT_WARNING_TICKS;
             }
-            Minecraft mc = Minecraft.getInstance();
-            if (step != BlizzardAct.BLOWS || mc.level == null) return;
-            for (Player who : mc.level.players()) {
-                Vec3 on = who.getPosition(ActsGuardClient.partial);
-                if (who.isSpectator() || Math.hypot(on.x - at.x, on.z - at.z) <= wide + BlizzardAct.LENIENT
-                        || Math.hypot(on.x - s.wallX(), on.z - s.wallZ()) > s.wallRadius() + 1)
-                    continue;
-                GuardFx.frost(p, on.x, on.y, on.z, 1, 1, who.getId(), t);
+            double strength = 1;
+            if (isWarning) strength = 0.2 * getProgress(now);
+            else if (!isBlowing) strength = 1 - getProgress(now);
+            else if (safeSpot == 0) strength = clamp01((now - startedAt) / 0.4);
+            Vec3 arenaCentre = getArenaCentre(pos.y);
+            AreaAttackRenderer.drawBlizzard(pen, arenaCentre, arenaRadius, pos, safeRadius,
+                    isWarning ? pos : pos.add(direction.x, 0, direction.z), nextSpotProgress, strength, now);
+            if (!isBlowing) return;
+            for (Player player : Minecraft.getInstance().level.players()) {
+                Vec3 playerPos = player.getPosition(partialTick);
+                if (!player.isSpectator() && Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) > safeRadius + BlizzardAct.EDGE_LENIENCY
+                        && Math.hypot(playerPos.x - arenaCentre.x, playerPos.z - arenaCentre.z) <= arenaRadius + 1) {
+                    GuardFx.drawFrost(pen, playerPos, 1, 1, player.getId(), now);
+                }
             }
         }
     }
 
-    private abstract static class Many extends ActsGuardClient.Shown {
-        record One(int step, Vec3 at, Vec3 from, double wide, double since, double lasts) {
-            double k(double t) {
-                return Mth.clamp((t - since) / lasts, 0, 1);
-            }
+    private abstract static class AreaGroup extends ActView {
+        record Area(int step, Vec3 pos, Vec3 from, double radius, double startedAt, double duration) {
+            double getProgress(double now) { return clamp01((now - startedAt) / duration); }
         }
 
-        final Map<Integer, One> all = new HashMap<>();
+        final Map<Integer, Area> areas = new HashMap<>();
 
-        final void put(int id, MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            all.put(id, new One(next, at, way, fx.radius(), t, Math.max(1, fx.ticks()) / 20.0));
+        final void put(int id, MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            areas.put(id, new Area(nextStep, pos, direction, fx.radius(), now, Math.max(1, fx.ticks()) / 20.0));
         }
 
-        final void old(double t, double after) {
-            all.values().removeIf(o -> t - o.since > o.lasts + after);
+        final void removeExpired(double now, double extraSeconds) {
+            areas.values().removeIf(area -> now - area.startedAt > area.duration + extraSeconds);
         }
 
         @Override
         public void clear() {
             super.clear();
-            all.clear();
+            areas.clear();
         }
     }
 
-    private static final class Icicles extends Many {
+    private static final class Icicles extends AreaGroup {
         @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            step = next;
-            if (next == GuardAct.OFF) {
-                all.values().removeIf(o -> o.step() != IcicleAct.BREAK);
-            } else {
-                put((int) fx.grow(), fx, next, at, way, t);
-            }
+        void onStep(MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            step = nextStep;
+            if (nextStep == GuardAct.OFF) areas.values().removeIf(area -> area.step() != IcicleAct.BREAK);
+            else put((int) fx.grow(), fx, nextStep, pos, direction, now);
         }
 
         @Override
-        void draw(GuardPen p, double t) {
-            old(t, 1);
-            all.forEach((id, o) -> {
-                double age = t - o.since();
-                double left = (o.lasts() - age) * 20;
-                switch (o.step()) {
-                    case IcicleAct.MARK -> FieldFx.icicleComes(p, o.at().x, o.at().y, o.at().z, o.wide(), o.k(t),
-                            Mth.clamp(1 - left / IcicleAct.FALLS, 0, 1), id, t);
-                    case IcicleAct.LAND -> FieldFx.icicle(p, o.at().x, o.at().y, o.at().z, age, id);
-                    default -> FieldFx.icicleBreaks(p, o.at().x, o.at().y, o.at().z, age, id);
+        void draw(GuardPen pen, double now) {
+            removeExpired(now, 1);
+            areas.forEach((id, area) -> {
+                double age = now - area.startedAt();
+                double fallProgress = clamp01(1 - (area.duration() - age) * 20 / IcicleAct.FALL_TICKS);
+                switch (area.step()) {
+                    case IcicleAct.MARK -> AreaAttackRenderer.drawIcicleWarning(pen, area.pos(), area.radius(), area.getProgress(now),
+                            fallProgress, id, now);
+                    case IcicleAct.LAND -> AreaAttackRenderer.drawIcicleLanding(pen, area.pos(), age, id);
+                    default -> AreaAttackRenderer.drawIcicleBreaking(pen, area.pos(), age, id);
                 }
             });
         }
     }
 
-    private static final class Spikes extends Many {
+    private static final class Spikes extends AreaGroup {
         private boolean toxic;
-        private final Map<Integer, Double> poisoned = new HashMap<>();
+        private final Map<Integer, Double> poisonedUntil = new HashMap<>();
 
         @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            if (next == SpikesAct.POISONED) {
-                poisoned.put((int) fx.grow(), t + fx.ticks() / 20.0);
+        void onStep(MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            if (nextStep == SpikesAct.POISONED) {
+                poisonedUntil.put((int) fx.grow(), now + fx.ticks() / 20.0);
                 return;
             }
-            step = next;
-            if (next == GuardAct.OFF) {
-                all.clear();
+            step = nextStep;
+            if (nextStep == GuardAct.OFF) {
+                areas.clear();
                 return;
             }
             toxic = fx.grow() > 0;
-            put(fx.flags(), fx, next, at, way, t);
+            put(fx.flags(), fx, nextStep, pos, direction, now);
         }
 
         @Override
-        void draw(GuardPen p, double t) {
-            all.forEach((id, o) -> {
-                if (o.step() == SpikesAct.THROWN) {
-                    FieldFx.spikesFly(p, o.from().x, o.from().y, o.from().z, o.at().x, o.at().y, o.at().z, o.wide(), toxic, o.k(t), id, t);
+        void draw(GuardPen pen, double now) {
+            areas.forEach((id, area) -> {
+                if (area.step() == SpikesAct.THROWN) {
+                    AreaAttackRenderer.drawFlyingSpikes(pen, area.from(), area.pos(), area.radius(), toxic, area.getProgress(now), id, now);
                 } else {
-                    FieldFx.spikes(p, o.at().x, o.at().y, o.at().z, o.wide(), toxic, o.step() == SpikesAct.LIE ? (t - o.since()) / 0.35 : 1,
-                            o.step() == SpikesAct.GO ? o.k(t) : 0, id, t);
+                    double growth = 1;
+                    if (area.step() == SpikesAct.STAY) growth = (now - area.startedAt()) / 0.35;
+                    double fade = area.step() == SpikesAct.CLEAR ? area.getProgress(now) : 0;
+                    AreaAttackRenderer.drawSpikes(pen, area.pos(), area.radius(), toxic, growth, fade, id, now);
                 }
             });
-            poisoned.values().removeIf(until -> t > until);
-            poisoned.forEach((id, until) -> {
-                Entity who = ActsGuardClient.entity(id);
-                if (who == null || who.isSpectator()) return;
-                Vec3 on = who.getPosition(ActsGuardClient.partial);
-                FieldFx.poisoned(p, on.x, on.y, on.z, who.getBbHeight(), 1, t);
-            });
+
+            poisonedUntil.values().removeIf(until -> now > until);
+            for (int id : poisonedUntil.keySet()) {
+                if (getEntity(id) instanceof Entity entity && !entity.isSpectator()) {
+                    AreaAttackRenderer.drawPoisoned(pen, entity.getPosition(partialTick), entity.getBbHeight(), now);
+                }
+            }
         }
 
         @Override
         public void clear() {
             super.clear();
-            poisoned.clear();
+            poisonedUntil.clear();
         }
     }
 
-    private static final class Discharge extends ActsGuardClient.Shown {
-        private final ActsGuardClient.Eased x = new ActsGuardClient.Eased(0.12);
-        private final ActsGuardClient.Eased z = new ActsGuardClient.Eased(0.12);
-        private double wide;
+    private static final class Discharge extends ActView {
+        private final Eased x = new Eased(0.12), z = new Eased(0.12);
+        private double radius;
 
         @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            boolean first = goes(next, fx, at, way, t);
-            if (next == GuardAct.OFF) return;
-            first &= next == DischargeAct.CHARGES;
-            x.set(at.x, t, first);
-            z.set(at.z, t, first);
-            wide = fx.radius();
+        void onStep(MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            boolean justStarted = updateStep(nextStep, fx, pos, direction, now) && nextStep == DischargeAct.CHARGE;
+            if (nextStep == GuardAct.OFF) return;
+            x.set(pos.x, now, justStarted);
+            z.set(pos.z, now, justStarted);
+            radius = fx.radius();
         }
 
         @Override
-        void draw(GuardPen p, double t) {
-            Entity e = ActsGuardClient.entity(user);
-            switch (step) {
-                case DischargeAct.CHARGES -> FieldFx.charges(p, x.get(t), at.y, z.get(t), wide, e == null ? 2 : e.getBbHeight(), k(t), t);
-                case DischargeAct.FIELD -> FieldFx.field(p, x.get(t), at.y, z.get(t), wide, 1, t);
-                case DischargeAct.OUT -> FieldFx.field(p, x.get(t), at.y, z.get(t), wide, 1 - k(t), t);
+        void draw(GuardPen pen, double now) {
+            Vec3 centre = new Vec3(x.get(now), pos.y, z.get(now));
+            if (step == DischargeAct.CHARGE) {
+                AreaAttackRenderer.drawElectricCharging(pen, centre, radius,
+                        getEntity(userId) instanceof Entity entity ? entity.getBbHeight() : 2, getProgress(now), now);
+            } else if (step == DischargeAct.FIELD || step == DischargeAct.FADE) {
+                AreaAttackRenderer.drawElectricField(pen, centre, radius, step == DischargeAct.FADE ? 1 - getProgress(now) : 1, now);
+            }
+        }
+    }
+
+    private static final class Thunder extends AreaGroup {
+        private static final String[] CALL_EFFECTS = {"thunder_actor", "thunder_actorring", "thunder_actorcloud"};
+        private static final String[] STRIKE_EFFECTS = {"thunder_target", "thunder_actorfloorscorch", "thunder_actorsmoke"};
+
+        @Override
+        void onStep(MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            step = nextStep;
+            switch (nextStep) {
+                case ThunderAct.CALL_STORM -> {
+                    for (String effect : CALL_EFFECTS) AreaFx.playCobblemon(effect, pos);
+                    startedAt = now;
+                }
+                case ThunderAct.MARK -> put((int) fx.grow(), fx, nextStep, pos, direction, now);
+                case ThunderAct.STRIKE -> {
+                    for (String effect : STRIKE_EFFECTS) AreaFx.playCobblemon(effect, pos);
+                    areas.remove((int) fx.grow());
+                }
+                case GuardAct.OFF -> areas.clear();
                 default -> {
                 }
             }
         }
-    }
-
-    private static final class Thunder extends Many {
-        private static final String[] CALLS = {"thunder_actor", "thunder_actorring", "thunder_actorcloud"};
-        private static final String[] STRIKES = {"thunder_target", "thunder_actorfloorscorch", "thunder_actorsmoke"};
 
         @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            step = next;
-            user = fx.user();
-            if (next == ThunderAct.STRIKE) {
-                for (String effect : STRIKES) {
-                    AreaFx.cobblemon(effect, at);
-                }
-            } else if (next == ThunderAct.CALLS) {
-                for (String effect : CALLS) {
-                    AreaFx.cobblemon(effect, at);
-                }
+        void draw(GuardPen pen, double now) {
+            removeExpired(now, 0.2);
+            double progress = (now - startedAt) * 20 / ThunderAct.CALL_TICKS;
+            if (step == ThunderAct.CALL_STORM && progress < 1 && getEntity(userId) instanceof Entity entity) {
+                AreaAttackRenderer.drawLightningCall(pen, entity.getPosition(partialTick), entity.getBbHeight(), progress, now);
             }
-            if (next == ThunderAct.MARK) {
-                put((int) fx.grow(), fx, next, at, way, t);
-            } else if (next == ThunderAct.CALLS) {
-                since = t;
-            } else if (next == ThunderAct.STRIKE) {
-                all.remove((int) fx.grow());
-            } else if (next == GuardAct.OFF) {
-                all.clear();
-            }
-        }
-
-        @Override
-        void draw(GuardPen p, double t) {
-            old(t, 0.2);
-            Entity e = ActsGuardClient.entity(user);
-            if (step == ThunderAct.CALLS && e != null && t - since < ThunderAct.CALL / 20.0) {
-                Vec3 on = e.getPosition(ActsGuardClient.partial);
-                FieldFx.calls(p, on.x, on.y, on.z, e.getBbHeight(), (t - since) * 20 / ThunderAct.CALL, t);
-            }
-            all.forEach((id, o) -> {
-                FieldFx.boltComes(p, o.at().x, o.at().y, o.at().z, o.wide(), o.k(t), id, t);
-            });
+            areas.forEach((id, area) -> AreaAttackRenderer.drawBoltWarning(pen, area.pos(), area.radius(), area.getProgress(now), id, now));
         }
     }
 
-    private static final class Storms extends Many {
+    private static final class Storms extends AreaGroup {
         @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            step = next;
-            if (next == GuardAct.OFF) {
-                all.clear();
-            } else {
-                put(fx.flags(), fx, next, at, way, t);
-            }
+        void onStep(MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            step = nextStep;
+            if (nextStep == GuardAct.OFF) areas.clear();
+            else put(fx.flags(), fx, nextStep, pos, direction, now);
         }
 
         @Override
-        void draw(GuardPen p, double t) {
-            all.forEach((id, o) -> {
-                if (o.step() == LeafStormAct.WARN) {
-                    FieldFx.stormComes(p, o.at().x, o.at().y, o.at().z, o.wide(), o.k(t), id, t);
+        void draw(GuardPen pen, double now) {
+            areas.forEach((id, area) -> {
+                if (area.step() == LeafStormAct.WARN) {
+                    AreaAttackRenderer.drawLeafStormWarning(pen, area.pos(), area.radius(), area.getProgress(now), id, now);
                 } else {
-                    FieldFx.leaves(p, o.at().x, o.at().y, o.at().z, o.wide(), o.step() == LeafStormAct.ENDS ? 1 - o.k(t) : 1, id, t);
+                    AreaAttackRenderer.drawLeafStorm(pen, area.pos(), area.radius(),
+                            area.step() == LeafStormAct.END ? 1 - area.getProgress(now) : 1, id, now);
                 }
             });
         }
     }
 
-    private static final class Smoke extends ActsGuardClient.Shown {
-        private double spreads;
+    private static final class Smoke extends ActView {
+        private double spreadPerSecond;
 
         @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            if (next == GuardAct.OFF && step == SmokeAct.LIES) {
-                step = SmokeAct.CLEARS;
-                since = t;
-                lasts = SmokeAct.GOES / 20.0;
+        void onStep(MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            if (nextStep == GuardAct.OFF && step == SmokeAct.CLEAR) return;
+            if (nextStep == GuardAct.OFF && step == SmokeAct.STAY) {
+                step = SmokeAct.CLEAR;
+                startedAt = now;
+                duration = SmokeAct.CLEAR_TICKS / 20.0;
                 return;
             }
-            if (next == GuardAct.OFF && step == SmokeAct.CLEARS) return;
-            goes(next, fx, next == SmokeAct.CLEARS ? this.at : at, way, t);
-            spreads = fx.grow() * 20;
+            updateStep(nextStep, fx, nextStep == SmokeAct.CLEAR ? this.pos : pos, direction, now);
+            spreadPerSecond = fx.grow() * 20;
         }
 
-        @Override
-        public boolean hides() {
-            return step == SmokeAct.LIES;
-        }
+        @Override public boolean hidesBoss() { return step == SmokeAct.STAY; }
 
         @Override
-        void draw(GuardPen p, double t) {
+        void draw(GuardPen pen, double now) {
             if (step == GuardAct.OFF) return;
-            MegaFightNet.State s = MegaFightClient.state();
-            boolean hidden = p.hidden;
-            p.hidden = false;
-            if (step == SmokeAct.BREATHES) {
-                Entity e = ActsGuardClient.entity(user);
-                Vec3 mouth = e == null ? null : BodyPoints.muzzle(e);
-                if (mouth == null) mouth = at.add(0, 2, 0);
-                FieldFx.smokeComes(p, mouth.x, mouth.y, mouth.z, way.x, way.z, k(t), t);
+            boolean wasHidden = pen.isGroundHidden;
+            boolean hasSettled = step == SmokeAct.STAY;
+            pen.isGroundHidden = false;
+            double strength = hasSettled ? 1 : 1 - getProgress(now);
+            if (step == SmokeAct.BREATHE) {
+                Vec3 mouth = BodyPoints.findMuzzle(getEntity(userId));
+                AreaAttackRenderer.drawSmokeBreath(pen, mouth == null ? pos.add(0, 2, 0) : mouth, direction, getProgress(now), now);
+            } else if (strength > 0) {
+                AreaAttackRenderer.drawSmokeCover(pen, getArenaCentre(pos.y), MegaFightClient.getState().wall().radius(), pos,
+                        hasSettled ? 1 + (now - startedAt) * spreadPerSecond : 1e3, strength, now);
             } else {
-                double left = step == SmokeAct.LIES ? 1 : 1 - k(t);
-                if (left > 0) {
-                    FieldFx.smoke(p, s.wallX(), at.y, s.wallZ(), s.wallRadius(), at.x, at.z,
-                            step == SmokeAct.LIES ? 1 + (t - since) * spreads : 1.0E3, left, t);
-                } else {
-                    step = GuardAct.OFF;
-                }
+                step = GuardAct.OFF;
             }
-            p.hidden = hidden;
+            pen.isGroundHidden = wasHidden;
         }
     }
 
-    private static final class FireSpin extends ActsGuardClient.Shown {
-        private record Hoop(Vec3 at, Vec3 way, double since, Vec3 off, double born) {
-            private static final double EASES = 0.2;
-
-            Vec3 now(double t) {
-                return at.add(way.scale((t - since) * 20)).add(off.scale(Math.max(0, 1 - (t - since) / EASES)));
+    private static final class FireSpin extends ActView {
+        private record Hoop(Vec3 pos, Vec3 direction, double updatedAt, Vec3 offset, double createdAt) {
+            Vec3 getPos(double now) {
+                return pos.add(direction.scale((now - updatedAt) * 20)).add(offset.scale(Math.max(0, 1 - (now - updatedAt) / 0.2)));
             }
         }
 
         private final Map<Integer, Hoop> hoops = new HashMap<>();
-        private double wide;
+        private double radius;
         private double slammedAt = -1;
-        private double slamWide;
-        private double diesAt = -1;
-        private Vec3 slammed = Vec3.ZERO;
+        private double slamRadius;
+        private double dyingSince = -1;
+        private Vec3 slamPos = Vec3.ZERO;
 
         @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            if (next == FireSpinAct.HOOP_AT) {
-                step = FireSpinAct.ROLLS;
-                diesAt = -1;
-                Hoop was = hoops.get(fx.flags());
-                hoops.put(fx.flags(), new Hoop(at, way, t, was == null ? Vec3.ZERO : was.now(t).subtract(at), was == null ? t : was.born));
+        void onStep(MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            if (nextStep == FireSpinAct.HOOP_MOVED) {
+                step = FireSpinAct.ROLL_HOOPS;
+                dyingSince = -1;
+                Hoop previous = hoops.get(fx.flags());
+                Vec3 offset = Vec3.ZERO;
+                double createdAt = now;
+                if (previous != null) {
+                    offset = previous.getPos(now).subtract(pos);
+                    createdAt = previous.createdAt;
+                }
+                hoops.put(fx.flags(), new Hoop(pos, direction, now, offset, createdAt));
                 return;
             }
-            if (next == GuardAct.OFF || next == FireSpinAct.DIES) {
-                if (diesAt < 0) diesAt = t;
+
+            if (nextStep == GuardAct.OFF || nextStep == FireSpinAct.DIE_DOWN) {
+                if (dyingSince < 0) dyingSince = now;
                 step = GuardAct.OFF;
                 return;
             }
-            if (next == FireSpinAct.RAISES) {
+            if (nextStep == FireSpinAct.RAISE_STAFF) {
                 step = GuardAct.OFF;
                 hoops.clear();
-                diesAt = -1;
+                dyingSince = -1;
             }
-            if (next == FireSpinAct.SLAMS) {
-                slammedAt = t;
-                slammed = at;
-                slamWide = fx.radius();
+
+            updateStep(nextStep, fx, pos, direction, now);
+            radius = fx.radius();
+            if (nextStep == FireSpinAct.SLAM) {
+                slammedAt = now;
+                slamPos = pos;
+                slamRadius = radius;
             }
-            goes(next, fx, at, way, t);
-            wide = fx.radius();
         }
 
         @Override
-        void draw(GuardPen p, double t) {
-            if (step == FireSpinAct.RAISES) FieldFx.slamComes(p, at.x, at.y, at.z, wide, k(t), t);
-            if (slammedAt >= 0) FieldFx.slam(p, slammed.x, slammed.y, slammed.z, slamWide, t - slammedAt);
-            Entity e = ActsGuardClient.entity(user);
-            if (step == FireSpinAct.SPINS && e != null) {
-                Vec3 on = e.getPosition(ActsGuardClient.partial);
-                FieldFx.spins(p, on.x, on.y, on.z, k(t), t);
+        void draw(GuardPen pen, double now) {
+            if (step == FireSpinAct.RAISE_STAFF) AreaAttackRenderer.drawSlamWarning(pen, pos, radius, getProgress(now), now);
+            if (slammedAt >= 0) AreaAttackRenderer.drawSlam(pen, slamPos, slamRadius, now - slammedAt);
+            if (step == FireSpinAct.SPIN_UP && getEntity(userId) instanceof Entity entity) {
+                AreaAttackRenderer.drawFireSpin(pen, entity.getPosition(partialTick), getProgress(now), now);
             }
-            double left = diesAt < 0 ? 1 : 1 - (t - diesAt) / (FireSpinAct.GOES / 20.0);
-            if (left <= 0) {
-                hoops.clear();
-                return;
-            }
-            for (Hoop h : hoops.values()) {
-                double until = diesAt < 0 ? t : diesAt;
-                double on = (until - h.born) * 20 * FireSpinAct.SPEED;
-                Vec3 now = h.now(until);
-                Vec3 way = h.way.normalize();
-                FieldFx.hoop(p, now.x, now.y, now.z, way.x, way.z, on, left, t);
+            double movesUntil = dyingSince < 0 ? now : dyingSince;
+            double strength = 1 - (now - movesUntil) / (FireSpinAct.DIE_DOWN_TICKS / 20.0);
+            if (strength <= 0) hoops.clear();
+            for (Hoop hoop : hoops.values()) {
+                AreaAttackRenderer.drawHoop(pen, hoop.getPos(movesUntil), hoop.direction.normalize(),
+                        (movesUntil - hoop.createdAt) * 20 * FireSpinAct.HOOP_SPEED, strength, now);
             }
         }
 
@@ -429,7 +402,7 @@ final class ActsAreaClient {
         public void clear() {
             super.clear();
             hoops.clear();
-            slammedAt = diesAt = -1;
+            slammedAt = dyingSince = -1;
         }
     }
 }

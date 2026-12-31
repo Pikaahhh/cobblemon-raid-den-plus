@@ -3,9 +3,9 @@ package dev.raiddenplus.battle;
 import com.cobblemon.mod.common.api.battles.model.actor.ActorType;
 import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.client.battle.ClientBattle;
-import com.cobblemon.mod.common.client.battle.ClientBattleActor;
 import com.cobblemon.mod.common.client.battle.ClientBattleSide;
 import com.cobblemon.mod.common.client.gui.battle.BattleGUI;
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.SvRaidFxClient;
 import dev.raiddenplus.compat.SvRaidIntroClient;
@@ -13,201 +13,111 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.function.BooleanSupplier;
+import static dev.raiddenplus.battleanim.ModelParts.smooth;
 
-/** The fade to and from black around battles. */
 public final class BattleTransition {
-    private static final double EXIT_OUT = 0.22;
-    private static final double EXIT_IN = 0.45;
-    private static final double EXIT_HOLD = 0.08;
-    private static final double SPARE = 2.0;
-    private static final double BLACK_WAIT = 2;
-    private static final int BLACK = 0xFF000000;
+    private static final double FADE_OUT_SECONDS = 0.22;
+    private static final double BLACK_SECONDS = 0.08;
+    private static final double FADE_IN_SECONDS = 0.45;
+    private static final double MAX_SECONDS = 4.75;
 
-    private enum Phase {
-        IN, BLACK, REVEAL
-    }
+    private enum Phase { OUT, BLACK, BACK }
 
-    private static final class Run {
-        final String what;
-        final double wipe, hold, wait, reveal;
-        final Runnable atBlack;
-        final BooleanSupplier ready;
-        final long started = System.nanoTime();
-        Phase phase = Phase.IN;
-        long phaseStarted = started;
+    private static final class Fade {
+        final long startedAt = System.nanoTime();
+        Phase phase = Phase.OUT;
+        long phaseStartedAt = startedAt;
 
-        Run(String what, double wipe, double hold, double wait, double reveal, Runnable atBlack, BooleanSupplier ready) {
-            this.what = what;
-            this.wipe = wipe;
-            this.hold = hold;
-            this.wait = wait;
-            this.reveal = reveal;
-            this.atBlack = atBlack;
-            this.ready = ready;
-        }
+        double getPhaseSeconds() { return (System.nanoTime() - phaseStartedAt) / 1e9; }
 
-        double inPhase() {
-            return (System.nanoTime() - phaseStarted) / 1e9;
-        }
-
-        long ms() {
-            return (System.nanoTime() - started) / 1_000_000;
-        }
-
-        double limit() {
-            return wipe + hold + wait + reveal + SPARE;
+        void startPhase(Phase phase) {
+            this.phase = phase;
+            phaseStartedAt = System.nanoTime();
         }
     }
 
-    @Nullable
-    private static Run run;
-    @Nullable
-    private static ClientLevel lastLevel;
-    private static boolean plainWild;
-
-    private BattleTransition() {
-    }
+    private static @Nullable Fade currentFade;
+    private static @Nullable ClientLevel lastLevel;
+    private static boolean isPlainWild;
 
     public static void register() {
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> tick(Minecraft.getInstance()));
-        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> clear("disconnect"));
-        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingIn.class, event -> clear("join"));
+        LeftWorld.onLeave(BattleTransition::clear);
     }
 
-    public static boolean covering() {
-        return run != null;
+    private static void clear() {
+        currentFade = null;
+        isPlainWild = false;
     }
 
-    public static void battleScreen(Minecraft minecraft, Screen battle) {
-        plainWild = false;
-        if (SvRaidIntroClient.holdsBattleScreen(battle)) return;
-        RaidDenPlus.LOGGER.debug("No transition for this battle, opening its screen at once");
-        plainWild = true;
-        minecraft.setScreen(battle);
+    public static boolean isCovering() { return currentFade != null; }
+
+    public static void openBattleScreen(Minecraft minecraft, Screen battle) {
+        isPlainWild = !SvRaidIntroClient.holdBattleScreen(battle);
+        if (isPlainWild) minecraft.setScreen(battle);
     }
 
-    private static boolean againstNpc() {
+    private static boolean isAgainstNpc() {
         ClientBattle battle = CobblemonClient.INSTANCE.getBattle();
         if (battle == null) return true;
         for (ClientBattleSide side : battle.getSides()) {
-            for (ClientBattleActor actor : side.getActors()) {
-                if (actor.getType() == ActorType.NPC) return true;
-            }
+            if (side.getActors().stream().anyMatch(actor -> actor.getType() == ActorType.NPC)) return true;
         }
         return false;
     }
 
-    public static void battleEnded() {
-        if (SvRaidFxClient.inDen()) {
-            RaidDenPlus.LOGGER.debug("Battle ended in a den, skipping the fade");
-            SvRaidFxClient.denBattleEnded();
+    public static void onBattleEnded() {
+        if (SvRaidFxClient.isInDen()) {
+            SvRaidFxClient.onDenBattleEnded();
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || !(minecraft.screen instanceof BattleGUI)) return;
-        boolean plain = plainWild;
-        plainWild = false;
-        if (plain && !againstNpc()) {
-            RaidDenPlus.LOGGER.debug("Battle without an NPC ended, no fade");
-            return;
-        }
-        if (run != null && run.phase == Phase.IN) return;
-        start(new Run("battle end", EXIT_OUT, EXIT_HOLD, BLACK_WAIT, EXIT_IN, () -> {
-            if (Minecraft.getInstance().screen instanceof BattleGUI && Minecraft.getInstance().level != null)
-                Minecraft.getInstance().setScreen(null);
-        }, () -> true));
+        boolean wasPlainWild = isPlainWild;
+        isPlainWild = false;
+        Fade fade = currentFade;
+        if (wasPlainWild && !isAgainstNpc() || fade != null && fade.phase == Phase.OUT) return;
+        currentFade = new Fade();
     }
 
-    public static boolean keepsBattleScreen() {
-        return run != null && run.what.equals("battle end") && run.phase == Phase.IN && CobblemonClient.INSTANCE.getBattle() == null;
-    }
-
-    private static void start(Run next) {
-        if (run != null) {
-            RaidDenPlus.LOGGER.debug("Transition {} replaced at {} ms ({})", run.what, run.ms(), run.phase);
-        }
-        run = next;
-        RaidDenPlus.LOGGER.debug("Transition {} started, {} s to black", next.what, next.wipe);
+    public static boolean shouldKeepBattleScreen() {
+        return currentFade != null && currentFade.phase == Phase.OUT && CobblemonClient.INSTANCE.getBattle() == null;
     }
 
     private static void tick(Minecraft minecraft) {
-        if (minecraft.level != lastLevel) {
-            lastLevel = minecraft.level;
-            if (run != null) abort("level changed");
-        }
-        Run now = run;
-        if (now == null) return;
-        if (minecraft.level == null) {
-            abort("no level");
-            return;
-        }
-        if ((System.nanoTime() - now.started) / 1e9 > now.limit()) {
-            abort("too long");
-            return;
-        }
-        double t = now.inPhase();
-        switch (now.phase) {
-            case IN -> {
-                if (t < now.wipe) return;
-                now.phase = Phase.BLACK;
-                now.phaseStarted = System.nanoTime();
-                RaidDenPlus.LOGGER.debug("Transition {} black at {} ms", now.what, now.ms());
-                try {
-                    now.atBlack.run();
-                } catch (RuntimeException e) {
-                    RaidDenPlus.LOGGER.error("Transition {} failed at black", now.what, e);
-                }
-            }
-            case BLACK -> {
-                boolean ready = t >= now.hold && now.ready.getAsBoolean();
-                if (!ready && t < now.hold + now.wait) return;
-                if (!ready) {
-                    RaidDenPlus.LOGGER.debug("Transition {} timed out at black after {} ms", now.what, now.ms());
-                }
-                now.phase = Phase.REVEAL;
-                now.phaseStarted = System.nanoTime();
-            }
-            case REVEAL -> {
-                if (t < now.reveal) return;
-                RaidDenPlus.LOGGER.debug("Transition {} done at {} ms", now.what, now.ms());
-                run = null;
-            }
-        }
-    }
+        if (minecraft.level != lastLevel) currentFade = null;
+        lastLevel = minecraft.level;
+        Fade fade = currentFade;
+        if (fade == null) return;
 
-    private static void abort(String why) {
-        Run now = run;
-        run = null;
-        if (now != null) RaidDenPlus.LOGGER.debug("Transition {} cleared at {} ms: {}", now.what, now.ms(), why);
-    }
-
-    private static void clear(String why) {
-        if (run != null) RaidDenPlus.LOGGER.debug("Transition {} cleared: {}", run.what, why);
-        run = null;
-        plainWild = false;
+        double seconds = fade.getPhaseSeconds();
+        if ((System.nanoTime() - fade.startedAt) / 1e9 > MAX_SECONDS) {
+            currentFade = null;
+        } else if (fade.phase == Phase.OUT && seconds >= FADE_OUT_SECONDS) {
+            fade.startPhase(Phase.BLACK);
+            try {
+                if (minecraft.screen instanceof BattleGUI) minecraft.setScreen(null);
+            } catch (RuntimeException e) {
+                RaidDenPlus.LOGGER.error("Couldn't close the battle screen", e);
+            }
+        } else if (fade.phase == Phase.BLACK && seconds >= BLACK_SECONDS) fade.startPhase(Phase.BACK);
+        else if (fade.phase == Phase.BACK && seconds >= FADE_IN_SECONDS) currentFade = null;
     }
 
     public static void draw(GuiGraphics graphics) {
-        Run now = run;
-        if (now == null) return;
-        int w = graphics.guiWidth();
-        int h = graphics.guiHeight();
-        double t = now.inPhase();
-        switch (now.phase) {
-            case IN -> graphics.fill(0, 0, w, h, (int) Math.round(255 * Math.max(0, Math.min(1, t / now.wipe))) << 24);
-            case BLACK -> graphics.fill(0, 0, w, h, BLACK);
-            case REVEAL -> {
-                double x = Math.max(0, Math.min(1, t / now.reveal));
-                double cover = 1 - x * x * (3 - 2 * x);
-                int alpha = (int) Math.round(255 * cover);
-                if (alpha > 0) graphics.fill(0, 0, w, h, alpha << 24);
-            }
-        }
+        Fade fade = currentFade;
+        if (fade == null) return;
+        double seconds = fade.getPhaseSeconds();
+        double opacity = switch (fade.phase) {
+            case OUT -> Math.min(1, seconds / FADE_OUT_SECONDS);
+            case BLACK -> 1;
+            case BACK -> 1 - smooth(seconds / FADE_IN_SECONDS);
+        };
+        int alpha = (int) Math.round(255 * opacity);
+        if (alpha > 0) graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), alpha << 24);
     }
 }

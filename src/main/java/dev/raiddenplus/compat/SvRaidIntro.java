@@ -5,23 +5,17 @@ import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
 import com.cobblemon.mod.common.api.battles.model.actor.BattleActor;
 import com.cobblemon.mod.common.battles.ActiveBattlePokemon;
 import com.cobblemon.mod.common.battles.BattleRegistry;
-import com.cobblemon.mod.common.battles.BattleStartResult;
 import com.cobblemon.mod.common.battles.pokemon.BattlePokemon;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.net.messages.client.animation.PlayPosableAnimationPacket;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.cobblemon.mod.common.pokemon.properties.AspectPropertyType;
-import com.cobblemon.mod.common.util.PlayerExtensionsKt;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
-import com.necro.raid.dens.common.data.raid.RaidBoss;
 import com.necro.raid.dens.common.events.RaidBattleStartEvent;
 import com.necro.raid.dens.common.events.RaidEvents;
 import com.necro.raid.dens.common.network.packets.RaidChallengePacket;
-import com.necro.raid.dens.common.raids.RaidBuilder;
-import com.necro.raid.dens.common.raids.RaidInstance;
-import com.necro.raid.dens.common.raids.RaidSession;
-import com.necro.raid.dens.common.raids.RaidState;
+import com.necro.raid.dens.common.raids.*;
 import com.necro.raid.dens.common.raids.helpers.RaidHelper;
 import com.necro.raid.dens.common.raids.helpers.RaidJoinHelper;
 import com.necro.raid.dens.common.util.IRaidAccessor;
@@ -29,13 +23,12 @@ import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.arena.DynamaxBehind;
 import dev.raiddenplus.battle.BattleHold;
+import dev.raiddenplus.dev.DevBuild;
 import dev.raiddenplus.dev.DevCommands;
 import dev.raiddenplus.helper.HelperNpc;
 import dev.raiddenplus.megafight.MegaRaids;
 import kotlin.Unit;
-import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -46,6 +39,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -56,976 +50,775 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
-import org.jetbrains.annotations.Nullable;
 
 import java.lang.ref.WeakReference;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-import java.util.WeakHashMap;
+import java.util.*;
 
-/** Server side of the Tera raid hand-off, intro and battle positions in our Scarlet/Violet dens. */
 public final class SvRaidIntro {
-    private static final Set<PokemonEntity> TIDIED = Collections.newSetFromMap(new WeakHashMap<>());
+    // The intro runs at 60 frames a second
+    private static final float BOSS_CRY_SECONDS = 302 / 60f;
+    private static final float TEAM_CRY_SECONDS = 761 / 60f;
+    private static final float RAID_LOOK_SECONDS = 341 / 60f;
+    private static final float LOAD_TIMEOUT_SECONDS = 24f;
+    private static final float INTRO_TIMEOUT_SECONDS = 11f;
 
-    private static void leftovers(PokemonEntity boss) {
-        if (!TIDIED.add(boss)) return;
-        for (PokemonEntity e : boss.level().getEntitiesOfClass(PokemonEntity.class, boss.getBoundingBox().inflate(24))) {
-            if (e == boss || e.getPokemon().getOwnerUUID() != null || e.getBattleId() != null
-                    || e.getTags().contains("raid_den_plus.sv_raid_helper"))
-                continue;
-            RaidDenPlus.LOGGER.debug("Scarlet/Violet raid: a left-over {} taken out of {}'s den", e.getPokemon().getSpecies().getName(),
-                    boss.getPokemon().getSpecies().getName());
-            e.discard();
+    static final int MAX_OPENING_FRAMES = 531;
+    static final int MAX_ROAR_FRAME = 359;
+    static final int LINE_SHOT_FRAME = 402;
+    static final float MAX_EXTRA_SECONDS = (MAX_OPENING_FRAMES - LINE_SHOT_FRAME) / 60f;
+
+    private static final int HANDOFF_TICKS = 20;
+    private static final int MOVE_TIMEOUT_TICKS = 80;
+    private static final int REJOIN_TICKS = 40;
+
+    private static final int TICKS_UNTIL_STANDING = 40;
+    private static final int TICKS_LEFT_AFTER_MOVE = 104;
+    private static final int BOSS_TIMEOUT_TICKS = 200;
+
+    private static final double SV_LINE_DISTANCE = 12.0;
+    private static final double FAR_LINE_DISTANCE = 20;
+    private static final double NEAR_LINE_DISTANCE = 14;
+
+    private static final double[][] SV_TRAINER_OFFSETS = {{0.3, 12.0}, {-0.9, 12.1}, {1.5, 11.94}, {-2.1, 11.9}};
+    static final double ARC_RADIUS = 8.57;
+    static final double[] ARC_DEGREES = {12, -12, 38, -38};
+    static final int OUTER_RIGHT_ORDER = 2;
+
+    private static final double WIDE_RIGHT_DEGREES = 75;
+    private static final double POKEMON_GAP = 1.0;
+    private static final double MAX_ARC_DEGREES = 75;
+    private static final double DEFAULT_HALF_WIDTH = 0.6;
+    private static final double TRAINER_DISTANCE_BEHIND = 5.5;
+    private static final double TRAINER_SIDE_OFFSET = 0.3;
+    private static final double MIN_DISTANCE_BEHIND = 1.5;
+    private static final double BOSS_CLEARANCE = 1.0;
+
+    private static final Map<Long, double[]> HALF_WIDTHS = new HashMap<>();
+    private static final Set<Long> WIDE_RIGHT_DENS = new HashSet<>();
+
+    public static final int INTRO_BEGAN = 0;
+    public static final int START_BATTLE = 1;
+
+    public static final int SHOW_RAID_LOOK = 2;
+    public static final int SHOW_LINE = 3;
+    public static final int SHOW_POKEMON = 4;
+
+    private static final List<TimedStep> BEATS = List.of(new TimedStep("handoff", 0, 170), new TimedStep("eye", 0, 160),
+            new TimedStep("reveal", 140, 345), new TimedStep("pullback", 325, 410), new TimedStep("line", 395, 615),
+            new TimedStep("pops", 600, 725), new TimedStep("final", 715, SvRaidIntroClient.END_FRAME), new TimedStep("opening", 0, 402),
+            new TimedStep("all", 0, SvRaidIntroClient.END_FRAME));
+
+    private static final Map<UUID, Pending> PENDING_BATTLES = new HashMap<>();
+    private static final Map<UUID, PlayerPlace> PLACES = new HashMap<>();
+    private static final Set<UUID> MOVED_TO_BATTLE = new HashSet<>();
+
+    private static final Map<UUID, Long> RAID_MOVE_TICKS = new HashMap<>();
+    private static final Map<UUID, Long> BATTLE_START_TICKS = new HashMap<>();
+    private static final Map<UUID, Long> LAST_BATTLE_TICKS = new HashMap<>();
+
+    private static final Map<UUID, TeamCry> TEAM_CRIES = new HashMap<>();
+    private static final Map<UUID, BossLook> PENDING_LOOKS = new HashMap<>();
+    private static final Map<UUID, WeakReference<RaidInstance>> SEEN_RAIDS = new HashMap<>();
+    private static final Map<UUID, Long> ARRIVAL_DEADLINES = new HashMap<>();
+    private static final Map<UUID, Boolean> HELD_PLAYERS = new HashMap<>();
+    private static final Map<UUID, UUID> CHOSEN_LEADS = new HashMap<>();
+    private static final List<QueuedJob> DELAYED_TASKS = new ArrayList<>();
+    private static final Set<PokemonEntity> TIDIED_BOSSES = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Set<PokemonEntity> STANDING_POKEMON = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    static double getLineScale(double distance) {
+        return (distance > FAR_LINE_DISTANCE ? NEAR_LINE_DISTANCE : distance) / SV_LINE_DISTANCE;
+    }
+
+    static double getExtraDistance(double distance) {
+        if (distance > FAR_LINE_DISTANCE) return distance - NEAR_LINE_DISTANCE;
+        return 0;
+    }
+
+    static double horizontalDistance(Vec3 a, Vec3 b) { return a.subtract(b).horizontalDistance(); }
+    static Vec3 rightOf(Vec3 forward) { return new Vec3(-forward.z, 0, forward.x); }
+    private static long denKey(Vec3 bossPos) { return BlockPos.containing(bossPos).asLong(); }
+
+    static Vec3 directionTo(Vec3 from, Vec3 to) {
+        Vec3 direction = new Vec3(to.x - from.x, 0, to.z - from.z);
+        if (direction.lengthSqr() < 1e-6) return new Vec3(0, 0, -1);
+        return direction.normalize();
+    }
+
+    static void setWideRight(Vec3 bossPos, boolean isWide) {
+        if (isWide) WIDE_RIGHT_DENS.add(denKey(bossPos));
+        else WIDE_RIGHT_DENS.remove(denKey(bossPos));
+    }
+
+    private static double getDefaultDegrees(int order) {
+        if (order < 4) return ARC_DEGREES[order];
+        return (order % 2 == 0 ? 1 : -1) * (ARC_DEGREES[2] + 14 * (order / 2 - 1));
+    }
+
+    private static double getPlaceDegrees(Vec3 bossPos, double[] halfWidths, double radius, int order) {
+        double degrees = getSpreadDegrees(halfWidths, radius, order);
+        if (order == OUTER_RIGHT_ORDER && WIDE_RIGHT_DENS.contains(denKey(bossPos))) {
+            return Math.max(degrees, WIDE_RIGHT_DEGREES);
         }
+        return degrees;
     }
 
-    public static final float CRY = 302 / 60f;
-    public static final float TEAM_CRY = 761 / 60f;
-    public static final float TIMEOUT = 24f;
-    public static final float BEGAN_TIMEOUT = 11f;
-    public static final float CROWN = 341 / 60f;
-    public static final int MAX_OPENING = 531;
-    public static final int MAX_ROAR = 359;
-    static final float MAX_LATER = (MAX_OPENING - 402) / 60f;
-    public static final int HANDOFF_TICKS = 20;
-    static final int MOVE_LATE = 80;
-    static final double SV_LINE = 12.0;
-    private static final double FAR_LINE = 20;
-    private static final double NEAR_LINE = 14;
-
-    static double scale(double gap) {
-        return (gap > FAR_LINE ? NEAR_LINE : gap) / SV_LINE;
-    }
-
-    static double apart(double gap) {
-        return gap > FAR_LINE ? gap - NEAR_LINE : 0;
-    }
-
-    private static final double[][] SV_TRAINERS = {{0.3, 12.0}, {-0.9, 12.1}, {1.5, 11.94}, {-2.1, 11.9}};
-    static final double ARC_R = 8.57;
-    static final double[] ARC_DEG = {12, -12, 38, -38};
-    static final int RIGHT = 2;
-    private static final double RIGHT_OUT = 75;
-    private static final Set<Long> WIDE = new HashSet<>();
-
-    static void rightOut(Vec3 boss, boolean out) {
-        long key = BlockPos.containing(boss).asLong();
-        if (out) {
-            WIDE.add(key);
-        } else {
-            WIDE.remove(key);
+    private static double getSpreadDegrees(double[] halfWidths, double radius, int order) {
+        if (order >= halfWidths.length) return getDefaultDegrees(order);
+        double degrees = Math.max(ARC_DEGREES[0], getDegreesApart(halfWidths[0], halfWidths[1], radius) / 2);
+        for (int i = order % 2 + 2; i <= order; i += 2) {
+            degrees = Math.max(Math.abs(getDefaultDegrees(i)), degrees + getDegreesApart(halfWidths[i - 2], halfWidths[i], radius));
         }
+        return Math.min(MAX_ARC_DEGREES, degrees) * (order % 2 == 0 ? 1 : -1);
     }
 
-    private static double placeDeg(Vec3 boss, double[] halves, double r, int order) {
-        double deg = spread(halves, r, order);
-        return order == RIGHT && WIDE.contains(BlockPos.containing(boss).asLong()) ? Math.max(deg, RIGHT_OUT) : deg;
+    private static double getDegreesApart(double halfWidth, double otherHalfWidth, double radius) {
+        return Math.toDegrees(2 * Math.asin(Math.min(1, (halfWidth + otherHalfWidth + POKEMON_GAP) / (2 * radius))));
     }
 
-    static final double TRAINER_BACK = 5.5;
-    static final double TRAINER_OUT = 0.3;
-    static final double TRAINER_MIN = 1.5;
-    static final double CLEAR = 1.0;
-
-    private static double[] svPlace(double[][] table, int order, double outer) {
-        if (order < table.length) return table[order];
-        return new double[]{(order % 2 == 0 ? -1 : 1) * (outer + 0.9 * (order / 2 - 2)), table[0][1]};
+    private static double findWidest(double[] halfWidths) {
+        return Arrays.stream(halfWidths).max().orElse(0);
     }
 
-    private static double arcDeg(int order) {
-        if (order < ARC_DEG.length) return ARC_DEG[order];
-        return (order % 2 == 0 ? 1 : -1) * (ARC_DEG[2] + 14 * (order / 2 - 1));
+    public static Vec3 getTrainerSpot(Vec3 lineSpot, Vec3 forward, Vec3 bossPos, int order) {
+        double scale = getLineScale(horizontalDistance(lineSpot, bossPos));
+        double[] offset;
+        if (order < 4) offset = SV_TRAINER_OFFSETS[order];
+        else offset = new double[]{(order % 2 == 0 ? -1 : 1) * (2.1 + 0.9 * (order / 2 - 2)), 12.0};
+        return new Vec3(bossPos.x, lineSpot.y, bossPos.z)
+                .subtract(forward.scale(offset[1] * scale + getExtraDistance(horizontalDistance(lineSpot, bossPos))))
+                .add(rightOf(forward).scale(offset[0]).scale(scale));
     }
 
-    public static Vec3 trainerSpot(Vec3 spot, Vec3 forward, Vec3 boss, int order) {
-        double k = scale(flat(spot, boss));
-        double apart = apart(flat(spot, boss));
-        double[] at = svPlace(SV_TRAINERS, order, 2.1);
-        Vec3 right = new Vec3(-forward.z, 0, forward.x);
-        return new Vec3(boss.x - forward.x * (at[1] * k + apart) + right.x * at[0] * k, spot.y,
-                boss.z - forward.z * (at[1] * k + apart) + right.z * at[0] * k);
-    }
-
-    public static Vec3 pokemonSpot(Vec3 spot, Vec3 forward, Vec3 boss, int order, double half, double bossHalf) {
-        double k = scale(flat(spot, boss));
-        double[] halves = HALVES.computeIfAbsent(BlockPos.containing(boss).asLong(), x -> {
-            double[] h = new double[8];
-            Arrays.fill(h, DEFAULT_HALF);
-            return h;
+    public static Vec3 getPokemonSpot(Vec3 lineSpot, Vec3 forward, Vec3 bossPos, int order, double halfWidth, double bossHalfWidth) {
+        double[] halfWidths = HALF_WIDTHS.computeIfAbsent(denKey(bossPos), key -> {
+            double[] defaults = new double[8];
+            Arrays.fill(defaults, DEFAULT_HALF_WIDTH);
+            return defaults;
         });
-        if (order >= 0 && order < halves.length) halves[order] = half;
-        double big = 0;
-        for (double h : halves) {
-            big = Math.max(big, h);
-        }
-        double r = Math.max(ARC_R * k + apart(flat(spot, boss)), bossHalf + big + CLEAR);
-        return arcAt(spot, forward, boss, placeDeg(boss, halves, r, order), r, 0);
+        if (order >= 0 && order < halfWidths.length) halfWidths[order] = halfWidth;
+        double distance = horizontalDistance(lineSpot, bossPos);
+        double radius = Math.max(ARC_RADIUS * getLineScale(distance) + getExtraDistance(distance),
+                bossHalfWidth + findWidest(halfWidths) + BOSS_CLEARANCE);
+        return getArcPoint(lineSpot, forward, bossPos, getPlaceDegrees(bossPos, halfWidths, radius, order), radius, 0);
     }
 
-    private static final Map<Long, double[]> HALVES = new HashMap<>();
-    static final double DEFAULT_HALF = 0.6;
-    static final double ARC_GAP = 1.0;
-    static final double ARC_MOST = 75;
-
-    static double spread(double[] halves, double r, int order) {
-        int n = halves.length;
-        Integer[] by = new Integer[n];
-        for (int i = 0; i < n; i++) {
-            by[i] = i;
+    public static Vec3 getPokemonSpot(Level level, Vec3 lineSpot, Vec3 forward, Vec3 bossPos, int order, double halfWidth,
+            double bossHalfWidth) {
+        Vec3 pos = getPokemonSpot(lineSpot, forward, bossPos, order, halfWidth, bossHalfWidth);
+        for (int i = 0; i < 6 && !isClear(level, pos); i++) {
+            Vec3 towardsBoss = new Vec3(bossPos.x - pos.x, 0, bossPos.z - pos.z);
+            double distanceLeft = towardsBoss.length();
+            if (distanceLeft - 0.5 < bossHalfWidth + halfWidth + BOSS_CLEARANCE) break;
+            pos = pos.add(towardsBoss.scale(0.5 / distanceLeft));
         }
-        Arrays.sort(by, (a, b) -> Double.compare(arcDeg(a), arcDeg(b)));
-        double[] at = new double[n];
-        for (int i = 0; i < n; i++) {
-            at[i] = arcDeg(by[i]);
-        }
-        int mid = 0;
-        while (mid < n && at[mid] < 0) {
-            mid++;
-        }
-        if (mid > 0 && mid < n) {
-            double need = need(halves[by[mid - 1]], halves[by[mid]], r);
-            if (at[mid] - at[mid - 1] < need) {
-                double c = (at[mid] + at[mid - 1]) / 2;
-                at[mid - 1] = c - need / 2;
-                at[mid] = c + need / 2;
-            }
-        }
-        for (int i = mid + 1; i < n; i++) {
-            at[i] = Math.max(at[i], at[i - 1] + need(halves[by[i - 1]], halves[by[i]], r));
-        }
-        for (int i = mid - 2; i >= 0; i--) {
-            at[i] = Math.min(at[i], at[i + 1] - need(halves[by[i + 1]], halves[by[i]], r));
-        }
-        for (int i = 0; i < n; i++) {
-            if (by[i] == order) return Math.max(-ARC_MOST, Math.min(ARC_MOST, at[i]));
-        }
-        return arcDeg(order);
+        return pos;
     }
 
-    private static double need(double a, double b, double r) {
-        return Math.toDegrees(2 * Math.asin(Math.min(1, (a + b + ARC_GAP) / (2 * r))));
+    public static Vec3 getBattleTrainerSpot(Vec3 lineSpot, Vec3 forward, Vec3 bossPos, int order) {
+        return getSpotBehindPokemon(lineSpot, forward, bossPos, order, TRAINER_DISTANCE_BEHIND);
     }
 
-    public static Vec3 pokemonSpot(Level level, Vec3 spot, Vec3 forward, Vec3 boss, int order, double half, double bossHalf) {
-        Vec3 at = pokemonSpot(spot, forward, boss, order, half, bossHalf);
-        double least = bossHalf + half + CLEAR;
-        for (int i = 0; i < 6 && !clear(level, at); i++) {
-            Vec3 in = new Vec3(boss.x - at.x, 0, boss.z - at.z);
-            double d = in.length();
-            if (d - 0.5 < least) break;
-            at = at.add(in.scale(0.5 / d));
+    public static Vec3 getBattleTrainerSpot(Level level, Vec3 lineSpot, Vec3 forward, Vec3 bossPos, int order) {
+        double distanceBehind = TRAINER_DISTANCE_BEHIND;
+        while (distanceBehind > MIN_DISTANCE_BEHIND
+                && !isClear(level, getSpotBehindPokemon(lineSpot, forward, bossPos, order, distanceBehind))) {
+            distanceBehind -= 0.5;
         }
-        return at;
+        return getSpotBehindPokemon(lineSpot, forward, bossPos, order, distanceBehind);
     }
 
-    public static Vec3 battleTrainerSpot(Vec3 spot, Vec3 forward, Vec3 boss, int order) {
-        double k = scale(flat(spot, boss));
-        double apart = apart(flat(spot, boss));
-        return arcAt(spot, forward, boss, trainerDeg(boss, order, ARC_R * k + apart), (ARC_R + TRAINER_BACK) * k + apart, TRAINER_OUT * k);
-    }
-
-    private static double trainerDeg(Vec3 boss, int order, double r) {
-        double[] halves = HALVES.get(BlockPos.containing(boss).asLong());
-        if (halves == null) return arcDeg(order);
-        double big = 0;
-        for (double h : halves) {
-            big = Math.max(big, h);
+    private static Vec3 getSpotBehindPokemon(Vec3 lineSpot, Vec3 forward, Vec3 bossPos, int order, double distanceBehind) {
+        double scale = getLineScale(horizontalDistance(lineSpot, bossPos));
+        double extraDistance = getExtraDistance(horizontalDistance(lineSpot, bossPos));
+        double[] halfWidths = HALF_WIDTHS.get(denKey(bossPos));
+        double degrees;
+        if (halfWidths == null) {
+            degrees = getDefaultDegrees(order);
+        } else {
+            degrees = getPlaceDegrees(bossPos, halfWidths, Math.max(ARC_RADIUS * scale + extraDistance, findWidest(halfWidths) + 1), order);
         }
-        return placeDeg(boss, halves, Math.max(r, big + 1), order);
+        return getArcPoint(lineSpot, forward, bossPos, degrees, (ARC_RADIUS + distanceBehind) * scale + extraDistance,
+                TRAINER_SIDE_OFFSET * scale);
     }
 
-    public static Vec3 battleTrainerSpot(Level level, Vec3 spot, Vec3 forward, Vec3 boss, int order) {
-        double k = scale(flat(spot, boss));
-        double apart = apart(flat(spot, boss));
-        for (double back = TRAINER_BACK; back >= TRAINER_MIN; back -= 0.5) {
-            Vec3 at = arcAt(spot, forward, boss, trainerDeg(boss, order, ARC_R * k + apart), (ARC_R + back) * k + apart, TRAINER_OUT * k);
-            if (clear(level, at)) return at;
-        }
-        return arcAt(spot, forward, boss, trainerDeg(boss, order, ARC_R * k + apart), (ARC_R + TRAINER_MIN) * k + apart, TRAINER_OUT * k);
+    private static Vec3 getArcPoint(Vec3 lineSpot, Vec3 forward, Vec3 bossPos, double degrees, double radius, double sideOffset) {
+        double angle = Math.toRadians(degrees);
+        Vec3 awayFromBoss = forward.scale(-Math.cos(angle)).add(rightOf(forward).scale(Math.sin(angle)));
+        Vec3 sideways = rightOf(forward).scale(Math.cos(angle)).add(forward.scale(Math.sin(angle)));
+        return new Vec3(bossPos.x, lineSpot.y, bossPos.z).add(awayFromBoss.scale(radius))
+                .add(sideways.scale(degrees >= 0 ? sideOffset : -sideOffset));
     }
 
-    static boolean clear(Level level, Vec3 at) {
+    static boolean isClear(Level level, Vec3 spot) {
         for (int dy = 0; dy < 2; dy++) {
-            BlockPos p = BlockPos.containing(at.x, at.y + 0.1 + dy, at.z);
-            if (!level.getBlockState(p).getCollisionShape(level, p).isEmpty()) return false;
+            BlockPos pos = BlockPos.containing(spot.x, spot.y + 0.1 + dy, spot.z);
+            if (!level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()) return false;
         }
         return true;
     }
 
-    private static Vec3 arcAt(Vec3 spot, Vec3 forward, Vec3 boss, double deg, double r, double out) {
-        double a = Math.toRadians(deg);
-        Vec3 right = new Vec3(-forward.z, 0, forward.x);
-        Vec3 ray = forward.scale(-Math.cos(a)).add(right.scale(Math.sin(a)));
-        Vec3 side = right.scale(Math.cos(a)).add(forward.scale(Math.sin(a)));
-        double sign = deg >= 0 ? 1 : -1;
-        Vec3 at = new Vec3(boss.x, spot.y, boss.z).add(ray.scale(r)).add(side.scale(out * sign));
-        return new Vec3(at.x, spot.y, at.z);
+    public static double getDrawnHalfWidth(Entity entity) {
+        if (!(entity instanceof PokemonEntity pokemon)) return entity.getBbWidth() * 0.5;
+        var form = pokemon.getPokemon().getForm();
+        return form.getHitbox().width() * form.getBaseScale() * pokemon.getPokemon().getScaleModifier() * 0.5;
     }
 
-    public static double drawnHalf(Entity e) {
-        if (!(e instanceof PokemonEntity p)) return e.getBbWidth() * 0.5;
-        var mon = p.getPokemon();
-        return mon.getForm().getHitbox().width() * mon.getForm().getBaseScale() * mon.getScaleModifier() * 0.5;
-    }
-
-    private static double flat(Vec3 a, Vec3 b) {
-        return Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z));
-    }
-
-    public static final int BEGAN = 0;
-    public static final int GO = 1;
-    public static final int BREAK = 2;
-    public static final int LINE = 3;
-    public static final int POKES = 4;
-
-    public record Intro(int boss, String music, double cx, double cy, double cz, double bx, double by, double bz, int from, int to,
-            boolean preview) implements CustomPacketPayload {
+    public record Intro(int bossId, String music, Vec3 lineSpot, Vec3 bossPos, int firstFrame, int lastFrame,
+            boolean isPreview) implements CustomPacketPayload {
         public static final Type<Intro> TYPE = new Type<>(RaidDenPlus.id("sv_raid_intro"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Intro> CODEC = StreamCodec.of((buf, p) -> {
-            buf.writeVarInt(p.boss);
-            buf.writeUtf(p.music);
-            for (double d : new double[]{p.cx, p.cy, p.cz, p.bx, p.by, p.bz}) {
-                buf.writeDouble(d);
-            }
-            buf.writeVarInt(p.from);
-            buf.writeVarInt(p.to);
-            buf.writeBoolean(p.preview);
-        }, buf -> new Intro(buf.readVarInt(), buf.readUtf(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readDouble(),
-                buf.readDouble(), buf.readDouble(), buf.readVarInt(), buf.readVarInt(), buf.readBoolean()));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Intro> CODEC = StreamCodec.of((buf, payload) -> {
+            buf.writeVarInt(payload.bossId);
+            buf.writeUtf(payload.music);
+            buf.writeVec3(payload.lineSpot);
+            buf.writeVec3(payload.bossPos);
+            buf.writeVarInt(payload.firstFrame);
+            buf.writeVarInt(payload.lastFrame);
+            buf.writeBoolean(payload.isPreview);
+        }, buf -> new Intro(buf.readVarInt(), buf.readUtf(), buf.readVec3(), buf.readVec3(), buf.readVarInt(), buf.readVarInt(),
+                buf.readBoolean()));
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
     public record Step(int step) implements CustomPacketPayload {
         public static final Type<Step> TYPE = new Type<>(RaidDenPlus.id("sv_raid_intro_step"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Step> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Step::step,
+        public static final StreamCodec<RegistryFriendlyByteBuf, Step> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, Step::step,
                 Step::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record Handoff(boolean on, boolean max, boolean mega) implements CustomPacketPayload {
+    public record Handoff(boolean isActive, boolean isMaxRaid, boolean isMegaRaid) implements CustomPacketPayload {
         public static final Type<Handoff> TYPE = new Type<>(RaidDenPlus.id("sv_raid_handoff"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Handoff> CODEC = StreamCodec.composite(ByteBufCodecs.BOOL, Handoff::on,
-                ByteBufCodecs.BOOL, Handoff::max, ByteBufCodecs.BOOL, Handoff::mega, Handoff::new);
+        public static final StreamCodec<RegistryFriendlyByteBuf, Handoff> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BOOL, Handoff::isActive,
+                ByteBufCodecs.BOOL, Handoff::isMaxRaid,
+                ByteBufCodecs.BOOL, Handoff::isMegaRaid,
+                Handoff::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record Line(List<Integer> ids) implements CustomPacketPayload {
-        public static final Type<Line> TYPE = new Type<>(RaidDenPlus.id("sv_raid_line"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Line> CODEC = StreamCodec
-                .composite(ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list()), Line::ids, Line::new);
+    public record LineupPacket(List<Integer> entityIds) implements CustomPacketPayload {
+        public static final Type<LineupPacket> TYPE = new Type<>(RaidDenPlus.id("sv_raid_line"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, LineupPacket> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list()), LineupPacket::entityIds,
+                LineupPacket::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
     private static final class Pending {
-        final UUID raid;
-        final int boss;
-        long cryAt = -1;
-        long startAt;
+        final UUID raidId;
+        final int bossId;
+        long cryTick = -1;
+        long startTick;
 
-        Pending(UUID raid, int boss, long startAt) {
-            this.raid = raid;
-            this.boss = boss;
-            this.startAt = startAt;
+        Pending(UUID raidId, int bossId, long startTick) {
+            this.raidId = raidId;
+            this.bossId = bossId;
+            this.startTick = startTick;
         }
     }
 
-    private static final Map<UUID, Pending> PENDING = new HashMap<>();
+    private record PlayerPlace(Vec3 lineSpot, Vec3 forward, int order, Vec3 bossPos, double bossHalfWidth, UUID raidId) {}
+    private record TeamCry(long cryTick, int bossId) {}
+    private record BossLook(long startTick, int bossId, boolean isReady) {}
+    private record QueuedJob(long runTick, Runnable task) {}
+    private record TimedStep(String name, int firstFrame, int lastFrame) {}
 
-    private record Place(Vec3 spot, Vec3 forward, int order, Vec3 boss, double bossHalf, UUID raid) {
+    private static boolean isChallenging;
+    private static long tick;
+
+    public static void register() {
+        Packets.registerToClient(Intro.TYPE, Intro.CODEC);
+        Packets.registerToClient(Handoff.TYPE, Handoff.CODEC);
+        Packets.registerToClient(LineupPacket.TYPE, LineupPacket.CODEC);
+        Packets.registerToServer(Step.TYPE, Step.CODEC, (payload, player) -> onStep(player, payload.step()));
+        SvRaidCheerAnim.register();
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
+            for (Map<?, ?> each : List.of(HALF_WIDTHS, PENDING_BATTLES, PLACES, RAID_MOVE_TICKS, BATTLE_START_TICKS, LAST_BATTLE_TICKS,
+                    TEAM_CRIES, PENDING_LOOKS, SEEN_RAIDS, ARRIVAL_DEADLINES, HELD_PLAYERS, CHOSEN_LEADS)) each.clear();
+            for (Collection<?> each : List.of(TIDIED_BOSSES, WIDE_RIGHT_DENS, MOVED_TO_BATTLE, STANDING_POKEMON, DELAYED_TASKS)) {
+                each.clear();
+            }
+        });
+
+        if (DevBuild.isDevBuild()) DevCommands.register(dev -> dev.then(Commands.literal("svstage").then(Commands.argument("beat", StringArgumentType.word())
+                .suggests((context, builder) -> SharedSuggestionProvider.suggest(BEATS.stream().map(TimedStep::name), builder))
+                .executes(SvRaidIntro::runStageCommand))));
     }
 
-    private static final Map<UUID, Place> PLACES = new HashMap<>();
-    private static final Set<UUID> MOVED = new HashSet<>();
-    private static final Map<UUID, Long> RAIDS_MOVED = new HashMap<>();
-    private static final Map<UUID, Long> BATTLE_FROM = new HashMap<>();
-    private static final Map<UUID, Long> BATTLE_SEEN = new HashMap<>();
-    private static final int REJOIN = 40;
-    private static final Set<PokemonEntity> STANDING = Collections.newSetFromMap(new IdentityHashMap<>());
-    private static final int STAND_AFTER = 40;
-
-    private record TeamCry(long at, int boss) {
+    static boolean isTeraLook(String aspect) {
+        return aspect.startsWith("msd:tera_") || aspect.equals("embody-aspect");
     }
 
-    private static final double TEAM_REACH = 64;
-    private static final Map<UUID, TeamCry> TEAM_CRIES = new HashMap<>();
-    private static final Map<UUID, long[]> TERA = new HashMap<>();
-
-    private record Later(long at, Runnable job) {
-    }
-
-    private static final List<Later> LATER = new ArrayList<>();
-
-    static final String BIG_MASK = "embody-aspect";
-
-    static boolean teraLook(String aspect) {
-        return aspect.startsWith("msd:tera_") || aspect.equals(BIG_MASK);
-    }
-
-    private static boolean tera(PokemonEntity boss, long[] t, long in) {
-        if (t[2] > 0) return true;
-        boolean max = MaxRaids.isMaxDen(boss.level(), boss.position());
-        if (!max && t[3] == 0 && in < Math.round((CROWN + 3) * 20)) return false;
-        t[2] = 1;
-        if (max) {
-            MaxRaids.look(boss);
+    private static boolean applyRaidLook(PokemonEntity boss, BossLook look) {
+        if (MaxRaids.isMaxDen(boss.level(), boss.position())) {
+            MaxRaids.applyDynamaxLook(boss);
             return true;
         }
-        var mon = boss.getPokemon();
-        String type = mon.getTeraType().showdownId();
+        if (!look.isReady && tick - look.startTick < Math.round((RAID_LOOK_SECONDS + 3) * 20)) return false;
+
+        Pokemon pokemon = boss.getPokemon();
+        String type = pokemon.getTeraType().showdownId();
         try {
-            AspectPropertyType.INSTANCE.fromString("msd:tera_" + type).apply(mon);
-            if (mon.getSpecies().getResourceIdentifier().getPath().equals("ogerpon"))
-                AspectPropertyType.INSTANCE.fromString(BIG_MASK).apply(mon);
-            RaidDenPlus.LOGGER.debug("Scarlet/Violet raid intro: {} breaks out, Tera {} (crown and crystal look)",
-                    mon.getSpecies().getName(), type);
-        } catch (RuntimeException ex) {
-            RaidDenPlus.LOGGER.warn("Couldn't apply the raid boss's Tera look (is Mega Showdown installed?): {}", ex.toString());
+            AspectPropertyType.INSTANCE.fromString("msd:tera_" + type).apply(pokemon);
+            // Gives Ogerpon the big mask it has while it's Terastallized
+            if (pokemon.getSpecies().getResourceIdentifier().getPath().equals("ogerpon")) {
+                AspectPropertyType.INSTANCE.fromString("embody-aspect").apply(pokemon);
+            }
+        } catch (RuntimeException e) {
+            RaidDenPlus.LOGGER.warn("Couldn't apply the raid boss's Tera look (is Mega Showdown installed?): {}", e.toString());
         }
         return true;
     }
 
-    public static float faceYaw(Vec3 from, Vec3 to) {
+    public static float getYawTowards(Vec3 from, Vec3 to) {
         return (float) Math.toDegrees(Math.atan2(-(to.x - from.x), to.z - from.z));
     }
 
-    private static final Set<Integer> FACED = new HashSet<>();
-
-    public static void faceBoss(PokemonEntity e, Vec3 boss) {
-        float yaw = faceYaw(e.position(), boss);
-        float off = Math.max(Math.abs(Mth.wrapDegrees(e.getYRot() - yaw)),
-                Math.max(Math.abs(Mth.wrapDegrees(e.getYHeadRot() - yaw)), Math.abs(Mth.wrapDegrees(e.yBodyRot - yaw))));
-        if (off < 2) return;
-        e.setYRot(yaw);
-        e.yRotO = yaw;
-        e.setYHeadRot(yaw);
-        e.setYBodyRot(yaw);
-        if (FACED.add(e.getId())) {
-            RaidDenPlus.LOGGER.debug("Facing: {} turned to the boss ({} degrees, was {} off)", e.getPokemon().getSpecies().getName(),
-                    Math.round(yaw), Math.round(off));
+    public static void faceBoss(PokemonEntity entity, Vec3 bossPos) {
+        float yaw = getYawTowards(entity.position(), bossPos);
+        if (Mth.degreesDifferenceAbs(entity.getYRot(), yaw) < 2 && Mth.degreesDifferenceAbs(entity.getYHeadRot(), yaw) < 2
+                && Mth.degreesDifferenceAbs(entity.yBodyRot, yaw) < 2) {
+            return;
         }
-        if (FACED.size() > 512) FACED.clear();
+        entity.setYRot(yaw);
+        entity.yRotO = yaw;
+        entity.setYHeadRot(yaw);
+        entity.setYBodyRot(yaw);
     }
 
     private static void placePokemon(ServerPlayer player, PokemonBattle battle) {
-        Place place = PLACES.get(player.getUUID());
+        PlayerPlace place = PLACES.get(player.getUUID());
         BattleActor actor = battle.getActor(player);
         if (place == null || actor == null) return;
+
         for (ActiveBattlePokemon active : actor.getActivePokemon()) {
-            BattlePokemon bp = active.getBattlePokemon();
-            PokemonEntity e = bp == null ? null : bp.getEntity();
-            if (e == null || e.isRemoved() || e.level() != player.level()) continue;
-            var form = e.getPokemon().getForm();
-            double half = form.getHitbox().width() * form.getBaseScale() * 0.5;
-            Vec3 to = pokemonSpot(player.level(), place.spot(), place.forward(), place.boss(), place.order(), half, place.bossHalf());
-            Vec3 giant = DynamaxBehind.at(e);
-            to = giant != null ? new Vec3(giant.x, e.getY(), giant.z) : new Vec3(to.x, e.getY(), to.z);
-            if (e.position().distanceToSqr(to) <= 0.04) {
-                stand(e);
-                faceBoss(e, place.boss());
+            BattlePokemon battlePokemon = active.getBattlePokemon();
+            PokemonEntity entity = battlePokemon == null ? null : battlePokemon.getEntity();
+            if (entity == null || entity.isRemoved() || entity.level() != player.level()) continue;
+            var form = entity.getPokemon().getForm();
+            double halfWidth = form.getHitbox().width() * form.getBaseScale() * 0.5;
+            Vec3 target = getPokemonSpot(player.level(), place.lineSpot, place.forward, place.bossPos, place.order, halfWidth,
+                    place.bossHalfWidth);
+            Vec3 dynamaxSpot = DynamaxBehind.getSpot(entity);
+            if (dynamaxSpot != null) target = dynamaxSpot;
+            target = new Vec3(target.x, entity.getY(), target.z);
+            if (entity.position().distanceToSqr(target) <= 0.04) {
+                standStill(entity);
+                faceBoss(entity, place.bossPos);
                 continue;
             }
-            float yaw = faceYaw(to, place.boss());
-            boolean first = e.position().distanceToSqr(to) > 1;
-            e.moveTo(to.x, to.y, to.z, yaw, 0f);
-            e.setYHeadRot(yaw);
-            e.setYBodyRot(yaw);
-            if (first) {
-                RaidDenPlus.LOGGER.debug("Scarlet/Violet raid: {}'s {} to its battle place on the arc ({} from the boss, {} degrees)",
-                        player.getName().getString(), e.getPokemon().getSpecies().getName(),
-                        String.format(Locale.ROOT, "%.1f", Math.sqrt(to.distanceToSqr(place.boss().x, to.y, place.boss().z))),
-                        arcDeg(place.order()));
-            }
+            float yaw = getYawTowards(target, place.bossPos);
+            entity.moveTo(target.x, target.y, target.z, yaw, 0f);
+            entity.setYHeadRot(yaw);
+            entity.setYBodyRot(yaw);
         }
     }
 
-    private static void stand(PokemonEntity e) {
-        e.getNavigation().stop();
-        var brain = e.getBrain();
+    private static void standStill(PokemonEntity entity) {
+        entity.getNavigation().stop();
         for (var memory : List.of(MemoryModuleType.WALK_TARGET, MemoryModuleType.ATTACK_TARGET)) {
-            if (brain.checkMemory(memory, MemoryStatus.VALUE_PRESENT)) brain.eraseMemory(memory);
+            if (entity.getBrain().checkMemory(memory, MemoryStatus.VALUE_PRESENT)) entity.getBrain().eraseMemory(memory);
         }
-        if (e.isNoAi() || e.tickCount < STAND_AFTER) return;
-        e.setDeltaMovement(Vec3.ZERO);
-        e.getEntityData().set(PokemonEntity.getMOVING(), false);
-        e.setNoAi(true);
-        STANDING.add(e);
+        if (entity.isNoAi() || entity.tickCount < TICKS_UNTIL_STANDING) return;
+        entity.setDeltaMovement(Vec3.ZERO);
+        entity.getEntityData().set(PokemonEntity.getMOVING(), false);
+        entity.setNoAi(true);
+        STANDING_POKEMON.add(entity);
     }
 
-    static boolean resume(ServerPlayer player, PokemonEntity boss, Pokemon lead) {
+    private static void moveToBattle(ServerPlayer player) {
+        PlayerPlace place = PLACES.get(player.getUUID());
+        if (place == null || !MOVED_TO_BATTLE.add(player.getUUID())) return;
+        RAID_MOVE_TICKS.put(place.raidId, tick);
+        Vec3 pos = getBattleTrainerSpot(player.level(), place.lineSpot, place.forward, place.bossPos, place.order);
+        player.teleportTo((ServerLevel) player.level(), pos.x, pos.y, pos.z, getYawTowards(pos, place.bossPos), 0f);
+    }
+
+    public static boolean hasMovedToBattle(UUID raidId) { return RAID_MOVE_TICKS.containsKey(raidId); }
+
+    static boolean isIntroOver(UUID raidId) {
+        Long moveTick = RAID_MOVE_TICKS.get(raidId);
+        return moveTick != null && tick >= moveTick + TICKS_LEFT_AFTER_MOVE;
+    }
+
+    public static void startHandoff(List<ServerPlayer> players, boolean isMaxRaid, boolean isMegaRaid, Runnable task) {
+        for (ServerPlayer player : players) Packets.send(player, new Handoff(true, isMaxRaid, isMegaRaid));
+        DELAYED_TASKS.add(new QueuedJob(tick + HANDOFF_TICKS, task));
+    }
+
+    public static void endHandoff(List<ServerPlayer> players) {
+        for (ServerPlayer player : players) Packets.send(player, new Handoff(false, false, false));
+    }
+
+    static void endStuckHandoffs(List<ServerPlayer> players) {
+        for (ServerPlayer player : players) {
+            UUID id = player.getUUID();
+            if (player.hasDisconnected() || PENDING_BATTLES.containsKey(id) || ARRIVAL_DEADLINES.containsKey(id)) continue;
+            RaidDenPlus.LOGGER.warn("No raid intro started for {}; clearing their white screen", player.getName().getString());
+            endHandoff(List.of(player));
+        }
+    }
+
+    public static void onArrived(ServerPlayer player) {
         try {
-            Place place = PLACES.get(player.getUUID());
-            Pending p = new Pending(place != null ? place.raid() : ((IRaidAccessor) boss).crd_getRaidId(), boss.getId(), 0);
-            PokemonBattle battle = challengeOnce(player, p, lead);
-            if (battle == null) {
-                RaidDenPlus.LOGGER.debug("Scarlet/Violet raid: {}'s battle again: refused by Raid Dens ({}); trying once more",
-                        player.getName().getString(), refusal(player, p, lead, true));
-                battle = challengeOnce(player, p, lead);
+            UUID id = player.getUUID();
+            RaidJoinHelper.Participant participant = RaidJoinHelper.getParticipant(player);
+            RaidSession session = participant == null ? null : RaidHelper.ACTIVE_RAIDS.get(participant.raid());
+            if (session == null) return;
+            RaidInstance raid = session.getActive();
+            // The boss isn't out yet, the tick will try again
+            if (raid == null) {
+                if (!session.isFinished() && SvRaidAccess.isInOurDen(session)) ARRIVAL_DEADLINES.putIfAbsent(id, tick + BOSS_TIMEOUT_TICKS);
+                return;
             }
-            if (battle == null) battle = startDirect(player, p, lead);
-            return battle != null;
+            ARRIVAL_DEADLINES.remove(id);
+            PokemonEntity boss = raid.getBossEntity();
+            if (boss == null || boss.level() != player.level() || !SvRaidDens.isInOurDen(player.level(), boss.position())
+                    || BattleRegistry.getBattleByParticipatingPlayer(player) != null) {
+                return;
+            }
+            WeakReference<RaidInstance> lastSeen = SEEN_RAIDS.put(id, new WeakReference<>(raid));
+            if (lastSeen != null && lastSeen.get() == raid) return;
+            clearLeftovers(boss);
+            MaxRaids.makeGiant(boss);
+            Vec3 lineSpot = MaxRaids.getSpacedSpot(boss, player.position());
+            ResourceLocation music = raid.boss() == null ? null : raid.boss().getMusic();
+            beginIntro(player, boss, lineSpot, directionTo(lineSpot, boss.position()), Math.max(0, session.activePlayers().indexOf(player)),
+                    participant.raid(), music == null ? "" : music.toString(), 0);
+        } catch (RuntimeException e) {
+            RaidDenPlus.LOGGER.warn("Couldn't start the raid intro for {}", player.getName().getString(), e);
+        }
+    }
+
+    private static void clearLeftovers(PokemonEntity boss) {
+        if (!TIDIED_BOSSES.add(boss)) return;
+        for (PokemonEntity entity : boss.level().getEntitiesOfClass(PokemonEntity.class, boss.getBoundingBox().inflate(24))) {
+            if (entity != boss && entity.getPokemon().getOwnerUUID() == null && entity.getBattleId() == null
+                    && !entity.getTags().contains(SvRaidHelpers.TAG)) {
+                entity.discard();
+            }
+        }
+    }
+
+    // Mega raids already had an entrance so this starts from the line of trainers
+    public static void beginDuel(ServerPlayer player, PokemonEntity boss, Vec3 lineSpot, int order, UUID raidId) {
+        HALF_WIDTHS.remove(denKey(boss.position()));
+        Vec3 forward = new Vec3(boss.getX() - lineSpot.x, 0, boss.getZ() - lineSpot.z).normalize();
+        beginIntro(player, boss, lineSpot, forward, order, raidId, "", LINE_SHOT_FRAME);
+    }
+
+    private static void beginIntro(ServerPlayer player, PokemonEntity boss, Vec3 lineSpot, Vec3 forward, int order, UUID raidId,
+            String music, int firstFrame) {
+        UUID id = player.getUUID();
+        Vec3 pos = getTrainerSpot(lineSpot, forward, boss.position(), order);
+        player.teleportTo((ServerLevel) player.level(), pos.x, pos.y, pos.z, getYawTowards(Vec3.ZERO, forward), 0f);
+        PLACES.put(id, new PlayerPlace(lineSpot, forward, order, boss.position(), getDrawnHalfWidth(boss), raidId));
+        MOVED_TO_BATTLE.remove(id);
+        BattleHold.lock(player);
+        HELD_PLAYERS.put(id, false);
+        Packets.send(player, new Intro(boss.getId(), music, lineSpot, boss.position(), firstFrame, SvRaidIntroClient.END_FRAME, false));
+        PENDING_BATTLES.put(id, new Pending(raidId, boss.getId(), tick + Math.round(LOAD_TIMEOUT_SECONDS * 20)));
+    }
+
+    public static void releasePlayer(ServerPlayer player) {
+        UUID id = player.getUUID();
+        PENDING_BATTLES.remove(id);
+        TEAM_CRIES.remove(id);
+        forgetPlace(id);
+        if (HELD_PLAYERS.remove(id) != null) BattleHold.unlock(player);
+    }
+
+    private static void forgetPlace(UUID id) {
+        PlayerPlace place = PLACES.remove(id);
+        if (place != null && PLACES.values().stream().noneMatch(other -> other.raidId.equals(place.raidId))) {
+            RAID_MOVE_TICKS.remove(place.raidId);
+        }
+        MOVED_TO_BATTLE.remove(id);
+        BATTLE_START_TICKS.remove(id);
+        LAST_BATTLE_TICKS.remove(id);
+    }
+
+    public static void setLead(ServerPlayer player, UUID pokemonId) {
+        CHOSEN_LEADS.put(player.getUUID(), pokemonId);
+    }
+
+    private static void onStep(ServerPlayer player, int step) {
+        UUID id = player.getUUID();
+        Pending pending = PENDING_BATTLES.get(id);
+        if (step == SHOW_LINE) sendLine(player);
+        else if (step == SHOW_POKEMON && HELD_PLAYERS.containsKey(id)) moveToBattle(player);
+        if (pending == null) return;
+        if (step == INTRO_BEGAN) onIntroBegan(player, pending);
+        else if (step == SHOW_RAID_LOOK) PENDING_LOOKS.computeIfPresent(id, (key, look) -> new BossLook(look.startTick, look.bossId, true));
+        else if (step == START_BATTLE) pending.startTick = tick;
+    }
+
+    private static void onIntroBegan(ServerPlayer player, Pending pending) {
+        boolean isDuel = MegaRaids.isInDuel(player);
+        boolean isMaxRaid = !isDuel && MaxRaids.isMaxDen(player.level(), player.position());
+        float extraSeconds = 0;
+        if (isDuel) extraSeconds = -LINE_SHOT_FRAME / 60f;
+        else if (isMaxRaid) extraSeconds = MAX_EXTRA_SECONDS;
+        pending.startTick = tick + Math.round((INTRO_TIMEOUT_SECONDS + extraSeconds) * 20);
+        TEAM_CRIES.put(player.getUUID(), new TeamCry(tick + Math.round((TEAM_CRY_SECONDS + extraSeconds) * 20), pending.bossId));
+        if (isDuel) return;
+        pending.cryTick = tick + Math.round((isMaxRaid ? MAX_ROAR_FRAME / 60f : BOSS_CRY_SECONDS) * 20);
+        PENDING_LOOKS.put(player.getUUID(), new BossLook(tick, pending.bossId, false));
+    }
+
+    private static void sendLine(ServerPlayer player) {
+        PlayerPlace place = PLACES.get(player.getUUID());
+        Vec3 centre = place == null ? player.position() : place.lineSpot;
+        AABB box = new AABB(centre, centre).inflate(16, 6, 16);
+        List<Integer> ids = new ArrayList<>();
+        for (ServerPlayer other : ((ServerLevel) player.level()).players()) if (box.contains(other.position())) ids.add(other.getId());
+        for (HelperNpc npc : player.level().getEntitiesOfClass(HelperNpc.class, box,
+                helper -> SvRaidHelpers.KIND.equals(helper.getKind()))) {
+            ids.add(npc.getId());
+        }
+        Packets.send(player, new LineupPacket(ids));
+    }
+
+    private static void playCry(ServerPlayer player, Entity pokemon) {
+        new PlayPosableAnimationPacket(pokemon.getId(), Set.of("cry"), List.of()).sendToPlayer(player);
+    }
+
+    private static void tick(MinecraftServer server) {
+        tick++;
+        PlayerList players = server.getPlayerList();
+        for (UUID id : List.copyOf(ARRIVAL_DEADLINES.keySet())) {
+            ServerPlayer player = players.getPlayer(id);
+            boolean hasLeft = player == null || RaidJoinHelper.getParticipant(player) == null;
+            boolean isBossOut = !hasLeft && SvRaidAccess.getRaidOf(player) != null;
+            if (!hasLeft && !isBossOut && tick <= ARRIVAL_DEADLINES.get(id)) continue;
+            ARRIVAL_DEADLINES.remove(id);
+            if (isBossOut) onArrived(player);
+            else if (!hasLeft) {
+                RaidDenPlus.LOGGER.warn("{}'s raid boss didn't come out within {} s, skipping the raid intro", player.getName().getString(),
+                        BOSS_TIMEOUT_TICKS / 20);
+                endHandoff(List.of(player));
+            }
+        }
+
+        for (QueuedJob delayed : List.copyOf(DELAYED_TASKS)) {
+            if (tick < delayed.runTick) continue;
+            DELAYED_TASKS.remove(delayed);
+            try {
+                delayed.task.run();
+            } catch (RuntimeException e) {
+                RaidDenPlus.LOGGER.warn("A delayed raid battle start failed", e);
+            }
+        }
+
+        STANDING_POKEMON.removeIf(entity -> {
+            if (!entity.isRemoved() && entity.getBattleId() != null && BattleRegistry.getBattle(entity.getBattleId()) != null) return false;
+            if (!entity.isRemoved()) entity.setNoAi(false);
+            return true;
+        });
+        HELD_PLAYERS.entrySet().removeIf(entry -> {
+            ServerPlayer player = players.getPlayer(entry.getKey());
+            if (player == null) forgetPlace(entry.getKey());
+            return player == null || !updateHeld(player, entry);
+        });
+
+        PENDING_LOOKS.entrySet().removeIf(entry -> {
+            ServerPlayer player = players.getPlayer(entry.getKey());
+            return player == null || !(player.level().getEntity(entry.getValue().bossId) instanceof PokemonEntity boss)
+                    || applyRaidLook(boss, entry.getValue());
+        });
+        TEAM_CRIES.entrySet().removeIf(entry -> {
+            ServerPlayer player = players.getPlayer(entry.getKey());
+            if (player == null) return true;
+            if (tick < entry.getValue().cryTick) return false;
+            Entity boss = player.level().getEntity(entry.getValue().bossId);
+            AABB den = (boss == null ? player : boss).getBoundingBox().inflate(64, 16, 64);
+            for (PokemonEntity pokemon : player.level().getEntitiesOfClass(PokemonEntity.class, den)) {
+                if (pokemon.getId() != entry.getValue().bossId && !pokemon.isRemoved()) playCry(player, pokemon);
+            }
+            return true;
+        });
+
+        PENDING_BATTLES.entrySet().removeIf(entry -> {
+            ServerPlayer player = players.getPlayer(entry.getKey());
+            Pending pending = entry.getValue();
+            if (player == null) return true;
+            if (pending.cryTick >= 0 && tick >= pending.cryTick) {
+                pending.cryTick = -1;
+                if (player.level().getEntity(pending.bossId) instanceof PokemonEntity boss) playCry(player, boss);
+            }
+            if (tick < pending.startTick) return false;
+            startBattle(player, pending);
+            return true;
+        });
+    }
+
+    private static boolean updateHeld(ServerPlayer player, Map.Entry<UUID, Boolean> hasBattled) {
+        UUID id = player.getUUID();
+        PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
+        boolean inDen = (SvRaidDens.isInOurDen(player.level(), player.position()) || MegaRaids.isInDuel(player))
+                && SvRaidReturn.isInRaid(player.level());
+        if (battle != null) {
+            if (!hasBattled.getValue()) BATTLE_START_TICKS.put(id, tick);
+            hasBattled.setValue(true);
+            LAST_BATTLE_TICKS.put(id, tick);
+            if (inDen) {
+                placePokemon(player, battle);
+                // Gave up waiting because their client never told us it got there
+                if (tick - BATTLE_START_TICKS.getOrDefault(id, tick) > MOVE_TIMEOUT_TICKS) moveToBattle(player);
+                return true;
+            }
+        } else if (inDen) {
+            boolean isWaiting;
+            if (!hasBattled.getValue()) {
+                isWaiting = PENDING_BATTLES.containsKey(id);
+            } else {
+                isWaiting = SvRaidTimer.isReviving(player)
+                    || tick - LAST_BATTLE_TICKS.getOrDefault(id, -100L) < REJOIN_TICKS && SvRaidTimer.canContinue(player);
+            }
+            if (isWaiting) return true;
+        }
+
+        forgetPlace(id);
+        BattleHold.unlock(player);
+        return false;
+    }
+
+    private static void startBattle(ServerPlayer player, Pending pending) {
+        if (BattleRegistry.getBattleByParticipatingPlayer(player) != null) return;
+
+        UUID chosenId = CHOSEN_LEADS.remove(player.getUUID());
+        Pokemon lead = null;
+        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
+            if (pokemon == null || pokemon.isFainted()) continue;
+            if (pokemon.getUuid().equals(chosenId)) {
+                lead = pokemon;
+                break;
+            }
+            if (lead == null && !LevelCap.isAboveCap(pokemon)) lead = pokemon;
+        }
+
+        try {
+            if (lead != null) {
+                if (tryChallenge(player, pending.bossId, lead)) return;
+                unblockBattle(player, pending.bossId, pending.raidId);
+                if (tryChallenge(player, pending.bossId, lead) || startBattleDirectly(player, pending.bossId, pending.raidId, lead)) return;
+            }
+        } catch (RuntimeException e) {
+            RaidDenPlus.LOGGER.warn("Couldn't start {}'s raid battle; sending them home", player.getName().getString(), e);
+        }
+        SvRaidTimer.onStartFailed(player);
+    }
+
+    static boolean resumeBattle(ServerPlayer player, PokemonEntity boss, Pokemon lead) {
+        try {
+            PlayerPlace place = PLACES.get(player.getUUID());
+            UUID raidId = place == null ? ((IRaidAccessor) boss).crd_getRaidId() : place.raidId;
+            return tryChallenge(player, boss.getId(), lead) || tryChallenge(player, boss.getId(), lead)
+                    || startBattleDirectly(player, boss.getId(), raidId, lead);
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't restart {}'s raid battle", player.getName().getString(), e);
             return false;
         }
     }
 
-    private static void moveToBattle(ServerPlayer player, String why) {
-        Place place = PLACES.get(player.getUUID());
-        if (place == null || !MOVED.add(player.getUUID())) return;
-        RAIDS_MOVED.put(place.raid(), tick);
-        Vec3 at = battleTrainerSpot(player.level(), place.spot(), place.forward(), place.boss(), place.order());
-        float yaw = faceYaw(at, place.boss());
-        player.teleportTo((ServerLevel) player.level(), at.x, at.y, at.z, yaw, 0f);
-        RaidDenPlus.LOGGER.debug("Scarlet/Violet raid: {} steps to their battle place ({}) at {}", player.getName().getString(), why, at);
-    }
+    public static boolean isChallenging() { return isChallenging; }
 
-    public static boolean inBattlePlaces(UUID raid) {
-        return RAIDS_MOVED.containsKey(raid);
-    }
-
-    private static final int INTRO_LEFT = 104;
-
-    static boolean introOver(UUID raid) {
-        Long moved = RAIDS_MOVED.get(raid);
-        return moved != null && tick >= moved + INTRO_LEFT;
-    }
-
-    private static final Map<UUID, WeakReference<RaidInstance>> SEEN = new HashMap<>();
-    private static final Map<UUID, Long> ARRIVING = new HashMap<>();
-    private static final int ARRIVE_WAIT = 10 * 20;
-    private static final Map<UUID, Boolean> HELD = new HashMap<>();
-    private static final Map<UUID, UUID> LEAD = new HashMap<>();
-    private static long tick;
-
-    public static void register() {
-        Packets.toClient(Intro.TYPE, Intro.CODEC);
-        Packets.toClient(Handoff.TYPE, Handoff.CODEC);
-        Packets.toClient(Line.TYPE, Line.CODEC);
-        Packets.toServer(Step.TYPE, Step.CODEC);
-        SvRaidCheerAnim.register();
-        Packets.onServer(Step.TYPE, (payload, player) -> step(player, payload.step()));
-        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick(event.getServer()));
-        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> clear());
-        DevCommands.register(dev -> dev.then(Commands.literal("svstage")
-                .then(Commands.argument("beat", StringArgumentType.word())
-                        .suggests((c, b) -> SharedSuggestionProvider.suggest(BEATS.keySet(), b))
-                        .executes(SvRaidIntro::stageCommand))));
-    }
-
-    private static void clear() {
-        TIDIED.clear();
-        HALVES.clear();
-        WIDE.clear();
-        PENDING.clear();
-        PLACES.clear();
-        MOVED.clear();
-        RAIDS_MOVED.clear();
-        BATTLE_FROM.clear();
-        BATTLE_SEEN.clear();
-        STANDING.clear();
-        TEAM_CRIES.clear();
-        TERA.clear();
-        LATER.clear();
-        FACED.clear();
-        SEEN.clear();
-        ARRIVING.clear();
-        HELD.clear();
-        LEAD.clear();
-    }
-
-    public static void handoff(List<ServerPlayer> people, boolean max, boolean mega, Runnable job) {
-        for (ServerPlayer p : people) {
-            if (Packets.canSend(p, Handoff.TYPE)) PacketDistributor.sendToPlayer(p, new Handoff(true, max, mega));
-        }
-        LATER.add(new Later(tick + HANDOFF_TICKS, job));
-        RaidDenPlus.LOGGER.debug("Scarlet/Violet raid hand-off: white for {}; the raid starts in {} ticks",
-                people.stream().map(p -> p.getName().getString()).toList(), HANDOFF_TICKS);
-    }
-
-    public static void handoffOff(List<ServerPlayer> people) {
-        for (ServerPlayer p : people) {
-            if (Packets.canSend(p, Handoff.TYPE)) PacketDistributor.sendToPlayer(p, new Handoff(false, false, false));
-        }
-    }
-
-    static void handoffCheck(List<ServerPlayer> people) {
-        for (ServerPlayer p : people) {
-            if (p.hasDisconnected() || PENDING.containsKey(p.getUUID()) || ARRIVING.containsKey(p.getUUID())) continue;
-            RaidDenPlus.LOGGER.warn("No raid intro started for {}; clearing their white screen", p.getName().getString());
-            handoffOff(List.of(p));
-        }
-    }
-
-    public static void arrived(ServerPlayer player) {
-        try {
-            RaidJoinHelper.Participant participant = RaidJoinHelper.getParticipant(player);
-            if (participant == null) return;
-            UUID raidId = participant.raid();
-            RaidSession session = RaidHelper.ACTIVE_RAIDS.get(raidId);
-            if (session == null) return;
-            RaidInstance raid = session.getActive();
-            if (raid == null) {
-                if (!session.isFinished() && SvRaidAccess.ours(session)) ARRIVING.putIfAbsent(player.getUUID(), tick + ARRIVE_WAIT);
-                return;
-            }
-            ARRIVING.remove(player.getUUID());
-            PokemonEntity boss = raid.getBossEntity();
-            if (boss == null || boss.level() != player.level()) return;
-            if (!SvRaidDens.isOurs(player.level(), boss.position())) return;
-            if (BattleRegistry.getBattleByParticipatingPlayer(player) != null) return;
-            WeakReference<RaidInstance> seen = SEEN.get(player.getUUID());
-            if (seen != null && seen.get() == raid) return;
-            SEEN.put(player.getUUID(), new WeakReference<>(raid));
-            leftovers(boss);
-            MaxRaids.giant(boss);
-            Vec3 spot = MaxRaids.spacedSpot(boss, player.position());
-            Vec3 f = new Vec3(boss.getX() - spot.x, 0, boss.getZ() - spot.z);
-            f = f.lengthSqr() < 1e-6 ? new Vec3(0, 0, -1) : f.normalize();
-            int order = Math.max(0, session.activePlayers().indexOf(player));
-            Vec3 at = trainerSpot(spot, f, boss.position(), order);
-            float yaw = (float) Math.toDegrees(Math.atan2(-f.x, f.z));
-            player.teleportTo((ServerLevel) player.level(), at.x, at.y, at.z, yaw, 0f);
-            PLACES.put(player.getUUID(), new Place(spot, f, order, boss.position(), drawnHalf(boss), raidId));
-            MOVED.remove(player.getUUID());
-            BattleHold.lock(player);
-            HELD.put(player.getUUID(), false);
-
-            RaidBoss raidBoss = raid.boss();
-            ResourceLocation music = raidBoss == null ? null : raidBoss.getMusic();
-            PacketDistributor.sendToPlayer(player, new Intro(boss.getId(), music == null ? "" : music.toString(), spot.x, spot.y, spot.z,
-                    boss.getX(), boss.getY(), boss.getZ(), 0, SvRaidIntroClient.END_FRAME, false));
-            PENDING.put(player.getUUID(), new Pending(raidId, boss.getId(), tick + Math.round(TIMEOUT * 20)));
-            RaidDenPlus.LOGGER.debug("Scarlet/Violet raid intro for {}: place {} in the line (the game's, at {}), boss {}",
-                    player.getName().getString(), order, at, boss.getPokemon().getSpecies().getName());
-        } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't start the raid intro for {}", player.getName().getString(), e);
-        }
-    }
-
-    static final int LINE_SHOT = 402;
-
-    public static void duel(ServerPlayer player, PokemonEntity boss, Vec3 spot, int order, UUID raid) {
-        Vec3 f = new Vec3(boss.getX() - spot.x, 0, boss.getZ() - spot.z).normalize();
-        Vec3 at = trainerSpot(spot, f, boss.position(), order);
-        player.teleportTo((ServerLevel) player.level(), at.x, at.y, at.z, faceYaw(spot, boss.position()), 0f);
-        HALVES.remove(BlockPos.containing(boss.position()).asLong());
-        PLACES.put(player.getUUID(), new Place(spot, f, order, boss.position(), drawnHalf(boss), raid));
-        MOVED.remove(player.getUUID());
-        BattleHold.lock(player);
-        HELD.put(player.getUUID(), false);
-        PacketDistributor.sendToPlayer(player, new Intro(boss.getId(), "", spot.x, spot.y, spot.z, boss.getX(), boss.getY(), boss.getZ(),
-                LINE_SHOT, SvRaidIntroClient.END_FRAME, false));
-        PENDING.put(player.getUUID(), new Pending(raid, boss.getId(), tick + Math.round(TIMEOUT * 20)));
-    }
-
-    public static void letGo(ServerPlayer player) {
-        UUID id = player.getUUID();
-        PENDING.remove(id);
-        TEAM_CRIES.remove(id);
-        Place place = PLACES.remove(id);
-        if (place != null) RAIDS_MOVED.remove(place.raid());
-        MOVED.remove(id);
-        BATTLE_FROM.remove(id);
-        BATTLE_SEEN.remove(id);
-        if (HELD.remove(id) != null) BattleHold.unlock(player);
-    }
-
-    public static void lead(ServerPlayer player, UUID pokemon) {
-        LEAD.put(player.getUUID(), pokemon);
-    }
-
-    private static void step(ServerPlayer player, int step) {
-        Pending p = PENDING.get(player.getUUID());
-        if (step == LINE) {
-            sendLine(player);
-            return;
-        }
-        if (step == POKES) {
-            if (HELD.containsKey(player.getUUID())) moveToBattle(player, "the intro's Pokémon close-ups");
-            return;
-        }
-        if (p == null) return;
-        if (step == BEGAN && MegaRaids.duelling(player)) {
-            float before = LINE_SHOT / 60f;
-            p.startAt = tick + Math.round((BEGAN_TIMEOUT - before) * 20);
-            TEAM_CRIES.put(player.getUUID(), new TeamCry(tick + Math.round((TEAM_CRY - before) * 20), p.boss));
-        } else if (step == BEGAN) {
-            boolean max = MaxRaids.isMaxDen(player.level(), player.position());
-            float later = max ? MAX_LATER : 0;
-            p.cryAt = tick + Math.round((max ? MAX_ROAR / 60f : CRY) * 20);
-            p.startAt = tick + Math.round((BEGAN_TIMEOUT + later) * 20);
-            TEAM_CRIES.put(player.getUUID(), new TeamCry(tick + Math.round((TEAM_CRY + later) * 20), p.boss));
-            TERA.put(player.getUUID(), new long[]{tick, p.boss, 0, 0});
-        } else if (step == BREAK) {
-            long[] t = TERA.get(player.getUUID());
-            if (t != null) t[3] = 1;
-        } else if (step == GO) {
-            p.startAt = tick;
-        }
-    }
-
-    private static void sendLine(ServerPlayer player) {
-        Place place = PLACES.get(player.getUUID());
-        Vec3 centre = place != null ? place.spot() : player.position();
-        List<Integer> ids = new ArrayList<>();
-        AABB box = new AABB(centre, centre).inflate(16, 6, 16);
-        for (ServerPlayer other : ((ServerLevel) player.level()).players()) {
-            if (!box.contains(other.position())) continue;
-            ids.add(other.getId());
-        }
-        for (HelperNpc helper : player.level().getEntitiesOfClass(HelperNpc.class, box, t -> SvRaidHelpers.KIND.equals(t.kind()))) {
-            ids.add(helper.getId());
-        }
-        if (Packets.canSend(player, Line.TYPE)) PacketDistributor.sendToPlayer(player, new Line(ids));
-    }
-
-    private static void tick(MinecraftServer server) {
-        tick++;
-        if (!ARRIVING.isEmpty()) {
-            for (Map.Entry<UUID, Long> e : List.copyOf(ARRIVING.entrySet())) {
-                ServerPlayer player = server.getPlayerList().getPlayer(e.getKey());
-                if (player == null || RaidJoinHelper.getParticipant(player) == null) {
-                    ARRIVING.remove(e.getKey());
-                } else if (SvRaidAccess.raidOf(player) != null) {
-                    ARRIVING.remove(e.getKey());
-                    arrived(player);
-                } else if (tick > e.getValue()) {
-                    ARRIVING.remove(e.getKey());
-                    RaidDenPlus.LOGGER.warn("{}'s raid boss didn't come out within {} s, skipping the raid intro",
-                            player.getName().getString(), ARRIVE_WAIT / 20);
-                    handoffOff(List.of(player));
-                }
-            }
-        }
-        if (!LATER.isEmpty()) {
-            for (Later later : List.copyOf(LATER)) {
-                if (tick < later.at()) continue;
-                LATER.remove(later);
-                try {
-                    later.job().run();
-                } catch (RuntimeException e) {
-                    RaidDenPlus.LOGGER.warn("A delayed raid battle start failed", e);
-                }
-            }
-        }
-        if (!STANDING.isEmpty()) {
-            STANDING.removeIf(e -> {
-                if (!e.isRemoved() && e.getBattleId() != null && BattleRegistry.getBattle(e.getBattleId()) != null) return false;
-                if (!e.isRemoved()) e.setNoAi(false);
-                return true;
-            });
-        }
-        if (!HELD.isEmpty()) {
-            HELD.entrySet().removeIf(e -> {
-                ServerPlayer player = server.getPlayerList().getPlayer(e.getKey());
-                if (player == null) return true;
-                boolean battling = BattleRegistry.getBattleByParticipatingPlayer(player) != null;
-                boolean inDen = (SvRaidDens.isOurs(player.level(), player.position()) || MegaRaids.duelling(player))
-                        && player.level().dimension().location().toString().equals("cobblemonraiddens:raid_dimension");
-                if (battling && !e.getValue()) BATTLE_FROM.put(e.getKey(), tick);
-                if (battling) e.setValue(true);
-                if (inDen && battling) {
-                    placePokemon(player, BattleRegistry.getBattleByParticipatingPlayer(player));
-                    Long from = BATTLE_FROM.get(e.getKey());
-                    if (from != null && tick - from > MOVE_LATE) moveToBattle(player, "no word from the intro");
-                }
-                if (battling) BATTLE_SEEN.put(e.getKey(), tick);
-                if (inDen && !battling && e.getValue() && (SvRaidTimer.reviving(player)
-                        || tick - BATTLE_SEEN.getOrDefault(e.getKey(), -100L) < REJOIN && SvRaidTimer.goesOn(player)))
-                    return false;
-                if (inDen && (battling || !e.getValue() && PENDING.containsKey(e.getKey()))) return false;
-                Place place = PLACES.remove(e.getKey());
-                if (place != null) RAIDS_MOVED.remove(place.raid());
-                MOVED.remove(e.getKey());
-                BATTLE_FROM.remove(e.getKey());
-                BATTLE_SEEN.remove(e.getKey());
-                BattleHold.unlock(player);
-                RaidDenPlus.LOGGER.debug("Scarlet/Violet raid: {} let go ({})", player.getName().getString(),
-                        inDen ? "battle over" : "left the den");
-                return true;
-            });
-        }
-        if (!TERA.isEmpty()) {
-            TERA.entrySet().removeIf(e -> {
-                ServerPlayer player = server.getPlayerList().getPlayer(e.getKey());
-                long[] t = e.getValue();
-                if (player == null || !(player.level().getEntity((int) t[1]) instanceof PokemonEntity boss)) return true;
-                return tera(boss, t, tick - t[0]);
-            });
-        }
-        if (!TEAM_CRIES.isEmpty()) {
-            TEAM_CRIES.entrySet().removeIf(e -> {
-                ServerPlayer player = server.getPlayerList().getPlayer(e.getKey());
-                if (player == null) return true;
-                if (tick < e.getValue().at()) return false;
-                Entity boss = player.level().getEntity(e.getValue().boss());
-                AABB den = (boss == null ? player : boss).getBoundingBox().inflate(TEAM_REACH, 16, TEAM_REACH);
-                for (PokemonEntity mon : player.level().getEntitiesOfClass(PokemonEntity.class, den)) {
-                    if (mon.getId() == e.getValue().boss() || mon.isRemoved()) continue;
-                    new PlayPosableAnimationPacket(mon.getId(), Set.of("cry"), List.of()).sendToPlayer(player);
-                }
-                return true;
-            });
-        }
-        if (PENDING.isEmpty()) return;
-        PENDING.entrySet().removeIf(e -> {
-            ServerPlayer player = server.getPlayerList().getPlayer(e.getKey());
-            Pending p = e.getValue();
-            if (player == null) return true;
-            if (p.cryAt >= 0 && tick >= p.cryAt) {
-                p.cryAt = -1;
-                Entity boss = player.level().getEntity(p.boss);
-                if (boss instanceof PokemonEntity) {
-                    new PlayPosableAnimationPacket(boss.getId(), Set.of("cry"), List.of()).sendToPlayer(player);
-                }
-            }
-            if (tick < p.startAt) return false;
-            start(player, p);
-            return true;
-        });
-    }
-
-    private static void failed(ServerPlayer player) {
-        if (!MegaRaids.duelFailed(player)) SvRaidTimer.failedStart(player);
-    }
-
-    private static void start(ServerPlayer player, Pending p) {
-        if (BattleRegistry.getBattleByParticipatingPlayer(player) != null) return;
-        Pokemon lead = null;
-        UUID picked = LEAD.remove(player.getUUID());
-        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
-            if (pokemon != null && !pokemon.isFainted() && pokemon.getUuid().equals(picked)) lead = pokemon;
-        }
-        if (lead == null) {
-            for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
-                if (pokemon != null && !pokemon.isFainted() && !LevelCap.above(pokemon)) {
-                    lead = pokemon;
-                    break;
-                }
-            }
-        }
-        if (lead == null) {
-            RaidDenPlus.LOGGER.debug("Scarlet/Violet raid intro for {}: no Pokémon able to fight; sent home", player.getName().getString());
-            failed(player);
-            return;
-        }
-        try {
-            PokemonBattle battle = challengeOnce(player, p, lead);
-            if (battle == null) {
-                String why = refusal(player, p, lead, true);
-                RaidDenPlus.LOGGER.debug("Scarlet/Violet raid intro for {}: refused by Raid Dens ({}); trying once more",
-                        player.getName().getString(), why);
-                battle = challengeOnce(player, p, lead);
-                if (battle == null) {
-                    RaidDenPlus.LOGGER.debug(
-                            "Scarlet/Violet raid intro for {}: refused again ({}); started through Raid Dens' battle builder",
-                            player.getName().getString(), refusal(player, p, lead, false));
-                    battle = startDirect(player, p, lead);
-                }
-                if (battle == null) {
-                    RaidDenPlus.LOGGER.debug(
-                            "Scarlet/Violet raid intro for {}: Raid Dens' builder refused too (its errors are in the player's chat); sent home",
-                            player.getName().getString());
-                    failed(player);
-                }
-            }
-            RaidDenPlus.LOGGER.debug("Scarlet/Violet raid intro for {}: battle {}, led by {}{}", player.getName().getString(),
-                    battle != null ? "started" : "refused by Raid Dens", lead.getSpecies().getName(),
-                    lead.getUuid().equals(picked) ? " (their raid lobby pick)" : "");
-        } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't start {}'s raid battle; sending them home", player.getName().getString(), e);
-            failed(player);
-        }
-    }
-
-    private static boolean challenging;
-
-    public static boolean challenging() {
-        return challenging;
-    }
-
-    private static @Nullable PokemonBattle challengeOnce(ServerPlayer player, Pending p, Pokemon lead) {
-        RaidChallengePacket packet = new RaidChallengePacket(p.boss, lead.getUuid());
-        Entity boss = player.level().getEntity(p.boss);
-        float yaw = player.getYRot();
-        float pitch = player.getXRot();
-        float head = player.getYHeadRot();
+    // Raid Dens only takes a challenge if you're looking at the boss
+    private static boolean tryChallenge(ServerPlayer player, int bossId, Pokemon lead) {
+        Entity boss = player.level().getEntity(bossId);
+        float yaw = player.getYRot(), pitch = player.getXRot();
+        float headYaw = player.getYHeadRot();
         if (boss != null) {
-            Vec3 to = boss.getBoundingBox().getCenter().subtract(player.getEyePosition());
-            player.setYRot((float) Math.toDegrees(Math.atan2(-to.x, to.z)));
-            player.setXRot((float) -Math.toDegrees(Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z))));
+            Vec3 towardsBoss = boss.getBoundingBox().getCenter().subtract(player.getEyePosition());
+            player.setYRot(getYawTowards(Vec3.ZERO, towardsBoss));
+            player.setXRot((float) -Math.toDegrees(Math.atan2(towardsBoss.y, towardsBoss.horizontalDistance())));
         }
-        challenging = true;
+
+        isChallenging = true;
         try {
-            packet.handle(player);
+            new RaidChallengePacket(bossId, lead.getUuid()).handle(player);
         } finally {
-            challenging = false;
+            isChallenging = false;
             player.setYRot(yaw);
             player.setXRot(pitch);
-            player.setYHeadRot(head);
+            player.setYHeadRot(headYaw);
         }
-        return BattleRegistry.getBattleByParticipatingPlayer(player);
+        return BattleRegistry.getBattleByParticipatingPlayer(player) != null;
     }
 
-    private static @Nullable PokemonBattle startDirect(ServerPlayer player, Pending p, Pokemon lead) {
-        if (!(player.level().getEntity(p.boss) instanceof PokemonEntity boss)) return null;
-        RaidSession session = RaidHelper.ACTIVE_RAIDS.get(((IRaidAccessor) boss).crd_getRaidId());
-        if (session == null) session = RaidHelper.ACTIVE_RAIDS.get(p.raid);
-        RaidInstance raid = session == null ? null : session.getActive();
-        if (raid == null) {
-            RaidDenPlus.LOGGER.debug("Scarlet/Violet raid intro for {}: no running raid or raid boss for the builder",
-                    player.getName().getString());
-            return null;
+    private static void unblockBattle(ServerPlayer player, int bossId, UUID raidId) {
+        if (!(player.level().getEntity(bossId) instanceof PokemonEntity boss) || boss.getOwner() != null) return;
+        IRaidAccessor raidBoss = (IRaidAccessor) boss;
+        if (RaidHelper.ACTIVE_RAIDS.get(raidBoss.crd_getRaidId()) == null && RaidHelper.ACTIVE_RAIDS.containsKey(raidId)) {
+            raidBoss.crd_setRaidId(raidId);
         }
-        RaidSession s = session;
-        BattleStartResult result = RaidBuilder.build(player, boss, lead.getUuid(), session.boss(), raid.boss());
-        result.ifSuccessful(battle -> {
+        boss.getEntityData().set(PokemonEntity.getUNBATTLEABLE(), false);
+        boss.getBusyLocks().clear();
+        if (boss.getBattleId() != null && BattleRegistry.getBattle(boss.getBattleId()) == null) boss.setBattleId(null);
+        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
+            if (pokemon != null && pokemon.getEntity() != null && pokemon.getEntity().isBusy()) pokemon.recall();
+        }
+    }
+
+    private static boolean startBattleDirectly(ServerPlayer player, int bossId, UUID raidId, Pokemon lead) {
+        if (!(player.level().getEntity(bossId) instanceof PokemonEntity boss)) return false;
+
+        Map<UUID, RaidSession> activeRaids = RaidHelper.ACTIVE_RAIDS;
+        RaidSession session = activeRaids.getOrDefault(((IRaidAccessor) boss).crd_getRaidId(), activeRaids.get(raidId));
+        RaidInstance raid = session == null ? null : session.getActive();
+        if (raid == null) return false;
+        RaidBuilder.build(player, boss, lead.getUuid(), session.boss(), raid.boss()).ifSuccessful(battle -> {
             try {
-                if (!s.isPlayerIn(player)) s.addPlayer(player);
+                if (!session.isPlayerIn(player)) session.addPlayer(player);
                 raid.addBattle(player, battle);
                 RaidEvents.RAID_BATTLE_START.emit(new RaidBattleStartEvent(player, raid.boss(), battle));
-            } catch (RuntimeException ex) {
-                RaidDenPlus.LOGGER.warn("The raid battle started but Raid Dens' follow-up failed", ex);
+            } catch (RuntimeException e) {
+                RaidDenPlus.LOGGER.warn("The raid battle started but Raid Dens' follow-up failed", e);
             }
             return Unit.INSTANCE;
         });
-        result.ifErrored(errors -> {
-            RaidDenPlus.LOGGER.debug("Scarlet/Violet raid intro for {}: Raid Dens' builder refused: {}", player.getName().getString(),
-                    errors);
-            return Unit.INSTANCE;
-        });
-        return BattleRegistry.getBattleByParticipatingPlayer(player);
+        return BattleRegistry.getBattleByParticipatingPlayer(player) != null;
     }
 
-    private static String refusal(ServerPlayer player, Pending p, Pokemon lead, boolean fix) {
-        List<String> found = new ArrayList<>();
-        Entity e = player.level().getEntity(p.boss);
-        if (!(e instanceof PokemonEntity boss))
-            return "the boss entity " + p.boss + " isn't here (" + (e == null ? "none" : e.getType().toShortString()) + ")";
-        if (boss.getOwner() != null) return "the boss has an owner";
-        IRaidAccessor raidBoss = (IRaidAccessor) boss;
-        if (!raidBoss.crd_isRaidBoss()) found.add("not marked a raid boss");
-        if (raidBoss.crd_getRaidState() == RaidState.FAILED) found.add("its raid state is FAILED");
-        if (!RaidJoinHelper.isParticipating(player, false)) found.add("the player isn't counted as taking part (RaidJoinHelper)");
-        UUID raidId = raidBoss.crd_getRaidId();
-        RaidSession raid = raidId == null ? null : RaidHelper.ACTIVE_RAIDS.get(raidId);
-        if (raid == null) {
-            found.add("the boss's raid " + raidId + " isn't running (RaidHelper.ACTIVE_RAIDS has " + RaidHelper.ACTIVE_RAIDS.size() + ")");
-            if (fix && RaidHelper.ACTIVE_RAIDS.containsKey(p.raid)) {
-                raidBoss.crd_setRaidId(p.raid);
-                found.add("given this raid's id " + p.raid);
-            }
-        } else if (raid.getActive() == null) {
-            found.add("the raid's boss fight isn't running (RaidSession.getActive)");
-        } else if (raid.hasFailed(player)) {
-            found.add("the raid has the player as failed");
-        }
-        if (lead.isFainted()) found.add("the lead has fainted");
-        float reach = Cobblemon.config.getBattleWildMaxDistance() * 4.0F;
-        if (!PlayerExtensionsKt.canInteractWith(player, boss, reach)) {
-            found.add("the player's look doesn't land on the boss first (" + Math.round(player.distanceTo(boss)) + " blocks off, reach "
-                    + Math.round(reach) + "; something else on the look, or looking away)");
-        }
-        if (boss.getEntityData().get(PokemonEntity.getUNBATTLEABLE())) {
-            found.add("the boss is marked unbattleable");
-            if (fix) boss.getEntityData().set(PokemonEntity.getUNBATTLEABLE(), false);
-        }
-        if (boss.isBusy()) {
-            found.add("the boss is busy " + boss.getBusyLocks());
-            if (fix) boss.getBusyLocks().clear();
-        }
-        if (boss.getBattleId() != null) {
-            boolean live = BattleRegistry.getBattle(boss.getBattleId()) != null;
-            found.add("the boss is in battle " + boss.getBattleId() + (live ? "" : " (gone)"));
-            if (fix && !live) boss.setBattleId(null);
-        }
-        if (boss.getHealth() <= 0 || boss.isDeadOrDying()) found.add("the boss is down");
-        if (PlayerExtensionsKt.isPartyBusy(player)) {
-            for (Pokemon mine : Cobblemon.INSTANCE.getStorage().getParty(player)) {
-                PokemonEntity out = mine == null ? null : mine.getEntity();
-                if (out != null && out.isBusy()) {
-                    found.add("their " + mine.getSpecies().getName() + " is busy " + out.getBusyLocks());
-                    if (fix) mine.recall();
-                }
-            }
-            if (found.stream().noneMatch(x -> x.startsWith("their "))) found.add("their party is busy");
-        }
-        return found.isEmpty() ? "every check passes: Raid Dens' battle builder refused (its errors go to the player's chat)"
-                : String.join("; ", found);
-    }
-
-    private static final Map<String, int[]> BEATS = new LinkedHashMap<>();
-
-    static {
-        BEATS.put("handoff", new int[]{0, 170});
-        BEATS.put("eye", new int[]{0, 160});
-        BEATS.put("reveal", new int[]{140, 345});
-        BEATS.put("pullback", new int[]{325, 410});
-        BEATS.put("line", new int[]{395, 615});
-        BEATS.put("pops", new int[]{600, 725});
-        BEATS.put("final", new int[]{715, SvRaidIntroClient.END_FRAME});
-        BEATS.put("opening", new int[]{0, 402});
-        BEATS.put("all", new int[]{0, SvRaidIntroClient.END_FRAME});
-    }
-
-    private static int stageCommand(CommandContext<CommandSourceStack> context) {
+    private static int runStageCommand(CommandContext<CommandSourceStack> context) {
         ServerPlayer player = context.getSource().getPlayer();
-        String beat = StringArgumentType.getString(context, "beat");
-        int[] range = BEATS.get(beat);
-        if (player == null || range == null) {
-            context.getSource().sendFailure(Component.literal("Beats: " + String.join(", ", BEATS.keySet())));
+        String name = StringArgumentType.getString(context, "beat");
+        TimedStep beat = BEATS.stream().filter(other -> other.name.equals(name)).findFirst().orElse(null);
+        if (player == null || beat == null) {
+            context.getSource().sendFailure(Component.literal("Beats: " + String.join(", ", BEATS.stream().map(TimedStep::name).toList())));
             return 0;
         }
+
         PokemonEntity boss = null;
-        for (PokemonEntity e : player.level().getEntitiesOfClass(PokemonEntity.class, player.getBoundingBox().inflate(48, 16, 48))) {
-            if (e.getOwnerUUID() != null || !SvRaidDens.isOurs(player.level(), e.position())) continue;
-            if (boss == null || e.getBbHeight() > boss.getBbHeight()) boss = e;
+        for (PokemonEntity entity : player.level().getEntitiesOfClass(PokemonEntity.class, player.getBoundingBox().inflate(48, 16, 48))) {
+            if (entity.getOwnerUUID() != null || !SvRaidDens.isInOurDen(player.level(), entity.position())) continue;
+            if (boss == null || entity.getBbHeight() > boss.getBbHeight()) boss = entity;
         }
         if (boss == null) {
             context.getSource().sendFailure(Component.literal("No raid boss of our dens within 48 blocks."));
             return 0;
         }
-        Place place = PLACES.get(player.getUUID());
-        Vec3 spot = place != null ? place.spot() : new Vec3(boss.getX(), player.getY(), boss.getZ() + 14);
-        Intro intro = new Intro(boss.getId(), "", spot.x, spot.y, spot.z, boss.getX(), boss.getY(), boss.getZ(), range[0], range[1], true);
-        if (beat.equals("handoff")) {
-            handoff(List.of(player), MaxRaids.isMaxDen(player.level(), player.position()), false, () -> {
-            });
-            LATER.add(new Later(tick + 80, () -> PacketDistributor.sendToPlayer(player, intro)));
+        PlayerPlace place = PLACES.get(player.getUUID());
+        Vec3 lineSpot;
+        if (place != null) lineSpot = place.lineSpot;
+        else lineSpot = new Vec3(boss.getX(), player.getY(), boss.getZ() + 14);
+        Intro intro = new Intro(boss.getId(), "", lineSpot, boss.position(), beat.firstFrame, beat.lastFrame, true);
+        if (name.equals("handoff")) {
+            startHandoff(List.of(player), MaxRaids.isMaxDen(player.level(), player.position()), false, () -> {});
+            DELAYED_TASKS.add(new QueuedJob(tick + 80, () -> Packets.send(player, intro)));
         } else {
-            PacketDistributor.sendToPlayer(player, intro);
+            Packets.send(player, intro);
         }
-        context.getSource()
-                .sendSuccess(() -> Component.literal("Playing the raid intro's " + beat + " (frames " + range[0] + " to " + range[1] + ")"),
-                        false);
-        RaidDenPlus.LOGGER.debug("Scarlet/Violet raid intro: dev preview {} for {}", beat, player.getName().getString());
+
+        context.getSource().sendSuccess(() -> Component.literal("Playing the raid intro's " + name + " (frames " + beat.firstFrame + " to "
+                + beat.lastFrame + ")"), false);
         return 1;
     }
 }

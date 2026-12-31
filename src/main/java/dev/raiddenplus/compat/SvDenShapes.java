@@ -2,50 +2,40 @@ package dev.raiddenplus.compat;
 
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.dev.DevBuild;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.SlabBlock;
-import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockBehaviour;
-import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.RegisterEvent;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
 
-/** Registers extra slabs and stairs for the Scarlet/Violet raid dens, for blocks the den is built from that have none of their own. */
 public final class SvDenShapes {
-    public static void register(IEventBus modBus) {
-        modBus.addListener(RegisterEvent.class, event -> event.register(Registries.BLOCK, SvDenShapes::blocks));
-        if (DevBuild.on()) SvDenDev.register();
+    public static void register() {
+        RaidDenPlus.modBus.addListener(RegisterEvent.class, event -> event.register(Registries.BLOCK, blocks -> registerBlocks()));
+        if (DevBuild.isDevBuild()) SvDenDev.register();
     }
 
-    private static void blocks(RegisterEvent.RegisterHelper<Block> blocks) {
-        int n = 0;
-        try (InputStream in = SvDenShapes.class.getResourceAsStream("/data/raid_den_plus/sv_den_shapes.txt")) {
-            if (in == null) {
+    private static void registerBlocks() {
+        int count = 0;
+        try (InputStream stream = SvDenShapes.class.getResourceAsStream("/data/raid_den_plus/sv_den_shapes.txt")) {
+            if (stream == null) {
                 RaidDenPlus.LOGGER.warn("sv_den_shapes.txt is missing, so no raid den slabs or stairs were registered");
                 return;
             }
-            BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String[] w = line.trim().split("\\s+");
-                if (w.length < 2) continue;
-                ResourceKey<Block> key = ResourceKey.create(Registries.BLOCK, RaidDenPlus.id(w[1]));
-                BlockBehaviour.Properties props = BlockBehaviour.Properties.ofFullCopy(Blocks.STONE);
-                Block block = w[0].equals("slab") ? new SlabBlock(props) : new StairBlock(Blocks.STONE.defaultBlockState(), props);
-                blocks.register(key, block);
-                n++;
+            for (String line : new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).lines().toList()) {
+                String[] words = line.trim().split("\\s+");
+                if (words.length < 2) continue;
+                BlockBehaviour.Properties properties = BlockBehaviour.Properties.ofFullCopy(Blocks.STONE);
+                Registry.register(BuiltInRegistries.BLOCK, RaidDenPlus.id(words[1]),
+                        words[0].equals("slab") ? new SlabBlock(properties) : new StairBlock(Blocks.STONE.defaultBlockState(), properties));
+                count++;
             }
         } catch (IOException | RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't read sv_den_shapes.txt", e);
         }
-        RaidDenPlus.LOGGER.info("Registered {} raid den slabs and stairs", n);
+        RaidDenPlus.LOGGER.info("Registered {} raid den slabs and stairs", count);
     }
 }

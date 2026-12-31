@@ -11,12 +11,7 @@ import com.necro.raid.dens.common.util.IRaidBattle;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battleheal.BattleHeal;
-import dev.raiddenplus.compat.DuelBattles;
-import dev.raiddenplus.compat.SvRaidAccess;
-import dev.raiddenplus.compat.SvRaidAllies;
-import dev.raiddenplus.compat.SvRaidHud;
-import dev.raiddenplus.compat.SvRaidIntro;
-import dev.raiddenplus.compat.SvRaidTimer;
+import dev.raiddenplus.compat.*;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
@@ -30,58 +25,55 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
-/** A Mega raid fought as a regular battle. */
 final class MegaDuel {
-    private static final double LINE = 14;
-    private static final int OUT_AFTER = 30;
-    private static final int START_WAIT = 900;
-    private static final int ALLIES_EVERY = 5;
-    private static final int WATCHES = 70;
-    private static final float TURN = 12;
-    private static final int SEND_OUT = 95;
+    private static final double TRAINER_DISTANCE = 14;
+    private static final int NO_BATTLE_TICKS = 30;
+    private static final int START_TIMEOUT_TICKS = 900;
+    private static final int ALLY_SYNC_TICKS = 5;
+    private static final int WATCH_TICKS = 70;
+    private static final float MAX_TURN_PER_TICK = 12;
+    private static final int SEND_OUT_TICKS = 95;
 
-    record On(int boss, int people, boolean won) implements CustomPacketPayload {
-        static final Type<On> TYPE = new Type<>(RaidDenPlus.id("mega_duel"));
-        static final StreamCodec<RegistryFriendlyByteBuf, On> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, On::boss,
-                ByteBufCodecs.VAR_INT, On::people, ByteBufCodecs.BOOL, On::won, On::new);
+    record DuelStatePacket(int bossId, int playerCount, boolean won) implements CustomPacketPayload {
+        static final Type<DuelStatePacket> TYPE = new Type<>(RaidDenPlus.id("mega_duel"));
+        static final StreamCodec<RegistryFriendlyByteBuf, DuelStatePacket> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, DuelStatePacket::bossId,
+                ByteBufCodecs.VAR_INT, DuelStatePacket::playerCount,
+                ByteBufCodecs.BOOL, DuelStatePacket::won,
+                DuelStatePacket::new);
 
-        @Override
-        public Type<On> type() {
-            return TYPE;
-        }
+        @Override public Type<DuelStatePacket> type() { return TYPE; }
     }
 
-    record Bar(Component name, float hp, String status, Map<String, Integer> stages) implements CustomPacketPayload {
-        static final Type<Bar> TYPE = new Type<>(RaidDenPlus.id("mega_duel_bar"));
-        static final StreamCodec<RegistryFriendlyByteBuf, Bar> CODEC = StreamCodec.composite(ComponentSerialization.TRUSTED_STREAM_CODEC,
-                Bar::name, ByteBufCodecs.FLOAT, Bar::hp, ByteBufCodecs.STRING_UTF8, Bar::status,
-                ByteBufCodecs.map(HashMap::new, ByteBufCodecs.STRING_UTF8, ByteBufCodecs.VAR_INT), Bar::stages, Bar::new);
+    record BossBarPacket(Component name, float hp, String status, Map<String, Integer> statStages) implements CustomPacketPayload {
+        static final Type<BossBarPacket> TYPE = new Type<>(RaidDenPlus.id("mega_duel_bar"));
+        static final StreamCodec<RegistryFriendlyByteBuf, BossBarPacket> CODEC = StreamCodec.composite(
+                ComponentSerialization.TRUSTED_STREAM_CODEC, BossBarPacket::name,
+                ByteBufCodecs.FLOAT, BossBarPacket::hp,
+                ByteBufCodecs.STRING_UTF8, BossBarPacket::status,
+                ByteBufCodecs.map(HashMap::new, ByteBufCodecs.STRING_UTF8, ByteBufCodecs.VAR_INT), BossBarPacket::statStages,
+                BossBarPacket::new);
 
-        @Override
-        public Type<Bar> type() {
-            return TYPE;
-        }
+        @Override public Type<BossBarPacket> type() { return TYPE; }
     }
 
-    private final Map<UUID, Bar> bars = new HashMap<>();
+    private final Map<UUID, BossBarPacket> lastSentBars = new HashMap<>();
     private final MegaFight fight;
     final RaidInstance raid;
     final MegaKnockouts knockouts;
-    private final Map<UUID, Integer> idle = new HashMap<>();
-    private int ticks, watchTill;
-    private final Set<UUID> downed = new HashSet<>();
-    private int cameBack = -SEND_OUT;
+    private final Map<UUID, Integer> ticksWithoutBattle = new HashMap<>();
+
+    private int ticks;
+    private int watchUntil;
+
+    private final Set<UUID> downedPlayers = new HashSet<>();
+
+    private int lastRevivedAt = -SEND_OUT_TICKS;
     private boolean closed;
-    private Vec3 home;
-    private @Nullable Entity watched;
+    private Vec3 bossPos;
+    private @Nullable Entity watchedEntity;
 
     MegaDuel(MegaFight fight, RaidInstance raid) {
         this.fight = fight;
@@ -90,125 +82,126 @@ final class MegaDuel {
     }
 
     static void register() {
-        Packets.toClient(On.TYPE, On.CODEC);
-        Packets.toClient(Bar.TYPE, Bar.CODEC);
+        Packets.registerToClient(DuelStatePacket.TYPE, DuelStatePacket.CODEC);
+        Packets.registerToClient(BossBarPacket.TYPE, BossBarPacket.CODEC);
         MegaKnockouts.register();
     }
 
     void start(List<ServerPlayer> players) {
         PokemonEntity boss = fight.boss.entity;
         boss.getEntityData().set(PokemonEntity.getUNBATTLEABLE(), false);
-        if (players.size() > 1) SvRaidAccess.scaleHealth(raid, (float) MegaFight.groupHp(players.size()));
-        home = boss.position();
-        Vec3 spot = home.subtract(Vec3.directionFromRotation(0, MegaArena.YAW).scale(LINE));
+        if (players.size() > 1) SvRaidAccess.scaleHealth(raid, (float) BossMaker.getGroupHpTimes(players.size()));
+        bossPos = boss.position();
+        Vec3 trainerSpot = bossPos.subtract(Vec3.directionFromRotation(0, MegaArena.YAW).scale(TRAINER_DISTANCE));
         int order = 0;
-        for (ServerPlayer p : players) {
-            BattleHeal.healNow(p);
-            send(p, new On(boss.getId(), players.size(), false));
-            SvRaidIntro.duel(p, boss, spot, order++, raid.session().getRaid());
+        for (ServerPlayer player : players) {
+            BattleHeal.healParty(player);
+            send(player, new DuelStatePacket(boss.getId(), players.size(), false));
+            SvRaidIntro.beginDuel(player, boss, trainerSpot, order++, raid.session().getRaid());
         }
-        RaidDenPlus.LOGGER.debug("Mega raid as a regular battle: {} player(s), {} HP", players.size(), (int) raid.getMaxHealth());
     }
 
     void tick() {
         ticks++;
-        hold(fight.boss.entity);
-        List<Fighter> in = new ArrayList<>(fight.fighters.values());
-        for (Fighter f : in) {
-            ServerPlayer p = fight.player(f);
-            if (p == null || p.isDeadOrDying() || !MegaRaids.at(p)) {
-                if (p != null) {
-                    stop(p);
-                    SvRaidAllies.away(p);
+        holdBoss(fight.boss.entity);
+        List<Fighter> fighters = new ArrayList<>(fight.fighters.values());
+        for (Fighter fighter : fighters) {
+            ServerPlayer player = fight.getPlayer(fighter);
+            if (player == null || player.isDeadOrDying() || !MegaRaids.isInArena(player)) {
+                if (player != null) {
+                    leaveBattle(player);
+                    SvRaidAllies.hideFrom(player);
                 }
-                fight.leave(f, p);
+                fight.trainers.removeFighter(fighter, player);
                 continue;
             }
-            if (f.out) continue;
-            PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(p);
-            boolean down = battle == null && SvRaidTimer.reviving(p);
-            if (down) downed.add(f.id);
-            else if (battle != null && downed.remove(f.id)) cameBack = ticks;
-            PokemonBattle shown = battle != null ? battle : down ? DuelBattles.live(raid).stream().findFirst().orElse(null) : null;
-            if (shown != null) bar(p, shown);
-            if (ticks % ALLIES_EVERY == 0) SvRaidAllies.sync(p, raid);
-            if (battle != null || down) {
-                idle.put(f.id, 0);
-            } else if (raid.getCurrentHealth() > 0
-                    && (idle.containsKey(f.id) ? idle.merge(f.id, 1, Integer::sum) > OUT_AFTER : ticks > START_WAIT)) {
-                f.out = true;
+            if (fighter.outOfFight) continue;
+            PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
+            boolean isDown = battle == null && SvRaidTimer.isReviving(player);
+            if (isDown) downedPlayers.add(fighter.id);
+            else if (battle != null && downedPlayers.remove(fighter.id)) lastRevivedAt = ticks;
+            PokemonBattle shownBattle = battle;
+            if (isDown) shownBattle = DuelBattles.getLiveBattles(raid).stream().findFirst().orElse(null);
+            if (shownBattle != null) sendBar(player, shownBattle);
+            if (ticks % ALLY_SYNC_TICKS == 0) SvRaidAllies.sync(player, raid);
+            if (battle != null || isDown) {
+                ticksWithoutBattle.put(fighter.id, 0);
+            } else if (raid.getCurrentHealth() > 0) {
+                boolean hasFought = ticksWithoutBattle.containsKey(fighter.id);
+                if (hasFought ? ticksWithoutBattle.merge(fighter.id, 1, Integer::sum) > NO_BATTLE_TICKS : ticks > START_TIMEOUT_TICKS) {
+                    fighter.outOfFight = true;
+                }
             }
         }
-        if (fight.fighters.isEmpty()) {
-            fight.end(Component.translatable("raid_den_plus.megafight.stopped"), false);
-        } else if (fight.fighters.values().stream().allMatch(f -> f.out)) {
+
+        if (fight.fighters.isEmpty()) fight.end(Component.translatable("raid_den_plus.megafight.stopped"), false);
+        else if (fight.fighters.values().stream().allMatch(fighter -> fighter.outOfFight)) {
             fight.end(Component.translatable("raid_den_plus.megafight.lost", fight.bossName), false);
         }
-        if (fight.over) return;
+        if (fight.isOver) return;
         DuelBattles.countTurns(raid);
         knockouts.tick();
     }
 
-    boolean sending() {
-        return ticks - cameBack < SEND_OUT;
-    }
+    boolean isSendingOut() { return ticks - lastRevivedAt < SEND_OUT_TICKS; }
 
-    private void hold(PokemonEntity boss) {
-        if (home == null || boss.isRemoved() || raid.getCurrentHealth() <= 0) return;
+    private void holdBoss(PokemonEntity boss) {
+        if (bossPos == null || boss.isRemoved() || raid.getCurrentHealth() <= 0) return;
         boss.getNavigation().stop();
-        if (boss.position().distanceToSqr(home) > 0.01) boss.moveTo(home.x, home.y, home.z, boss.getYRot(), 0);
-        if (watched != null && (watched.isRemoved() || ticks > watchTill)) watched = null;
-        float to = watched == null ? MegaArena.YAW + 180 : SvRaidIntro.faceYaw(home, watched.position());
-        float yaw = boss.yBodyRot + Mth.clamp(Mth.wrapDegrees(to - boss.yBodyRot), -TURN, TURN);
+        if (boss.position().distanceToSqr(bossPos) > 0.01) boss.moveTo(bossPos.x, bossPos.y, bossPos.z, boss.getYRot(), 0);
+        if (watchedEntity != null && (watchedEntity.isRemoved() || ticks > watchUntil)) watchedEntity = null;
+        float targetYaw;
+        if (watchedEntity == null) targetYaw = MegaArena.YAW + 180;
+        else targetYaw = SvRaidIntro.getYawTowards(bossPos, watchedEntity.position());
+        float yaw = boss.yBodyRot + Mth.clamp(Mth.wrapDegrees(targetYaw - boss.yBodyRot), -MAX_TURN_PER_TICK, MAX_TURN_PER_TICK);
         boss.setYRot(yaw);
         boss.setYHeadRot(yaw);
         boss.setYBodyRot(yaw);
     }
 
-    void moved(@Nullable Entity user, @Nullable Entity target) {
+    void onMoveUsed(@Nullable Entity user, @Nullable Entity target) {
         Entity other = user == fight.boss.entity ? target : user;
         if (other == null || other == fight.boss.entity) return;
-        watched = other;
-        watchTill = ticks + WATCHES;
+        watchedEntity = other;
+        watchUntil = ticks + WATCH_TICKS;
     }
 
-    void run(ServerPlayer p) {
-        Fighter f = fight.fighters.get(p.getUUID());
-        if (f == null) return;
+    void runAway(ServerPlayer player) {
+        Fighter fighter = fight.fighters.get(player.getUUID());
+        if (fighter == null) return;
         if (fight.fighters.size() == 1) {
             fight.end(Component.translatable("raid_den_plus.megafight.left"), false);
             return;
         }
-        send(p, new On(-1, 0, false));
-        SvRaidAllies.away(p);
-        SvRaidIntro.letGo(p);
-        stop(p);
-        SvRaidAccess.takeOut(p);
-        fight.leave(f, p);
+        send(player, new DuelStatePacket(-1, 0, false));
+        SvRaidAllies.hideFrom(player);
+        SvRaidIntro.releasePlayer(player);
+        leaveBattle(player);
+        SvRaidAccess.removeFromRaid(player);
+        fight.trainers.removeFighter(fighter, player);
     }
 
-    private void bar(ServerPlayer p, PokemonBattle battle) {
-        BattlePokemon foe = SvRaidHud.foe(battle);
-        if (foe == null || !Packets.canSend(p, Bar.TYPE)) return;
+    private void sendBar(ServerPlayer player, PokemonBattle battle) {
+        BattlePokemon foe = SvRaidHud.getBossPokemon(battle);
+        if (foe == null || !Packets.canSend(player, BossBarPacket.TYPE)) return;
         var status = foe.getEffectedPokemon().getStatus();
-        Bar now = new Bar(fight.bossTitle, Math.clamp(raid.getCurrentHealth() / Math.max(1f, raid.getMaxHealth()), 0f, 1f),
-                status == null ? "" : status.getStatus().getShowdownName(), DuelBattles.stages(raid));
-        if (!now.equals(bars.put(p.getUUID(), now))) PacketDistributor.sendToPlayer(p, now);
+        BossBarPacket bar = new BossBarPacket(fight.bossTitle,
+                Math.clamp(raid.getCurrentHealth() / Math.max(1f, raid.getMaxHealth()), 0f, 1f), status == null ? ""
+                : status.getStatus().getShowdownName(), DuelBattles.getBossStatStages(raid));
+        if (!bar.equals(lastSentBars.put(player.getUUID(), bar))) PacketDistributor.sendToPlayer(player, bar);
     }
 
-    void failed(ServerPlayer p) {
-        Fighter f = fight.fighters.get(p.getUUID());
-        if (f == null) return;
-        p.displayClientMessage(Component.translatable("raid_den_plus.raid_lobby.start_failed"), true);
-        f.out = true;
+    void onStartFailed(ServerPlayer player) {
+        Fighter fighter = fight.fighters.get(player.getUUID());
+        if (fighter == null) return;
+        player.displayClientMessage(Component.translatable("raid_den_plus.raid_lobby.start_failed"), true);
+        fighter.outOfFight = true;
     }
 
-    void won() {
-        if (fight.over) return;
+    void onBossBeaten() {
+        if (fight.isOver) return;
         List<ServerPlayer> players = new ArrayList<>();
-        for (Fighter f : fight.fighters.values()) {
-            if (fight.player(f) != null) players.add(fight.player(f));
-        }
+        for (Fighter fighter : fight.fighters.values()) if (fight.getPlayer(fighter) != null) players.add(fight.getPlayer(fighter));
         close(players, true);
         fight.boss.hp = 0;
         fight.boss.entity.getPokemon().heal();
@@ -218,27 +211,27 @@ final class MegaDuel {
     void close(List<ServerPlayer> players, boolean won) {
         if (closed) return;
         closed = true;
-        for (ServerPlayer p : players) {
-            send(p, new On(-1, 0, won));
-            SvRaidAllies.away(p);
-            SvRaidIntro.letGo(p);
-            stop(p);
+        for (ServerPlayer player : players) {
+            send(player, new DuelStatePacket(-1, 0, won));
+            SvRaidAllies.hideFrom(player);
+            SvRaidIntro.releasePlayer(player);
+            leaveBattle(player);
         }
     }
 
-    private void stop(ServerPlayer p) {
-        PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(p);
+    private void leaveBattle(ServerPlayer player) {
+        PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
         if (battle != null) {
             raid.getBattles().remove(battle);
             ((IRaidBattle) battle).crd_setRaidSession(null);
             if (!battle.getEnded()) battle.stop();
         }
-        for (Pokemon each : Cobblemon.INSTANCE.getStorage().getParty(p)) {
-            if (each != null && each.getEntity() != null) each.recall();
+        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
+            if (pokemon != null && pokemon.getEntity() != null) pokemon.recall();
         }
     }
 
-    private static void send(ServerPlayer p, On word) {
-        if (Packets.canSend(p, On.TYPE)) PacketDistributor.sendToPlayer(p, word);
+    private static void send(ServerPlayer player, DuelStatePacket payload) {
+        if (Packets.canSend(player, DuelStatePacket.TYPE)) PacketDistributor.sendToPlayer(player, payload);
     }
 }

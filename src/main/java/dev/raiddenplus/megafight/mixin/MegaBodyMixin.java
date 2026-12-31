@@ -7,11 +7,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Keeps count of the Megas that hang in the air. */
 @Mixin(value = PokemonEntity.class, remap = false)
 public abstract class MegaBodyMixin {
     @Inject(method = "tick", at = @At("HEAD"), remap = false)
-    private void raid_den_plus$counted(CallbackInfo info) {
-        MegaBody.tick((PokemonEntity) (Object) this);
-    }
+    private void raid_den_plus$tickBody(CallbackInfo info) { MegaBody.tick((PokemonEntity) (Object) this); }
 }

@@ -3,50 +3,35 @@ package dev.raiddenplus.megafight;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import io.netty.buffer.ByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
-import java.util.Locale;
-
-/** A player's game tells the server how large a Pokémon in their Mega fight is drawn, for where it can stand. */
+// The server can't see models so a player's game has to tell it how big they are
 final class PartnerSizes {
-    record Drawn(int entity, float front, float back, float side, float high) implements CustomPacketPayload {
-        static final Type<Drawn> TYPE = new Type<>(RaidDenPlus.id("mega_fight_drawn"));
-        static final StreamCodec<RegistryFriendlyByteBuf, Drawn> CODEC = StreamCodec.of((buf, p) -> {
-            buf.writeVarInt(p.entity);
-            buf.writeFloat(p.front);
-            buf.writeFloat(p.back);
-            buf.writeFloat(p.side);
-            buf.writeFloat(p.high);
-        }, buf -> new Drawn(buf.readVarInt(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat()));
+    record DrawnSizePacket(int entityId, float front, float back, float side, float height) implements CustomPacketPayload {
+        static final Type<DrawnSizePacket> TYPE = new Type<>(RaidDenPlus.id("mega_fight_drawn"));
+        static final StreamCodec<ByteBuf, DrawnSizePacket> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, DrawnSizePacket::entityId,
+                ByteBufCodecs.FLOAT, DrawnSizePacket::front,
+                ByteBufCodecs.FLOAT, DrawnSizePacket::back,
+                ByteBufCodecs.FLOAT, DrawnSizePacket::side,
+                ByteBufCodecs.FLOAT, DrawnSizePacket::height,
+                DrawnSizePacket::new);
 
-        @Override
-        public Type<Drawn> type() {
-            return TYPE;
-        }
+        @Override public Type<DrawnSizePacket> type() { return TYPE; }
     }
 
-    private PartnerSizes() {
-    }
+    private PartnerSizes() {}
 
     static void register() {
-        Packets.toServer(Drawn.TYPE, Drawn.CODEC);
-        Packets.onServer(Drawn.TYPE, (payload, from) -> {
-            from.server.execute(() -> {
-                MegaFight fight = MegaFights.BY_PLAYER.get(from.getUUID());
-                if (fight == null || !(fight.level.getEntity(payload.entity) instanceof PokemonEntity e)
-                        || !MegaFights.LIVE.contains(e.getUUID()))
-                    return;
-                PartnerPlace.learn(e, payload.front, payload.back, payload.side, payload.high);
-                RaidDenPlus.LOGGER.debug("Mega fight: {} is drawn {} ahead, {} back, {} to each side and {} high (hitbox {} by {})",
-                        e.getPokemon().getSpecies().getName(), round(payload.front), round(payload.back), round(payload.side),
-                        round(payload.high), round(e.getBbWidth()), round(e.getBbHeight()));
-            });
-        });
-    }
-
-    private static String round(double v) {
-        return String.format(Locale.ROOT, "%.1f", v);
+        Packets.registerToServer(DrawnSizePacket.TYPE, DrawnSizePacket.CODEC, (drawn, player) -> player.server.execute(() -> {
+            MegaFight fight = MegaFights.BY_PLAYER.get(player.getUUID());
+            if (fight != null && fight.level.getEntity(drawn.entityId) instanceof PokemonEntity entity
+                    && MegaFights.LIVE_ENTITIES.contains(entity.getUUID())) {
+                PartnerPlace.saveSize(entity, drawn.front, drawn.back, drawn.side, drawn.height);
+            }
+        }));
     }
 }

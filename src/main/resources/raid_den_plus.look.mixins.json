@@ -8,13 +8,13 @@
     "CutsceneFovMixin",
     "CutsceneFrameMixin",
     "CutsceneToastMixin",
-    "CutsceneBattleHudMixin",
     "CutsceneChatMixin",
     "CutscenePartyMixin",
     "LookLockMixin",
     "LoopStreamMixin",
     "LoopStreamChannelMixin",
     "OverlayCryMixin",
+    "CutsceneBattleHudMixin",
     "LevelLastMixin"
   ],
   "injectors": {

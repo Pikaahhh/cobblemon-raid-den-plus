@@ -18,96 +18,96 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.lang.ref.WeakReference;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 
-/** Sizes the Tera shield's sphere to the boss as it is actually drawn, so the whole body and its Tera crown end up inside. */
+// Works out how big the shield around a boss should be. Hitboxes are often way off so this measures the model
 public final class SvRaidShieldSize {
-    private static final long BUCKET = 200;
-    private static final double MORE = 1.25;
-    private static final double EASE = 2.0;
-    private static final double CLEAR = 0.25;
+    private static final long FIT_TICKS = 200;
+    private static final double MAX_GROWTH = 1.25;
+    private static final double EASE_SPEED = 2.0;
+    private static final double CLEARANCE = 0.25;
 
     private static final class Body {
-        SvRaidShieldFit now = new SvRaidShieldFit();
-        SvRaidShieldFit before = new SvRaidShieldFit();
-        long since;
-        long tick = -1;
+        SvRaidShieldFit currentFit = new SvRaidShieldFit();
+        SvRaidShieldFit previousFit = new SvRaidShieldFit();
+        long fitStartTick;
+        long updatedAt;
+        long lastMeasuredTick = -1;
         float scale;
-        double radius, middle, shownRadius, shownMiddle, first, near;
-        boolean held, measured;
-        long at;
+        double radius;
+        double middle;
+        double shownRadius;
+        double firstRadius;
+        double nearestObstacle;
+        boolean hasSphere;
+        boolean isMeasured;
     }
 
     private static final Map<Integer, Body> BODIES = new HashMap<>();
-    private static WeakReference<Level> in = new WeakReference<>(null);
-    private static @Nullable PokemonEntity drawing;
-    private static final Matrix4f AT_FEET = new Matrix4f();
-    private static double trunk;
+    private static WeakReference<Level> measuredLevel = new WeakReference<>(null);
+    private static @Nullable PokemonEntity measuredBoss;
+    private static final Matrix4f TO_FEET = new Matrix4f();
+    private static double trunkRadius;
 
-    private SvRaidShieldSize() {
-    }
-
-    private static Body body(Entity boss) {
-        if (boss.level() != in.get() || BODIES.size() > 64) {
+    private static Body getBody(Entity boss) {
+        if (boss.level() != measuredLevel.get() || BODIES.size() > 64) {
             BODIES.clear();
-            in = new WeakReference<>(boss.level());
+            measuredLevel = new WeakReference<>(boss.level());
         }
         return BODIES.computeIfAbsent(boss.getId(), id -> new Body());
     }
 
-    public static void start(PokemonEntity entity, PoseStack stack) {
-        drawing = null;
-        if (entity.getOwnerUUID() != null || SvRaidDensClient.type() == null && !SvRaidShieldClient.about(entity.getId())) return;
-        if (!(entity.getDelegate() instanceof PokemonClientDelegate delegate)) return;
-        if (entity.getBeamMode() != 0 || delegate.getActiveSendoutScale() < 0.999f || delegate.getPrimaryAnimation() != null) return;
-        Body b = body(entity);
-        long tick = entity.level().getGameTime();
-        if (b.tick >= 0 && Math.abs(tick - b.tick) < 2) return;
-        b.tick = tick;
-        float scale = entity.getPokemon().getForm().getBaseScale() * entity.getPokemon().getEffectiveScale() * entity.getScale();
-        if (Math.abs(scale - b.scale) > 0.01f) {
-            b.scale = scale;
-            b.now = new SvRaidShieldFit();
-            b.before = new SvRaidShieldFit();
-            b.since = tick;
-        } else if (tick - b.since >= BUCKET) {
-            b.before = b.now;
-            b.now = new SvRaidShieldFit();
-            b.since = tick;
+    public static void startMeasuring(PokemonEntity entity, PoseStack stack) {
+        measuredBoss = null;
+        if (entity.getOwnerUUID() != null || SvRaidDensClient.getDenType() == null && !SvRaidShieldClient.isShieldBoss(entity.getId())
+                || !(entity.getDelegate() instanceof PokemonClientDelegate delegate)) {
+            return;
         }
-        b.now.frames++;
-        drawing = entity;
-        AT_FEET.set(stack.last().pose()).invert();
+        // Don't measure while it's coming out of its ball or playing an animation
+        if (entity.getBeamMode() != 0 || delegate.getActiveSendoutScale() < 0.999f || delegate.getPrimaryAnimation() != null) return;
+
+        Body body = getBody(entity);
+        long tick = entity.level().getGameTime();
+        if (body.lastMeasuredTick >= 0 && Math.abs(tick - body.lastMeasuredTick) < 2) return;
+        body.lastMeasuredTick = tick;
+        float scale = entity.getPokemon().getForm().getBaseScale() * entity.getPokemon().getEffectiveScale() * entity.getScale();
+        boolean isResized = Math.abs(scale - body.scale) > 0.01f;
+        if (isResized || tick - body.fitStartTick >= FIT_TICKS) {
+            body.previousFit = isResized ? new SvRaidShieldFit() : body.currentFit;
+            body.currentFit = new SvRaidShieldFit();
+            body.fitStartTick = tick;
+        }
+
+        if (isResized) body.scale = scale;
+        measuredBoss = entity;
+        TO_FEET.set(stack.last().pose()).invert();
     }
 
-    public static void model(@Nullable Object entity, PosableModel model, PoseStack stack) {
-        if (drawing != null && entity == drawing) measure(model, stack, false);
+    public static void measureModel(@Nullable Object entity, PosableModel model, PoseStack stack) {
+        if (measuredBoss != null && entity == measuredBoss) measure(model, stack, false);
     }
 
-    public static void crown(@Nullable Object entity, PosableModel model, PoseStack stack) {
-        if (drawing != null && entity == drawing) measure(model, stack, true);
+    public static void measureCrown(@Nullable Object entity, PosableModel model, PoseStack stack) {
+        if (measuredBoss != null && entity == measuredBoss) measure(model, stack, true);
     }
 
-    private static void measure(PosableModel model, PoseStack stack, boolean crown) {
+    private static void measure(PosableModel model, PoseStack stack, boolean isCrown) {
         if (!((Object) model.getRootPart() instanceof ModelPart root)) return;
         stack.pushPose();
-        trunk = SvRaidIntroClient.drawnWidth(drawing) * 0.6;
+        trunkRadius = SvRaidIntroClient.getDrawnWidth(measuredBoss) * 0.6;
         try {
-            cubes(root, stack, body(drawing).now, crown, new Vector3f());
+            measureCubes(root, stack, getBody(measuredBoss).currentFit, isCrown, new Vector3f());
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't measure the raid boss for its shield: {}", e.toString());
-            drawing = null;
+            measuredBoss = null;
         } finally {
             stack.popPose();
         }
     }
 
-    private static void cubes(ModelPart part, PoseStack stack, SvRaidShieldFit fit, boolean crown, Vector3f v) {
+    private static void measureCubes(ModelPart part, PoseStack stack, SvRaidShieldFit fit, boolean isCrown, Vector3f vector) {
         if (!part.visible) return;
+
         List<ModelPart.Cube> cubes = ((ModelPartCubesAccessor) (Object) part).raid_den_plus$cubes();
         Map<String, Bone> children = ((Bone) (Object) part).getChildren();
         if (cubes.isEmpty() && children.isEmpty()) return;
@@ -115,97 +115,78 @@ public final class SvRaidShieldSize {
         stack.pushPose();
         part.translateAndRotate(stack);
         if (!part.skipDraw && !cubes.isEmpty()) {
-            Matrix4f m = new Matrix4f(AT_FEET).mul(stack.last().pose());
+            Matrix4f matrix = new Matrix4f(TO_FEET).mul(stack.last().pose());
             for (ModelPart.Cube cube : cubes) {
                 for (ModelPart.Polygon polygon : ((CubePolygonsAccessor) (Object) cube).raid_den_plus$polygons()) {
                     for (ModelPart.Vertex vertex : polygon.vertices) {
-                        m.transformPosition(vertex.pos.x() / 16f, vertex.pos.y() / 16f, vertex.pos.z() / 16f, v);
-                        fit.add(v.x, v.y, v.z, crown, trunk);
+                        matrix.transformPosition(vertex.pos.x() / 16f, vertex.pos.y() / 16f, vertex.pos.z() / 16f, vector);
+                        fit.add(vector.x, vector.y, vector.z, isCrown, trunkRadius);
                     }
                 }
             }
         }
+
         for (Bone child : children.values()) {
-            if ((Object) child instanceof ModelPart c) cubes(c, stack, fit, crown, v);
+            if ((Object) child instanceof ModelPart childPart) measureCubes(childPart, stack, fit, isCrown, vector);
         }
         stack.popPose();
     }
 
-    static void raised(@Nullable Entity boss) {
-        if (boss != null) body(boss).held = false;
-    }
+    static void resetSphere(@Nullable Entity boss) { if (boss != null) getBody(boss).hasSphere = false; }
+    static double getRadius(Entity boss) { return updateSphere(boss).shownRadius; }
+    static Vec3 getMiddle(Entity boss) { return boss.position().add(0, updateSphere(boss).middle, 0); }
 
-    static double radius(Entity boss) {
-        return sphere(boss).shownRadius;
-    }
-
-    static Vec3 middle(Entity boss) {
-        return boss.position().add(0, sphere(boss).shownMiddle, 0);
-    }
-
-    private static Body sphere(Entity boss) {
-        Body b = body(boss);
+    private static Body updateSphere(Entity boss) {
+        Body body = getBody(boss);
         long now = System.nanoTime();
-        double dt = Math.min(0.1, Math.max(0, (now - b.at) / 1e9));
-        if (b.held && dt < 0.004) return b;
-        b.at = now;
+        double seconds = Math.min(0.1, Math.max(0, (now - body.updatedAt) / 1e9));
+        if (body.hasSphere && seconds < 0.004) return body;
+
+        body.updatedAt = now;
         SvRaidShieldFit fit = new SvRaidShieldFit();
-        fit.add(b.before);
-        fit.add(b.now);
-        boolean measured = !fit.empty();
-        if (!measured) hitbox(fit, boss);
-        if (!b.held || measured && !b.measured) {
-            double[] s = fit.sphere(keep(boss));
-            b.held = true;
-            b.measured = measured;
-            b.middle = b.shownMiddle = s[0];
-            b.radius = b.shownRadius = b.first = s[1];
-            b.near = s[3];
-            log(boss, fit, s, measured);
-            return b;
+        fit.add(body.previousFit);
+        fit.add(body.currentFit);
+        boolean isMeasured = !fit.isEmpty();
+        if (!isMeasured) addHitbox(fit, boss);
+        if (!body.hasSphere || isMeasured && !body.isMeasured) {
+            SvRaidShieldFit.Sphere sphere = fit.fitSphere(findObstacles(boss));
+            body.hasSphere = true;
+            body.isMeasured = isMeasured;
+            body.middle = sphere.middle();
+            body.radius = body.shownRadius = body.firstRadius = sphere.radius();
+            body.nearestObstacle = sphere.nearestObstacle();
+            return body;
         }
-        if (measured) {
-            double needs = Math.min(fit.least(b.middle), Math.min(b.first * MORE, Math.max(b.first, b.near)));
-            b.radius = Math.max(b.radius, needs);
+
+        if (isMeasured) {
+            body.radius = Math.max(body.radius, Math.min(fit.getMinRadius(body.middle),
+                    Math.min(body.firstRadius * MAX_GROWTH, Math.max(body.firstRadius, body.nearestObstacle))));
         }
-        b.shownRadius += (b.radius - b.shownRadius) * (1 - Math.exp(-dt * EASE));
-        return b;
+        body.shownRadius += (body.radius - body.shownRadius) * (1 - Math.exp(-seconds * EASE_SPEED));
+        return body;
     }
 
-    private static void hitbox(SvRaidShieldFit fit, Entity boss) {
-        double h = SvRaidIntroClient.drawnHeight(boss);
-        double half = SvRaidIntroClient.drawnWidth(boss) * 0.6;
-        fit.add(half, 0, 0, false, half);
-        fit.add(half, h * 1.2, 0, false, half);
-        fit.add(half * 0.5, h * 2.2, 0, true, half);
+    private static void addHitbox(SvRaidShieldFit fit, Entity boss) {
+        double height = SvRaidIntroClient.getDrawnHeight(boss);
+        double halfWidth = SvRaidIntroClient.getDrawnWidth(boss) * 0.6;
+        fit.add(halfWidth, 0, 0, false, halfWidth);
+        fit.add(halfWidth, height * 1.2, 0, false, halfWidth);
+        fit.add(halfWidth * 0.5, height * 2.2, 0, true, halfWidth);
     }
 
-    private static List<SvRaidShieldFit.Keep> keep(Entity boss) {
-        List<SvRaidShieldFit.Keep> out = new ArrayList<>();
+    private static List<SvRaidShieldFit.KeptClear> findObstacles(Entity boss) {
+        List<SvRaidShieldFit.KeptClear> obstacles = new ArrayList<>();
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) return out;
-        for (PokemonEntity e : mc.level.getEntitiesOfClass(PokemonEntity.class, boss.getBoundingBox().inflate(14, 6, 14))) {
-            if (e == boss || e.isRemoved()) continue;
-            double flat = Math.hypot(e.getX() - boss.getX(), e.getZ() - boss.getZ()) - SvRaidIntroClient.drawnWidth(e) * 0.5 - CLEAR;
-            double low = e.getY() - boss.getY();
-            if (flat > 0.5) out.add(new SvRaidShieldFit.Keep(flat, low, low + SvRaidIntroClient.drawnHeight(e)));
+        if (mc.level == null) return obstacles;
+        for (PokemonEntity entity : mc.level.getEntitiesOfClass(PokemonEntity.class, boss.getBoundingBox().inflate(14, 6, 14))) {
+            if (entity == boss || entity.isRemoved()) continue;
+            double distance = Math.hypot(entity.getX() - boss.getX(), entity.getZ() - boss.getZ())
+                    - SvRaidIntroClient.getDrawnWidth(entity) * 0.5 - CLEARANCE;
+            double bottom = entity.getY() - boss.getY();
+            if (distance > 0.5) {
+                obstacles.add(new SvRaidShieldFit.KeptClear(distance, bottom, bottom + SvRaidIntroClient.getDrawnHeight(entity)));
+            }
         }
-        return out;
-    }
-
-    private static void log(Entity boss, SvRaidShieldFit fit, double[] s, boolean measured) {
-        Vec3 c = boss.position().add(0, s[0], 0);
-        RaidDenPlus.LOGGER.debug(
-                "Raid shield sphere: radius {}, centre {} ({} over the feet), boss top {}, crown top {}; {} ({} frames, {} out to the side, needs {} for all of it, nearest Pokémon {}); {}",
-                f(s[1]), f(c.x) + " " + f(c.y) + " " + f(c.z), f(s[0]), f(fit.bodyTop),
-                Double.isNaN(fit.crownTop) ? "none" : f(fit.crownTop), measured ? "measured as drawn" : "not drawn yet: from the hitbox",
-                fit.frames, f(fit.wide), f(s[2]), Double.isInfinite(s[3]) ? "none" : f(s[3]),
-                boss instanceof PokemonEntity p
-                        ? p.getPokemon().getSpecies().getName() + ", hitbox " + f(SvRaidIntroClient.drawnHeight(boss)) + " high"
-                        : boss.getId());
-    }
-
-    private static String f(double v) {
-        return String.format(Locale.ROOT, "%.2f", v);
+        return obstacles;
     }
 }

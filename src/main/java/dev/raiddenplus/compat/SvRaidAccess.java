@@ -11,9 +11,7 @@ import com.necro.raid.dens.common.data.dimension.RaidRegion;
 import com.necro.raid.dens.common.data.raid.RaidBoss;
 import com.necro.raid.dens.common.raids.RaidInstance;
 import com.necro.raid.dens.common.raids.RaidSession;
-import com.necro.raid.dens.common.raids.helpers.RaidHelper;
-import com.necro.raid.dens.common.raids.helpers.RaidJoinHelper;
-import com.necro.raid.dens.common.raids.helpers.RaidRegionHelper;
+import com.necro.raid.dens.common.raids.helpers.*;
 import com.necro.raid.dens.common.util.IRaidTeleporter;
 import com.necro.raid.dens.common.util.RaidUtils;
 import dev.raiddenplus.RaidDenPlus;
@@ -26,113 +24,89 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-import java.util.WeakHashMap;
+import java.util.*;
 
-/** Reads Raid Dens' raid state for the rest of the mod. */
 public final class SvRaidAccess {
-    private static final Map<RaidInstance, Boolean> OURS = new WeakHashMap<>();
-    private static final ThreadLocal<RaidBoss> BUILDING = new ThreadLocal<>();
-    private static boolean mega;
+    private static final Map<RaidInstance, Boolean> IN_OUR_DEN = new WeakHashMap<>();
+    private static final ThreadLocal<RaidBoss> BUILDING_FOR = new ThreadLocal<>();
+    private static boolean buildingMega;
 
-    private SvRaidAccess() {
+    // Mega raids and raids in Raid Dens' own dens aren't in here
+    public static Collection<RaidInstance> getRaids() {
+        return List.copyOf(RaidHelper.ACTIVE_RAIDS.values()).stream()
+                .filter(session -> session.getActive() != null && !StandardDens.isStandard(session) && !MegaRaids.isMegaRaid(session))
+                .map(RaidSession::getActive).toList();
     }
 
-    public static Collection<RaidInstance> raids() {
-        List<RaidInstance> out = new ArrayList<>();
-        for (RaidSession session : List.copyOf(RaidHelper.ACTIVE_RAIDS.values())) {
-            RaidInstance raid = session.getActive();
-            if (raid != null && !StandardDens.is(session) && !MegaRaids.is(session)) out.add(raid);
-        }
-        return out;
+    static boolean isRaidBoss(Entity pokemon) {
+        return List.copyOf(RaidHelper.ACTIVE_RAIDS.values()).stream().map(RaidSession::getActive)
+                .anyMatch(raid -> raid != null && raid.getBossEntity() == pokemon);
     }
 
-    static boolean isBoss(Entity pokemon) {
-        for (RaidSession session : List.copyOf(RaidHelper.ACTIVE_RAIDS.values())) {
-            RaidInstance raid = session.getActive();
-            if (raid != null && raid.getBossEntity() == pokemon) return true;
-        }
-        return false;
-    }
-
-    public static boolean active(RaidInstance raid) {
+    public static boolean isActive(RaidInstance raid) {
         RaidSession session = raid.session();
-        return RaidHelper.ACTIVE_RAIDS.get(session.getRaid()) == session && session.getActive() == raid && !finished(raid);
+        return RaidHelper.ACTIVE_RAIDS.get(session.getRaid()) == session && session.getActive() == raid && !isFinished(raid);
     }
 
-    public static @Nullable RaidInstance raid(@Nullable UUID id) {
+    public static @Nullable RaidInstance getRaid(@Nullable UUID id) {
         RaidSession session = id == null ? null : RaidHelper.ACTIVE_RAIDS.get(id);
-        return session == null || StandardDens.is(session) || MegaRaids.is(session) ? null : session.getActive();
+        if (session == null || StandardDens.isStandard(session) || MegaRaids.isMegaRaid(session)) return null;
+        return session.getActive();
     }
 
-    public static @Nullable RaidInstance raidOf(Player player) {
+    public static @Nullable RaidInstance getRaidOf(Player player) {
         RaidJoinHelper.Participant participant = RaidJoinHelper.getParticipant(player);
-        return participant == null ? null : raid(participant.raid());
+        if (participant == null) return null;
+        return getRaid(participant.raid());
     }
 
-    public static String id(RaidInstance raid) {
+    public static String getShortId(RaidInstance raid) {
         return raid.session().getRaid().toString().substring(0, 8);
     }
 
-    public static List<ServerPlayer> players(RaidInstance raid) {
+    public static List<ServerPlayer> getPlayers(RaidInstance raid) {
         return raid.session().activePlayers().stream().filter(player -> !player.hasDisconnected()).toList();
     }
 
-    public static List<PokemonBattle> battles(RaidInstance raid) {
-        return List.copyOf(raid.getBattles());
+    public static List<PokemonBattle> getBattles(RaidInstance raid) { return List.copyOf(raid.getBattles()); }
+    public static @Nullable PokemonEntity getBoss(RaidInstance raid) { return raid.getBossEntity(); }
+
+    public static float getHealthShare(RaidInstance raid) {
+        float maxHealth = raid.getMaxHealth();
+        if (maxHealth <= 0) return 0;
+        return raid.getCurrentHealth() / maxHealth;
     }
 
-    public static @Nullable PokemonEntity boss(RaidInstance raid) {
-        return raid.getBossEntity();
-    }
+    public static float getHealth(RaidInstance raid) { return raid.getCurrentHealth(); }
+    public static float getMaxHealth(RaidInstance raid) { return raid.getMaxHealth(); }
 
-    public static float hp(RaidInstance raid) {
-        float max = raid.getMaxHealth();
-        return max <= 0 ? 0 : raid.getCurrentHealth() / max;
-    }
-
-    public static float health(RaidInstance raid) {
-        return raid.getCurrentHealth();
-    }
-
-    public static float maxHealth(RaidInstance raid) {
-        return raid.getMaxHealth();
-    }
-
-    public static int stars(RaidInstance raid) {
+    public static int getStars(RaidInstance raid) {
         RaidBoss boss = raid.boss();
-        return boss == null ? 0 : boss.getTier().ordinal() + 1;
+        if (boss == null) return 0;
+        return boss.getTier().ordinal() + 1;
     }
 
-    public static boolean finished(RaidInstance raid) {
-        return raid.isFinished();
-    }
+    public static boolean isFinished(RaidInstance raid) { return raid.isFinished(); }
 
-    public static boolean ours(RaidInstance raid) {
-        Boolean known = OURS.get(raid);
-        if (known != null) return known;
-        if (StandardDens.is(raid)) return false;
+    public static boolean isInOurDen(RaidInstance raid) {
+        if (IN_OUR_DEN.containsKey(raid)) return IN_OUR_DEN.get(raid);
         PokemonEntity boss = raid.getBossEntity();
-        if (boss == null) return false;
-        boolean is = SvRaidDens.isOurs(boss.level(), boss.position());
-        OURS.put(raid, is);
-        return is;
+        if (boss == null || StandardDens.isStandard(raid)) return false;
+        IN_OUR_DEN.put(raid, SvRaidDens.isInOurDen(boss.level(), boss.position()));
+        return IN_OUR_DEN.get(raid);
     }
 
-    public static boolean ours(RaidSession session) {
+    public static boolean isInOurDen(RaidSession session) {
         RaidRegion region = RaidRegionHelper.getRegion(session.getRaid());
-        return region != null && !StandardDens.is(session) && (SvRaidDens.ours(region.structure()) || OtherDens.is(session));
+        return region != null && !StandardDens.isStandard(session)
+                && (SvRaidDens.isOurDen(region.structure()) || OtherDens.isInOtherDen(session));
     }
 
-    public static int time(RaidInstance raid) {
+    public static int getTime(RaidInstance raid) {
         return ((RaidInstanceAccessor) raid).raid_den_plus$getTime();
     }
 
-    public static int maxTime(RaidInstance raid) {
+    public static int getMaxTime(RaidInstance raid) {
         return ((RaidInstanceAccessor) raid).raid_den_plus$getMaxTime();
     }
 
@@ -140,72 +114,70 @@ public final class SvRaidAccess {
         ((RaidInstanceAccessor) raid).raid_den_plus$setTime(ticks);
     }
 
-    public static void initTimer(RaidInstance raid, int seconds) {
-        raid.initTimer(seconds);
-    }
+    public static void initTimer(RaidInstance raid, int seconds) { raid.initTimer(seconds); }
+    public static void stopRaid(RaidInstance raid, boolean success) { raid.stopInstance(success); }
 
-    public static void stopRaid(RaidInstance raid, boolean success) {
-        raid.stopInstance(success);
-    }
-
-    public static boolean cleared(Player player, BlockEntity crystal) {
+    public static boolean hasCleared(Player player, BlockEntity crystal) {
         return crystal instanceof RaidCrystalBlockEntity raidCrystal && RaidHelper.hasClearedRaid(raidCrystal.getUuid(), player);
     }
 
-    public static void scaleHealth(RaidInstance raid, float k) {
+    public static void scaleHealth(RaidInstance raid, float multiplier) {
         RaidInstanceAccessor fields = (RaidInstanceAccessor) raid;
-        fields.raid_den_plus$setMaxHealth(Math.max(1, Math.round(raid.getMaxHealth() * k)));
-        fields.raid_den_plus$setCurrentHealth(Math.max(1, Math.round(raid.getCurrentHealth() * k)));
+        fields.raid_den_plus$setMaxHealth(Math.max(1, Math.round(raid.getMaxHealth() * multiplier)));
+        fields.raid_den_plus$setCurrentHealth(Math.max(1, Math.round(raid.getCurrentHealth() * multiplier)));
     }
 
-    public static void building(@Nullable PokemonEntity boss, @Nullable RaidBoss raidBoss) {
-        mega = boss != null && raidBoss != null && MegaRaids.regular(boss);
-        if (mega || boss != null && raidBoss != null && SvRaidDens.isOurs(boss.level(), boss.position())) {
-            BUILDING.set(raidBoss);
+    // Raid Dens puts the battle together right after this and that's when getOwnParty and pickRaidTeam need it
+    public static void setBuildingFor(@Nullable PokemonEntity boss, @Nullable RaidBoss raidBoss) {
+        buildingMega = boss != null && raidBoss != null && MegaRaids.hasNormalBattles(boss);
+        if (buildingMega || boss != null && raidBoss != null && SvRaidDens.isInOurDen(boss.level(), boss.position())) {
+            BUILDING_FOR.set(raidBoss);
         } else {
-            BUILDING.remove();
+            BUILDING_FOR.remove();
         }
     }
 
-    public static @Nullable PlayerPartyStore ownParty(ServerPlayer player) {
-        return BUILDING.get() == null ? null : PlayerExtensionsKt.party(player);
+    public static @Nullable PlayerPartyStore getOwnParty(ServerPlayer player) {
+        if (BUILDING_FOR.get() == null) return null;
+        return PlayerExtensionsKt.party(player);
     }
 
-    public static List<BattlePokemon> raidTeam(List<BattlePokemon> team) {
-        RaidBoss boss = BUILDING.get();
+    public static List<BattlePokemon> pickRaidTeam(List<BattlePokemon> team) {
+        RaidBoss boss = BUILDING_FOR.get();
         if (boss == null) return team;
-        List<BattlePokemon> fit = team.stream().filter(each -> {
-            Pokemon pokemon = each.getEffectedPokemon();
-            return !pokemon.isFainted() && (each == team.getFirst() || !LevelCap.above(each.getOriginalPokemon()))
+        List<BattlePokemon> allowed = team.stream().filter(battlePokemon -> {
+            Pokemon pokemon = battlePokemon.getEffectedPokemon();
+            return !pokemon.isFainted() && (battlePokemon == team.getFirst() || !LevelCap.isAboveCap(battlePokemon.getOriginalPokemon()))
                     && !RaidUtils.isPokemonBlacklisted(pokemon) && !RaidUtils.isAbilityBlacklisted(pokemon.getAbility())
                     && !RaidUtils.isHeldItemBlacklisted(pokemon.heldItem());
         }).toList();
-        return fit.isEmpty() ? fit : fit.subList(0, mega ? 1 : Mth.clamp(fit.size(), 1, boss.getRaidPartySize()));
+        if (allowed.isEmpty()) return allowed;
+        return allowed.subList(0, buildingMega ? 1 : Mth.clamp(allowed.size(), 1, boss.getRaidPartySize()));
     }
 
     public static void returnHome(ServerPlayer player) {
-        if (!SvRaidReturn.home(player, "Home after the raid")) ((IRaidTeleporter) player).crd_returnHome();
+        if (!SvRaidReturn.sendHome(player, "Home after the raid")) ((IRaidTeleporter) player).crd_returnHome();
     }
 
-    static void rejoined(ServerPlayer player) {
-        RaidJoinHelper.Participant in = RaidJoinHelper.getParticipant(player);
-        if (in != null && !StandardDens.is(RaidHelper.ACTIVE_RAIDS.get(in.raid()))) takeOut(player);
+    static void onRejoin(ServerPlayer player) {
+        RaidJoinHelper.Participant participant = RaidJoinHelper.getParticipant(player);
+        if (participant != null && !StandardDens.isStandard(RaidHelper.ACTIVE_RAIDS.get(participant.raid()))) removeFromRaid(player);
     }
 
-    public static void takeOut(ServerPlayer player) {
+    public static void removeFromRaid(ServerPlayer player) {
         try {
             if (player.level().dimension().location().getNamespace().equals("cobblemonraiddens")
-                    && !SvRaidReturn.home(player, "taken out of a raid"))
+                    && !SvRaidReturn.sendHome(player, "taken out of a raid")) {
                 ((IRaidTeleporter) player).crd_returnHome();
+            }
             RaidJoinHelper.removeParticipant(player);
             RaidUtils.leaveRaid(player);
-            RaidDenPlus.LOGGER.debug("{} was still counted in a raid: taken out of it", player.getName().getString());
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't take {} out of their raid", player.getName().getString(), e);
         }
     }
 
-    static boolean hosted(RaidInstance raid, ServerPlayer player) {
+    static boolean isHost(RaidInstance raid, ServerPlayer player) {
         return player.getUUID().equals(raid.session().getHost());
     }
 }

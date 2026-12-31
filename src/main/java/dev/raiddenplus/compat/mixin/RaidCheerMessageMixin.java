@@ -8,11 +8,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Stops Raid Dens sending the cheer message for a cheer from our raid menu. */
 @Mixin(value = CheerInstruction.class, remap = false)
 public abstract class RaidCheerMessageMixin {
     @Inject(method = "invoke", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$told(PokemonBattle battle, CallbackInfo info) {
-        if (SvRaidCheer.told(battle)) info.cancel();
+    private void raid_den_plus$skipShownMessage(PokemonBattle battle, CallbackInfo info) {
+        if (SvRaidCheer.hasShownMessage(battle)) info.cancel();
     }
 }

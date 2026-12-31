@@ -1,6 +1,7 @@
 package dev.raiddenplus.megafight;
 
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import com.google.gson.stream.JsonReader;
@@ -11,132 +12,123 @@ import java.io.IOException;
 import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
-/** Reads the battle move files. */
 final class BattleMoveTable {
-    private static final String FOLDER = "data/raid_den_plus/battle_moves";
-    private static final String SCRIPTS = "assets/raid_den_plus/mega_fx";
-    private static final String OWN = "data/raid_den_plus/battle_own_anims.json";
     private static volatile Map<String, BattleMove> moves;
-    private static volatile Map<String, Set<String>> own = Map.of();
-    private static volatile Set<String> drawn = Set.of();
+    private static volatile Map<String, Set<String>> ownAnimations = Map.of();
+    static volatile Set<String> effectNames = Set.of();
 
-    private BattleMoveTable() {
-    }
+    private BattleMoveTable() {}
 
-    static @Nullable BattleMove get(String id) {
-        BattleMove m = entry(id);
-        return m == null || m.only() ? null : m;
-    }
-
-    private static @Nullable BattleMove entry(String id) {
+    private static @Nullable BattleMove getEntry(String id) {
         if (moves == null) load();
         return moves.get(id.toLowerCase(Locale.ROOT));
     }
 
+    static @Nullable BattleMove get(String id) {
+        BattleMove move = getEntry(id);
+        if (move == null || move.onlyLooks) return null;
+        return move;
+    }
+
     static @Nullable BattleMove get(String id, String word) {
-        BattleMove m = entry(id);
-        BattleMove look = m == null ? null : m.looks().get(word);
-        return look != null && drawn.contains(look.art()) ? look : get(id);
+        BattleMove move = getEntry(id);
+        BattleMove look = move == null ? null : move.looks.get(word);
+        if (look != null && effectNames.contains(look.effectName)) return look;
+        return get(id);
     }
 
-    static String as(String id, String word, PokemonEntity user) {
-        BattleMove m = entry(id);
-        if (m == null || m.only() && mega(user)) return word;
-        String species = user.getPokemon().getSpecies().getResourceIdentifier().getPath();
-        String form = species + user.getPokemon().getForm().getName().toLowerCase(Locale.ROOT);
-        if (!word.isEmpty() && m.looks().containsKey(form + word)) return form + word;
-        if (!word.isEmpty()) return m.looks().containsKey(species + word) ? species + word : word;
-        if (user.getPokemon().getShiny() && m.looks().containsKey(species + "shiny")) return species + "shiny";
-        if (m.looks().containsKey(form)) return form;
-        return m.looks().containsKey(species) ? species : word;
+    // Picks which look of the move this Pokemon gets. word is whatever else the battle said about the move, like its type
+    static String pickLook(String id, String word, PokemonEntity user) {
+        BattleMove move = getEntry(id);
+        Pokemon pokemon = user.getPokemon();
+        if (move == null || move.onlyLooks && pokemon.getAspects().stream()
+                .anyMatch(aspect -> aspect.substring(aspect.indexOf('=') + 1).startsWith("mega"))) {
+            return word;
+        }
+        String species = pokemon.getSpecies().getResourceIdentifier().getPath();
+        String form = species + pokemon.getForm().getName().toLowerCase(Locale.ROOT);
+        List<String> looks;
+        if (!word.isEmpty()) looks = List.of(form + word, species + word);
+        else if (pokemon.getShiny()) looks = List.of(species + "shiny", form, species);
+        else looks = List.of(form, species);
+        return looks.stream().filter(move.looks::containsKey).findFirst().orElse(word);
     }
 
-    private static boolean mega(PokemonEntity user) {
-        return user.getPokemon().getAspects().stream().anyMatch(a -> a.substring(a.indexOf('=') + 1).startsWith("mega"));
+    static boolean hasEffect(String id, PokemonEntity user) {
+        BattleMove move = get(id);
+        BattleMove look = get(id, pickLook(id, "", user));
+        return move != null && effectNames.contains(move.effectName) || look != null && effectNames.contains(look.effectName);
     }
 
-    static boolean shown(String id, PokemonEntity user) {
-        BattleMove m = get(id);
-        BattleMove look = get(id, as(id, "", user));
-        return m != null && drawn.contains(m.art()) || look != null && drawn.contains(look.art());
-    }
-
-    static boolean own(String id, String species) {
+    static boolean hasOwnAnimation(String id, String species) {
         if (moves == null) load();
-        return own.getOrDefault(id.toLowerCase(Locale.ROOT), Set.of()).contains(species);
+        return ownAnimations.getOrDefault(id.toLowerCase(Locale.ROOT), Set.of()).contains(species);
     }
 
     private static synchronized void load() {
         if (moves != null) return;
-        Map<String, BattleMove> all = new HashMap<>();
+
+        Map<String, BattleMove> loadedMoves = new HashMap<>();
         Map<String, Set<String>> owners = new HashMap<>();
         try {
-            Set<String> scripts = scripts();
-            drawn = scripts;
-            for (Path p : BattleMoveFiles.in(FOLDER, "")) {
-                try (Reader in = Files.newBufferedReader(p)) {
-                    BattleMove
-                            .read(in,
-                                    (id, why) -> RaidDenPlus.LOGGER.warn("Battle moves: {} in {} was left out ({})", id, p.getFileName(),
-                                            why))
-                            .forEach((id, m) -> {
-                                if (!scripts.contains(m.art()) && m.looks().values().stream().noneMatch(l -> scripts.contains(l.art()))) {
-                                    RaidDenPlus.LOGGER.debug("Battle moves: {} has no look yet", id);
-                                } else if (all.putIfAbsent(id, m) != null) {
-                                    RaidDenPlus.LOGGER.warn("Battle moves: {} is in more than one file", id);
-                                }
-                            });
+            if (effectNames.isEmpty()) effectNames = readEffectNames();
+            for (Path path : BattleMoveFiles.listJsonFiles("data/raid_den_plus/battle_moves", "")) {
+                try (Reader reader = Files.newBufferedReader(path)) {
+                    Map<String, BattleMove> fileMoves = BattleMove.readAll(reader, (id, reason) ->
+                            RaidDenPlus.LOGGER.warn("Battle moves: {} in {} was left out ({})", id, path.getFileName(), reason));
+                    fileMoves.forEach((id, move) -> {
+                        boolean hasAnyEffect = effectNames.contains(move.effectName)
+                                || move.looks.values().stream().anyMatch(look -> effectNames.contains(look.effectName));
+                        if (hasAnyEffect && loadedMoves.putIfAbsent(id, move) != null) {
+                            RaidDenPlus.LOGGER.warn("Battle moves: {} is in more than one file", id);
+                        }
+                    });
                 } catch (IOException | RuntimeException e) {
-                    RaidDenPlus.LOGGER.warn("Battle moves: {} couldn't be read", p.getFileName(), e);
+                    RaidDenPlus.LOGGER.warn("Battle moves: {} couldn't be read", path.getFileName(), e);
                 }
             }
-            for (Path p : BattleMoveFiles.in(OWN.substring(0, OWN.lastIndexOf('/')),
-                    OWN.substring(OWN.lastIndexOf('/') + 1, OWN.length() - 5))) {
-                try (Reader in = Files.newBufferedReader(p)) {
-                    for (Map.Entry<String, JsonElement> e : JsonParser.parseReader(in).getAsJsonObject().entrySet()) {
-                        Set<String> who = new HashSet<>();
-                        for (JsonElement s : e.getValue().getAsJsonArray()) {
-                            who.add(s.getAsString());
-                        }
-                        owners.put(e.getKey(), who);
-                    }
+            for (Path path : BattleMoveFiles.listJsonFiles("data/raid_den_plus", "battle_own_anims")) {
+                try (Reader reader = Files.newBufferedReader(path)) {
+                    JsonParser.parseReader(reader).getAsJsonObject().asMap().forEach((id, speciesList) -> {
+                        Set<String> species = new HashSet<>();
+                        for (JsonElement name : speciesList.getAsJsonArray()) species.add(name.getAsString());
+                        owners.put(id, species);
+                    });
+                } catch (IOException | RuntimeException e) {
+                    RaidDenPlus.LOGGER.warn("Battle moves: {} couldn't be read", path.getFileName(), e);
                 }
             }
         } catch (IOException | RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Battle moves: they couldn't be read", e);
         }
-        own = owners;
-        moves = all;
-        RaidDenPlus.LOGGER.debug("Battle moves: {} moves only battles show", all.size());
+        ownAnimations = owners;
+        moves = loadedMoves;
     }
 
-    private static Set<String> scripts() throws IOException {
-        Set<String> out = new HashSet<>();
-        for (Path p : BattleMoveFiles.in(SCRIPTS, "moves")) {
-            try (JsonReader in = new JsonReader(Files.newBufferedReader(p))) {
-                in.beginObject();
-                while (in.hasNext()) {
-                    if (!in.nextName().equals("moves")) {
-                        in.skipValue();
-                        continue;
+    // The effects are big files and the server never needs them
+    private static Set<String> readEffectNames() throws IOException {
+        Set<String> names = new HashSet<>();
+        for (Path path : BattleMoveFiles.listJsonFiles("assets/raid_den_plus/mega_fx", "moves")) {
+            try (JsonReader reader = new JsonReader(Files.newBufferedReader(path))) {
+                reader.beginObject();
+                while (reader.hasNext()) {
+                    if (reader.nextName().equals("moves")) {
+                        reader.beginObject();
+                        while (reader.hasNext()) {
+                            names.add(reader.nextName());
+                            reader.skipValue();
+                        }
+                        reader.endObject();
+                    } else {
+                        reader.skipValue();
                     }
-                    in.beginObject();
-                    while (in.hasNext()) {
-                        out.add(in.nextName());
-                        in.skipValue();
-                    }
-                    in.endObject();
                 }
             } catch (IOException | RuntimeException e) {
-                RaidDenPlus.LOGGER.warn("Battle moves: the looks in {} couldn't be read", p.getFileName(), e);
+                RaidDenPlus.LOGGER.warn("Battle moves: the looks in {} couldn't be read", path.getFileName(), e);
             }
         }
-        return out;
+        return names;
     }
 }

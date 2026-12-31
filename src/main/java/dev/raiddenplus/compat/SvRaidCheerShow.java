@@ -1,8 +1,8 @@
 package dev.raiddenplus.compat;
 
 import com.cobblemon.mod.common.client.CobblemonClient;
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.Packets;
-import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.arena.ArenaCamera;
 import dev.raiddenplus.battleanim.BattleAnims;
 import dev.raiddenplus.battleanim.gestures.Gestures;
@@ -10,195 +10,174 @@ import dev.raiddenplus.look.CutsceneFov;
 import dev.raiddenplus.look.CutsceneHud;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 
-/** The raid cheer on this client: the camera, the gesture and the sound all run off one clock that starts when the cheer's packet
- * arrives. */
 public final class SvRaidCheerShow {
-    static final double FPS = 60;
-    static final double TRIGGER = 30 / FPS;
-    static final double OUT_FROM = 31 / FPS;
-    static final double OUT_TO = 47 / FPS;
-    static final double SOUND = 56 / FPS;
-    static final double BACK = 160 / FPS;
-    private static final String CHEER_SOUND = "raid_cheer";
-    static final double LENS = 37;
-    private static final double[][] FACE = {{1.43, 0.6, 1.7}, {0, 0.04, 1.56}};
-    private static final double[][] WHOLE = {{2.13, 1.13, 1.22}, {0.05, -0.05, 1.4}};
-    private static final double[] NEARER = {1, 0.8, 0.62};
+    private static final double FPS = 60;
+    private static final double GESTURE_AT = 30 / FPS;
+    private static final double ZOOM_OUT_FROM = 31 / FPS;
+    private static final double ZOOM_OUT_TO = 47 / FPS;
+    private static final double SOUND_AT = 56 / FPS;
+    private static final double END_AT = 160 / FPS;
+    private static final double CAMERA_FOV = 37;
+    private static final double[][] CLOSE_UP = {{1.43, 0.6, 1.7}, {0, 0.04, 1.56}};
+    private static final double[][] FULL_BODY = {{2.13, 1.13, 1.22}, {0.05, -0.05, 1.4}};
+    private static final double[] DISTANCE_SCALES = {1, 0.8, 0.62};
 
-    private static final class Show {
-        final int entity, kind;
-        final double began = now();
-        boolean gestured, sounded;
-        boolean shot, battle, den;
-        int pokemon = -1;
-        Vec3 @Nullable [] from, to;
+    private static final class PlayingCheer {
+        final int entityId;
+        final int kind;
+        final double startedAt = now();
+        boolean gestured;
+        boolean soundPlayed;
+        boolean cameraOn;
+        boolean inBattle;
+        boolean inDen;
+        int pokemonId = -1;
+        Vec3[] startView;
+        Vec3[] endView;
         @Nullable
-        CameraType before;
+        CameraType cameraBefore;
 
-        Show(int entity, int kind) {
-            this.entity = entity;
+        PlayingCheer(int entityId, int kind) {
+            this.entityId = entityId;
             this.kind = kind;
         }
     }
 
-    private static final List<Show> SHOWS = new ArrayList<>();
-
-    private SvRaidCheerShow() {
-    }
+    private static final List<PlayingCheer> SHOWS = new ArrayList<>();
 
     static void register() {
-        Packets.onClient(SvRaidCheerAnim.Cheer.TYPE, payload -> start(Minecraft.getInstance(), payload));
+        Packets.setClientHandler(SvRaidCheerAnim.ShowCheerPacket.TYPE, payload -> start(Minecraft.getInstance(), payload));
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> update());
-        RaidRender.collect(false, context -> {
+        RaidRender.addCollector(false, context -> {
             update();
-            Show s = own();
+            PlayingCheer show = getCameraShow();
             Minecraft mc = Minecraft.getInstance();
-            if (s != null && s.kind >= 0 && mc.player != null) {
-                SvRaidStageFx.cheer(context, mc.player.getPosition(mc.getTimer().getGameTimeDeltaPartialTick(false)),
-                        (now() - s.began) * FPS, Math.max(0, Math.min(2, s.kind)), LENS);
+            if (show != null && show.kind >= 0 && mc.player != null) {
+                CheerFx.drawCheer(context, mc.player.getPosition(mc.getTimer().getGameTimeDeltaPartialTick(false)),
+                        (now() - show.startedAt) * FPS, Math.min(2, show.kind), CAMERA_FOV);
             }
         });
-        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> Minecraft.getInstance().execute(() -> {
-            for (Show s : SHOWS) {
-                back(Minecraft.getInstance(), s, "disconnected");
-            }
+
+        LeftWorld.onLeave(() -> {
+            for (PlayingCheer show : SHOWS) restoreCamera(Minecraft.getInstance(), show);
             SHOWS.clear();
-        }));
-        CutsceneFov.register("sv raid cheer", CutsceneFov.ORDER_OTHER - 7, game -> own() != null ? LENS : CutsceneFov.OFF);
+        });
+        CutsceneFov.register("sv raid cheer", CutsceneFov.BASE_ORDER - 7, game -> getCameraShow() != null ? CAMERA_FOV : CutsceneFov.OFF);
     }
 
-    private static double now() {
-        return SceneClock.seconds();
+    private static double now() { return SceneClock.seconds(); }
+
+    private static @Nullable PlayingCheer getCameraShow() {
+        return SHOWS.stream().filter(show -> show.cameraOn).findFirst().orElse(null);
     }
 
-    private static @Nullable Show own() {
-        for (Show s : SHOWS) {
-            if (s.shot) return s;
-        }
-        return null;
-    }
-
-    private static void start(Minecraft mc, SvRaidCheerAnim.Cheer payload) {
+    private static void start(Minecraft mc, SvRaidCheerAnim.ShowCheerPacket payload) {
         if (mc.level == null || mc.player == null) return;
-        Show s = new Show(payload.entity(), payload.kind());
-        for (Show old : SHOWS) {
-            if (old.entity == s.entity) back(mc, old, "another cheer");
-        }
-        SHOWS.removeIf(old -> old.entity == s.entity);
-        SHOWS.add(s);
-        if (s.entity == mc.player.getId()) {
-            s.den = SvRaidDensClient.type() != null;
-            s.battle = CobblemonClient.INSTANCE.getBattle() != null;
-            var mon = s.den ? SvRaidIntroClient.ownPokemon(mc) : null;
-            if (mon != null) s.pokemon = mon.getId();
-            String not = over(mc, s, 0);
-            if (not == null) {
-                String where = place(mc, s);
-                s.shot = true;
+
+        PlayingCheer show = new PlayingCheer(payload.entityId(), payload.kind());
+        for (PlayingCheer oldShow : SHOWS) if (oldShow.entityId == show.entityId) restoreCamera(mc, oldShow);
+        SHOWS.removeIf(oldShow -> oldShow.entityId == show.entityId);
+        SHOWS.add(show);
+        if (show.entityId == mc.player.getId()) {
+            show.inDen = SvRaidDensClient.getDenType() != null;
+            show.inBattle = CobblemonClient.INSTANCE.getBattle() != null;
+            var ownPokemon = show.inDen ? RaidBattleCamera.findOwnPokemon(mc) : null;
+            if (ownPokemon != null) show.pokemonId = ownPokemon.getId();
+            if (!shouldEndCamera(mc, show, 0)) {
+                placeCamera(mc, show);
+                show.cameraOn = true;
                 if (mc.options.getCameraType() != CameraType.THIRD_PERSON_BACK) {
-                    s.before = mc.options.getCameraType();
+                    show.cameraBefore = mc.options.getCameraType();
                     mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
                 }
-                RaidDenPlus.LOGGER.debug("Cheer shot on ({})", where);
-            } else {
-                RaidDenPlus.LOGGER.debug("Cheer shot not taken ({})", not);
             }
-        } else {
-            RaidDenPlus.LOGGER.debug("Entity {} cheers (no shot: not this player)", s.entity);
         }
         update();
     }
 
-    private static String place(Minecraft mc, Show s) {
-        Vec3 base = mc.player.position();
-        Vec3 f = Vec3.directionFromRotation(0, mc.player.yBodyRot);
-        Vec3 r = new Vec3(-f.z, 0, f.x);
-        for (double near : NEARER) {
+    private static void placeCamera(Minecraft mc, PlayingCheer show) {
+        Vec3 feet = mc.player.position();
+        Vec3 forward = Vec3.directionFromRotation(0, mc.player.yBodyRot);
+        for (double distanceScale : DISTANCE_SCALES) {
             for (int side = 1; side >= -1; side -= 2) {
-                Vec3[] from = {at(f, r, FACE[0], side, near), at(f, r, FACE[1], side, 1)};
-                Vec3[] to = {at(f, r, WHOLE[0], side, near), at(f, r, WHOLE[1], side, 1)};
-                if (!ArenaCamera.portraitClear(mc.player, base.add(from[0]), base.add(from[1]), LENS)
-                        || !ArenaCamera.portraitClear(mc.player, base.add(to[0]), base.add(to[1]), LENS))
-                    continue;
-                s.from = from;
-                s.to = to;
-                return (side > 0 ? "from their right" : "from their left")
-                        + (near < 1 ? String.format(Locale.ROOT, ", %.0f%% of the way out", near * 100) : "");
+                show.startView = createView(forward, CLOSE_UP, side, distanceScale);
+                show.endView = createView(forward, FULL_BODY, side, distanceScale);
+                if (hasClearView(mc, feet, show.startView) && hasClearView(mc, feet, show.endView)) return;
             }
         }
-        Vec3 head = base.add(0, 1.6, 0);
-        s.from = new Vec3[]{ArenaCamera.pulled(head, base.add(at(f, r, FACE[0], 1, 1))).subtract(base), at(f, r, FACE[1], 1, 1)};
-        s.to = new Vec3[]{ArenaCamera.pulled(head, base.add(at(f, r, WHOLE[0], 1, 1))).subtract(base), at(f, r, WHOLE[1], 1, 1)};
-        return "none clear: from their right, pulled in short of the blocks";
+        show.startView = createView(forward, CLOSE_UP, 1, 1);
+        show.endView = createView(forward, FULL_BODY, 1, 1);
+        Vec3 head = feet.add(0, 1.6, 0);
+        show.startView[0] = ArenaCamera.moveUntilBlocked(head, feet.add(show.startView[0])).subtract(feet);
+        show.endView[0] = ArenaCamera.moveUntilBlocked(head, feet.add(show.endView[0])).subtract(feet);
     }
 
-    private static Vec3 at(Vec3 f, Vec3 r, double[] p, int side, double near) {
-        return f.scale(p[0] * near).add(r.scale(p[1] * side * near)).add(0, p[2], 0);
+    private static boolean hasClearView(Minecraft mc, Vec3 feet, Vec3[] view) {
+        return ArenaCamera.isPortraitClear(mc.player, feet.add(view[0]), feet.add(view[1]), CAMERA_FOV);
     }
 
-    private static @Nullable String over(Minecraft mc, Show s, double t) {
-        if (t >= BACK) return "over";
-        if (mc.level == null || mc.player == null || mc.player.getId() != s.entity || !mc.player.isAlive()) return "the player's gone";
-        if (s.battle && CobblemonClient.INSTANCE.getBattle() == null) return "the battle's over";
-        if (s.den && SvRaidDensClient.type() == null) return "out of the den";
-        if (s.pokemon >= 0 && (!(mc.level.getEntity(s.pokemon) instanceof LivingEntity e) || e.isRemoved() || e.isDeadOrDying()))
-            return "the Pokemon's down";
-        if (ArenaCamera.transforming(s.entity)) return "a transformation starts";
-        if (SvRaidFxClient.playing()) return "a raid scene starts";
-        if (SvRaidIntroClient.active() || CutsceneHud.film() != null) return "a film has the camera";
-        return null;
+    private static Vec3[] createView(Vec3 forward, double[][] points, int side, double distanceScale) {
+        return new Vec3[]{toOffset(forward, points[0], side, distanceScale), toOffset(forward, points[1], side, 1)};
     }
 
-    private static void back(Minecraft mc, Show s, String why) {
-        if (!s.shot) return;
-        s.shot = false;
-        if (s.before != null) mc.options.setCameraType(s.before);
-        s.before = null;
-        RaidDenPlus.LOGGER.debug(String.format(Locale.ROOT, "Cheer shot over at %.2f s (%s)", now() - s.began, why));
+    private static Vec3 toOffset(Vec3 forward, double[] point, int side, double distanceScale) {
+        return forward.scale(point[0] * distanceScale).add(new Vec3(-forward.z, 0, forward.x).scale(point[1] * side * distanceScale))
+                .add(0, point[2], 0);
+    }
+
+    private static boolean shouldEndCamera(Minecraft mc, PlayingCheer show, double seconds) {
+        if (seconds >= END_AT || mc.level == null || mc.player == null) return true;
+        if (mc.player.getId() != show.entityId || !mc.player.isAlive()) return true;
+        if (show.inBattle && CobblemonClient.INSTANCE.getBattle() == null) return true;
+        if (show.inDen && SvRaidDensClient.getDenType() == null) return true;
+        if (show.pokemonId >= 0 && (!(mc.level.getEntity(show.pokemonId) instanceof LivingEntity entity) || entity.isRemoved()
+                || entity.isDeadOrDying())) {
+            return true;
+        }
+        return ArenaCamera.isTransforming(show.entityId) || SvRaidFxClient.isPlaying() || SvRaidIntroClient.isActive()
+                || CutsceneHud.getPlayingFilm() != null;
+    }
+
+    private static void restoreCamera(Minecraft mc, PlayingCheer show) {
+        if (show.cameraOn && show.cameraBefore != null) mc.options.setCameraType(show.cameraBefore);
+        show.cameraOn = false;
     }
 
     private static void update() {
-        if (SHOWS.isEmpty()) return;
         Minecraft mc = Minecraft.getInstance();
-        for (Show s : List.copyOf(SHOWS)) {
-            double t = now() - s.began;
-            if (s.shot) {
-                String why = over(mc, s, t);
-                if (why != null) back(mc, s, why);
+        for (PlayingCheer show : List.copyOf(SHOWS)) {
+            double seconds = now() - show.startedAt;
+            if (show.cameraOn && shouldEndCamera(mc, show, seconds)) restoreCamera(mc, show);
+            if (!show.gestured && seconds >= GESTURE_AT) {
+                show.gestured = true;
+                BattleAnims.startGesture(show.entityId, -1, Gestures.CHEER);
             }
-            if (!s.gestured && t >= TRIGGER) {
-                s.gestured = true;
-                BattleAnims.transform(s.entity, -1, Gestures.CHEER);
-                RaidDenPlus.LOGGER.debug(String.format(Locale.ROOT, "Cheer gesture at %.2f s", t));
+            if (mc.isPaused() && show.gestured) BattleAnims.holdGestureAt(show.entityId, Gestures.CHEER, seconds - GESTURE_AT);
+            if (!show.soundPlayed && seconds >= SOUND_AT) {
+                show.soundPlayed = true;
+                SvRaidIntroClient.playRaidSound("raid_cheer");
             }
-            if (!s.sounded && t >= SOUND) {
-                s.sounded = true;
-                SvRaidIntroClient.sfx(CHEER_SOUND);
-                RaidDenPlus.LOGGER.debug(String.format(Locale.ROOT, "Cheer sound %s at %.2f s", CHEER_SOUND, t));
-            }
-            if (t >= BACK) SHOWS.remove(s);
+            if (seconds >= END_AT) SHOWS.remove(show);
         }
     }
 
-    public static SvRaidIntroClient.@Nullable View view(float partial) {
+    public static SvRaidIntroClient.@Nullable View getView(float partialTick) {
         update();
-        Show s = own();
+        PlayingCheer show = getCameraShow();
         Minecraft mc = Minecraft.getInstance();
-        if (s == null || mc.player == null || s.from == null || s.to == null) return null;
-        double u = Math.max(0, Math.min(1, (now() - s.began - OUT_FROM) / (OUT_TO - OUT_FROM)));
-        u = 1 - Math.pow(1 - u, 3);
-        Vec3 base = mc.player.getPosition(partial);
-        return SvRaidIntroClient.toView(base.add(s.from[0].lerp(s.to[0], u)), base.add(s.from[1].lerp(s.to[1], u)));
+        if (show == null || mc.player == null) return null;
+        double progress = 1 - Math.pow(1 - Mth.clamp((now() - show.startedAt - ZOOM_OUT_FROM) / (ZOOM_OUT_TO - ZOOM_OUT_FROM), 0, 1), 3);
+        Vec3 feet = mc.player.getPosition(partialTick);
+        return IntroCamera.toView(feet.add(show.startView[0].lerp(show.endView[0], progress)),
+                feet.add(show.startView[1].lerp(show.endView[1], progress)));
     }
 }

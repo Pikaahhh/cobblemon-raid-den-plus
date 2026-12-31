@@ -1,489 +1,408 @@
 package dev.raiddenplus.arena;
 
+import net.minecraft.util.FastColor;
+import net.minecraft.world.phys.Vec3;
+
 import java.util.Random;
 
-/** The streaks from the raised item to the Pokémon in a transformation sequence, drawn by ArenaFx. */
 public final class TransformStreaks {
-    public static final double FLIGHT = 0.7;
-    static final double RIBBON_ALPHA = 0.52;
-    static final double HEAD_ALPHA = 0.72;
-    static final double SHED_ALPHA = 0.6;
-    static final int MEGA = 0;
-    static final int TERA = 1;
-    static final int DYNAMAX = 2;
-    public static final int MEGA_STREAKS = 8;
-    public static final int TERA_STREAKS = 40;
-    public static final int OTHER_STREAKS = 10;
-    static final double SHED_LIFE = 0.36;
-    static final double POP = 0.18;
-    static final double GROW = 3.5;
-
-    record Look(int count, double leave, int px, double head, double shedEvery, int shedPx, double lag, double rise, double out,
-            double wrap, double hook) {
-    }
-
-    static final Look MEGA_LOOK = new Look(MEGA_STREAKS, 0.24, 8, 0.5, 0.035, 3, 0.42, 3.2, 1.8, 5.0, 2.6);
-    static final Look TERA_LOOK = new Look(TERA_STREAKS, 0.45, 5, 0.32, 0.07, 2, 0.38, 3.4, 2.6, 6.0, 3.0);
-    static final Look OTHER_LOOK = new Look(OTHER_STREAKS, 0.3, 6, 0.45, 0.05, 2, 0.4, 3.0, 1.8, 4.4, 2.2);
-
-    static Look look(int kind) {
-        return kind == MEGA ? MEGA_LOOK : kind == TERA ? TERA_LOOK : OTHER_LOOK;
-    }
-
-    public record Scene(int kind, long token, int typeColour, double[] from, double[] to, double monH, double span, double[] right,
-            double[] face, double[] faceRight, double[] eye, double[] eyeRight, double[] eyeUp) {
-    }
-
+    @FunctionalInterface
     public interface Sink {
         void quad(double[] corners, float[] uv, int argb);
     }
 
-    private TransformStreaks() {
+    record Scene(int kind, long token, int typeColour, Vec3 from, ArenaFx.Stage stage, FxPen pen) {
+        boolean isMega() { return kind == TransformPackets.MEGA; }
+        boolean isTera() { return kind == TransformPackets.TERA; }
+        boolean hasGlow() { return isMega() || isTera(); }
     }
 
-    public static double length(int kind) {
-        Look l = look(kind);
-        return l.leave + 0.03 + FLIGHT * (1 + l.lag) + Math.max(SHED_LIFE, POP) + 0.05;
+    private record StreakStyle(int count, double leaveSeconds, int pixels, double headSize, double shedInterval, int shedPixels,
+            double tailLag, double rise, double sideways, double wrap, double hook) {}
+
+    static final double FLIGHT_SECONDS = 0.7;
+    private static final StreakStyle MEGA = new StreakStyle(8, 0.24, 8, 0.5, 0.035, 3, 0.42, 3.2, 1.8, 5.0, 2.6);
+    private static final StreakStyle TERA = new StreakStyle(40, 0.45, 5, 0.32, 0.07, 2, 0.38, 3.4, 2.6, 6.0, 3.0);
+    private static final StreakStyle OTHER = new StreakStyle(10, 0.3, 6, 0.45, 0.05, 2, 0.4, 3.0, 1.8, 4.4, 2.2);
+
+    private static final double RIBBON_ALPHA = 0.52;
+    private static final double HEAD_ALPHA = 0.72;
+    private static final double SHED_ALPHA = 0.6;
+    private static final double SHED_LIFE = 0.36;
+    private static final double POP_SECONDS = 0.18;
+
+    private static final double GROW_DISTANCE = 3.5;
+    private static final double GLOW_ALPHA = 0.5;
+    private static final double MIN_GLOW = 0.2;
+    private static final double HALO_ALPHA = 0.6;
+    private static final double HEAD_GLOW_SCALE = 1.5;
+    private static final double SHED_GLOW_ALPHA = 0.28;
+    private static final int GLOW_PIXELS = 4;
+    private static final int WHITE = 0xFFFFFF;
+    private static final int[] TINTED_BANDS = {0xC4C4C4, 0xE4E4E4, WHITE};
+    private static final int[] BEAM_BANDS = {0xA8E6FF, 0xDDF6FF, WHITE};
+
+    private static final int[] BOLD_RAINBOW = {0xE8312F, 0xF7861E, 0xFCE13A, 0x5FD13D, 0x36C6E6, 0x3B6EE8, 0x8F4BE0, 0xE24BC6};
+    private static final int[][] CRYSTALS = {{0xB6D9EE, 0xDDEFF8, 0xF6FAFC}, {0xE6C8E4, 0xF3E3F2, 0xFBF6FA},
+            {0xBEE2D7, 0xE0F2EC, 0xF6FBF9}};
+    private static final int[] CRYSTAL_GLOW = {0x4FB4FF, 0xF072E0, 0x4FE0B4};
+
+    // The pictures for the streaks. They're all in one row and cell 10 is empty
+    static final int CELL_SIZE = 16;
+
+    static final int GLOW = 0;
+    static final int CORE = 1;
+    static final int SOLID = 2;
+    static final int RAINBOW = 3;
+    static final int CRYSTAL = 4;
+    static final int TINTED = 7;
+    static final int STAR = 8;
+    static final int GEM = 9;
+    static final int PUFF = 11;
+    static final int BEAM = 12;
+    static final int RING = 13;
+    static final int FALLOFF = 14;
+    static final int HALO = 15;
+    static final int CELL_COUNT = 16;
+
+    private static StreakStyle getLook(int kind) {
+        if (kind == TransformPackets.MEGA) return MEGA;
+        return kind == TransformPackets.TERA ? TERA : OTHER;
     }
 
-    public static void draw(Scene s, double t, Sink out) {
-        if (t < 0 || t > length(s.kind)) return;
-        Look l = look(s.kind);
-        Random r = new Random(s.token * 7919L + 3 + s.kind);
-        double[] up = {0, 1, 0};
-        for (int i = 0; i < l.count; i++) {
-            double leaveAt = l.leave * i / Math.max(1, l.count - 1) + 0.03 * r.nextDouble();
-            double side, out1, rise, wrap, hook, high;
-            if (s.kind == MEGA) {
-                side = i % 2 == 0 ? 1 : -1;
-                double k = (i / 2) / Math.max(1.0, (l.count - 1) / 2);
-                out1 = side * l.out * (0.4 + 0.6 * k) + (r.nextDouble() - 0.5) * 0.3;
-                rise = l.rise * (i % 4 < 2 ? 1.1 : 0.75) + 0.3 * r.nextDouble();
-                wrap = side * l.wrap * (0.55 + 0.75 * k) + (r.nextDouble() - 0.5) * 0.3;
-                high = 0.1 + 1.9 * ((i / 2) % 2 == 0 ? k : 1 - k) + 0.3 * r.nextDouble();
-                hook = l.hook * (0.7 + 0.5 * r.nextDouble());
+    static double getSeconds(int kind) {
+        StreakStyle look = getLook(kind);
+        return look.leaveSeconds + 0.03 + FLIGHT_SECONDS * (1 + look.tailLag) + Math.max(SHED_LIFE, POP_SECONDS) + 0.05;
+    }
+
+    static void draw(Scene scene, double t) {
+        if (t < 0 || t > getSeconds(scene.kind)) return;
+
+        StreakStyle look = getLook(scene.kind);
+        ArenaFx.Stage stage = scene.stage;
+        Random random = new Random(scene.token * 7919L + 3 + scene.kind);
+        for (int i = 0; i < look.count; i++) {
+            double leaveTime = look.leaveSeconds * i / (look.count - 1) + 0.03 * random.nextDouble();
+            double sideways, rise, wrap, landHeight, hook;
+            if (scene.isMega()) {
+                double side = i % 2 == 0 ? 1 : -1;
+                double share = i / 2 / 3.0;
+                sideways = side * look.sideways * (0.4 + 0.6 * share) + (random.nextDouble() - 0.5) * 0.3;
+                rise = look.rise * (i % 4 < 2 ? 1.1 : 0.75) + 0.3 * random.nextDouble();
+                wrap = side * look.wrap * (0.55 + 0.75 * share) + (random.nextDouble() - 0.5) * 0.3;
+                landHeight = 0.1 + 1.9 * (i / 2 % 2 == 0 ? share : 1 - share) + 0.3 * random.nextDouble();
+                hook = look.hook * (0.7 + 0.5 * random.nextDouble());
             } else {
-                side = r.nextDouble() < 0.5 ? 1 : -1;
-                out1 = side * l.out * r.nextDouble();
-                rise = l.rise * (0.4 + 0.8 * r.nextDouble());
-                wrap = side * l.wrap * (0.2 + 0.8 * r.nextDouble());
-                high = -0.4 + 2.8 * r.nextDouble();
-                hook = l.hook * (0.3 + 0.9 * r.nextDouble());
+                double side = random.nextDouble() < 0.5 ? 1 : -1;
+                sideways = side * look.sideways * random.nextDouble();
+                rise = look.rise * (0.4 + 0.8 * random.nextDouble());
+                wrap = side * look.wrap * (0.2 + 0.8 * random.nextDouble());
+                landHeight = -0.4 + 2.8 * random.nextDouble();
+                hook = look.hook * (0.3 + 0.9 * random.nextDouble());
             }
-            double landAcross = (r.nextDouble() - 0.5) * 0.7;
-            double landUp = (r.nextDouble() - 0.5) * 0.5;
-            double[] land = add(add(s.to, mul(s.faceRight, landAcross * s.span)), mul(up, landUp * s.monH));
-            double[] fwd = norm(new double[]{land[0] - s.from[0], 0, land[2] - s.from[2]});
-            double[] c1 = add(add(add(s.from, mul(fwd, 2.5)), mul(up, rise)), mul(s.right, out1));
-            double[] c2 = add(add(add(land, mul(s.faceRight, wrap * Math.max(1, s.span))), mul(up, high * Math.max(1, s.monH))),
-                    mul(s.face, hook));
-            int cell = ribbonCell(s.kind, i);
-            int tint = ribbonTint(s, i, t);
-            double u = (t - leaveAt) / FLIGHT;
-            Path p = new Path(s.from, c1, c2, land);
-            boolean flying = u > 0 && u < 1 + l.lag;
-            if (flying) {
-                streak(s, l, p, u, cell, alpha(tint, RIBBON_ALPHA), alpha(0xFFFFFFFF, HEAD_ALPHA), i, out);
-            }
-            sheds(s, l, p, u, i, out);
-            double pop = (u - 1) * FLIGHT / POP;
-            if (pop >= 0 && pop < 1) {
-                int step = (int) (pop * 3);
-                if (glows(s.kind)) {
-                    halo(s, out, land, l.head * (0.75 + 0.35 * step) * HEAD_GLOW, alpha(glowColour(s, i), HALO_ALPHA));
-                }
-                sprite(s, out, STAR, land, l.head * (0.75 + 0.35 * step), alpha(s.kind == TERA ? 0xFFE8FBFF : 0xFFFFFFFF, HEAD_ALPHA));
-            }
+            Vec3 landPos = stage.getPokemonMiddle().add(stage.facingRight().scale((random.nextDouble() - 0.5) * 0.7 * stage.pokemonSize()))
+                    .add(0, (random.nextDouble() - 0.5) * 0.5 * stage.pokemonHeight(), 0);
+            Vec3 forward = normalise(landPos.subtract(scene.from).multiply(1, 0, 1));
+            Vec3 startControl = scene.from.add(forward.scale(2.5)).add(0, rise, 0).add(stage.right().scale(sideways));
+            Vec3 endControl = landPos.add(stage.facingRight().scale(wrap * Math.max(1, stage.pokemonSize())))
+                    .add(0, landHeight * Math.max(1, stage.pokemonHeight()), 0).add(stage.facing().scale(hook));
+            Path path = new Path(scene.from, startControl, endControl, landPos);
+            double progress = (t - leaveTime) / FLIGHT_SECONDS;
+            if (progress > 0 && progress < 1 + look.tailLag) drawStreak(scene, look, path, progress, i);
+            drawSheds(scene, look, path, progress, i);
+            double popProgress = (progress - 1) * FLIGHT_SECONDS / POP_SECONDS;
+            if (popProgress < 0 || popProgress >= 1) continue;
+            double size = look.headSize * (0.75 + 0.35 * (int) (popProgress * 3));
+            if (scene.hasGlow()) drawHalo(scene, landPos, size * HEAD_GLOW_SCALE, argb(getGlowColour(scene, i), HALO_ALPHA));
+            scene.pen.drawSprite(STAR, landPos, size, argb(scene.isTera() ? 0xE8FBFF : WHITE, HEAD_ALPHA));
         }
     }
 
-    private static void streak(Scene s, Look l, Path p, double u, int cell, int tint, int headTint, int i, Sink out) {
-        double head = ease(Math.min(1, u));
-        double tail = ease(Math.max(0, Math.min(1, u - l.lag)));
-        double total = p.length();
-        double w = l.px / 16.0;
-        double hs = head * total;
-        double ts = tail * total;
-        if (hs - ts < 1e-3) return;
-        int first = (int) Math.floor(ts / w);
-        int last = (int) Math.ceil(hs / w);
-        int n = last - first;
-        double[] at = new double[n + 1];
-        for (int k = 0; k <= n; k++) {
-            at[k] = Math.min(hs, Math.max(ts, (first + k) * w));
-        }
-        at[0] = Math.max(ts, first * w);
-        for (int k = 0; k < n; k++) {
-            double a = at[k];
-            double b = at[k + 1];
-            if (b - a < 1e-4) continue;
-            int px = (int) Math.round(l.px * (0.35 + 0.65 * Math.min(1, a / GROW)));
-            int fromTail = k;
-            if (tail > 0) {
-                if (fromTail == 0) {
-                    px = Math.min(px, Math.max(1, Math.round(l.px * 0.25f)));
-                } else if (fromTail == 1) {
-                    px = Math.min(px, Math.max(1, Math.round(l.px * 0.5f)));
-                } else if (fromTail == 2) {
-                    px = Math.min(px, Math.max(1, Math.round(l.px * 0.75f)));
-                }
-            }
-            px = Math.max(1, Math.min(l.px, px));
-            double half = px / 32.0;
-            double[] pa = p.at(a);
-            double[] pb = p.at(b);
-            double[] sa = sideAt(s, p, a);
-            double[] sb = sideAt(s, p, b);
-            double v0 = 0.5 - px / (2.0 * l.px);
-            double v1 = 0.5 + px / (2.0 * l.px);
-            float[] c = cellUv(cell);
-            float va = (float) (c[1] + (c[3] - c[1]) * v0);
-            float vb = (float) (c[1] + (c[3] - c[1]) * v1);
-            out.quad(concat(sub(pa, mul(sa, half)), add(pa, mul(sa, half)), add(pb, mul(sb, half)), sub(pb, mul(sb, half))),
-                    new float[]{c[0], va, c[0], vb, c[2], vb, c[2], va}, tint);
-            if (glows(s.kind)) {
-                int wide = Math.max(1, Math.min(GLOW_PX, Math.round(GLOW_PX * px / (float) l.px)));
-                double far = half + wide / 16.0;
-                float[] f = cellUv(FALL);
-                float f0 = 0;
-                float f1 = wide / (float) CELL;
-                for (int edge = -1; edge <= 1; edge += 2) {
-                    out.quad(
-                            concat(add(pa, mul(sa, edge * half)), add(pa, mul(sa, edge * far)), add(pb, mul(sb, edge * far)),
-                                    add(pb, mul(sb, edge * half))),
-                            new float[]{f[0], f0, f[0], f1, f[2], f1, f[2], f0},
-                            alpha(edgeColour(s, i, edge), GLOW_ALPHA * (GLOW_NEAR + (1 - GLOW_NEAR) * Math.min(1, a / GROW))));
-                }
+    private static void drawStreak(Scene scene, StreakStyle look, Path path, double progress, int i) {
+        double pieceLength = look.pixels / 16.0;
+        double headDistance = ease(progress) * path.length();
+        double tailDistance = ease(progress - look.tailLag) * path.length();
+        if (headDistance - tailDistance < 1e-3) return;
+
+        int first = (int) Math.floor(tailDistance / pieceLength);
+        int last = (int) Math.ceil(headDistance / pieceLength);
+        for (int k = first; k < last; k++) {
+            double pieceStart = Math.min(headDistance, Math.max(tailDistance, k * pieceLength));
+            double pieceEnd = Math.min(headDistance, Math.max(tailDistance, (k + 1) * pieceLength));
+            if (pieceEnd - pieceStart < 1e-4) continue;
+            int pixels = (int) Math.round(look.pixels * (0.35 + 0.65 * Math.min(1, pieceStart / GROW_DISTANCE)));
+            if (tailDistance > 0 && k - first < 3) pixels = Math.min(pixels, Math.round(look.pixels * 0.25f * (k - first + 1)));
+            pixels = Math.max(1, pixels);
+            double halfWidth = pixels / 32.0;
+            Vec3 startPos = path.getPos(pieceStart);
+            Vec3 endPos = path.getPos(pieceEnd);
+            Vec3 startSide = getSideways(scene, path, pieceStart);
+            Vec3 endSide = getSideways(scene, path, pieceEnd);
+            float[] uv = getCellUv(getCell(scene, i));
+            float lowV = (float) (uv[1] + (uv[3] - uv[1]) * (0.5 - pixels / (2.0 * look.pixels)));
+            float highV = (float) (uv[1] + (uv[3] - uv[1]) * (0.5 + pixels / (2.0 * look.pixels)));
+            scene.pen.drawStrip(startPos, startSide.scale(halfWidth), endPos, endSide.scale(halfWidth),
+                    new float[]{uv[0], lowV, uv[0], highV, uv[2], highV, uv[2], lowV}, argb(getTint(scene, i), RIBBON_ALPHA));
+            if (!scene.hasGlow()) continue;
+            int glowPixels = Math.max(1, Math.round(GLOW_PIXELS * pixels / (float) look.pixels));
+            double glowEdge = halfWidth + glowPixels / 16.0;
+            float[] glowUv = getCellUv(FALLOFF);
+            float glowEndV = glowPixels / (float) CELL_SIZE;
+            for (int edge = -1; edge <= 1; edge += 2) {
+                int colour;
+                if (scene.isMega()) colour = BOLD_RAINBOW[edge < 0 ? 0 : BOLD_RAINBOW.length - 1];
+                else colour = getGlowColour(scene, i);
+                scene.pen.drawQuad(startPos.add(startSide.scale(edge * halfWidth)), startPos.add(startSide.scale(edge * glowEdge)),
+                        endPos.add(endSide.scale(edge * glowEdge)), endPos.add(endSide.scale(edge * halfWidth)),
+                        new float[]{glowUv[0], 0, glowUv[0], glowEndV, glowUv[2], glowEndV, glowUv[2], 0},
+                        argb(colour, GLOW_ALPHA * (MIN_GLOW + (1 - MIN_GLOW) * Math.min(1, pieceStart / GROW_DISTANCE))));
             }
         }
-        if (u < 1) {
-            int step = (int) Math.floor(u * FLIGHT * 14) % 3;
-            double size = l.head * (s.kind == TERA ? 1 : 0.85 + 0.15 * step) * (0.25 + 0.75 * Math.min(1, hs / GROW));
-            if (glows(s.kind)) {
-                halo(s, out, p.at(hs), size * HEAD_GLOW, alpha(glowColour(s, i), HALO_ALPHA * Math.min(1, hs / GROW)));
-            }
-            sprite(s, out, s.kind == TERA ? GEM : STAR, p.at(hs), size, headTint);
+
+        if (progress >= 1) return;
+        double growth = Math.min(1, headDistance / GROW_DISTANCE);
+        double size = look.headSize * (scene.isTera() ? 1 : 0.85 + 0.15 * ((int) (progress * FLIGHT_SECONDS * 14) % 3))
+                * (0.25 + 0.75 * growth);
+        if (scene.hasGlow()) {
+            drawHalo(scene, path.getPos(headDistance), size * HEAD_GLOW_SCALE, argb(getGlowColour(scene, i), HALO_ALPHA * growth));
         }
+        scene.pen.drawSprite(scene.isTera() ? GEM : STAR, path.getPos(headDistance), size, argb(WHITE, HEAD_ALPHA));
     }
 
-    private static void sheds(Scene s, Look l, Path p, double u, int i, Sink out) {
-        double now = u * FLIGHT;
-        int most = (int) Math.floor(Math.min(now, FLIGHT) / l.shedEvery);
-        for (int k = Math.max(1, (int) Math.floor((now - SHED_LIFE) / l.shedEvery)); k <= most; k++) {
-            double born = k * l.shedEvery;
-            double age = now - born;
+    private static void drawSheds(Scene scene, StreakStyle look, Path path, double progress, int i) {
+        double flightTime = progress * FLIGHT_SECONDS;
+        int lastShed = (int) Math.floor(Math.min(flightTime, FLIGHT_SECONDS) / look.shedInterval);
+        for (int k = Math.max(1, (int) Math.floor((flightTime - SHED_LIFE) / look.shedInterval)); k <= lastShed; k++) {
+            double bornAt = k * look.shedInterval;
+            double age = flightTime - bornAt;
             if (age < 0 || age >= SHED_LIFE) continue;
-            double along = ease(born / FLIGHT) * p.length();
-            double[] at = p.at(along);
-            double j1 = hash(s.token, i, k, 1) - 0.5;
-            double j2 = hash(s.token, i, k, 2) - 0.5;
-            double j3 = hash(s.token, i, k, 3) - 0.5;
-            at = add(at, add(mul(s.eyeRight, j1 * 0.22), mul(s.eyeUp, j2 * 0.22)));
-            at = add(at, new double[]{j3 * 0.2 * age, -0.9 * age * age - 0.15 * age, 0});
-            int full = Math.max(1, (int) Math.round(l.shedPx * (0.35 + 0.65 * Math.min(1, along / GROW))));
-            int px = Math.max(1, full - (int) (age / SHED_LIFE * full));
-            if (glows(s.kind)) {
-                int glow = s.kind == MEGA ? 0xFF000000 | BOLD_RAINBOW[(i + k) % BOLD_RAINBOW.length] : glowColour(s, i);
-                if (px > 1) sprite(s, out, SOLID, at, (px + 4) / 32.0, alpha(glow, SHED_GLOW * 0.5));
-                sprite(s, out, SOLID, at, (px + 2) / 32.0, alpha(glow, SHED_GLOW));
+            double distance = ease(bornAt / FLIGHT_SECONDS) * path.length();
+            Vec3 pos = path.getPos(distance).add(scene.pen.right().scale((hash(scene.token, i, k, 1) - 0.5) * 0.22)
+                    .add(scene.pen.up().scale((hash(scene.token, i, k, 2) - 0.5) * 0.22)))
+                    .add((hash(scene.token, i, k, 3) - 0.5) * 0.2 * age, -0.9 * age * age - 0.15 * age, 0);
+            int fullPixels = Math.max(1, (int) Math.round(look.shedPixels * (0.35 + 0.65 * Math.min(1, distance / GROW_DISTANCE))));
+            int pixels = Math.max(1, fullPixels - (int) (age / SHED_LIFE * fullPixels));
+            if (scene.hasGlow()) {
+                int glowColour = getGlowColour(scene, scene.isMega() ? i + k : i);
+                if (pixels > 1) scene.pen.drawSprite(SOLID, pos, (pixels + 4) / 32.0, argb(glowColour, SHED_GLOW_ALPHA * 0.5));
+                scene.pen.drawSprite(SOLID, pos, (pixels + 2) / 32.0, argb(glowColour, SHED_GLOW_ALPHA));
             }
-            sprite(s, out, SOLID, at, px / 32.0, alpha(shedColour(s, i, k), SHED_ALPHA));
+            int colour;
+            if (scene.isMega()) colour = getPastel(i + k);
+            else if (!scene.isTera()) colour = getTint(scene, i + k);
+            else if (k % 3 == 2) colour = WHITE;
+            else colour = CRYSTALS[i % 3][k % 3];
+            scene.pen.drawSprite(SOLID, pos, pixels / 32.0, argb(colour, SHED_ALPHA));
         }
     }
 
-    static final int GLOW_PX = 4;
-    static final double GLOW_ALPHA = 0.5;
-    static final double GLOW_NEAR = 0.2;
-    static final double HALO_ALPHA = 0.6;
-    static final double HEAD_GLOW = 1.5;
-    static final double SHED_GLOW = 0.28;
-    private static final double[] FALL_STEPS = {0.85, 0.55, 0.32, 0.14};
-    static final int[] CRYSTAL_GLOW = {0x4FB4FF, 0xF072E0, 0x4FE0B4};
+    // Every fourth streak is the colour of the type when Terastallizing
+    private static boolean hasTypeColour(int i) { return i % 4 == 3; }
 
-    static boolean glows(int kind) {
-        return kind == MEGA || kind == TERA;
-    }
-
-    private static int glowColour(Scene s, int i) {
-        return 0xFF000000 | (s.kind == MEGA ? BOLD_RAINBOW[i % BOLD_RAINBOW.length]
-                : i % 4 == 3 ? mixRgb(s.typeColour, 0xFFFFFF, 0.1) : CRYSTAL_GLOW[i % 3]);
-    }
-
-    private static int edgeColour(Scene s, int i, int edge) {
-        return s.kind == MEGA ? 0xFF000000 | BOLD_RAINBOW[edge < 0 ? 0 : BOLD_RAINBOW.length - 1] : glowColour(s, i);
-    }
-
-    private static void halo(Scene s, Sink out, double[] at, double half, int argb) {
-        float[] c = cellUv(HALO);
-        for (int q = 0; q < 4; q++) {
-            double[] x = mul(s.eyeRight, (q & 1) == 0 ? half : -half);
-            double[] y = mul(s.eyeUp, (q & 2) == 0 ? half : -half);
-            out.quad(concat(at, add(at, x), add(add(at, x), y), add(at, y)), new float[]{c[0], c[1], c[2], c[1], c[2], c[3], c[0], c[3]},
-                    argb);
-        }
-    }
-
-    static final int[] BOLD_RAINBOW = {0xE8312F, 0xF7861E, 0xFCE13A, 0x5FD13D, 0x36C6E6, 0x3B6EE8, 0x8F4BE0, 0xE24BC6};
-    static final double PASTEL = 0.45;
-    static final int[] RAINBOW_BANDS = pastel(BOLD_RAINBOW, PASTEL);
-    static final int[][] CRYSTALS = {{0xB6D9EE, 0xDDEFF8, 0xF6FAFC}, {0xE6C8E4, 0xF3E3F2, 0xFBF6FA}, {0xBEE2D7, 0xE0F2EC, 0xF6FBF9}};
-
-    private static int[] pastel(int[] rgb, double k) {
-        int[] out = new int[rgb.length];
-        for (int i = 0; i < rgb.length; i++) {
-            out[i] = mixRgb(rgb[i], 0xFFFFFF, k);
-        }
-        return out;
-    }
-
-    static int alpha(int argb, double a) {
-        int al = (int) Math.round(((argb >>> 24) & 255) * Math.max(0, Math.min(1, a)));
-        return al << 24 | (argb & 0xFFFFFF);
-    }
-
-    private static int ribbonCell(int kind, int i) {
-        if (kind == MEGA) return RAINBOW;
-        if (kind == TERA) return i % 4 == 3 ? TINTED : CRYSTAL_A + i % 3;
+    private static int getCell(Scene scene, int i) {
+        if (scene.isMega()) return RAINBOW;
+        if (scene.isTera() && !hasTypeColour(i)) return CRYSTAL + i % 3;
         return TINTED;
     }
 
-    private static int ribbonTint(Scene s, int i, double t) {
-        return switch (s.kind) {
-            case MEGA -> 0xFFFFFFFF;
-            case TERA -> i % 4 == 3 ? 0xFF000000 | mixRgb(0xFFFFFF, s.typeColour, 0.35) : 0xFFFFFFFF;
-            case DYNAMAX -> 0xFF000000 | (i % 2 == 0 ? 0xF2A0B2 : 0xF7CAD8);
-            default -> 0xFF000000 | (i % 2 == 0 ? 0xFFF6DC : 0xF4DE9C);
-        };
-    }
-
-    private static int shedColour(Scene s, int i, int k) {
-        return switch (s.kind) {
-            case MEGA -> 0xFF000000 | RAINBOW_BANDS[(i + k) % RAINBOW_BANDS.length];
-            case TERA -> 0xFF000000 | (k % 3 == 0 ? CRYSTALS[i % 3][0] : k % 3 == 1 ? CRYSTALS[i % 3][1] : 0xFFFFFF);
-            default -> ribbonTint(s, i + k, 0);
-        };
-    }
-
-    static int mixRgb(int a, int b, double k) {
-        k = Math.max(0, Math.min(1, k));
-        int r = (int) Math.round(((a >> 16) & 255) * (1 - k) + ((b >> 16) & 255) * k);
-        int g = (int) Math.round(((a >> 8) & 255) * (1 - k) + ((b >> 8) & 255) * k);
-        int bl = (int) Math.round((a & 255) * (1 - k) + (b & 255) * k);
-        return r << 16 | g << 8 | bl;
-    }
-
-    public static final int CELL = 16;
-    public static final int GLOW = 0;
-    public static final int CORE = 1;
-    public static final int SOLID = 2;
-    public static final int RAINBOW = 3;
-    public static final int CRYSTAL_A = 4;
-    public static final int TINTED = 7;
-    public static final int STAR = 8;
-    public static final int GEM = 9;
-    public static final int GRID = 10;
-    public static final int PUFF = 11;
-    public static final int BEAM = 12;
-    public static final int RING = 13;
-    public static final int FALL = 14;
-    public static final int HALO = 15;
-    public static final int CELLS = 16;
-
-    public static int[] atlas() {
-        int w = CELL * CELLS;
-        int[] px = new int[w * CELL];
-        for (int cell = 0; cell < CELLS; cell++) {
-            for (int y = 0; y < CELL; y++) {
-                for (int x = 0; x < CELL; x++) {
-                    px[y * w + cell * CELL + x] = pixel(cell, x, y);
-                }
-            }
+    private static int getTint(Scene scene, int i) {
+        if (scene.hasGlow()) {
+            if (scene.isTera() && hasTypeColour(i)) return mixRgb(WHITE, scene.typeColour, 0.35);
+            return WHITE;
         }
-        return px;
+        return i % 2 == 0 ? 0xFFF6DC : 0xF4DE9C;
     }
 
-    private static int pixel(int cell, int x, int y) {
-        double u = (x + 0.5) / CELL * 2 - 1;
-        double v = (y + 0.5) / CELL * 2 - 1;
-        double sq = Math.max(Math.abs(u), Math.abs(v));
-        double rr = Math.sqrt(u * u + v * v);
-        switch (cell) {
-            case GLOW: {
-                double a = rr >= 1 ? 0 : Math.round(Math.pow(1 - rr, 1.6) * 4) / 4.0;
-                return argb(a, 0xFFFFFF);
-            }
-            case CORE:
-                return argb(sq < 0.5 ? 1 : sq < 0.75 ? 0.6 : 0, 0xFFFFFF);
-            case SOLID:
-                return 0xFFFFFFFF;
-            case RAINBOW:
-                return 0xFF000000 | RAINBOW_BANDS[y / 2];
-            case STAR:
-                return star(x, y);
-            case GEM:
-                return gem(x, y);
-            case FALL:
-                return argb(y < FALL_STEPS.length ? FALL_STEPS[y] : 0, 0xFFFFFF);
-            case HALO: {
-                double d = Math.sqrt((x + 0.5) * (x + 0.5) + (y + 0.5) * (y + 0.5)) / CELL;
-                return argb(d < 0.4 ? 0.8 : d < 0.58 ? 0.55 : d < 0.76 ? 0.32 : d < 0.94 ? 0.14 : 0, 0xFFFFFF);
-            }
-            case GRID:
-            case PUFF:
-            case BEAM:
-            case RING:
-                return DynamaxFx.pixel(cell, x, y);
-            default: {
-                int band = y < 3 || y > 12 ? 0 : y < 6 || y > 9 ? 1 : 2;
-                if (cell == TINTED) return 0xFF000000 | new int[]{0xC4C4C4, 0xE4E4E4, 0xFFFFFF}[band];
-                return 0xFF000000 | CRYSTALS[cell - CRYSTAL_A][band];
-            }
+    private static int getGlowColour(Scene scene, int i) {
+        if (scene.isMega()) return BOLD_RAINBOW[i % BOLD_RAINBOW.length];
+        if (hasTypeColour(i)) return mixRgb(scene.typeColour, WHITE, 0.1);
+        return CRYSTAL_GLOW[i % 3];
+    }
+
+    private static int getPastel(int i) { return mixRgb(BOLD_RAINBOW[i % BOLD_RAINBOW.length], WHITE, 0.45); }
+
+    // The texture is only a quarter of the halo so it gets drawn four times
+    private static void drawHalo(Scene scene, Vec3 pos, double halfSize, int argb) {
+        for (int quarter = 0; quarter < 4; quarter++) {
+            Vec3 across = scene.pen.right().scale((quarter & 1) == 0 ? halfSize : -halfSize);
+            Vec3 upward = scene.pen.up().scale((quarter & 2) == 0 ? halfSize : -halfSize);
+            scene.pen.drawQuad(pos, pos.add(across), pos.add(across).add(upward), pos.add(upward), getFlatUv(HALO), argb);
         }
     }
 
-    private static int star(int x, int y) {
-        if (inStar(x, y)) return 0xFFFFFFFF;
+    static int multiplyAlpha(int argb, double a) {
+        return (int) Math.round((argb >>> 24) * Math.clamp(a, 0, 1)) << 24 | argb & WHITE;
+    }
+
+    static int argb(int rgb, double a) {
+        return (int) Math.round(255 * Math.clamp(a, 0, 1)) << 24 | rgb & WHITE;
+    }
+
+    static int mixRgb(int a, int b, double share) {
+        int colour = 0;
+        for (int bits = 16; bits >= 0; bits -= 8) {
+            colour |= (int) Math.round((a >> bits & 255) * (1 - share) + (b >> bits & 255) * share) << bits;
+        }
+        return colour;
+    }
+
+    static int getPixel(int cell, int x, int y) {
+        double u = x - 7.5, v = y - 7.5;
+        double distance = Math.sqrt(u * u + v * v);
+        double square = Math.max(Math.abs(u), Math.abs(v));
+        int band = 2;
+        if (y < 3 || y > 12) band = 0;
+        else if (y < 6 || y > 9) band = 1;
+        return switch (cell) {
+            case GLOW -> argb(WHITE, distance >= 8 ? 0 : Math.round(Math.pow(1 - distance / 8, 1.6) * 4) / 4.0);
+            case CORE -> {
+                if (square < 4) yield argb(WHITE, 1);
+                yield argb(WHITE, square < 6 ? 0.6 : 0);
+            }
+            case SOLID -> 0xFFFFFFFF;
+            case RAINBOW -> argb(getPastel(y / 2), 1);
+            case CRYSTAL, CRYSTAL + 1, CRYSTAL + 2 -> argb(CRYSTALS[cell - CRYSTAL][band], 1);
+            case TINTED -> argb(TINTED_BANDS[band], 1);
+            case STAR -> getStarPixel(x, y);
+            case GEM -> getGemPixel(x, y);
+            case PUFF -> {
+                double lump = 6.6 + 0.9 * Math.sin(Math.atan2(v, u) * 5 + 1.3);
+                int grey = 0xC8;
+                if (distance > lump - 1.2) grey = 0xB4;
+                else if (v < -2) grey = 0xFF;
+                else if (v < 2) grey = 0xE6;
+                yield distance > lump ? 0 : FastColor.ARGB32.color(grey, grey, grey);
+            }
+            case BEAM -> argb(BEAM_BANDS[band], 1);
+            case RING -> {
+                if (distance > 5.6 && distance < 7.6) yield 0xFFFFFFFF;
+                yield distance > 4.6 && distance <= 5.6 ? 0x80FFFFFF : 0;
+            }
+            case FALLOFF -> argb(WHITE, y < 4 ? new double[]{0.85, 0.55, 0.32, 0.14}[y] : 0);
+            case HALO -> {
+                double cornerDistance = Math.sqrt((x + 0.5) * (x + 0.5) + (y + 0.5) * (y + 0.5)) / CELL_SIZE;
+                double alpha = 0;
+                if (cornerDistance < 0.4) alpha = 0.8;
+                else if (cornerDistance < 0.58) alpha = 0.55;
+                else if (cornerDistance < 0.76) alpha = 0.32;
+                else if (cornerDistance < 0.94) alpha = 0.14;
+                yield argb(WHITE, alpha);
+            }
+            default -> 0;
+        };
+    }
+
+    private static int getStarPixel(int x, int y) {
+        if (isInStar(x, y)) return 0xFFFFFFFF;
         for (int dx = -1; dx <= 1; dx++) {
-            for (int dy = -1; dy <= 1; dy++) {
-                if ((dx != 0 || dy != 0) && inStar(x + dx, y + dy)) return 0x99FFF3B0;
-            }
+            for (int dy = -1; dy <= 1; dy++) if (isInStar(x + dx, y + dy)) return 0x99FFF3B0;
         }
         return 0;
     }
 
-    private static boolean inStar(int x, int y) {
-        if (x < 0 || y < 0 || x >= CELL || y >= CELL) return false;
-        double ax = Math.abs(x - 7.5);
-        double ay = Math.abs(y - 7.5);
+    private static boolean isInStar(int x, int y) {
+        double ax = Math.abs(x - 7.5), ay = Math.abs(y - 7.5);
         return ax < 1 && ay < 7 || ay < 1 && ax < 7 || ax + ay < 3.5;
     }
 
-    private static int gem(int x, int y) {
-        double ax = Math.abs(x - 7.5);
-        double dy = y - 7.5;
-        double k = ax / 6.5 + Math.abs(dy) / 7.5;
-        if (k > 1) return 0;
-        if (k > 0.82) return 0xFF6FB8EE;
-        if (x == 5 && y == 4 || x == 5 && y == 5) return 0xFFFFFFFF;
-        if (dy < 0) return x < 8 ? 0xFFFFFFFF : 0xFFCFF4FF;
+    private static int getGemPixel(int x, int y) {
+        double distance = Math.abs(x - 7.5) / 6.5 + Math.abs(y - 7.5) / 7.5;
+        if (distance > 1) return 0;
+        if (distance > 0.82) return 0xFF6FB8EE;
+        if (y < 8) {
+            return x < 8 ? 0xFFFFFFFF : 0xFFCFF4FF;
+        }
         return x < 8 ? 0xFFA8DDFF : 0xFF8ECCF6;
     }
 
-    public static float[] cellUv(int cell) {
-        float w = CELL * CELLS;
-        float pad = 0.5f / w;
-        return new float[]{cell * CELL / w + pad, 0.5f / CELL, (cell + 1) * CELL / w - pad, 1 - 0.5f / CELL};
+    // This is half a pixel smaller on each side so you don't see the cell next to it
+    static float[] getCellUv(int cell) {
+        float atlasWidth = CELL_SIZE * CELL_COUNT;
+        float padding = 0.5f / atlasWidth;
+        return new float[]{cell * CELL_SIZE / atlasWidth + padding, 0.5f / CELL_SIZE, (cell + 1) * CELL_SIZE / atlasWidth - padding,
+                1 - 0.5f / CELL_SIZE};
     }
 
-    static int argb(double a, int rgb) {
-        return (int) Math.round(255 * Math.max(0, Math.min(1, a))) << 24 | (rgb & 0xFFFFFF);
+    static float[] getFlatUv(int cell) {
+        float[] uv = getCellUv(cell);
+        return new float[]{uv[0], uv[1], uv[2], uv[1], uv[2], uv[3], uv[0], uv[3]};
+    }
+
+    static float[] getFacingUv(int cell) {
+        float[] uv = getCellUv(cell);
+        return new float[]{uv[0], uv[3], uv[2], uv[3], uv[2], uv[1], uv[0], uv[1]};
     }
 
     private static final class Path {
         static final int SAMPLES = 64;
-        final double[] a, c1, c2, b;
+        final Vec3 start;
+        final Vec3 startControl;
+        final Vec3 endControl;
+        final Vec3 end;
         final double[] lengths = new double[SAMPLES + 1];
 
-        Path(double[] a, double[] c1, double[] c2, double[] b) {
-            this.a = a;
-            this.c1 = c1;
-            this.c2 = c2;
-            this.b = b;
-            double[] last = a;
+        Path(Vec3 start, Vec3 startControl, Vec3 endControl, Vec3 end) {
+            this.start = start;
+            this.startControl = startControl;
+            this.endControl = endControl;
+            this.end = end;
+            Vec3 previous = start;
             for (int k = 1; k <= SAMPLES; k++) {
-                double[] p = bezier(k / (double) SAMPLES);
-                lengths[k] = lengths[k - 1] + len(sub(p, last));
-                last = p;
+                Vec3 point = getPoint(k / (double) SAMPLES);
+                lengths[k] = lengths[k - 1] + point.subtract(previous).length();
+                previous = point;
             }
         }
 
-        double length() {
-            return lengths[SAMPLES];
-        }
+        double length() { return lengths[SAMPLES]; }
 
-        double param(double s) {
-            if (s <= 0) return 0;
-            if (s >= length()) return 1;
+        double getCurveShare(double distance) {
+            if (distance <= 0) return 0;
+            if (distance >= length()) return 1;
             int k = 1;
-            while (lengths[k] < s) {
-                k++;
-            }
-            double f = (s - lengths[k - 1]) / Math.max(1e-9, lengths[k] - lengths[k - 1]);
-            return (k - 1 + f) / SAMPLES;
+            while (lengths[k] < distance) k++;
+            return (k - 1 + (distance - lengths[k - 1]) / Math.max(1e-9, lengths[k] - lengths[k - 1])) / SAMPLES;
         }
 
-        double[] at(double s) {
-            return bezier(param(s));
+        Vec3 getPos(double distance) { return getPoint(getCurveShare(distance)); }
+
+        Vec3 getDirection(double distance) {
+            double share = getCurveShare(distance);
+            double remaining = 1 - share;
+            return normalise(startControl.subtract(start).scale(3 * remaining * remaining)
+                    .add(endControl.subtract(startControl).scale(6 * remaining * share))
+                    .add(end.subtract(endControl).scale(3 * share * share)));
         }
 
-        double[] tangent(double s) {
-            double v = param(s);
-            double k = 1 - v;
-            double[] d = add(add(mul(sub(c1, a), 3 * k * k), mul(sub(c2, c1), 6 * k * v)), mul(sub(b, c2), 3 * v * v));
-            return norm(d);
-        }
-
-        double[] bezier(double v) {
-            double k = 1 - v;
-            return add(add(mul(a, k * k * k), mul(c1, 3 * k * k * v)), add(mul(c2, 3 * k * v * v), mul(b, v * v * v)));
+        Vec3 getPoint(double share) {
+            double remaining = 1 - share;
+            return start.scale(remaining * remaining * remaining).add(startControl.scale(3 * remaining * remaining * share))
+                    .add(endControl.scale(3 * remaining * share * share).add(end.scale(share * share * share)));
         }
     }
 
-    private static double[] sideAt(Scene s, Path p, double at) {
-        double[] t = p.tangent(at);
-        double[] toEye = norm(sub(s.eye, p.at(at)));
-        double[] side = cross(t, toEye);
-        double n = len(side);
-        return n < 1e-6 ? s.eyeRight : mul(side, 1 / n);
+    private static Vec3 getSideways(Scene scene, Path path, double distance) {
+        return scene.pen.getSideways(path.getDirection(distance), normalise(scene.pen.cameraPos().subtract(path.getPos(distance))));
     }
 
-    private static void sprite(Scene s, Sink out, int cell, double[] at, double half, int argb) {
-        double[] x = mul(s.eyeRight, half);
-        double[] y = mul(s.eyeUp, half);
-        float[] c = cellUv(cell);
-        out.quad(concat(sub(sub(at, x), y), sub(add(at, x), y), add(add(at, x), y), add(sub(at, x), y)),
-                new float[]{c[0], c[3], c[2], c[3], c[2], c[1], c[0], c[1]}, argb);
+    private static Vec3 normalise(Vec3 vector) {
+        double length = vector.length();
+        if (length < 1e-12) return new Vec3(0, 0, 1);
+        return vector.scale(1 / length);
     }
 
     private static double ease(double x) {
-        x = Math.max(0, Math.min(1, x));
+        x = Math.clamp(x, 0, 1);
         return x * x * (3 - 2 * x);
     }
 
-    private static double hash(long token, int i, int k, int salt) {
-        long h = token * 0x9E3779B97F4A7C15L + i * 0xC2B2AE3D27D4EB4FL + k * 0x165667B19E3779F9L + salt * 0x27D4EB2F165667C5L;
+    static double hash(long a, long b) { return hash(a, b, 0, 0); }
+
+    private static double hash(long a, long b, long c, long d) {
+        long h = a * 0x9E3779B97F4A7C15L + b * 0xC2B2AE3D27D4EB4FL + c * 0x165667B19E3779F9L + d * 0x27D4EB2F165667C5L;
         h ^= h >>> 31;
         h *= 0x94D049BB133111EBL;
         h ^= h >>> 29;
         return (h >>> 11) / (double) (1L << 53);
-    }
-
-    private static double[] add(double[] a, double[] b) {
-        return new double[]{a[0] + b[0], a[1] + b[1], a[2] + b[2]};
-    }
-
-    private static double[] sub(double[] a, double[] b) {
-        return new double[]{a[0] - b[0], a[1] - b[1], a[2] - b[2]};
-    }
-
-    private static double[] mul(double[] a, double k) {
-        return new double[]{a[0] * k, a[1] * k, a[2] * k};
-    }
-
-    private static double len(double[] a) {
-        return Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-    }
-
-    private static double[] norm(double[] a) {
-        double n = len(a);
-        return n < 1e-12 ? new double[]{0, 0, 1} : mul(a, 1 / n);
-    }
-
-    private static double[] cross(double[] a, double[] b) {
-        return new double[]{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
-    }
-
-    private static double[] concat(double[] a, double[] b, double[] c, double[] d) {
-        return new double[]{a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]};
     }
 }

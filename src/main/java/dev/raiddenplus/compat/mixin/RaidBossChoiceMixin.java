@@ -7,11 +7,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Holds a shared raid boss's choice when Showdown asks for it. */
 @Mixin(value = AIBattleActor.class, remap = false)
 public abstract class RaidBossChoiceMixin {
     @Inject(method = "onChoiceRequested", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$raidRound(CallbackInfo info) {
-        if (RaidTurns.holdChoice((AIBattleActor) (Object) this)) info.cancel();
+        if (RaidTurns.holdBossChoice((AIBattleActor) (Object) this)) info.cancel();
     }
 }

@@ -8,16 +8,15 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Hides the HUD for the whole frame during a cutscene, the way F1 does. */
 @Mixin(GameRenderer.class)
 public abstract class CutsceneFrameMixin {
     @Inject(method = "render", at = @At("HEAD"))
     private void raid_den_plus$frameStart(DeltaTracker delta, boolean renderLevel, CallbackInfo info) {
-        CutsceneHud.frameStart();
+        CutsceneHud.onFrameStart();
     }
 
     @Inject(method = "render", at = @At("RETURN"))
     private void raid_den_plus$frameEnd(DeltaTracker delta, boolean renderLevel, CallbackInfo info) {
-        CutsceneHud.frameEnd();
+        CutsceneHud.onFrameEnd();
     }
 }

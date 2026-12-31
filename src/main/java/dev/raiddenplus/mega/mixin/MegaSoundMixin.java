@@ -13,22 +13,16 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Mega Showdown's sounds at a raid Pokémon go out through BattleSounds. */
 @Mixin(value = SoundCodec.class, remap = false)
 public abstract class MegaSoundMixin {
-    @Shadow
-    public abstract String id();
-
-    @Shadow
-    public abstract float vol();
-
-    @Shadow
-    public abstract float pitch();
+    @Shadow public abstract String id();
+    @Shadow public abstract float vol();
+    @Shadow public abstract float pitch();
 
     @Inject(method = "play", at = @At("HEAD"), cancellable = true, remap = false)
     private void raid_den_plus$raidSound(PokemonEntity pokemon, CallbackInfo info) {
-        ResourceLocation at = ResourceLocation.tryParse(id());
-        SoundEvent sound = at == null ? null : BuiltInRegistries.SOUND_EVENT.get(at);
-        if (sound != null && BattleSounds.at(pokemon, sound, SoundSource.PLAYERS, vol(), pitch())) info.cancel();
+        ResourceLocation soundId = ResourceLocation.tryParse(id());
+        SoundEvent sound = soundId == null ? null : BuiltInRegistries.SOUND_EVENT.get(soundId);
+        if (sound != null && BattleSounds.playAt(pokemon, sound, SoundSource.PLAYERS, vol(), pitch())) info.cancel();
     }
 }

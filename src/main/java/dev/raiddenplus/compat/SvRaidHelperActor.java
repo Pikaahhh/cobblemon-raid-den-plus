@@ -1,22 +1,11 @@
 package dev.raiddenplus.compat;
 
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
-import com.cobblemon.mod.common.api.battles.model.actor.AIBattleActor;
-import com.cobblemon.mod.common.api.battles.model.actor.ActorType;
-import com.cobblemon.mod.common.api.battles.model.actor.EntityBackedBattleActor;
+import com.cobblemon.mod.common.api.battles.model.actor.*;
 import com.cobblemon.mod.common.api.battles.model.ai.BattleAI;
-import com.cobblemon.mod.common.api.moves.MoveTemplate;
-import com.cobblemon.mod.common.api.moves.Moves;
+import com.cobblemon.mod.common.api.moves.*;
 import com.cobblemon.mod.common.api.moves.categories.DamageCategories;
-import com.cobblemon.mod.common.battles.ActiveBattlePokemon;
-import com.cobblemon.mod.common.battles.BattleSide;
-import com.cobblemon.mod.common.battles.InBattleMove;
-import com.cobblemon.mod.common.battles.MoveActionResponse;
-import com.cobblemon.mod.common.battles.PassActionResponse;
-import com.cobblemon.mod.common.battles.ShowdownActionRequest;
-import com.cobblemon.mod.common.battles.ShowdownActionResponse;
-import com.cobblemon.mod.common.battles.ShowdownMoveset;
-import com.cobblemon.mod.common.battles.Targetable;
+import com.cobblemon.mod.common.battles.*;
 import com.cobblemon.mod.common.battles.ai.StrongBattleAI;
 import com.cobblemon.mod.common.battles.pokemon.BattlePokemon;
 import com.cobblemon.mod.common.exception.IllegalActionChoiceException;
@@ -27,62 +16,35 @@ import dev.raiddenplus.helper.HelperNpc;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.phys.Vec3;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
+import java.util.stream.Collectors;
 
-/** A helper trainer's side of their raid battle: an NPC actor backed by the trainer's entity, with one Pokémon. */
+// Helpers pick straight away but wait until the whole raid has picked
 final class SvRaidHelperActor extends AIBattleActor implements EntityBackedBattleActor<HelperNpc> {
-    static final int SKILL = 5;
-    static final int MOST_IDLE = 2;
-    static final double CLOSE = 0.6;
-    private final Brain brain;
+    private static final int AI_SKILL = 5;
+    private static final int MAX_STATUS_TURNS = 2;
+    private static final double MIN_SHARE_OF_BEST = 0.6;
     private final HelperNpc npc;
-    private final String trainer;
-    private final Vec3 from;
-    private @Nullable ShowdownActionRequest asked;
-    private @Nullable ShowdownActionResponse pick;
+    private final String trainerName;
+    private final Vec3 startPos;
+    private @Nullable ShowdownActionRequest currentRequest;
+    private @Nullable ShowdownActionResponse pickedResponse;
 
-    SvRaidHelperActor(UUID id, HelperNpc npc, String trainer, BattlePokemon pokemon) {
-        this(id, npc, trainer, pokemon, new Brain());
-    }
-
-    private SvRaidHelperActor(UUID id, HelperNpc npc, String trainer, BattlePokemon pokemon, Brain brain) {
-        super(id, new ArrayList<>(List.of(pokemon)), brain);
-        this.brain = brain;
+    SvRaidHelperActor(UUID id, HelperNpc npc, String trainerName, BattlePokemon pokemon) {
+        super(id, new ArrayList<>(List.of(pokemon)), new Brain());
         this.npc = npc;
-        this.trainer = trainer;
-        this.from = npc.position();
+        this.trainerName = trainerName;
+        startPos = npc.position();
     }
 
-    @Override
-    public @NotNull ActorType getType() {
-        return ActorType.NPC;
-    }
+    @Override public ActorType getType() { return ActorType.NPC; }
+    @Override public HelperNpc getEntity() { return npc; }
+    @Override public Vec3 getInitialPos() { return startPos; }
+    @Override public MutableComponent getName() { return Component.literal(trainerName); }
 
-    @Override
-    public HelperNpc getEntity() {
-        return npc;
-    }
-
-    @Override
-    public Vec3 getInitialPos() {
-        return from;
-    }
-
-    @Override
-    public @NotNull MutableComponent getName() {
-        return Component.literal(trainer);
-    }
-
-    @Override
-    public @NotNull MutableComponent nameOwned(@NotNull String name) {
+    @Override public MutableComponent nameOwned(String name) {
         return Component.translatable("cobblemon.battle.owned_pokemon", getName(), name);
     }
 
@@ -93,139 +55,120 @@ final class SvRaidHelperActor extends AIBattleActor implements EntityBackedBattl
             super.onChoiceRequested();
             return;
         }
-        asked = request;
-        pick = null;
+        currentRequest = request;
+        pickedResponse = null;
     }
 
-    boolean asked() {
-        return asked != null;
+    private Brain getBrain() { return (Brain) getBattleAI(); }
+    boolean hasRequest() { return currentRequest != null; }
+    boolean hasPicked() { return pickedResponse != null; }
+
+    // Cobblemon sometimes clears the request before they've answered and this puts it back
+    void restoreRequest() { if (currentRequest != null && getRequest() == null) setRequest(currentRequest); }
+
+    void pickResponse() {
+        if (currentRequest == null || pickedResponse != null) return;
+        restoreRequest();
+        ShowdownActionResponse chosen = BossChoices.askAi(this, currentRequest, "{} couldn't pick a move, passing", trainerName);
+        pickedResponse = chosen == null ? PassActionResponse.INSTANCE : chosen;
     }
 
-    boolean picked() {
-        return asked != null && pick != null;
-    }
-
-    void mend() {
-        if (asked != null && getRequest() == null) setRequest(asked);
-    }
-
-    void decide() {
-        if (asked == null || pick != null) return;
-        mend();
-        ShowdownActionResponse chosen = null;
-        try {
-            List<ShowdownActionResponse> all = asked.iterate(getActivePokemon(),
-                    (active, moveset, forceSwitch) -> getBattleAI().choose(active, getBattle(), getSide(), moveset, forceSwitch));
-            if (!all.isEmpty()) chosen = all.getFirst();
-        } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("{} couldn't pick a move, passing", trainer, e);
-        }
-        pick = chosen != null ? chosen : PassActionResponse.INSTANCE;
-    }
-
-    void answer() {
-        if (asked == null) return;
-        decide();
-        mend();
-        ShowdownActionResponse response = pick;
-        asked = null;
-        pick = null;
+    void sendResponse() {
+        if (currentRequest == null) return;
+        pickResponse();
+        restoreRequest();
+        ShowdownActionResponse response = pickedResponse;
+        currentRequest = null;
+        pickedResponse = null;
         try {
             setActionResponses(List.of(response));
         } catch (IllegalActionChoiceException e) {
-            RaidDenPlus.LOGGER.warn("Showdown would refuse {}'s {}, passing", trainer, response);
+            RaidDenPlus.LOGGER.warn("Showdown would refuse {}'s {}, passing", trainerName, response);
             setActionResponses(List.of(PassActionResponse.INSTANCE));
         }
     }
 
-    double strength() {
-        List<String> moves = new ArrayList<>();
-        getPokemonList().getFirst().getEffectedPokemon().getMoveSet().getMoves().forEach(move -> moves.add(move.getName()));
-        String best = RaidShowdown.best(getBattle().getBattleId().toString(), String.join(",", moves), true);
-        try {
-            return best.isEmpty() ? 0 : Double.parseDouble(best.substring(best.indexOf('/') + 1));
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+    double getBestDamage() {
+        String moves = getPokemonList().getFirst().getEffectedPokemon().getMoveSet().getMoves().stream().map(Move::getName)
+                .collect(Collectors.joining(","));
+        String bestMove = RaidShowdown.getBestMove(getBattle().getBattleId().toString(), moves, true);
+        return RaidShowdown.parseNumber(bestMove.substring(bestMove.indexOf('/') + 1));
     }
 
-    void seen(String move, boolean immune, boolean failed) {
-        if (immune) brain.immune.add(move);
-        brain.failed = failed ? move : null;
+    void rememberMove(String move, boolean immune, boolean failed) {
+        if (immune) getBrain().immuneMoves.add(move);
+        getBrain().failedMove = failed ? move : null;
     }
 
-    void typesChanged() {
-        brain.immune.clear();
-    }
+    void onTypesChanged() { getBrain().immuneMoves.clear(); }
 
+    // Cobblemon's strong AI keeps using status moves or ones that do nothing to the boss
     private static final class Brain implements BattleAI {
-        private final StrongBattleAI strong = new StrongBattleAI(SKILL);
-        private final Set<String> immune = new HashSet<>();
-        private @Nullable String failed;
-        private int idle;
+        private final StrongBattleAI strongAi = new StrongBattleAI(AI_SKILL);
+        private final Set<String> immuneMoves = new HashSet<>();
+        private @Nullable String failedMove;
+        private int statusTurns;
 
         @Override
-        public @NotNull ShowdownActionResponse choose(@NotNull ActiveBattlePokemon active, @NotNull PokemonBattle battle,
-                @NotNull BattleSide side, @Nullable ShowdownMoveset moveset, boolean forceSwitch) {
+        public ShowdownActionResponse choose(ActiveBattlePokemon active, PokemonBattle battle, BattleSide side,
+                @Nullable ShowdownMoveset moveset, boolean forceSwitch) {
             if (moveset == null || forceSwitch) return PassActionResponse.INSTANCE;
-            List<InBattleMove> usable = new ArrayList<>();
-            for (InBattleMove move : moveset.getMoves()) {
-                if (move.canBeUsed() && (move.mustBeUsed() || !RaidUtils.isMoveBlacklisted(move.getId()))) usable.add(move);
-            }
+
+            List<InBattleMove> usable = moveset.getMoves().stream()
+                    .filter(move -> move.canBeUsed() && (move.mustBeUsed() || !RaidUtils.isMoveBlacklisted(move.getId()))).toList();
             if (usable.isEmpty()) return PassActionResponse.INSTANCE;
-            Map<String, Double> rates = RaidShowdown.rate(battle.getBattleId().toString(),
+            Map<String, Double> damageRates = RaidShowdown.rateMoves(battle.getBattleId().toString(),
                     usable.stream().map(InBattleMove::getId).toList());
-            if (!rates.isEmpty()) {
-                List<InBattleMove> working = usable.stream().filter(each -> each.mustBeUsed() || works(each, rates)).toList();
-                if (!working.isEmpty()) usable = working;
+            if (!damageRates.isEmpty()) {
+                List<InBattleMove> useful = usable.stream().filter(each -> each.mustBeUsed() || isUseful(each, damageRates)).toList();
+                if (!useful.isEmpty()) usable = useful;
             }
+
             InBattleMove move = null;
             try {
-                if (strong.choose(active, battle, side, moveset, false) instanceof MoveActionResponse chosen) {
-                    for (InBattleMove each : usable) {
-                        if (each.getId().equals(chosen.getMoveName())) move = each;
-                    }
+                if (strongAi.choose(active, battle, side, moveset, false) instanceof MoveActionResponse strongChoice) {
+                    for (InBattleMove each : usable) if (each.getId().equals(strongChoice.getMoveName())) move = each;
                 }
             } catch (RuntimeException e) {
-                RaidDenPlus.LOGGER.debug("Cobblemon's AI couldn't choose for a helper, using its best attack: {}", e.toString());
+                // If this fails they just use their best move
             }
-            InBattleMove best = null;
+
+            InBattleMove bestMove = null;
             for (InBattleMove each : usable) {
-                double does = rates.getOrDefault(each.getId(), 0.0);
-                if (does > 0 && (best == null || does > rates.get(best.getId()))) best = each;
+                double damage = damageRates.getOrDefault(each.getId(), 0.0);
+                if (damage > 0 && (bestMove == null || damage > damageRates.get(bestMove.getId()))) bestMove = each;
             }
-            if (best != null && (move == null
-                    || (status(move) ? idle >= MOST_IDLE : rates.getOrDefault(move.getId(), 0.0) < CLOSE * rates.get(best.getId()))))
-                move = best;
+            if (bestMove != null && (move == null || (isStatusMove(move) ? statusTurns >= MAX_STATUS_TURNS
+                    : damageRates.getOrDefault(move.getId(), 0.0) < MIN_SHARE_OF_BEST * damageRates.get(bestMove.getId())))) {
+                move = bestMove;
+            }
+
             if (move == null) move = usable.getFirst();
-            idle = status(move) ? idle + 1 : 0;
-            return new MoveActionResponse(move.getId(), target(active, move), null);
+            if (isStatusMove(move)) statusTurns++;
+            else statusTurns = 0;
+            return new MoveActionResponse(move.getId(), findTarget(active, move), null);
         }
 
-        private boolean works(InBattleMove move, Map<String, Double> rates) {
+        private boolean isUseful(InBattleMove move, Map<String, Double> damageRates) {
             String id = move.getId();
-            if (immune.contains(id) || id.equals(failed)) return false;
-            Double does = rates.get(id);
-            return does == null || (status(move) ? does >= 0 : does > 0);
+            if (immuneMoves.contains(id) || id.equals(failedMove)) return false;
+            Double damage = damageRates.get(id);
+            return damage == null || (isStatusMove(move) ? damage >= 0 : damage > 0);
         }
 
-        @Override
-        public void onHealthChange(@NotNull BattleHealthChangePacket packet) {
-            strong.onHealthChange(packet);
+        @Override public void onHealthChange(BattleHealthChangePacket packet) {
+            strongAi.onHealthChange(packet);
         }
 
-        private static boolean status(InBattleMove move) {
+        private static boolean isStatusMove(InBattleMove move) {
             MoveTemplate template = Moves.getByName(move.getId());
             return template != null && template.getDamageCategory() == DamageCategories.INSTANCE.getSTATUS();
         }
 
-        private static @Nullable String target(ActiveBattlePokemon active, InBattleMove move) {
-            if (move.mustBeUsed()) return null;
-            List<? extends Targetable> targets = move.getTargets(active);
+        private static @Nullable String findTarget(ActiveBattlePokemon active, InBattleMove move) {
+            List<? extends Targetable> targets = move.mustBeUsed() ? null : move.getTargets(active);
             if (targets == null || targets.isEmpty()) return null;
-            for (Targetable each : targets) {
-                if (!each.isAllied(active)) return ((ActiveBattlePokemon) each).getPNX();
-            }
+            for (Targetable each : targets) if (!each.isAllied(active)) return ((ActiveBattlePokemon) each).getPNX();
             return ((ActiveBattlePokemon) targets.getFirst()).getPNX();
         }
     }

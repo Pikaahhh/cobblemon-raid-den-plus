@@ -2,36 +2,32 @@ package dev.raiddenplus.compat.mixin;
 
 import com.necro.raid.dens.common.data.raid.RaidBoss;
 import com.necro.raid.dens.common.network.packets.RaidBossSyncPacket;
-import org.spongepowered.asm.mixin.Final;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Mutable;
-import org.spongepowered.asm.mixin.Shadow;
+import dev.raiddenplus.RaidDenPlus;
+import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
+import java.util.*;
 
-/** Works around a race in Raid Dens' boss sync packet. */
+// A boss can change while the packet is still being written
 @Mixin(value = RaidBossSyncPacket.class, remap = false)
 public abstract class RaidBossSyncCopyMixin {
-    @Shadow
-    @Final
-    @Mutable
-    private Collection<RaidBoss> registry;
+    @Shadow @Final @Mutable private Collection<RaidBoss> registry;
 
     @Inject(method = "<init>", at = @At("RETURN"))
-    private void raid_den_plus$copy(Collection<RaidBoss> live, CallbackInfo info) {
+    private void raid_den_plus$copyBosses(CallbackInfo info) {
         List<RaidBoss> copy = new ArrayList<>(this.registry);
-        for (RaidBoss boss : copy) {
-            if (boss.getDisplaySpeciesIdentifier() != null) continue;
+        copy.removeIf(boss -> {
             try {
-                boss.createDisplayAspects();
-            } catch (RuntimeException ignored) {
+                if (boss.getDisplaySpeciesIdentifier() == null) boss.createDisplayAspects();
+                return false;
+            } catch (RuntimeException e) {
+                // One broken boss would stop everyone joining
+                RaidDenPlus.LOGGER.warn("Couldn't work out what the raid boss {} looks like, so it isn't sent to players", boss.getId(), e);
+                return true;
             }
-        }
+        });
         this.registry = copy;
     }
 }

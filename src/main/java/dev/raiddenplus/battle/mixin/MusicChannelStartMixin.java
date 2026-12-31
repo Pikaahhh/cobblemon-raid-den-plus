@@ -8,21 +8,17 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Records when a sound channel really starts. */
 @Mixin(Channel.class)
 public class MusicChannelStartMixin implements RaidMusic.ChannelStart {
     @Unique
     private volatile long raid_den_plus$playedAt;
 
     @Inject(method = "play", at = @At("RETURN"))
-    private void raid_den_plus$played(CallbackInfo info) {
+    private void raid_den_plus$onPlayed(CallbackInfo info) {
         long now = System.nanoTime();
         if (raid_den_plus$playedAt == 0) raid_den_plus$playedAt = now;
-        RaidMusic.channelPlayed(this, now);
+        RaidMusic.onChannelPlayed(this, now);
     }
 
-    @Override
-    public long raid_den_plus$playedAt() {
-        return raid_den_plus$playedAt;
-    }
+    @Override public long raid_den_plus$playedAt() { return raid_den_plus$playedAt; }
 }

@@ -2,193 +2,153 @@ package dev.raiddenplus.maxmove;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import dev.raiddenplus.RaidDenPlus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 
-/** Measures how far a Max Move's user and targets reach out in the direction they face, from their models as drawn. */
+// Hitboxes are nowhere near the size of the real models so this measures what's drawn
 public final class MaxMoveReach {
-    static final int BANDS = 8;
-    static final double SETTLE = 0.25;
-    static final int FINE = 160;
-    static final double RANGE = 10;
+    // Measures how far a model sticks out at each height. Goes off the hitbox first and gets split up by the model's real height after
+    private static final int OUTPUT_LAYERS = 8;
+    private static final int FINE_LAYERS = 160;
+    private static final double HEIGHTS_MEASURED = 10;
+    private static final Map<Integer, Reach> REACH_BY_ENTITY = new HashMap<>();
 
     private static final class Reach {
-        final double dx, dz, h, half;
-        final String name;
-        final double[] fine = new double[FINE];
+        final double dirX, dirZ;
+        final double hitboxHeight;
+        final double[] fineLayers = new double[FINE_LAYERS];
         double top = Double.NEGATIVE_INFINITY;
-        double left = Double.POSITIVE_INFINITY;
-        double right = Double.NEGATIVE_INFINITY;
-        long first = -1;
-        boolean held;
+        double left = Double.POSITIVE_INFINITY, right = Double.NEGATIVE_INFINITY;
+        long firstDrawnAt = -1;
+        boolean isFinished;
 
-        Reach(double dx, double dz, double h, double half, String name) {
-            this.dx = dx;
-            this.dz = dz;
-            this.h = h;
-            this.half = half;
-            this.name = name;
-            Arrays.fill(fine, Double.NaN);
+        Reach(double dirX, double dirZ, double hitboxHeight) {
+            this.dirX = dirX;
+            this.dirZ = dirZ;
+            this.hitboxHeight = hitboxHeight;
+            Arrays.fill(fineLayers, Double.NaN);
         }
 
-        double[] bands(double tall) {
-            double[] out = new double[BANDS];
-            Arrays.fill(out, Double.NaN);
-            if (!(tall > 0)) return out;
-            for (int i = 0; i < FINE; i++) {
-                if (Double.isNaN(fine[i])) continue;
-                double y = (i + 0.5) / FINE * h * RANGE;
-                int b = Math.max(0, Math.min(BANDS - 1, (int) Math.floor(y / tall * BANDS)));
-                if (Double.isNaN(out[b]) || fine[i] > out[b]) out[b] = fine[i];
+        void measure(double x, double y, double z) {
+            int layer = Math.clamp((int) Math.floor(y / (hitboxHeight * HEIGHTS_MEASURED) * FINE_LAYERS), 0, FINE_LAYERS - 1);
+            double sideways = -x * dirZ + z * dirX;
+            fineLayers[layer] = getFurthest(fineLayers[layer], x * dirX + z * dirZ);
+            top = getFurthest(top, y);
+            right = getFurthest(right, sideways);
+            if (sideways < left) left = sideways;
+        }
+
+        double[] getLayers(double modelHeight) {
+            double[] layers = new double[OUTPUT_LAYERS];
+            Arrays.fill(layers, Double.NaN);
+            if (modelHeight > 0) {
+                for (int i = 0; i < FINE_LAYERS; i++) {
+                    double height = (i + 0.5) / FINE_LAYERS * hitboxHeight * HEIGHTS_MEASURED;
+                    int layer = Math.clamp((int) Math.floor(height / modelHeight * OUTPUT_LAYERS), 0, OUTPUT_LAYERS - 1);
+                    layers[layer] = getFurthest(layers[layer], fineLayers[i]);
+                }
             }
-            return out;
+            return layers;
+        }
+
+        private static double getFurthest(double a, double b) {
+            if (Double.isNaN(a) || b > a) return b;
+            return a;
         }
     }
 
-    private static final Map<Integer, Reach> REACH = new HashMap<>();
+    private MaxMoveReach() {}
 
-    static void watch(Entity e, double dx, double dz, double h, double half) {
-        double n = Math.sqrt(dx * dx + dz * dz);
-        if (n < 1e-6) return;
-        REACH.put(e.getId(), new Reach(dx / n, dz / n, Math.max(0.3, h), half, e.getName().getString()));
+    public static void startMeasuring(Entity entity, double dx, double dz, double hitboxHeight) {
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (length >= 1e-6) REACH_BY_ENTITY.put(entity.getId(), new Reach(dx / length, dz / length, Math.max(0.3, hitboxHeight)));
     }
 
-    static void forget(int entity) {
-        REACH.remove(entity);
+    static void forget(int entityId) { REACH_BY_ENTITY.remove(entityId); }
+    static void clear() { REACH_BY_ENTITY.clear(); }
+
+    private static @Nullable Reach getMeasured(int entityId) {
+        Reach reach = REACH_BY_ENTITY.get(entityId);
+        if (reach == null || reach.firstDrawnAt < 0) return null;
+        return reach;
     }
 
-    static void clear() {
-        REACH.clear();
+    static @Nullable double[] getReach(int entityId, double modelHeight) {
+        Reach reach = getMeasured(entityId);
+        if (reach == null) return null;
+        return reach.getLayers(modelHeight);
     }
 
-    static @Nullable double[] of(int entity, double tall) {
-        Reach r = REACH.get(entity);
-        return r == null || r.first < 0 ? null : r.bands(tall);
+    public static double getTop(int entityId) {
+        Reach reach = getMeasured(entityId);
+        if (reach == null) return 0;
+        return reach.top;
     }
 
-    static double top(int entity) {
-        Reach r = REACH.get(entity);
-        return r == null || r.first < 0 || !(r.top > 0) ? Double.NaN : r.top;
+    static double[] getMiddle(int entityId, double x, double z) {
+        Reach reach = getMeasured(entityId);
+        double across;
+        if (reach == null || reach.right < reach.left) across = 0;
+        else across = (reach.left + reach.right) / 2;
+        if (across == 0) return new double[]{x, z};
+        return new double[]{x - reach.dirZ * across, z + reach.dirX * across};
     }
 
-    static double[] middle(int entity, double x, double z) {
-        Reach r = REACH.get(entity);
-        if (r == null || r.first < 0 || r.right < r.left) return new double[]{x, z};
-        double across = (r.left + r.right) / 2;
-        return new double[]{x - r.dz * across, z + r.dx * across};
-    }
-
-    public static VertexConsumer wrap(Entity entity, PoseStack pose, VertexConsumer base) {
-        if (REACH.isEmpty()) return base;
-        Reach r = REACH.get(entity.getId());
-        if (r == null || r.held) return base;
+    public static VertexConsumer wrap(Entity entity, PoseStack pose, VertexConsumer original) {
+        Reach reach = REACH_BY_ENTITY.get(entity.getId());
+        if (reach == null || reach.isFinished) return original;
         long now = System.nanoTime();
-        if (r.first < 0) {
-            r.first = now;
-        } else if ((now - r.first) / 1e9 > SETTLE) {
-            r.held = true;
-            RaidDenPlus.LOGGER.debug(
-                    "Measured front of {} by height band: {} (box half width {}); drawn {} tall (box {}), middle {} across", r.name,
-                    Arrays.stream(r.bands(r.top)).mapToObj(b -> Double.isNaN(b) ? "-" : String.format(Locale.ROOT, "%.2f", b)).toList(),
-                    String.format(Locale.ROOT, "%.2f", r.half), String.format(Locale.ROOT, "%.2f", r.top),
-                    String.format(Locale.ROOT, "%.2f", r.h), String.format(Locale.ROOT, "%.2f", (r.left + r.right) / 2));
-            return base;
-        }
+        if (reach.firstDrawnAt < 0) reach.firstDrawnAt = now;
+        reach.isFinished = (now - reach.firstDrawnAt) / 1e9 > 0.25;
+        if (reach.isFinished) return original;
         Minecraft mc = Minecraft.getInstance();
         Vec3 feet = entity.getPosition(mc.getTimer().getGameTimeDeltaPartialTick(false))
                 .subtract(mc.gameRenderer.getMainCamera().getPosition());
-        Vector3f o = pose.last().pose().getTranslation(new Vector3f());
-        boolean cameraRoot = o.distanceSquared((float) feet.x, (float) feet.y, (float) feet.z) < o.lengthSquared();
-        return new Measure(base, r, cameraRoot ? (float) -feet.x : 0, cameraRoot ? (float) -feet.y : 0, cameraRoot ? (float) -feet.z : 0);
+        Vector3f modelPos = pose.last().pose().getTranslation(new Vector3f());
+        // Some models get drawn from the camera and others from their own feet. We need to know which to measure it right
+        boolean fromCamera = modelPos.distanceSquared((float) feet.x, (float) feet.y, (float) feet.z) < modelPos.lengthSquared();
+        return new MeasuringConsumer(original, reach, fromCamera ? feet.reverse().toVector3f() : new Vector3f());
     }
 
-    private static final class Measure implements VertexConsumer {
-        private final VertexConsumer base;
-        private final Reach r;
-        private final float ox, oy, oz;
-
-        Measure(VertexConsumer base, Reach r, float ox, float oy, float oz) {
-            this.base = base;
-            this.r = r;
-            this.ox = ox;
-            this.oy = oy;
-            this.oz = oz;
-        }
-
-        private void see(float x, float y, float z) {
-            double px = x + ox;
-            double py = y + oy;
-            double pz = z + oz;
-            int step = (int) Math.floor(py / (r.h * RANGE) * FINE);
-            step = Math.max(0, Math.min(FINE - 1, step));
-            double d = px * r.dx + pz * r.dz;
-            double across = -px * r.dz + pz * r.dx;
-            if (Double.isNaN(r.fine[step]) || d > r.fine[step]) r.fine[step] = d;
-            if (py > r.top) r.top = py;
-            if (across < r.left) r.left = across;
-            if (across > r.right) r.right = across;
+    private record MeasuringConsumer(VertexConsumer original, Reach reach, Vector3f offset) implements VertexConsumer {
+        private void measure(float x, float y, float z) {
+            reach.measure(x + offset.x, y + offset.y, z + offset.z);
         }
 
         @Override
         public void addVertex(float x, float y, float z, int color, float u, float v, int overlay, int light, float nx, float ny,
                 float nz) {
-            see(x, y, z);
-            base.addVertex(x, y, z, color, u, v, overlay, light, nx, ny, nz);
+            measure(x, y, z);
+            original.addVertex(x, y, z, color, u, v, overlay, light, nx, ny, nz);
         }
 
         @Override
         public VertexConsumer addVertex(float x, float y, float z) {
-            see(x, y, z);
-            base.addVertex(x, y, z);
-            return this;
+            measure(x, y, z);
+            return keepMeasuring(original.addVertex(x, y, z));
         }
 
-        @Override
-        public VertexConsumer setColor(int red, int green, int blue, int alpha) {
-            base.setColor(red, green, blue, alpha);
-            return this;
+        // Every call has to return this and not the original or the measuring would stop
+        private VertexConsumer keepMeasuring(VertexConsumer ignored) { return this; }
+
+        @Override public VertexConsumer setColor(int r, int g, int b, int a) {
+            return keepMeasuring(original.setColor(r, g, b, a));
         }
 
-        @Override
-        public VertexConsumer setColor(int argb) {
-            base.setColor(argb);
-            return this;
+        @Override public VertexConsumer setColor(int argb) { return keepMeasuring(original.setColor(argb)); }
+        @Override public VertexConsumer setUv(float u, float v) {
+            return keepMeasuring(original.setUv(u, v));
         }
 
-        @Override
-        public VertexConsumer setUv(float u, float v) {
-            base.setUv(u, v);
-            return this;
+        @Override public VertexConsumer setUv1(int u, int v) { return keepMeasuring(original.setUv1(u, v)); }
+        @Override public VertexConsumer setUv2(int u, int v) { return keepMeasuring(original.setUv2(u, v)); }
+        @Override public VertexConsumer setNormal(float x, float y, float z) {
+            return keepMeasuring(original.setNormal(x, y, z));
         }
-
-        @Override
-        public VertexConsumer setUv1(int u, int v) {
-            base.setUv1(u, v);
-            return this;
-        }
-
-        @Override
-        public VertexConsumer setUv2(int u, int v) {
-            base.setUv2(u, v);
-            return this;
-        }
-
-        @Override
-        public VertexConsumer setNormal(float nx, float ny, float nz) {
-            base.setNormal(nx, ny, nz);
-            return this;
-        }
-    }
-
-    private MaxMoveReach() {
     }
 }

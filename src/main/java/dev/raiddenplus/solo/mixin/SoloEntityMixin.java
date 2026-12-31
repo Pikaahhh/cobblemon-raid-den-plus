@@ -1,7 +1,7 @@
 package dev.raiddenplus.solo.mixin;
 
 import dev.raiddenplus.solo.BattleSounds;
-import dev.raiddenplus.solo.SoloTag;
+import dev.raiddenplus.solo.SoloEntity;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.server.level.ServerLevel;
@@ -18,37 +18,29 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.UUID;
 
-/** Lets any entity be sent to one player only. */
 @Mixin(Entity.class)
-public abstract class SoloEntityMixin implements SoloTag {
-    @Unique
-    private @Nullable UUID raid_den_plus$solo;
+public abstract class SoloEntityMixin implements SoloEntity {
+    @Unique private @Nullable UUID raid_den_plus$solo;
 
     @Override
-    public @Nullable UUID raid_den_plus$soloFor() {
-        return raid_den_plus$solo;
-    }
+    public @Nullable UUID raid_den_plus$soloFor() { return raid_den_plus$solo; }
 
-    @Override
-    public void raid_den_plus$soloFor(@Nullable UUID player) {
-        raid_den_plus$solo = player;
-    }
+    @Override public void raid_den_plus$soloFor(@Nullable UUID player) { raid_den_plus$solo = player; }
 
     @Inject(method = "shouldBeSaved", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$notSaved(CallbackInfoReturnable<Boolean> cir) {
-        if (raid_den_plus$solo != null) cir.setReturnValue(false);
+    private void raid_den_plus$notSaved(CallbackInfoReturnable<Boolean> info) {
+        if (raid_den_plus$solo != null) info.setReturnValue(false);
     }
 
     @Inject(method = "playSound(Lnet/minecraft/sounds/SoundEvent;FF)V", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$heardByOne(SoundEvent sound, float volume, float pitch, CallbackInfo ci) {
-        if (BattleSounds.fromEntity((Entity) (Object) this, sound, volume, pitch)) {
-            ci.cancel();
+    private void raid_den_plus$heardByOne(SoundEvent sound, float volume, float pitch, CallbackInfo info) {
+        Entity self = (Entity) (Object) this;
+        if (BattleSounds.playFromEntity(self, sound, volume, pitch)) {
+            info.cancel();
             return;
         }
-        if (raid_den_plus$solo == null) return;
-        Entity self = (Entity) (Object) this;
-        if (!(self.level() instanceof ServerLevel level)) return;
-        ci.cancel();
+        if (raid_den_plus$solo == null || !(self.level() instanceof ServerLevel level)) return;
+        info.cancel();
         if (self.isSilent() || !(level.getPlayerByUUID(raid_den_plus$solo) instanceof ServerPlayer player)) return;
         double range = sound.getRange(volume);
         if (player.distanceToSqr(self) > range * range) return;

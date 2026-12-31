@@ -9,11 +9,10 @@ import net.minecraft.client.gui.screens.Screen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Opens the battle screen through the battle transition. */
 @Mixin(value = BattleInitializeHandler.class, remap = false)
 public class BattleStartMixin {
     @WrapOperation(method = "handle(Lcom/cobblemon/mod/common/net/messages/client/battle/BattleInitializePacket;Lnet/minecraft/client/Minecraft;)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;setScreen(Lnet/minecraft/client/gui/screens/Screen;)V", remap = true))
-    private void raid_den_plus$transition(Minecraft minecraft, Screen screen, Operation<Void> original) {
-        BattleTransition.battleScreen(minecraft, screen);
+    private void raid_den_plus$openWithTransition(Minecraft minecraft, Screen screen, Operation<Void> original) {
+        BattleTransition.openBattleScreen(minecraft, screen);
     }
 }

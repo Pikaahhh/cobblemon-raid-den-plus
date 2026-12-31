@@ -1,8 +1,5 @@
 package dev.raiddenplus.megafight;
 
-import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -10,142 +7,119 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-/** What the acts of ActsGuard share: getting to where they start, saying and sounding a move, who's about, hits of their own. */
 abstract class GuardAct extends BossAct {
-    static final int OFF = 0;
-    private static final double ACCEL = 0.05;
-    private static final double THERE = 0.6;
-    private static final ZaMoves.Bullet BULLET = new ZaMoves.Bullet(0, 0.3, 0, 0, 0, 1, 0, false);
-    private static final ZaMoves.Attack ATTACK = new ZaMoves.Attack(10, false, List.of(BULLET), false, 0, 0);
+    private static final double ACCELERATION = 0.05;
+    private static final double ARRIVED_DISTANCE = 0.6;
+    private static final ZaMoves.Bullet DEFAULT_BULLET = new ZaMoves.Bullet(0, 0.3, 0, 0, 0, 1, 0, false);
+    private static final ZaMoves.Attack DEFAULT_ATTACK = new ZaMoves.Attack(10, false, List.of(DEFAULT_BULLET), false, 0, 0);
+
     private final List<Shot> shots = new ArrayList<>();
+    private long lastTick = fight.tick;
 
     GuardAct(MegaFight fight, ZaMoves.Move move, MoveAction.Placement placement) {
         super(fight, move, placement);
     }
 
-    private long at = fight.tick;
-
-    abstract boolean step();
-
+    // Guards don't tick while the boss is frozen and have to catch up after
     @Override
     final boolean tick() {
-        long missed = fight.tick - at;
-        at = fight.tick;
-        for (long i = 0; i < missed; i++) {
-            if (step()) return true;
-        }
+        long missedTicks = fight.tick - lastTick;
+        lastTick = fight.tick;
+        for (long i = 0; i < missedTicks; i++) if (super.tick()) return true;
         return false;
     }
 
-    final boolean walked(Vec3 to, double speed, int most) {
-        Vec3 way = new Vec3(to.x - boss.entity.getX(), 0, to.z - boss.entity.getZ());
-        double far = way.length();
-        if (far <= THERE || age >= most) {
-            boss.stand(null, ACCEL * 3, fight.tick);
+    final boolean walkToOrGiveUp(Vec3 destination, double speed, int maxTicks) {
+        Vec3 offset = horizontalOffset(bossPos(), destination);
+        double distance = offset.length();
+        if (distance <= ARRIVED_DISTANCE || phaseTicks >= maxTicks) {
+            slowDown();
             return true;
         }
-        boss.steer(way.scale(Math.min(speed, far * 0.4) / far), ACCEL, to, fight.tick);
+        boss.steer(offset.scale(Math.min(speed, distance * 0.4) / distance), ACCELERATION, destination, fight.tick);
         return false;
     }
 
-    final Vec3 middle() {
-        return onFloor(fight.wallCentre);
+    final Vec3 getArenaCentre() { return onFloor(fight.wallCentre); }
+    final Vec3 onFloor(Vec3 pos) { return new Vec3(pos.x, fight.arena.getFloorY(pos), pos.z); }
+
+    final @Nullable Vec3 findNearestTrainerPos() {
+        return getTrainerPositions().stream().reduce((a, b) -> b.distanceToSqr(bossPos()) < a.distanceToSqr(bossPos()) ? b : a)
+                .orElse(null);
     }
 
-    final Vec3 onFloor(Vec3 at) {
-        return new Vec3(at.x, fight.floor(at), at.z);
+    final Vec3 getFacing() { return horizontalOffset(Vec3.ZERO, boss.forward()).normalize(); }
+    final void faceNearestTrainer() { standFacing(findNearestTrainerPos()); }
+    final void standFacing(@Nullable Vec3 lookAt) { boss.stand(lookAt, ACCELERATION, fight.tick); }
+    private void slowDown() { boss.stand(null, ACCELERATION * 3, fight.tick); }
+
+    final boolean turnToNearestTrainer() {
+        Vec3 pos = findNearestTrainerPos();
+        slowDown();
+        if (pos == null) return true;
+        boss.turnTo(pos, 2);
+        return boss.angleTo(pos) < 20;
     }
 
-    final @Nullable Vec3 nearest() {
-        Vec3 at = null;
-        for (Fighter f : fight.fighters.values()) {
-            Vec3 p = fight.standing(f);
-            if (p != null && (at == null || p.distanceToSqr(boss.entity.position()) < at.distanceToSqr(boss.entity.position()))) at = p;
-        }
-        return at;
+    final void playPose(String clip, int fallbackMotion, int loopTicks, int ticks) {
+        fight.packets.sendPose(boss, clip, loopTicks > 0 ? MegaActs.packLook(fallbackMotion, loopTicks) : fallbackMotion, ticks);
     }
 
-    final void faces() {
-        boss.stand(nearest(), ACCEL, fight.tick);
+    final void playStrikePose(String clip, int fallbackMotion) {
+        fight.packets.sendPose(boss, clip, fallbackMotion, -1);
     }
 
-    final boolean faced() {
-        Vec3 at = nearest();
-        boss.stand(null, ACCEL * 3, fight.tick);
-        if (at == null) return true;
-        boss.turnTo(at, 2);
-        return offBy(at) < 20;
+    final double getFightersLeftShare() {
+        double fightersLeft = fight.fighters.values().stream().filter(fighter -> !fighter.outOfFight).count();
+        return Mth.clamp(fightersLeft / Math.max(1, fight.fighters.size()), 0.5, 1);
     }
 
-    final void says(ZaMoves.Move used) {
-        fight.log(boss,
-                Component.translatable("raid_den_plus.megafight.log.used", boss.pokemon.getDisplayName(false), MegaFight.moveName(used)),
-                used);
+    final MoveAction createAction(ZaMoves.Move usedMove, double partnerDamageScale) {
+        return createAction(usedMove, partnerDamageScale, MoveAction.Placement.AROUND_USER);
     }
 
-    final void sound(Vec3 at, SoundEvent sound, double loud, double pitch) {
-        MegaFightSounds.play(fight.level, at, sound, SoundSource.HOSTILE, (float) (MegaFightSounds.BOSS_VOLUME * loud), (float) pitch);
+    final Shot addHit(MoveAction action, Vec3 pos, Vec3 velocity, double radius, int ticks, double trainerDamage) {
+        ZaMoves.Attack attack = action.move.attacks.isEmpty() ? DEFAULT_ATTACK : action.move.attacks.getFirst();
+        Shot shot = new Shot(action, attack, attack.bullets().isEmpty() ? DEFAULT_BULLET : attack.bullets().getFirst(), pos, velocity,
+                fight.tick + ticks, radius);
+        shot.startsAt = Math.max(1, fight.tick - 1);
+        shot.trainerDamage = trainerDamage;
+        shots.removeIf(oldShot -> oldShot.isSpent || fight.tick > oldShot.endsAt);
+        shots.add(shot);
+        fight.shots.live.add(shot);
+        return shot;
     }
 
-    final void charges(ZaMoves.Move used) {
-        sound(boss.centre(), MegaFightSounds.charge(used, true), 1, 1);
+    final Shot addHit(MoveAction action, Vec3 foot, double radius, int ticks, double trainerDamage) {
+        return addHit(action, foot.add(0, 0.5, 0), Vec3.ZERO, radius, ticks, trainerDamage);
     }
 
-    final void releases(ZaMoves.Move used, Vec3 at) {
-        sound(at, MegaFightSounds.release(used, true), 1, 1);
-    }
-
-    final void poses(String clip, int instead, int loop, int ticks) {
-        fight.pose(boss, clip, loop > 0 ? MegaActs.packed(instead, loop) : instead, ticks);
-    }
-
-    final void struck(String clip, int instead) {
-        fight.pose(boss, clip, instead, -1);
-    }
-
-    final double in() {
-        int in = 0;
-        for (Fighter f : fight.fighters.values()) {
-            if (!f.out) in++;
-        }
-        return Mth.clamp(in / (double) Math.max(1, fight.fighters.size()), 0.5, 1);
-    }
-
-    final MoveAction use(ZaMoves.Move used, double partner) {
-        MoveAction a = new MoveAction(boss, used, -1, null, null, fight.tick, MoveAction.Placement.AROUND_USER);
-        a.zaFull = true;
-        a.damageScale = partner;
-        return a;
-    }
-
-    final Shot hit(MoveAction a, Vec3 at, Vec3 velocity, double radius, int ticks, double trainer) {
-        ZaMoves.Attack attack = a.move.attacks().isEmpty() ? ATTACK : a.move.attacks().getFirst();
-        Shot s = new Shot(a, attack, attack.bullets().isEmpty() ? BULLET : attack.bullets().getFirst(), at, velocity, fight.tick + ticks,
-                radius);
-        s.starts = Math.max(1, fight.tick - 1);
-        s.trainer = trainer;
-        shots.removeIf(o -> o.spent || fight.tick > o.until);
-        shots.add(s);
-        fight.add(s);
-        return s;
+    final Shot addLastingHit(MoveAction action, Vec3 foot, double radius, int ticks, double trainerDamage, int repeatTicks) {
+        Shot shot = addHit(action, foot, radius, ticks, trainerDamage);
+        shot.repeatEvery = repeatTicks;
+        shot.isSoft = true;
+        return shot;
     }
 
     final void stopHits() {
-        for (Shot s : shots) {
-            s.spent = true;
-        }
+        shots.forEach(BossAct::endShot);
         shots.clear();
     }
 
-    final @Nullable Fighter target() {
-        return fight.pickFocus();
+    static void addIfSpaced(List<Vec3> spots, Vec3 pos, double minDistance) {
+        if (!isAnyNear(spots, pos, minDistance)) spots.add(pos);
     }
 
+    final void beginPhaseAtAll(int newPhase, List<Vec3> spots, double radius, int ticks, double extra) {
+        enterPhase(newPhase);
+        for (int i = 0; i < spots.size(); i++) sendPhase(newPhase, spots.get(i), boss.centre(), radius, ticks, i, extra);
+    }
+
+    final @Nullable Fighter pickTarget() { return fight.turns.pickFocus(); }
+
     @Override
-    void drop() {
+    void cleanUp() {
         stopHits();
-        phase = OFF;
-        age = 0;
-        tell(OFF, boss.entity.position(), Vec3.ZERO, 0, 0, 0, 0);
+        sendOff();
     }
 }

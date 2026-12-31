@@ -1,6 +1,7 @@
 package dev.raiddenplus.compat;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.dev.DevCommands;
@@ -8,108 +9,96 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtAccounter;
-import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
 import java.util.Set;
 
-/** Dev-build command for looking round a raid den without a raid. */
 final class SvDenDev {
-    private static final ResourceKey<Level> RAID = ResourceKey.create(Registries.DIMENSION,
+    private static final ResourceKey<Level> RAID_DIMENSION = ResourceKey.create(Registries.DIMENSION,
             ResourceLocation.parse("cobblemonraiddens:raid_dimension"));
-    private static final BlockPos DEV_GRID = new BlockPos(-2000 * 300, 0, 2000 * 300);
-    private static final BlockPos SECOND_GRID = DEV_GRID.offset(2000, 0, 0);
-    private static final List<String> KINDS = List.of("normal", "fighting", "flying", "poison", "ground", "rock", "bug", "ghost", "steel",
+    private static final BlockPos FIRST_DEN = new BlockPos(-2000 * 300, 0, 2000 * 300);
+    private static final BlockPos SECOND_DEN = FIRST_DEN.offset(2000, 0, 0); // Raids never get that far out
+    private static final List<String> TYPES = List.of("normal", "fighting", "flying", "poison", "ground", "rock", "bug", "ghost", "steel",
             "fire", "water", "grass", "electric", "psychic", "ice", "dragon", "dark", "fairy", "stellar", "none");
-
-    private SvDenDev() {
-    }
 
     static void register() {
         DevCommands.register(dev -> dev.then(Commands.literal("svden")
-                .then(Commands.literal("spot").then(Commands.argument("where", StringArgumentType.word()).suggests((ctx, b) -> {
-                    for (String s : List.of("players", "boss", "line", "side", "final")) {
-                        b.suggest(s);
-                    }
-                    return b.buildFuture();
-                }).executes(SvDenDev::spot)))
-                .then(Commands.argument("type", StringArgumentType.word()).suggests((ctx, b) -> {
-                    KINDS.forEach(b::suggest);
-                    return b.buildFuture();
-                }).executes(ctx -> den(ctx, DEV_GRID)).then(Commands.literal("second").executes(ctx -> den(ctx, SECOND_GRID))))));
-        DevCommands.register(dev -> dev
-                .then(Commands.literal("wearheld").executes(ctx -> CarriedBalls.devWearHeld(ctx.getSource().getPlayerOrException()))));
+                .then(Commands.literal("spot").then(createArgument("where", List.of("players", "boss", "line", "side", "final"))
+                .executes(SvDenDev::teleportToSpot))).then(createArgument("type", TYPES).executes(context -> placeDen(context, FIRST_DEN))
+                .then(Commands.literal("second").executes(context -> placeDen(context, SECOND_DEN))))));
+        DevCommands.register(dev -> dev.then(Commands.literal("wearheld")
+                .executes(context -> CarriedBalls.devWearHeld(context.getSource().getPlayerOrException()))));
     }
 
-    private static int den(CommandContext<CommandSourceStack> ctx, BlockPos grid) {
-        ServerPlayer player = ctx.getSource().getPlayer();
-        String type = StringArgumentType.getString(ctx, "type");
+    private static RequiredArgumentBuilder<CommandSourceStack, String> createArgument(String name, List<String> options) {
+        return Commands.argument(name, StringArgumentType.word()).suggests((context, suggestions) -> {
+            options.forEach(suggestions::suggest);
+            return suggestions.buildFuture();
+        });
+    }
+
+    private static int placeDen(CommandContext<CommandSourceStack> context, BlockPos centre) {
+        ServerPlayer player = context.getSource().getPlayer();
+        String type = StringArgumentType.getString(context, "type");
         if (player == null) return 0;
-        if (!KINDS.contains(type)) {
-            ctx.getSource().sendFailure(Component.literal("No den of type " + type + " (" + String.join(", ", KINDS) + ")."));
-            return 0;
-        }
-        ServerLevel level = player.level().getServer().getLevel(RAID);
-        if (level == null) {
-            ctx.getSource().sendFailure(Component.literal("Raid Dens' raid dimension isn't loaded."));
-            return 0;
-        }
+        if (!TYPES.contains(type)) return fail(context, "No den of type " + type + " (" + String.join(", ", TYPES) + ").");
+
+        ServerLevel level = player.level().getServer().getLevel(RAID_DIMENSION);
+        if (level == null) return fail(context, "Raid Dens' raid dimension isn't loaded.");
         ResourceLocation id = RaidDenPlus.id("raid_den/sv_" + type);
         StructureTemplate template = level.getServer().getStructureManager().get(id).orElse(null);
-        double[] offset = offset(type);
-        if (template == null || offset == null) {
-            ctx.getSource().sendFailure(Component.literal("Den structure " + id + " missing."));
-            return 0;
-        }
-        BlockPos at = grid.offset((int) Math.round(offset[0]), (int) Math.round(offset[1]), (int) Math.round(offset[2]));
-        template.placeInWorld(level, at, at, new StructurePlaceSettings().setIgnoreEntities(true), RandomSource.create(0L),
+        BlockPos offset = readOffset(type);
+        if (template == null || offset == null) return fail(context, "Den structure " + id + " missing.");
+        BlockPos pos = centre.offset(offset);
+        template.placeInWorld(level, pos, pos, new StructurePlaceSettings().setIgnoreEntities(true), RandomSource.create(0L),
                 Block.UPDATE_CLIENTS);
-        player.teleportTo(level, grid.getX() + 0.5, grid.getY(), grid.getZ() - 0.5, Set.<RelativeMovement>of(), 180f, 0f);
-        ctx.getSource()
-                .sendSuccess(
-                        () -> Component.literal("Scarlet/Violet den: " + type + " (look round; /crd dev svden spot boss|line|side|final)"),
-                        false);
+        player.teleportTo(level, centre.getX() + 0.5, centre.getY(), centre.getZ() - 0.5, Set.of(), 180f, 0f);
+        context.getSource().sendSuccess(() -> Component.literal("Scarlet/Violet den: " + type
+                + " (look round; /crd dev svden spot boss|line|side|final)"), false);
         return 1;
     }
 
-    private static int spot(CommandContext<CommandSourceStack> ctx) {
-        ServerPlayer player = ctx.getSource().getPlayer();
-        if (player == null || player.level().dimension() != RAID) return 0;
-        double bx = DEV_GRID.getX() + 0.5;
-        double bz = DEV_GRID.getZ() - 14.5;
-        double[] p = switch (StringArgumentType.getString(ctx, "where")) {
-            case "boss" -> new double[]{bx, 1.0, bz + 3.5, 0, 0};
-            case "line" -> new double[]{bx, 0.0, bz + 4.3, 0, 0};
-            case "side" -> new double[]{bx - 6.0, 1.8, bz + 25.0, 160, 6};
-            case "final" -> new double[]{bx, 0.0, bz - 11.6, 0, -4};
-            default -> new double[]{bx, 0.0, bz + 14.0, 180, 0};
+    private static int fail(CommandContext<CommandSourceStack> context, String reason) {
+        context.getSource().sendFailure(Component.literal(reason));
+        return 0;
+    }
+
+    private static int teleportToSpot(CommandContext<CommandSourceStack> context) {
+        ServerPlayer player = context.getSource().getPlayer();
+        if (player == null || player.level().dimension() != RAID_DIMENSION) return 0;
+        double[] spot = switch (StringArgumentType.getString(context, "where")) {
+            case "boss" -> new double[]{0, 1.0, 3.5, 0, 0};
+            case "line" -> new double[]{0, 0.0, 4.3, 0, 0};
+            case "side" -> new double[]{-6.0, 1.8, 25.0, 160, 6};
+            case "final" -> new double[]{0, 0.0, -11.6, 0, -4};
+            default -> new double[]{0, 0.0, 14.0, 180, 0};
         };
-        player.teleportTo((ServerLevel) player.level(), p[0], DEV_GRID.getY() + p[1], p[2], Set.<RelativeMovement>of(), (float) p[3],
-                (float) p[4]);
+        player.teleportTo((ServerLevel) player.level(), FIRST_DEN.getX() + 0.5 + spot[0], FIRST_DEN.getY() + spot[1],
+                FIRST_DEN.getZ() - 14.5 + spot[2], Set.of(), (float) spot[3], (float) spot[4]);
         return 1;
     }
 
-    private static double[] offset(String type) {
-        try (InputStream in = SvDenDev.class.getResourceAsStream("/data/raid_den_plus/structure/raid_den/sv_" + type + ".nbt")) {
-            if (in == null) return null;
-            CompoundTag tag = NbtIo.readCompressed(in, NbtAccounter.unlimitedHeap());
-            CompoundTag pois = tag.getCompound("raid_pois");
-            return new double[]{pois.getDouble("offset_x"), pois.getDouble("offset_y"), pois.getDouble("offset_z")};
+    // Reads how far the den goes from the middle of its region. Raid Dens saves that in the structure file
+    private static @Nullable BlockPos readOffset(String type) {
+        try (InputStream input = SvDenDev.class.getResourceAsStream("/data/raid_den_plus/structure/raid_den/sv_" + type + ".nbt")) {
+            if (input == null) return null;
+            CompoundTag pois = NbtIo.readCompressed(input, NbtAccounter.unlimitedHeap()).getCompound("raid_pois");
+            return new BlockPos((int) Math.round(pois.getDouble("offset_x")), (int) Math.round(pois.getDouble("offset_y")),
+                    (int) Math.round(pois.getDouble("offset_z")));
         } catch (IOException e) {
             RaidDenPlus.LOGGER.warn("Couldn't read den structure sv_{}: {}", type, e.toString());
             return null;

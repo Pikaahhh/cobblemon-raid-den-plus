@@ -8,9 +8,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-/** Raid Dens' own start of a raid at a crystal, with all its checks. */
 @Mixin(value = RaidCrystalBlock.class, remap = false)
 public interface RaidCrystalBlockInvoker {
-    @Invoker("startOrJoinRaid")
-    boolean raid_den_plus$startOrJoinRaid(Player player, BlockState state, RaidCrystalBlockEntity crystal, ItemStack key);
+    @Invoker("startOrJoinRaid") boolean raid_den_plus$startOrJoinRaid(Player player, BlockState state, RaidCrystalBlockEntity crystal,
+            ItemStack key);
 }

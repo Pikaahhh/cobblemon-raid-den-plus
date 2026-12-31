@@ -1,275 +1,251 @@
 package dev.raiddenplus.megafight;
 
-import java.util.List;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
-/** The timing and cameras of the end of a Mega den's fight. */
-public final class DefeatScene {
-    public static final double FPS = 30;
-    public static final int BAR = 20;
-    public static final int TUNE = 30;
-    public static final int DIMS = 30;
-    public static final int DIM = 64;
-    public static final int CHARGE = 70;
-    public static final int LIT = 99;
-    public static final int BURST = 104;
-    public static final int CHANGE = 109;
-    public static final int TURNS = 150;
-    public static final int CLEAR = 170;
-    public static final int ASKED = 178;
-    public static final int SWELL = 33;
-    public static final int BEAT = 12;
-    public static final int BLACK = 30;
-    public static final int LIFTED = 10;
-    public static final int FLASH = 81;
-    public static final int STONE = 97;
-    public static final int TRAINER = 129;
-    public static final int PALM = 186;
-    public static final int FIST = 201;
-    public static final int HELD = 225;
-    public static final int EASED = 250;
-    public static final int BACK = 28;
-    public static final int DIP = 7;
-    private static final double LENS = 60;
-    private static final double LENS_POINT = 50;
-    private static final double LENS_TRAINER = 40;
-    private static final double LENS_ASKED = 40;
-    private static final double MOST_FAR = 22;
-    public static final double DROP = 2.4;
-    public static final double HEAD = 1.62;
+import static dev.raiddenplus.megafight.EntranceScene.*;
 
-    private DefeatScene() {
-    }
+// Runs at 30 frames a second. The arena and what comes after it both start from 0
+final class DefeatScene {
+    static final int BAR_GONE = 20;
+    static final int TUNE_STARTS = 30;
+    static final int DIM_STARTS = 30;
+    static final int DIM_ENDS = 64;
+    static final int CHARGE_STARTS = 70;
+    static final int LIGHT_STARTS = 99;
+    static final int BURST = 104;
+    static final int CHANGE = 109;
+    static final int CAMERA_TURNS = 150;
+    static final int CLEAR = 170;
+    static final int ASKED = 178;
+    static final int SOUND_LEAD = 33;
+    static final int BLACK_STARTS = 12;
+    static final int BLACK_ENDS = 30;
+    static final int FADE_IN_ENDS = 10;
+    static final int FLASH = 81;
+    static final int TRAINER_SHOWN = 129;
+    static final int STONE_IN_PALM = 186;
+    static final int FIST_CLOSED = 201;
+    static final int STONE_HELD = 225;
+    static final int ARM_LOWERED = 250;
+    static final int RETURN_FRAMES = 28;
+    static final int DIP_FRAMES = 7;
 
-    public static int ticks(double frame) {
-        return (int) Math.ceil(frame / FPS * 20);
-    }
+    static final double MAX_CAMERA_DROP = 2.4;
+    static final double EYE_HEIGHT = 1.62;
+    private static final double FOV = 60;
+    private static final double STONE_FOV = 50;
+    private static final double TRAINER_FOV = 40;
+    private static final double ASKED_FOV = 40;
+    private static final double MAX_CAMERA_DISTANCE = 22;
+    private static final double FALLING_ANGLE = Math.toRadians(10);
+    private static final double HALF_FOV_TAN = Math.tan(Math.toRadians(FOV / 2));
 
-    public static double ease(double f, double from, double to) {
-        return EntranceScene.ease(f, from, to);
-    }
-
-    private static double mix(double a, double b, double k) {
-        return a + (b - a) * k;
-    }
-
-    public record Body(double ahead, double back, double left, double right, double up) {
-        public Body to(Body now, double frames) {
-            double k = 1 - Math.exp(-Math.max(0, frames) / 6);
-            return new Body(mix(ahead, now.ahead, k), mix(back, now.back, k), mix(left, now.left, k), mix(right, now.right, k),
-                    mix(up, now.up, k));
+    record Body(double ahead, double back, double left, double right, double height) {
+        // The camera would jump if the size changed all at once
+        Body easeTo(Body current, double frames) {
+            double share = 1 - Math.exp(-Math.max(0, frames) / 6);
+            return new Body(mix(ahead, current.ahead, share), mix(back, current.back, share), mix(left, current.left, share),
+                    mix(right, current.right, share), mix(height, current.height, share));
         }
 
-        double wide() {
-            return left + right;
-        }
-
-        double deep() {
-            return ahead + back;
-        }
-
-        double size() {
-            return Math.max(up, Math.max(wide(), 0.7 * deep()) / 1.9);
-        }
+        double getWidth() { return left + right; }
+        double getDepth() { return ahead + back; }
+        double getViewSize() { return Math.max(height, Math.max(getWidth(), 0.7 * getDepth()) / 1.9); }
     }
 
-    public record Spot(double x, double y, double z, double fx, double fz) {
-        double[] at(double ahead, double right, double up) {
-            return new double[]{x + fx * ahead - fz * right, y + up, z + fz * ahead + fx * right};
+    record Spot(Vec3 pos, double facingX, double facingZ) {
+        Vec3 pointAt(double ahead, double right, double up) {
+            return pos.add(facingX * ahead - facingZ * right, up, facingZ * ahead + facingX * right);
+        }
+
+        Vec3 getMiddle(Body body, double up) {
+            return pointAt((body.ahead - body.back) / 2, (body.right - body.left) / 2, up);
+        }
+
+        private SceneCamera getCameraAround(Vec3 centre, double angle, double wantedDistance, double cameraY, double lookUp) {
+            double distance = Math.min(wantedDistance, MAX_CAMERA_DISTANCE);
+            double dx = facingX * Math.cos(angle) - facingZ * Math.sin(angle);
+            double dz = facingZ * Math.cos(angle) + facingX * Math.sin(angle);
+            return SceneCamera.lookAt(new Vec3(centre.x + dx * distance, cameraY, centre.z + dz * distance), centre.add(0, lookUp, 0),
+                    widenFov(FOV, wantedDistance / distance, 88));
         }
     }
 
-    static DefeatFx.Boss lit(Spot s, Body m, Body n) {
-        double[] at = s.at(0, (m.right - m.left) / 2, 0);
-        return new DefeatFx.Boss(at[0], at[1], at[2], s.fx, s.fz, m.ahead, m.back, m.wide() / 2, m.up, n.up, n.wide() / 2);
+    // Where the player stands in the arena, measured from the boss
+    record StandSpot(double ahead, double up) {}
+
+    // Where the trainer stands outside the den to get the Mega Stone. With no room the stone spots are null and cameraDistance is 0
+    record TrainerSpot(Vec3 feet, double facingX, double facingZ, @Nullable Vec3 stonePoint, @Nullable Vec3 stoneCamera,
+            double cameraAngle, double cameraDistance, double cameraDrop, double stoneFall) {
+        Vec3 pointAt(double ahead, double right, double up) {
+            return feet.add(facingX * ahead - facingZ * right, up, facingZ * ahead + facingX * right);
+        }
+
+        Vec3 pointAround(double turn, double distance, double up) {
+            return pointAt(Math.cos(turn) * distance, Math.sin(turn) * distance, up);
+        }
+
+        double getStartFrame() {
+            if (stonePoint != null) return 0;
+            if (cameraDistance > 0) return TRAINER_SHOWN - FADE_IN_ENDS;
+            return STONE_HELD;
+        }
+
+        double getEndFrame() {
+            if (cameraDistance > 0) return STONE_HELD;
+            if (stonePoint != null) return TRAINER_SHOWN;
+            return STONE_HELD + FADE_IN_ENDS;
+        }
+
+        double getShownFrame(double frame) {
+            if (cameraDistance <= 0 && stonePoint != null) return Math.min(frame, TRAINER_SHOWN - 1);
+            return frame;
+        }
     }
 
-    public static double[] facing(double tx, double tz) {
-        double n = Math.hypot(tx, tz);
-        return n < 0.05 ? new double[]{0, 1} : new double[]{tx / n, tz / n};
+    static int toTicks(double frame) { return (int) Math.ceil(frame / FPS * 20); }
+
+    static DefeatFx.Boss createLitBoss(Spot spot, Body mega, Body normal) {
+        Vec3 centre = spot.pointAt(0, (mega.right - mega.left) / 2, 0);
+        return new DefeatFx.Boss(centre.x, centre.y, centre.z, spot.facingX, spot.facingZ, mega.ahead, mega.back, mega.getWidth() / 2,
+                mega.height, normal.height, normal.getWidth() / 2);
     }
 
-    public static double stand(double half, double high, double ahead) {
-        return Math.max(half + Math.max(7, 0.95 * high), Math.max(ahead + 6, 1.7 * high));
+    static Vec3 toFacing(double x, double z) {
+        double length = Math.hypot(x, z);
+        if (length < 0.05) return new Vec3(0, 0, 1);
+        return new Vec3(x / length, 0, z / length);
     }
 
-    public static boolean megaShows(double f) {
-        return f < CHANGE;
+    static double getTrainerDistance(double halfWidth, double height, double frontLength) {
+        return Math.max(halfWidth + Math.max(7, 0.95 * height), Math.max(frontLength + 6, 1.7 * height));
     }
 
-    public static double light(double f) {
-        return f < CHANGE ? ease(f, LIT, BURST) : 1 - ease(f, CHANGE + 2, CHANGE + 7);
+    static boolean isMegaShown(double frame) { return frame < CHANGE; }
+
+    static double getLight(double frame) {
+        if (frame < CHANGE) return ease(frame, LIGHT_STARTS, BURST);
+        return 1 - ease(frame, CHANGE + 2, CHANGE + 7);
     }
 
-    public static double edge(double f) {
-        return f < CHANGE ? 0.9 * ease(f, 50, CHANGE - 2) : 0.6 * (1 - ease(f, CHANGE + 8, CHANGE + 32));
+    static double getEdgeLight(double frame) {
+        if (frame < CHANGE) return 0.9 * ease(frame, 50, CHANGE - 2);
+        return 0.6 * (1 - ease(frame, CHANGE + 8, CHANGE + 32));
     }
 
-    public static double haze(double f) {
-        return f < CHANGE ? 0.9 - 0.78 * ease(f, DIMS, DIM) + 1.0 * ease(f, CHARGE, BURST)
-                : (0.95 - 0.35 * ease(f, CHANGE + 10, TURNS)) * left(f);
+    static double getHaze(double frame) {
+        if (frame < CHANGE) return 0.9 - 0.78 * ease(frame, DIM_STARTS, DIM_ENDS) + ease(frame, CHARGE_STARTS, BURST);
+        return (0.95 - 0.35 * ease(frame, CHANGE + 10, CAMERA_TURNS)) * getEffectsLeft(frame);
     }
 
-    public static double left(double f) {
-        return 1 - ease(f, TURNS, CLEAR - 1);
+    static double getEffectsLeft(double frame) { return 1 - ease(frame, CAMERA_TURNS, CLEAR - 1); }
+
+    static double getDarkness(double frame) {
+        return ease(frame, DIM_STARTS, DIM_ENDS) * (1 - ease(frame, CAMERA_TURNS, CLEAR));
     }
 
-    public static double dark(double f) {
-        return ease(f, DIMS, DIM) * (1 - ease(f, TURNS, CLEAR));
-    }
+    static double getBlackness(double frame) { return ease(frame, BLACK_STARTS, BLACK_ENDS - 1); }
+    static double getFadeIn(double frame) { return 1 - ease(frame, 0, FADE_IN_ENDS); }
 
-    public static double black(double f) {
-        return ease(f, BEAT, BLACK - 1);
-    }
+    static SceneCamera getArenaCamera(double frame, Spot spot, Body mega, Body normal, StandSpot standSpot, double aspect) {
+        double wantedDistance;
+        SceneCamera camera;
+        if (frame < CHANGE) {
+            wantedDistance = getFallingDistance(frame, mega, aspect);
+            camera = getFallingCamera(frame, spot, mega, wantedDistance);
+        } else {
+            wantedDistance = getLyingDistance(frame, normal);
+            camera = getLyingCamera(frame, spot, normal, wantedDistance);
+        }
 
-    public static double lifting(double g) {
-        return 1 - ease(g, 0, LIFTED);
-    }
-
-    public record Part(String name, int from, int to) {
-    }
-
-    static final double CLOSE = 3;
-    static final String GATHERS = "buildup";
-    public static final List<Part> PARTS = List.of(new Part(GATHERS, CHARGE, 101));
-
-    public static double partSize(Body b) {
-        return Math.max(1, 0.6 * Math.max(b.up, Math.max(b.wide(), b.deep())));
-    }
-
-    public static double[] partAt(String name, Spot s, Body b) {
-        return s.at((b.ahead - b.back) / 2, (b.right - b.left) / 2, name.equals(GATHERS) ? 0.5 * b.up - 1 : 0);
-    }
-
-    public static double[] camera(double f, Spot s, Body mega, Body plain, double[] stand, double aspect) {
-        double[] v = f < CHANGE ? falls(f, s, mega, aspect) : lies(f, s, plain, aspect);
-        if (f > TURNS) v = between(v, asked(s, plain, stand), ease(f, TURNS, ASKED - 1));
-        double far = v[6];
+        if (frame > CAMERA_TURNS) camera = camera.moveTo(getAskedCamera(spot, normal, standSpot), ease(frame, CAMERA_TURNS, ASKED - 1));
         double shake = 0;
-        if (f < 10) {
-            shake = 0.03 * (1 - 0.5 * f / 10);
-        } else if (f < 36) {
-            shake = 0.009 * (1 - (f - 10) / 26);
-        } else if (f >= 60 && f < 80) {
-            shake = 0.006 * Math.sin(Math.PI * (f - 60) / 20);
-        } else if (f >= BURST && f < CHANGE + 12) {
-            shake = 0.012 * (1 - (f - BURST) / (CHANGE + 12 - BURST));
-        }
-        return EntranceScene.shaken(new double[]{v[0], v[1], v[2], v[3], v[4], v[5]}, f, shake * far);
+        if (frame < 10) shake = 0.03 * (1 - 0.5 * frame / 10);
+        else if (frame < 36) shake = 0.009 * (1 - (frame - 10) / 26);
+        else if (frame >= 60 && frame < 80) shake = 0.006 * Math.sin(Math.PI * (frame - 60) / 20);
+        else if (frame >= BURST && frame < CHANGE + 12) shake = 0.012 * (1 - (frame - BURST) / (CHANGE + 12 - BURST));
+        return camera.shake(frame, shake * Math.min(wantedDistance, MAX_CAMERA_DISTANCE));
     }
 
-    private static double[] falls(double f, Spot s, Body b, double aspect) {
-        double k = ease(f, 1, 80);
-        double a = Math.toRadians(10);
-        double t = Math.tan(Math.toRadians(LENS / 2));
-        double wide = b.wide() * Math.cos(a) + b.deep() * Math.sin(a);
-        double deep = b.deep() / 2 * Math.cos(a) + b.wide() / 2 * Math.sin(a);
-        double fits = Math.max(b.up / (2 * t * mix(0.72, 0.6, k)), wide / (2 * t * aspect * mix(0.62, 0.55, k)));
-        double want = Math.max(1.6, (0.4 + 0.45 * ease(f, BURST - 4, CHANGE)) * deep + fits);
-        double far = Math.min(want, MOST_FAR);
-        double[] at = s.at((b.ahead - b.back) / 2, (b.right - b.left) / 2, 0.5 * b.up);
-        double dx = s.fx * Math.cos(a) - s.fz * Math.sin(a);
-        double dz = s.fz * Math.cos(a) + s.fx * Math.sin(a);
-        double high = mix(at[1] + far * Math.sin(Math.toRadians(5)), s.y + 0.45 + 0.25 * b.up, k);
-        return look(at[0] + dx * far, high, at[2] + dz * far, at[0], at[1], at[2], wider(LENS, want / far), far);
+    private static double getFallingDistance(double frame, Body body, double aspect) {
+        double progress = ease(frame, 1, 80);
+        double visibleWidth = body.getWidth() * Math.cos(FALLING_ANGLE) + body.getDepth() * Math.sin(FALLING_ANGLE);
+        double fitDistance = Math.max(body.height / (2 * HALF_FOV_TAN * mix(0.72, 0.6, progress)),
+                visibleWidth / (2 * HALF_FOV_TAN * aspect * mix(0.62, 0.55, progress)));
+        return Math.max(1.6, (0.4 + 0.45 * ease(frame, BURST - 4, CHANGE))
+                * (body.getDepth() / 2 * Math.cos(FALLING_ANGLE) + body.getWidth() / 2 * Math.sin(FALLING_ANGLE)) + fitDistance);
     }
 
-    private static double[] lies(double f, Spot s, Body b, double aspect) {
-        double k = ease(f, CHANGE + 1, TURNS + 2);
-        double on = (f - CHANGE) / 61;
-        double a = Math.toRadians(20 * k + 1.5 * on);
-        double t = Math.tan(Math.toRadians(LENS / 2));
-        double size = b.size();
-        double want = 0.25 * b.deep() + size / (2 * t * (mix(0.25, 0.33, k) + 0.01 * on));
-        double far = Math.min(want, MOST_FAR);
-        double[] at = s.at((b.ahead - b.back) / 2, (b.right - b.left) / 2, 0.5 * b.up);
-        double dx = s.fx * Math.cos(a) - s.fz * Math.sin(a);
-        double dz = s.fz * Math.cos(a) + s.fx * Math.sin(a);
-        double high = at[1] + far * Math.tan(Math.toRadians(mix(15, 10, k)));
-        return look(at[0] + dx * far, high, at[2] + dz * far, at[0], at[1] + 0.32 * t * far, at[2], wider(LENS, want / far), far);
+    private static SceneCamera getFallingCamera(double frame, Spot spot, Body body, double wantedDistance) {
+        Vec3 middle = spot.getMiddle(body, 0.5 * body.height);
+        double startY = middle.y + Math.min(wantedDistance, MAX_CAMERA_DISTANCE) * Math.sin(Math.toRadians(5));
+        double endY = spot.pos.y + 0.45 + 0.25 * body.height;
+        return spot.getCameraAround(middle, FALLING_ANGLE, wantedDistance, mix(startY, endY, ease(frame, 1, 80)), 0);
     }
 
-    public static double[] asked(Spot s, Body b, double[] stand) {
-        double[] eye = s.at(stand[0] + 3.5, 2.3, stand[1] + 1.5);
-        double[] to = s.at((b.ahead - b.back) / 2, (b.right - b.left) / 2, 0);
-        double[] top = s.at(0.7 * b.ahead, 0, 1.02 * b.up);
-        double up = Math.toDegrees(Math.atan2(top[1] - eye[1], Math.max(1, Math.hypot(top[0] - eye[0], top[2] - eye[2]))));
-        double[] v = look(eye[0], eye[1], eye[2], to[0], eye[1], to[2], LENS_ASKED, 0);
-        v[3] += 6;
-        v[4] = Math.min(3.6, 17 - up);
-        return v;
+    private static double getLyingDistance(double frame, Body body) {
+        double shareOfScreen = mix(0.25, 0.33, ease(frame, CHANGE + 1, CAMERA_TURNS + 2)) + 0.01 * ((frame - CHANGE) / 61);
+        return 0.25 * body.getDepth() + body.getViewSize() / (2 * HALF_FOV_TAN * shareOfScreen);
     }
 
-    private static double[] between(double[] a, double[] b, double k) {
-        return new double[]{mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k), a[3] + Math.IEEEremainder(b[3] - a[3], 360) * k,
-                mix(a[4], b[4], k), mix(a[5], b[5], k), a[6]};
+    private static SceneCamera getLyingCamera(double frame, Spot spot, Body body, double wantedDistance) {
+        double progress = ease(frame, CHANGE + 1, CAMERA_TURNS + 2);
+        double lyingProgress = (frame - CHANGE) / 61;
+        double distance = Math.min(wantedDistance, MAX_CAMERA_DISTANCE);
+        Vec3 middle = spot.getMiddle(body, 0.5 * body.height);
+        return spot.getCameraAround(middle, Math.toRadians(20 * progress + 1.5 * lyingProgress), wantedDistance,
+                middle.y + distance * Math.tan(Math.toRadians(mix(15, 10, progress))), 0.32 * HALF_FOV_TAN * distance);
     }
 
-    public record Stage(double[] feet, double fx, double fz, double[] point, double[] eye, double side, double close, double drop,
-            double fall) {
-        double[] at(double ahead, double right, double up) {
-            return new double[]{feet[0] + fx * ahead - fz * right, feet[1] + up, feet[2] + fz * ahead + fx * right};
-        }
-
-        public double start() {
-            return point != null ? 0 : close > 0 ? TRAINER - LIFTED : HELD;
-        }
-
-        public double over() {
-            return close > 0 ? HELD : point != null ? TRAINER : HELD + LIFTED;
-        }
-
-        public double shown(double g) {
-            return close <= 0 && point != null ? Math.min(g, TRAINER - 1) : g;
-        }
+    static SceneCamera getAskedCamera(Spot spot, Body body, StandSpot standSpot) {
+        Vec3 eye = spot.pointAt(standSpot.ahead + 3.5, 2.3, standSpot.up + 1.5);
+        Vec3 middle = spot.getMiddle(body, 0);
+        Vec3 top = spot.pointAt(0.7 * body.ahead, 0, 1.02 * body.height);
+        double topAngle = Math.toDegrees(Math.atan2(top.y - eye.y, Math.max(1, Math.hypot(top.x - eye.x, top.z - eye.z))));
+        SceneCamera camera = SceneCamera.lookAt(eye, middle, ASKED_FOV);
+        return new SceneCamera(eye, camera.yaw() + 6, Math.min(3.6, 17 - topAngle), ASKED_FOV);
     }
 
-    public static double[] outside(double g, Stage s) {
-        g = s.shown(g);
-        if (s.close <= 0 && s.point == null) return null;
-        double[] v = g < TRAINER && s.point != null ? point(g, s) : trainer(g, s);
-        double shake = g >= FLASH && g < FLASH + 10 && s.point != null ? 0.02 * (1 - (g - FLASH) / 10) : 0;
-        return EntranceScene.shaken(new double[]{v[0], v[1], v[2], v[3], v[4], v[5]}, g, shake);
+    static @Nullable SceneCamera getOutsideCamera(double frame, TrainerSpot stage) {
+        frame = stage.getShownFrame(frame);
+        if (stage.cameraDistance <= 0 && stage.stonePoint == null) return null;
+        double shake = 0;
+        if (frame >= FLASH && frame < FLASH + 10 && stage.stonePoint != null) shake = 0.02 * (1 - (frame - FLASH) / 10);
+        SceneCamera camera;
+        if (frame < TRAINER_SHOWN && stage.stonePoint != null) camera = getStoneCamera(frame, stage);
+        else camera = getTrainerCamera(frame, stage);
+        return camera.shake(frame, shake);
     }
 
-    private static double[] point(double g, Stage s) {
-        double in = 0.07 * ease(g, 0, TRAINER);
-        return look(mix(s.eye[0], s.point[0], in), mix(s.eye[1], s.point[1], in), mix(s.eye[2], s.point[2], in), s.point[0], s.point[1],
-                s.point[2], LENS_POINT, 0);
+    private static SceneCamera getStoneCamera(double frame, TrainerSpot stage) {
+        double zoom = 0.07 * ease(frame, 0, TRAINER_SHOWN);
+        return SceneCamera.lookAt(stage.stoneCamera.lerp(stage.stonePoint, zoom), stage.stonePoint, STONE_FOV);
     }
 
-    private static double[] trainer(double g, Stage s) {
-        double k = Math.min(1, (g - TRAINER) / 50);
-        double up = s.drop * (1 - k) * (1 - k) * (1 + 2 * k);
-        double in = 0.05 * ease(g, TRAINER, HELD);
-        double a = Math.toRadians(s.side);
-        double far = s.close * (1 - in);
-        double[] at = s.at(0.24, s.side < 0 ? 0.22 : -0.22, 1.4);
-        double[] eye = s.at(Math.cos(a) * far, Math.sin(a) * far, 1.36);
-        return look(eye[0], eye[1] + up, eye[2], at[0], at[1] + up, at[2], LENS_TRAINER, 0);
+    private static SceneCamera getTrainerCamera(double frame, TrainerSpot stage) {
+        double progress = Math.min(1, (frame - TRAINER_SHOWN) / 50);
+        double drop = stage.cameraDrop * (1 - progress) * (1 - progress) * (1 + 2 * progress);
+        Vec3 lookPos = stage.pointAt(0.24, stage.cameraAngle < 0 ? 0.22 : -0.22, 1.4);
+        Vec3 eye = stage.pointAround(Math.toRadians(stage.cameraAngle),
+                stage.cameraDistance * (1 - 0.05 * ease(frame, TRAINER_SHOWN, STONE_HELD)), 1.36);
+        return SceneCamera.lookAt(eye.add(0, drop, 0), lookPos.add(0, drop, 0), TRAINER_FOV);
     }
 
-    public static double[] home(double k, Stage s, double[] own, int way) {
-        double[] v = trainer(HELD, s);
-        double ax = v[0] - s.feet[0];
-        double az = v[2] - s.feet[2];
-        double from = s.side;
-        double round = way > 0 ? 180 - from : -180 - from;
-        double a = Math.toRadians(from + round * Math.min(1, ease(k, 0, 0.86)));
-        double on = ease(k, 0.42, 1);
-        double far = mix(Math.hypot(ax, az), 1.75, ease(k, 0, 0.6));
-        double[] eye = s.at(Math.cos(a) * far, Math.sin(a) * far, 0);
-        double turn = Math.IEEEremainder(own[3] - v[3], 360);
-        if (turn * way < 0) turn += way * 360;
-        return new double[]{mix(eye[0], own[0], on), mix(v[1], own[1], ease(k, 0, 0.8)), mix(eye[2], own[2], on),
-                v[3] + turn * ease(k, 0, 0.9), mix(v[4], own[4], k), mix(v[5], own[5], ease(k, 0.3, 1))};
-    }
+    // Moves the camera from the trainer back to your own view. side is which way it goes around them
+    static SceneCamera getReturnCamera(double progress, TrainerSpot stage, SceneCamera ownCamera, int side) {
+        SceneCamera camera = getTrainerCamera(STONE_HELD, stage);
+        double turnAround = side > 0 ? 180 - stage.cameraAngle : -180 - stage.cameraAngle;
+        double startDistance = Math.hypot(camera.pos().x - stage.feet.x, camera.pos().z - stage.feet.z);
+        Vec3 eye = stage.pointAround(Math.toRadians(stage.cameraAngle + turnAround * Math.min(1, ease(progress, 0, 0.86))),
+                mix(startDistance, 1.75, ease(progress, 0, 0.6)), 0);
+        double yawChange = Math.IEEEremainder(ownCamera.yaw() - camera.yaw(), 360);
+        if (yawChange * side < 0) yawChange += side * 360;
 
-    private static double wider(double lens, double more) {
-        return Math.min(88, 2 * Math.toDegrees(Math.atan(Math.tan(Math.toRadians(lens / 2)) * more)));
-    }
-
-    private static double[] look(double x, double y, double z, double ax, double ay, double az, double lens, double far) {
-        return new double[]{x, y, z, Math.toDegrees(Math.atan2(-(ax - x), az - z)),
-                -Math.toDegrees(Math.atan2(ay - y, Math.max(1e-6, Math.hypot(ax - x, az - z)))), lens, far};
+        double moveShare = ease(progress, 0.42, 1);
+        Vec3 pos = new Vec3(mix(eye.x, ownCamera.pos().x, moveShare), mix(camera.pos().y, ownCamera.pos().y, ease(progress, 0, 0.8)),
+                mix(eye.z, ownCamera.pos().z, moveShare));
+        return new SceneCamera(pos, camera.yaw() + yawChange * ease(progress, 0, 0.9), mix(camera.pitch(), ownCamera.pitch(), progress),
+                mix(camera.fov(), ownCamera.fov(), ease(progress, 0.3, 1)));
     }
 }

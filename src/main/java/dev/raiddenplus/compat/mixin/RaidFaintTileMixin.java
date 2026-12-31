@@ -9,11 +9,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** A raider's own tile stays where it is, at 0 HP, when their Pokémon is knocked out. */
 @Mixin(value = BattleFaintHandler.class, remap = false)
 public abstract class RaidFaintTileMixin {
     @Inject(method = "handle(Lcom/cobblemon/mod/common/net/messages/client/battle/BattleFaintPacket;Lnet/minecraft/client/Minecraft;)V", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$stays(BattleFaintPacket packet, Minecraft client, CallbackInfo info) {
-        if (RaidKeptBattle.fainted(packet.getPnx())) info.cancel();
+    private void raid_den_plus$keepFaintedTile(BattleFaintPacket packet, Minecraft client, CallbackInfo info) {
+        if (RaidKeptBattle.showFainted(packet.getPnx())) info.cancel();
     }
 }

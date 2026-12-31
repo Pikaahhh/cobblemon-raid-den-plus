@@ -1,101 +1,85 @@
 package dev.raiddenplus.compat;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 
-/** Passes a Pokémon's vertices on to its own buffer and copies them full-bright to a glow buffer. */
 public class RaidGlowConsumer implements VertexConsumer {
-    private static final int FULL_BRIGHT = 0xF000F0;
-    protected static final float[] NONE = new float[0];
+    protected static final float[] NO_LAYERS = {};
     private final VertexConsumer base;
     protected final VertexConsumer glow;
-    private final float[] push;
+    private final float[] pushDistances;
     private final int[] colours;
-    private float x, y, z, u, v;
+    private float x, y, z;
+    private float u, v;
+    private final float[] quadData = new float[32];
+    private int cornerCount;
+    protected final float[] grownCorners = new float[12];
+    private final float[] edgeDirections = new float[24];
 
-    public RaidGlowConsumer(VertexConsumer base, VertexConsumer glow, float[] push, float[] strength, int rgb) {
+    public RaidGlowConsumer(VertexConsumer base, VertexConsumer glow, float[] pushDistances, float[] strength, int rgb) {
         this.base = base;
         this.glow = glow;
-        this.push = push;
-        float r = (rgb >> 16 & 255) / 255f;
-        float g = (rgb >> 8 & 255) / 255f;
-        float b = (rgb & 255) / 255f;
-        colours = new int[push.length];
-        for (int i = 0; i < push.length; i++) {
-            float s = strength[i];
-            colours[i] = 0xFF000000 | Math.round(255 * Math.min(1, r * s)) << 16 | Math.round(255 * Math.min(1, g * s)) << 8
-                    | Math.round(255 * Math.min(1, b * s));
-        }
-    }
-
-    private final float[] quad = new float[32];
-    private int corners;
-
-    private void copies(float px, float py, float pz, float pu, float pv, float nx, float ny, float nz) {
-        int o = corners * 8;
-        quad[o] = px;
-        quad[o + 1] = py;
-        quad[o + 2] = pz;
-        quad[o + 3] = pu;
-        quad[o + 4] = pv;
-        quad[o + 5] = nx;
-        quad[o + 6] = ny;
-        quad[o + 7] = nz;
-        if (++corners < 4) return;
-        corners = 0;
-        emit(quad);
-    }
-
-    protected void emit(float[] quad) {
-        for (int i = 0; i < push.length; i++) {
-            float d = push[i];
-            int c = colours[i];
-            for (int k = 0; k < 32; k += 8) {
-                glow.addVertex(quad[k] + quad[k + 5] * d, quad[k + 1] + quad[k + 6] * d, quad[k + 2] + quad[k + 7] * d, c, quad[k + 3],
-                        quad[k + 4], OverlayTexture.NO_OVERLAY, FULL_BRIGHT, quad[k + 5], quad[k + 6], quad[k + 7]);
+        this.pushDistances = pushDistances;
+        colours = new int[pushDistances.length];
+        for (int i = 0; i < pushDistances.length; i++) {
+            colours[i] = 0xFF;
+            for (int shift = 16; shift >= 0; shift -= 8) {
+                colours[i] = colours[i] << 8 | Math.round(255 * Math.min(1, (rgb >> shift & 255) / 255f * strength[i]));
             }
         }
     }
 
-    protected float[] at;
-    private float[] edge;
-    private boolean[] edgeUsed;
-
-    protected final void edges(float[] q) {
-        if (edge == null) {
-            at = new float[12];
-            edge = new float[24];
-            edgeUsed = new boolean[8];
-        }
-        for (int k = 0; k < 4; k++) {
-            edge(q, k * 8, (k + 1) % 4 * 8, k * 2);
-            edge(q, k * 8, (k + 3) % 4 * 8, k * 2 + 1);
-        }
+    private void addCorner(float px, float py, float pz, float pu, float pv, float nx, float ny, float nz) {
+        int offset = cornerCount * 8;
+        quadData[offset] = px;
+        quadData[offset + 1] = py;
+        quadData[offset + 2] = pz;
+        quadData[offset + 3] = pu;
+        quadData[offset + 4] = pv;
+        quadData[offset + 5] = nx;
+        quadData[offset + 6] = ny;
+        quadData[offset + 7] = nz;
+        cornerCount = (cornerCount + 1) % 4;
+        if (cornerCount == 0) drawGlow(quadData);
     }
 
-    private void edge(float[] q, int a, int b, int e) {
-        float x = q[a] - q[b];
-        float y = q[a + 1] - q[b + 1];
-        float z = q[a + 2] - q[b + 2];
-        float l = (float) Math.sqrt(x * x + y * y + z * z);
-        edgeUsed[e] = !(l < 1e-4f);
-        if (!edgeUsed[e]) return;
-        edge[e * 3] = x / l;
-        edge[e * 3 + 1] = y / l;
-        edge[e * 3 + 2] = z / l;
-    }
-
-    protected final void grow(float[] q, float d) {
-        for (int k = 0; k < 4; k++) {
-            int a = k * 8;
-            for (int j = 0; j < 3; j++) {
-                at[k * 3 + j] = q[a + j] + q[a + 5 + j] * d;
+    protected void drawGlow(float[] quad) {
+        for (int layer = 0; layer < pushDistances.length; layer++) {
+            // There's no point drawing black since it doesn't add any light
+            if (colours[layer] == 0xFF000000) continue;
+            for (int corner = 0; corner < 32; corner += 8) {
+                glow.addVertex(quad[corner] + quad[corner + 5] * pushDistances[layer],
+                        quad[corner + 1] + quad[corner + 6] * pushDistances[layer],
+                        quad[corner + 2] + quad[corner + 7] * pushDistances[layer]).setColor(colours[layer])
+                        .setUv(quad[corner + 3], quad[corner + 4]);
             }
-            for (int e = k * 2; e < k * 2 + 2; e++) {
-                if (!edgeUsed[e]) continue;
-                at[k * 3] += edge[e * 3] * d;
-                at[k * 3 + 1] += edge[e * 3 + 1] * d;
-                at[k * 3 + 2] += edge[e * 3 + 2] * d;
+        }
+    }
+
+    protected final void computeEdges(float[] quad) {
+        for (int corner = 0; corner < 4; corner++) {
+            int next = (corner + 1) % 4;
+            computeEdge(quad, corner * 8, next * 8, corner * 6, next * 6 + 3);
+        }
+    }
+
+    private void computeEdge(float[] quad, int from, int to, int edgeIndex, int oppositeIndex) {
+        float x = quad[from] - quad[to];
+        float y = quad[from + 1] - quad[to + 1];
+        float z = quad[from + 2] - quad[to + 2];
+        float length = (float) Math.sqrt(x * x + y * y + z * z);
+        boolean noLength = length < 1e-4f;
+        edgeDirections[edgeIndex] = noLength ? 0 : x / length;
+        edgeDirections[edgeIndex + 1] = noLength ? 0 : y / length;
+        edgeDirections[edgeIndex + 2] = noLength ? 0 : z / length;
+        for (int i = 0; i < 3; i++) edgeDirections[oppositeIndex + i] = -edgeDirections[edgeIndex + i];
+    }
+
+    // Makes a face of the model a bit bigger for outlines and glows. Only pushing it out leaves gaps at the corners
+    protected final void growQuad(float[] quad, float distance) {
+        for (int corner = 0; corner < 4; corner++) {
+            for (int axis = 0; axis < 3; axis++) {
+                grownCorners[corner * 3 + axis] = quad[corner * 8 + axis] + quad[corner * 8 + 5 + axis] * distance
+                        + edgeDirections[corner * 6 + axis] * distance + edgeDirections[corner * 6 + 3 + axis] * distance;
             }
         }
     }
@@ -103,7 +87,7 @@ public class RaidGlowConsumer implements VertexConsumer {
     @Override
     public void addVertex(float x, float y, float z, int color, float u, float v, int overlay, int light, float nx, float ny, float nz) {
         base.addVertex(x, y, z, color, u, v, overlay, light, nx, ny, nz);
-        copies(x, y, z, u, v, nx, ny, nz);
+        addCorner(x, y, z, u, v, nx, ny, nz);
     }
 
     @Override
@@ -150,7 +134,7 @@ public class RaidGlowConsumer implements VertexConsumer {
     @Override
     public VertexConsumer setNormal(float nx, float ny, float nz) {
         base.setNormal(nx, ny, nz);
-        copies(x, y, z, u, v, nx, ny, nz);
+        addCorner(x, y, z, u, v, nx, ny, nz);
         return this;
     }
 }

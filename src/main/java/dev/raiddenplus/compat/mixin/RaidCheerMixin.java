@@ -1,10 +1,7 @@
 package dev.raiddenplus.compat.mixin;
 
 import com.necro.raid.dens.common.items.item.CheerItem;
-import dev.raiddenplus.compat.MaxRaids;
-import dev.raiddenplus.compat.StandardDens;
-import dev.raiddenplus.compat.SvRaidCheer;
-import dev.raiddenplus.compat.SvRaidCheerAnim;
+import dev.raiddenplus.compat.*;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResultHolder;
@@ -15,23 +12,24 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Hooks Raid Dens' CheerItem.cheer, which both its overlay buttons and the cheer items go through. */
 @Mixin(value = CheerItem.class, remap = false)
 public abstract class RaidCheerMixin {
     @Inject(method = "cheer", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$noMaxCheer(ServerPlayer player, ItemStack stack,
-            CallbackInfoReturnable<InteractionResultHolder<ItemStack>> cir) {
-        if (MaxRaids.noCheer(player, "a Raid Dens cheer")) cir.setReturnValue(InteractionResultHolder.fail(stack));
+            CallbackInfoReturnable<InteractionResultHolder<ItemStack>> info) {
+        if (MaxRaids.isInMaxRaid(player)) info.setReturnValue(InteractionResultHolder.fail(stack));
     }
 
     @Inject(method = "cheer", at = @At("RETURN"))
-    private void raid_den_plus$svCheer(ServerPlayer player, ItemStack stack,
-            CallbackInfoReturnable<InteractionResultHolder<ItemStack>> cir) {
-        InteractionResultHolder<ItemStack> result = cir.getReturnValue();
-        if (result != null && result.getResult().consumesAction() && !StandardDens.at(player)) {
+    private void raid_den_plus$onCheer(ServerPlayer player, ItemStack stack,
+            CallbackInfoReturnable<InteractionResultHolder<ItemStack>> info) {
+        InteractionResultHolder<ItemStack> result = info.getReturnValue();
+        if (result != null && result.getResult().consumesAction() && !StandardDens.isInStandardDen(player)) {
             String item = BuiltInRegistries.ITEM.getKey((Item) (Object) this).getPath();
-            SvRaidCheerAnim.play(player, "Raid Dens cheer",
-                    item.endsWith("attack") ? SvRaidCheer.ATTACK : item.endsWith("defense") ? SvRaidCheer.DEFENCE : SvRaidCheer.HEAL);
+            int cheer = SvRaidCheer.HEAL;
+            if (item.endsWith("attack")) cheer = SvRaidCheer.ATTACK;
+            else if (item.endsWith("defense")) cheer = SvRaidCheer.DEFENCE;
+            SvRaidCheerAnim.showCheer(player, cheer);
         }
     }
 }

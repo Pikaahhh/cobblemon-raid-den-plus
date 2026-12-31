@@ -7,32 +7,31 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 
-/** The Mega power orbs of a Rogue Mega fight: glowing yellow-green orbs the boss sheds when a player's hit lands. */
 final class MegaOrbs {
     static final int LIFE_TICKS = 300;
-    static final int MAX_ORBS = 40;
-    static final double PICKUP = 1.3;
-    static final double OUT_MIN = 0.12;
-    static final double OUT_MAX = 0.32;
-    static final double UP = 0.42;
-    static final double GRAVITY = 0.05;
-    static final double BOUNCE = 0.45;
-    static final double ROLL = 0.75;
+    private static final int MAX_ORBS = 40;
+    private static final double PICKUP_RADIUS = 1.3;
+    private static final double MIN_SPREAD_SPEED = 0.12;
+    private static final double MAX_SPREAD_SPEED = 0.32;
+    private static final double UPWARD_SPEED = 0.42;
+    private static final double GRAVITY = 0.05;
+    private static final double BOUNCE = 0.45;
+    private static final double GROUND_FRICTION = 0.75;
 
     static final class Orb {
         final int id;
-        Vec3 pos, vel;
-        final long born;
+        final long spawnedAt;
+        Vec3 pos;
+        Vec3 velocity;
         boolean resting;
 
-        Orb(int id, Vec3 pos, Vec3 vel, long born) {
+        Orb(int id, Vec3 pos, Vec3 velocity, long spawnedAt) {
             this.id = id;
             this.pos = pos;
-            this.vel = vel;
-            this.born = born;
+            this.velocity = velocity;
+            this.spawnedAt = spawnedAt;
         }
     }
 
@@ -40,69 +39,60 @@ final class MegaOrbs {
     private int nextId;
 
     void drop(Combatant boss, int count, long now, RandomSource random) {
-        Vec3 from = boss.entity.position().add(0, Math.min(2.5, boss.entity.getBbHeight() * 0.6), 0);
+        Vec3 startPos = boss.entity.position().add(0, Math.min(2.5, boss.entity.getBbHeight() * 0.6), 0);
         for (int i = 0; i < count && orbs.size() < MAX_ORBS; i++) {
             double angle = random.nextDouble() * Math.PI * 2;
-            double speed = Mth.lerp(random.nextDouble(), OUT_MIN, OUT_MAX) + boss.halfWidth() * 0.06;
-            orbs.add(new Orb(nextId++, from,
-                    new Vec3(Math.cos(angle) * speed, UP * (0.8 + random.nextDouble() * 0.4), Math.sin(angle) * speed), now));
+            double speed = Mth.lerp(random.nextDouble(), MIN_SPREAD_SPEED, MAX_SPREAD_SPEED) + boss.halfWidth() * 0.06;
+            Vec3 velocity = new Vec3(Math.cos(angle) * speed, UPWARD_SPEED * (0.8 + random.nextDouble() * 0.4), Math.sin(angle) * speed);
+            orbs.add(new Orb(nextId++, startPos, velocity, now));
         }
     }
 
-    void dropAt(Vec3 at, int count, long now, RandomSource random) {
+    void dropAt(Vec3 pos, int count, long now, RandomSource random) {
         for (int i = 0; i < count && orbs.size() < MAX_ORBS; i++) {
-            orbs.add(new Orb(nextId++, at.add(0, 1, 0),
-                    new Vec3((random.nextDouble() - 0.5) * 0.1, UP * 0.8, (random.nextDouble() - 0.5) * 0.1), now));
+            orbs.add(new Orb(nextId++, pos.add(0, 1, 0),
+                    new Vec3((random.nextDouble() - 0.5) * 0.1, UPWARD_SPEED * 0.8, (random.nextDouble() - 0.5) * 0.1), now));
         }
     }
 
     void tick(ServerLevel level, long now) {
-        for (Iterator<Orb> it = orbs.iterator(); it.hasNext();) {
-            Orb o = it.next();
-            if (now - o.born > LIFE_TICKS) {
-                it.remove();
-                continue;
+        orbs.removeIf(orb -> now - orb.spawnedAt > LIFE_TICKS || !orb.resting && moveOrb(level, orb));
+    }
+
+    private static boolean moveOrb(ServerLevel level, Orb orb) {
+        Vec3 pos = orb.pos;
+        Vec3 velocity = orb.velocity.add(0, -GRAVITY, 0);
+        Vec3 next = pos.add(velocity);
+        if (isSolid(level, new Vec3(next.x, pos.y, pos.z))) velocity = velocity.multiply(-BOUNCE, 1, 1);
+        if (isSolid(level, new Vec3(pos.x, pos.y, next.z))) velocity = velocity.multiply(1, 1, -BOUNCE);
+        next = pos.add(velocity);
+        if (isSolid(level, next)) {
+            next = new Vec3(next.x, Math.floor(next.y) + 1, next.z);
+            if (isSolid(level, next)) next = new Vec3(next.x, pos.y, next.z);
+            velocity = new Vec3(velocity.x * GROUND_FRICTION, Math.abs(velocity.y) * BOUNCE, velocity.z * GROUND_FRICTION);
+            orb.resting = velocity.y < 0.08 && velocity.horizontalDistanceSqr() < 0.0004;
+            if (velocity.y < 0.08) {
+                velocity = orb.resting ? Vec3.ZERO : velocity.multiply(1, 0, 1);
             }
-            if (o.resting) continue;
-            Vec3 vel = o.vel.add(0, -GRAVITY, 0);
-            Vec3 next = o.pos.add(vel);
-            if (solid(level, new Vec3(next.x, o.pos.y, o.pos.z))) vel = new Vec3(-vel.x * BOUNCE, vel.y, vel.z);
-            if (solid(level, new Vec3(o.pos.x, o.pos.y, next.z))) vel = new Vec3(vel.x, vel.y, -vel.z * BOUNCE);
-            next = new Vec3(o.pos.x + vel.x, o.pos.y + vel.y, o.pos.z + vel.z);
-            if (solid(level, next)) {
-                next = new Vec3(next.x, Math.floor(next.y) + 1.0, next.z);
-                if (solid(level, next)) next = new Vec3(next.x, o.pos.y, next.z);
-                vel = new Vec3(vel.x * ROLL, Math.abs(vel.y) * BOUNCE, vel.z * ROLL);
-                if (vel.y < 0.08 && vel.horizontalDistanceSqr() < 0.0004) {
-                    vel = Vec3.ZERO;
-                    o.resting = true;
-                } else if (vel.y < 0.08) {
-                    vel = new Vec3(vel.x, 0, vel.z);
-                }
-            }
-            o.pos = next;
-            o.vel = vel;
-            if (o.pos.y < level.getMinBuildHeight()) it.remove();
         }
+
+        orb.pos = next;
+        orb.velocity = velocity;
+        return next.y < level.getMinBuildHeight();
     }
 
     List<Vec3> collect(Vec3 feet) {
-        List<Vec3> taken = new ArrayList<>();
-        for (Iterator<Orb> it = orbs.iterator(); it.hasNext();) {
-            Orb o = it.next();
-            double dx = o.pos.x - feet.x;
-            double dz = o.pos.z - feet.z;
-            double dy = o.pos.y - (feet.y + 0.5);
-            if (dx * dx + dz * dz <= PICKUP * PICKUP && Math.abs(dy) <= 1.6) {
-                it.remove();
-                taken.add(o.pos);
-            }
-        }
-        return taken;
+        List<Orb> taken = orbs.stream().filter(orb -> {
+            Vec3 offset = orb.pos.subtract(feet);
+            return offset.x * offset.x + offset.z * offset.z <= PICKUP_RADIUS * PICKUP_RADIUS
+                    && Math.abs(orb.pos.y - (feet.y + 0.5)) <= 1.6;
+        }).toList();
+        orbs.removeAll(taken);
+        return taken.stream().map(orb -> orb.pos).toList();
     }
 
-    private static boolean solid(ServerLevel level, Vec3 at) {
-        BlockPos p = BlockPos.containing(at);
-        return !level.getBlockState(p).getCollisionShape(level, p).isEmpty();
+    private static boolean isSolid(ServerLevel level, Vec3 point) {
+        BlockPos pos = BlockPos.containing(point);
+        return !level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
     }
 }

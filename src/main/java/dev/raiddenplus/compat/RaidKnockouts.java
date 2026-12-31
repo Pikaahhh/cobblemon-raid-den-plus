@@ -21,219 +21,173 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-import java.util.WeakHashMap;
+import java.util.*;
 
-/** Keeps a knocked out raider in the battle until their next one starts. */
 public final class RaidKnockouts {
-    private static final int SAME = 40;
-    private static final int NO_BATTLE = 160;
-    private static final int LAST_LINES = 8;
+    private static final int SAME_LINE_TICKS = 40;
+    private static final int NO_BATTLE_TICKS = 160;
+    private static final int REMEMBERED_LINES = 8;
 
-    public record Keep(UUID battle, boolean on, String why) implements CustomPacketPayload {
-        public static final Type<Keep> TYPE = new Type<>(RaidDenPlus.id("raid_battle_keep"));
-        public static final StreamCodec<ByteBuf, Keep> CODEC = StreamCodec.composite(UUIDUtil.STREAM_CODEC, Keep::battle,
-                ByteBufCodecs.BOOL, Keep::on, ByteBufCodecs.stringUtf8(128), Keep::why, Keep::new);
+    public record KeepBattlePacket(UUID battle, boolean keeping, String reason) implements CustomPacketPayload {
+        public static final Type<KeepBattlePacket> TYPE = new Type<>(RaidDenPlus.id("raid_battle_keep"));
+        public static final StreamCodec<ByteBuf, KeepBattlePacket> CODEC = StreamCodec.composite(
+                UUIDUtil.STREAM_CODEC, KeepBattlePacket::battle,
+                ByteBufCodecs.BOOL, KeepBattlePacket::keeping,
+                ByteBufCodecs.stringUtf8(128), KeepBattlePacket::reason,
+                KeepBattlePacket::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    private record Told(String text, @Nullable PokemonBattle from, long at) {
-    }
+    private record SentLine(String text, @Nullable PokemonBattle from, long sentAt) {}
 
-    static final class Down {
-        final UUID id;
+    static final class KnockedOutRaider {
+        final UUID playerId;
         final RaidInstance raid;
         final PokemonBattle battle;
-        boolean cheered;
-        private final List<Told> told = new ArrayList<>();
-        private long up = -1;
+        boolean cheerUsed;
+        private final List<SentLine> sentLines = new ArrayList<>();
+        private long upSince = -1;
 
-        private Down(UUID id, RaidInstance raid, PokemonBattle battle) {
-            this.id = id;
+        private KnockedOutRaider(UUID playerId, RaidInstance raid, PokemonBattle battle) {
+            this.playerId = playerId;
             this.raid = raid;
             this.battle = battle;
         }
 
         @Nullable
-        ServerPlayer player() {
-            return server == null ? null : server.getPlayerList().getPlayer(id);
+        ServerPlayer getPlayer() {
+            if (server == null) return null;
+            return server.getPlayerList().getPlayer(playerId);
         }
     }
 
-    private record Before(RaidInstance raid, PokemonBattle battle) {
-    }
-
-    private static final Map<UUID, Down> DOWN = new LinkedHashMap<>();
-    private static final Map<PokemonBattle, Before> AGAIN = new WeakHashMap<>();
+    private static final Map<UUID, KnockedOutRaider> KNOCKED_OUT = new LinkedHashMap<>();
+    // Raiders who were knocked out last battle. The key is the next battle they go into
+    private static final Map<PokemonBattle, KnockedOutRaider> PREVIOUS_KNOCKOUTS = new WeakHashMap<>();
     private static @Nullable MinecraftServer server;
-    private static long now;
-
-    private RaidKnockouts() {
-    }
+    private static long currentTick;
 
     static void register() {
-        Packets.toClient(Keep.TYPE, Keep.CODEC);
-        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> RaidKnockouts.tick(event.getServer()));
+        Packets.registerToClient(KeepBattlePacket.TYPE, KeepBattlePacket.CODEC);
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick(event.getServer()));
     }
 
     static void clear() {
-        DOWN.clear();
-        AGAIN.clear();
+        KNOCKED_OUT.clear();
+        PREVIOUS_KNOCKOUTS.clear();
         server = null;
     }
 
-    static void down(@Nullable ServerPlayer player, RaidInstance raid, PokemonBattle battle, boolean fainted) {
-        if (player == null || !Packets.canSend(player, Keep.TYPE)) return;
-        Down down = new Down(player.getUUID(), raid, battle);
-        down.cheered = !fainted || !MaxRaids.isMax(raid);
+    static void onKnockedOut(@Nullable ServerPlayer player, RaidInstance raid, PokemonBattle battle, boolean fainted) {
+        if (player == null || !Packets.canSend(player, KeepBattlePacket.TYPE)) return;
+        KnockedOutRaider down = new KnockedOutRaider(player.getUUID(), raid, battle);
+        down.cheerUsed = !fainted || !MaxRaids.isMax(raid);
         List<Component> log = List.copyOf(battle.getChatLog());
-        for (Component line : log.subList(Math.max(0, log.size() - LAST_LINES), log.size())) {
-            down.told.add(new Told(line.getString(), battle, now));
+        for (Component line : log.subList(Math.max(0, log.size() - REMEMBERED_LINES), log.size())) {
+            down.sentLines.add(new SentLine(line.getString(), battle, currentTick));
         }
-        DOWN.put(down.id, down);
-        PacketDistributor.sendToPlayer(player, new Keep(battle.getBattleId(), true, ""));
-        RaidDenPlus.LOGGER.debug("{} {}: battle {} kept on their screen", player.getName().getString(),
-                fainted ? "knocked out" : "starts over", shortened(battle));
+        KNOCKED_OUT.put(down.playerId, down);
+        PacketDistributor.sendToPlayer(player, new KeepBattlePacket(battle.getBattleId(), true, ""));
     }
 
-    static boolean kept(ServerPlayer player) {
-        return DOWN.containsKey(player.getUUID());
+    static boolean isKnockedOut(ServerPlayer player) { return KNOCKED_OUT.containsKey(player.getUUID()); }
+
+    static @Nullable RaidInstance getKnockoutRaid(PokemonBattle battle) {
+        KnockedOutRaider previous = getPreviousKnockout(battle);
+        if (previous == null) return null;
+        return previous.raid;
     }
 
-    static @Nullable RaidInstance again(PokemonBattle battle) {
-        Before before = before(battle);
-        return before == null ? null : before.raid();
-    }
-
-    private static @Nullable Before before(PokemonBattle battle) {
-        Before before = AGAIN.get(battle);
-        if (before != null || DOWN.isEmpty()) return before;
+    private static @Nullable KnockedOutRaider getPreviousKnockout(PokemonBattle battle) {
+        KnockedOutRaider previous = PREVIOUS_KNOCKOUTS.get(battle);
+        if (previous != null || KNOCKED_OUT.isEmpty()) return previous;
         for (UUID id : battle.getPlayerUUIDs()) {
-            Down down = DOWN.get(id);
-            if (down == null || down.battle == battle) continue;
-            before = new Before(down.raid, down.battle);
-            AGAIN.put(battle, before);
+            KnockedOutRaider down = KNOCKED_OUT.get(id);
+            if (down != null && down.battle != battle) previous = down;
         }
-        return before;
+        if (previous != null) PREVIOUS_KNOCKOUTS.put(battle, previous);
+        return previous;
     }
 
-    public static String read(PokemonBattle battle, String raw) {
-        if (battle.getTurn() > 0 || !RaidEntryLines.starts(raw)) return raw;
-        Before before = before(battle);
-        if (before == null) return raw;
-        RaidBattleState state = before.raid().getBattleState();
-        var weather = before.battle().getContextManager().get(BattleContext.Type.WEATHER);
-        var terrain = before.battle().getContextManager().get(BattleContext.Type.TERRAIN);
-        List<String> out = new ArrayList<>();
-        String kept = RaidEntryLines.without(raw, state.weather != null || weather != null && !weather.isEmpty(),
-                state.terrain != null || terrain != null && !terrain.isEmpty(), out);
-        for (String line : out) {
-            if (line.startsWith("|-weather|") && state.weather == null)
+    public static String removeRepeatedEntry(PokemonBattle battle, String raw) {
+        if (battle.getTurn() > 0 || !RaidEntryLines.isBattleStart(raw)) return raw;
+
+        KnockedOutRaider previous = getPreviousKnockout(battle);
+        if (previous == null) return raw;
+        RaidBattleState state = previous.raid.getBattleState();
+        var weather = previous.battle.getContextManager().get(BattleContext.Type.WEATHER);
+        var terrain = previous.battle.getContextManager().get(BattleContext.Type.TERRAIN);
+        List<String> removed = new ArrayList<>();
+        String kept = RaidEntryLines.removeBossEntry(raw, state.weather != null || weather != null && !weather.isEmpty(),
+                state.terrain != null || terrain != null && !terrain.isEmpty(), removed);
+        for (String line : removed) {
+            if (line.startsWith("|-weather|") && state.weather == null) {
                 battle.getContextManager().add(weather.toArray(BattleContext[]::new));
-            if (line.startsWith("|-fieldstart|") && state.terrain == null)
+            }
+            if (line.startsWith("|-fieldstart|") && state.terrain == null) {
                 battle.getContextManager().add(terrain.toArray(BattleContext[]::new));
+            }
         }
-        RaidDenPlus.LOGGER.debug("Battle {} goes on: the boss's entry left out {}", shortened(battle), out);
         return kept;
     }
 
-    static List<Down> in(RaidInstance raid) {
-        if (DOWN.isEmpty()) return List.of();
-        List<Down> out = new ArrayList<>();
-        for (Down down : DOWN.values()) {
-            if (down.raid == raid) out.add(down);
-        }
-        return out;
+    static List<KnockedOutRaider> getKnockedOut(@Nullable RaidInstance raid) {
+        return KNOCKED_OUT.values().stream().filter(down -> down.raid == raid).toList();
     }
 
-    static void free(ServerPlayer player, String why) {
-        Down down = DOWN.remove(player.getUUID());
-        if (down == null) return;
-        if (Packets.canSend(player, Keep.TYPE)) PacketDistributor.sendToPlayer(player, new Keep(down.battle.getBattleId(), false, why));
-        RaidDenPlus.LOGGER.debug("{}'s kept battle {} let go: {}", player.getName().getString(), shortened(down.battle), why);
+    static void release(ServerPlayer player, String reason) {
+        KnockedOutRaider down = KNOCKED_OUT.remove(player.getUUID());
+        if (down != null) Packets.send(player, new KeepBattlePacket(down.battle.getBattleId(), false, reason));
     }
 
-    private static void tick(MinecraftServer running) {
-        server = running;
-        now++;
-        if (!AGAIN.isEmpty()) AGAIN.keySet().removeIf(PokemonBattle::getEnded);
-        if (DOWN.isEmpty()) return;
-        for (Down down : new ArrayList<>(DOWN.values())) {
-            ServerPlayer player = down.player();
-            if (player == null) {
-                DOWN.remove(down.id);
-                RaidDenPlus.LOGGER.debug("A kept battle {} forgotten: its raider has left the game", shortened(down.battle));
-                continue;
+    private static void tick(MinecraftServer runningServer) {
+        server = runningServer;
+        currentTick++;
+        PREVIOUS_KNOCKOUTS.keySet().removeIf(PokemonBattle::getEnded);
+        for (KnockedOutRaider down : List.copyOf(KNOCKED_OUT.values())) {
+            ServerPlayer player = down.getPlayer();
+            PokemonBattle currentBattle = null;
+            if (player != null) currentBattle = BattleRegistry.getBattleByParticipatingPlayer(player);
+            if (player == null) KNOCKED_OUT.remove(down.playerId);
+            else if (!SvRaidAccess.isActive(down.raid) || SvRaidTimer.isOutOfTime(down.raid)) release(player, "the raid is over");
+            else if (SvRaidTimer.getRaid(player) != down.raid) release(player, "out of the raid");
+            else if (currentBattle != null && currentBattle != down.battle) {
+                PREVIOUS_KNOCKOUTS.putIfAbsent(currentBattle, down);
+                if (down.upSince < 0) down.upSince = currentTick;
+                if (!RaidTurns.isSharing(down.raid) || RaidTurns.isShared(currentBattle) || currentTick - down.upSince >= NO_BATTLE_TICKS) {
+                    KNOCKED_OUT.remove(down.playerId);
+                }
+            } else if (SvRaidTimer.isReviving(player)) {
+                down.upSince = -1;
+            } else {
+                if (down.upSince < 0) down.upSince = currentTick;
+                if (currentTick - down.upSince > NO_BATTLE_TICKS) release(player, "no new battle came");
             }
-            if (!SvRaidAccess.active(down.raid) || SvRaidAccess.finished(down.raid) || SvRaidTimer.outOfTime(down.raid)) {
-                free(player, "the raid is over");
-                continue;
-            }
-            if (SvRaidTimer.raidOf(player) != down.raid) {
-                free(player, "out of the raid");
-                continue;
-            }
-            PokemonBattle on = BattleRegistry.getBattleByParticipatingPlayer(player);
-            if (on != null && on != down.battle) {
-                AGAIN.putIfAbsent(on, new Before(down.raid, down.battle));
-                if (down.up < 0) down.up = now;
-                if (RaidTurns.sharing(down.raid) && !RaidTurns.shared(on) && now - down.up < NO_BATTLE) continue;
-                DOWN.remove(down.id);
-                RaidDenPlus.LOGGER.debug("{}'s kept battle {} goes on as battle {}", player.getName().getString(), shortened(down.battle),
-                        shortened(on));
-                continue;
-            }
-            if (SvRaidTimer.reviving(player)) {
-                down.up = -1;
-                continue;
-            }
-            if (down.up < 0) down.up = now;
-            if (now - down.up > NO_BATTLE) free(player, "no new battle came");
         }
     }
 
-    static void relay(PokemonBattle battle, Component line) {
-        if (DOWN.isEmpty()) return;
-        RaidInstance raid = RaidTurns.raidOf(battle);
-        if (raid == null) return;
-        for (Down down : in(raid)) {
-            if (down.battle != battle) tell(down, line, battle);
-        }
+    static void relayLine(PokemonBattle battle, Component line) {
+        if (KNOCKED_OUT.isEmpty()) return;
+        for (KnockedOutRaider down : getKnockedOut(RaidTurns.getRaid(battle))) if (down.battle != battle) sendOnce(down, line, battle);
     }
 
-    static void say(RaidInstance raid, Component line) {
-        if (RaidTurns.sharing(raid)) return;
-        for (Down down : in(raid)) {
-            tell(down, line, null);
-        }
+    static void sendToKnockedOut(RaidInstance raid, Component line) {
+        if (RaidTurns.isSharing(raid)) return;
+        for (KnockedOutRaider down : getKnockedOut(raid)) sendOnce(down, line, null);
     }
 
-    private static void tell(Down down, Component line, @Nullable PokemonBattle from) {
+    // Every battle in the raid sends these but only the first one gets used
+    private static void sendOnce(KnockedOutRaider down, Component line, @Nullable PokemonBattle from) {
         String text = line.getString();
-        down.told.removeIf(t -> now - t.at() > SAME);
-        for (Told t : down.told) {
-            if (t.from() != from && t.text().equals(text)) return;
-        }
-        down.told.add(new Told(text, from, now));
-        send(down, line);
+        down.sentLines.removeIf(sent -> currentTick - sent.sentAt() > SAME_LINE_TICKS);
+        if (down.sentLines.stream().anyMatch(sent -> sent.from() != from && sent.text().equals(text))) return;
+        down.sentLines.add(new SentLine(text, from, currentTick));
+        sendLine(down, line);
     }
 
-    static void send(Down down, Component line) {
-        ServerPlayer player = down.player();
-        if (player == null) return;
-        new BattleMessagePacket(line).sendToPlayer(player);
-        RaidDenPlus.LOGGER.debug("To {} (knocked out): \"{}\"", player.getName().getString(), line.getString());
-    }
-
-    private static String shortened(PokemonBattle battle) {
-        return battle.getBattleId().toString().substring(0, 8);
+    static void sendLine(KnockedOutRaider down, Component line) {
+        ServerPlayer player = down.getPlayer();
+        if (player != null) new BattleMessagePacket(line).sendToPlayer(player);
     }
 }

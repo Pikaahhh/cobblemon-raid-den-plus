@@ -2,349 +2,393 @@ package dev.raiddenplus.megafight;
 
 import com.cobblemon.mod.common.client.render.models.blockbench.PosableModel;
 import com.cobblemon.mod.common.client.render.models.blockbench.PosableState;
-import com.cobblemon.mod.common.client.render.models.blockbench.animation.ActiveAnimation;
-import com.cobblemon.mod.common.client.render.models.blockbench.animation.PoseAnimation;
-import com.cobblemon.mod.common.client.render.models.blockbench.animation.PrimaryAnimation;
-import com.cobblemon.mod.common.client.render.models.blockbench.bedrock.animation.BedrockActiveAnimation;
-import com.cobblemon.mod.common.client.render.models.blockbench.bedrock.animation.BedrockAnimation;
-import com.cobblemon.mod.common.client.render.models.blockbench.bedrock.animation.BedrockPoseAnimation;
+import com.cobblemon.mod.common.client.render.models.blockbench.animation.*;
+import com.cobblemon.mod.common.client.render.models.blockbench.bedrock.animation.*;
 import com.cobblemon.mod.common.client.render.models.blockbench.pose.Pose;
-import com.cobblemon.mod.common.client.render.models.blockbench.quirk.ModelQuirk;
-import com.cobblemon.mod.common.client.render.models.blockbench.quirk.QuirkData;
-import com.cobblemon.mod.common.client.render.models.blockbench.quirk.SimpleQuirk;
+import com.cobblemon.mod.common.client.render.models.blockbench.quirk.*;
 import com.cobblemon.mod.common.client.render.models.blockbench.repository.RenderContext;
 import com.cobblemon.mod.common.entity.PoseType;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.mojang.blaze3d.vertex.PoseStack;
-import dev.raiddenplus.RaidDenPlus;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.EnumSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.WeakHashMap;
+import java.util.*;
 
-/** Idle and movement animations from Legends Z-A for the Megas that have them here. */
 public final class MegaStands {
-    private static final List<String> FILES = List.of("raid_den_plus_stands_1", "raid_den_plus_stands_2");
-    private static final Set<String> HANG = Set.of("sharpedo_mega_stand", "gyarados_mega_stand");
-    private static final Set<PoseType> STANDS = EnumSet.of(PoseType.STAND, PoseType.NONE, PoseType.HOVER, PoseType.PORTRAIT,
+    private static final List<String> FILES = List.of("raid_den_plus_stands_1", "raid_den_plus_stands_2", "raid_den_plus_stands_3",
+            "raid_den_plus_stands_4");
+    // Idles in this file have moves that start and end on them
+    private static final String MATCHING_FILE = "raid_den_plus_stands_4";
+    private static final Set<String> HANGING = Set.of("sharpedo_mega_stand", "gyarados_mega_stand");
+    private static final Set<PoseType> STANDING_POSES = EnumSet.of(PoseType.STAND, PoseType.NONE, PoseType.HOVER, PoseType.PORTRAIT,
             PoseType.PROFILE);
-    private static final Map<String, Float> HEADS = Map.of("gyarados_mega_stand", 1.15f);
-    private static final float OVER = 0.3f;
+    private static final Map<String, Float> HEAD_SCALES = Map.of("gyarados_mega_stand", 1.15f);
+    private static final float BLEND_SECONDS = 0.3f;
 
-    private static final Set<PosableModel> READY = Collections.newSetFromMap(new WeakHashMap<>());
-    private static final Map<PosableState, On> ON = new WeakHashMap<>();
+    private static final Set<PosableModel> WRAPPED_MODELS = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Map<PosableState, StandState> STAND_STATES = new WeakHashMap<>();
 
-    private static final class On {
-        PosableModel model;
-        String species = "";
-        Set<String> aspects = Set.of();
+    private enum PoseKind { STAND, WALK, FLY, FLOAT, SWIM }
+
+    private static final class StandState {
+        final PosableModel model;
+        final String species;
+        final Set<String> aspects;
+        @Nullable BedrockAnimation standAnimation;
+        @Nullable BedrockAnimation walkAnimation;
+        boolean isHanging;
+        boolean hasMatchingMoves;
+        @Nullable BedrockAnimation movingIdle;
+        float headScale = 1;
+        float blend;
+        float lastSeconds = Float.NEGATIVE_INFINITY;
+
+        StandState(PosableModel model, String species, Set<String> aspects) {
+            this.model = model;
+            this.species = species;
+            this.aspects = Set.copyOf(aspects);
+        }
+
+        void findAnimations() {
+            if (!MegaFightAnims.isMega(aspects)) return;
+            List<String> groups = MegaFightAnims.getGroups(species, aspects);
+            for (String file : FILES) {
+                String name = MegaActs.findClip(file, groups, true, List.of("stand"));
+                standAnimation = findAnimation(file, name);
+                walkAnimation = findAnimation(file, MegaActs.findClip(file, groups, true, List.of("walk")));
+                if (standAnimation != null) {
+                    isHanging = HANGING.contains(name);
+                    headScale = HEAD_SCALES.getOrDefault(name, 1f);
+                }
+                hasMatchingMoves = standAnimation != null && file.equals(MATCHING_FILE);
+                if (standAnimation != null || walkAnimation != null) return;
+            }
+        }
+
+        private @Nullable BedrockAnimation findAnimation(String file, @Nullable String name) {
+            BedrockAnimation animation = name == null ? null : MegaCries.findClip(file, name);
+            if (animation != null && MegaCries.fits(model, animation, name)) return animation;
+            return null;
+        }
+
         @Nullable
-        BedrockAnimation stand, walk;
-        boolean hangs;
-        float head = 1;
-        float much;
-        float last = Float.NEGATIVE_INFINITY;
+        BedrockAnimation getAnimation(PoseKind kind) {
+            boolean isUsed = switch (kind) {
+                case STAND, WALK -> true;
+                case FLY -> isHanging || hasMatchingMoves;
+                case FLOAT, SWIM -> hasMatchingMoves;
+            };
+            if (!isUsed) return null;
+            return kind == PoseKind.STAND || kind == PoseKind.FLOAT ? standAnimation : walkAnimation;
+        }
     }
 
-    private MegaStands() {
-    }
+    private MegaStands() {}
 
-    public static void ready(PosableModel model, PosableState state) {
-        Entity entity = MegaFightAnims.entity(state);
-        String species = entity instanceof PokemonEntity e ? e.getPokemon().getSpecies().getResourceIdentifier().getPath()
-                : entity == null ? MegaCries.drawn(state) : null;
+    public static void update(PosableModel model, PosableState state) {
+        Entity entity = MegaFightAnims.getEntity(state);
+        Pokemon pokemon = entity instanceof PokemonEntity pokemonEntity ? pokemonEntity.getPokemon() : null;
+        String species = null;
+        if (pokemon != null) species = pokemon.getSpecies().getResourceIdentifier().getPath();
+        else if (entity == null) species = MegaCries.getSpecies(state);
         if (species == null) return;
-        Set<String> aspects = entity instanceof PokemonEntity e ? e.getPokemon().getAspects() : state.getCurrentAspects();
-        On on = ON.computeIfAbsent(state, s -> new On());
-        if (on.model != model || !on.species.equals(species) || !on.aspects.equals(aspects)) look(on, model, species, aspects);
-        if (on.stand == null) return;
-        if (READY.add(model)) swap(model, state);
-        float now = state.getAnimationSeconds();
-        float since = now - on.last;
-        float to = entity != null && entity.isVehicle() && !(on.hangs && grounded(entity)) ? 0 : 1;
-        if (since < -0.1f || since > 0.5f) {
-            on.much = to;
-        } else if (since > 0) {
-            on.much = Mth.clamp(on.much + Math.copySign(since / OVER, to - 0.5f), 0, 1);
+        Set<String> aspects = pokemon == null ? state.getCurrentAspects() : pokemon.getAspects();
+        StandState standState = STAND_STATES.get(state);
+        if (standState == null || standState.model != model || !standState.species.equals(species) || !standState.aspects.equals(aspects)) {
+            STAND_STATES.put(state, standState = new StandState(model, species, aspects));
+            standState.findAnimations();
         }
-        if (since < -0.1f || since > 0) on.last = now;
-        framed(model, state);
+
+        if (standState.standAnimation == null && standState.walkAnimation == null) return;
+        if (WRAPPED_MODELS.add(model)) wrapPoses(model, state);
+        float seconds = state.getAnimationSeconds();
+        float elapsed = seconds - standState.lastSeconds;
+        // Models have their own animations for being ridden
+        float targetBlend = 1;
+        if (entity != null && entity.isVehicle() && !(standState.isHanging && isGrounded(entity))) targetBlend = 0;
+        if (elapsed < -0.1f || elapsed > 0.5f) standState.blend = targetBlend;
+        else if (elapsed > 0) {
+            standState.blend = Mth.clamp(standState.blend + Math.copySign(elapsed / BLEND_SECONDS, targetBlend - 0.5f), 0, 1);
+        }
+        if (elapsed < -0.1f || elapsed > 0) standState.lastSeconds = seconds;
+        matchFraming(model, state);
     }
 
-    private static boolean grounded(Entity entity) {
-        return entity instanceof PokemonEntity e && e.getCurrentPoseType() != PoseType.FLY && e.getCurrentPoseType() != PoseType.HOVER;
+    private static boolean isGrounded(Entity entity) {
+        return entity instanceof PokemonEntity pokemonEntity && pokemonEntity.getCurrentPoseType() != PoseType.FLY
+                && pokemonEntity.getCurrentPoseType() != PoseType.HOVER;
     }
 
-    static boolean hangs(PosableState state) {
-        On on = ON.get(state);
-        return on != null && on.hangs && on.much > 0;
+    static boolean isHanging(PosableState state) {
+        StandState standState = STAND_STATES.get(state);
+        return standState != null && standState.isHanging && standState.blend > 0;
     }
 
-    public static void sizes(PosableModel model, PosableState state) {
-        On on = ON.get(state);
-        if (on == null || on.head == 1 || on.model != model || !(model.getRelevantPartsByName().get("head") instanceof ModelPart head))
-            return;
-        if (model.getContext().request(RenderContext.Companion.getRENDER_STATE()) != RenderContext.RenderState.WORLD) return;
-        head.xScale *= on.head;
-        head.yScale *= on.head;
-        head.zScale *= on.head;
+    // Gets a Mega's idle if its moves start and end on it, null if they don't
+    public static @Nullable BedrockAnimation getMatchingIdle(PosableModel model, PosableState state) {
+        StandState standState = STAND_STATES.get(state);
+        if (standState == null || !standState.hasMatchingMoves || standState.model != model || standState.blend <= 0) return null;
+        return standState.standAnimation;
     }
 
-    static PoseAnimation own(PoseAnimation a) {
-        return a instanceof Ours ours ? ours.own : a;
+    static @Nullable BedrockAnimation getMovingIdle(PosableState state) {
+        return STAND_STATES.get(state) instanceof StandState standState ? standState.movingIdle : null;
     }
 
-    private static void look(On on, PosableModel model, String species, Set<String> aspects) {
-        on.model = model;
-        on.species = species;
-        on.aspects = Set.copyOf(aspects);
-        on.stand = on.walk = null;
-        on.hangs = false;
-        on.head = 1;
-        on.last = Float.NEGATIVE_INFINITY;
-        if (!MegaFightAnims.mega(aspects)) return;
-        List<String> groups = MegaFightAnims.groups(species, aspects);
-        for (String file : FILES) {
-            String name = MegaActs.clip(file, groups, true, List.of("stand"));
-            BedrockAnimation stand = name == null ? null : MegaCries.clip(file, name);
-            if (stand == null || !MegaCries.fits(model, stand, name)) continue;
-            String moves = MegaActs.clip(file, groups, true, List.of("walk"));
-            BedrockAnimation walk = moves == null ? null : MegaCries.clip(file, moves);
-            on.stand = stand;
-            on.walk = walk != null && MegaCries.fits(model, walk, moves) ? walk : stand;
-            on.hangs = HANG.contains(name);
-            on.head = HEADS.getOrDefault(name, 1f);
-            RaidDenPlus.LOGGER.debug("Mega stand: {} for {}", name, species);
+    public static void scaleHead(PosableModel model, PosableState state) {
+        StandState standState = STAND_STATES.get(state);
+        if (standState == null || standState.headScale == 1 || standState.model != model
+                || !(model.getRelevantPartsByName().get("head") instanceof ModelPart head)
+                || model.getContext().request(RenderContext.Companion.getRENDER_STATE()) != RenderContext.RenderState.WORLD) {
             return;
         }
+        head.xScale *= standState.headScale;
+        head.yScale *= standState.headScale;
+        head.zScale *= standState.headScale;
     }
 
-    private static void swap(PosableModel model, PosableState state) {
+    static PoseAnimation getOriginal(PoseAnimation animation) {
+        return animation instanceof WrappedAnimation wrapped ? wrapped.original : animation;
+    }
+
+    // Models are shared, this only happens once for all the Pokemon using it
+    private static void wrapPoses(PosableModel model, PosableState state) {
         for (Pose pose : model.getPoses().values()) {
             Set<PoseType> types = pose.getPoseTypes();
-            boolean stands = types.stream().anyMatch(STANDS::contains);
-            boolean walks = types.contains(PoseType.WALK);
-            boolean flies = types.contains(PoseType.FLY);
-            if (types.contains(PoseType.SLEEP) || !stands && !walks && !flies) continue;
-            PoseAnimation[] in = pose.getAnimations();
-            if (in.getClass().getComponentType() != PoseAnimation.class) continue;
-            if (!types.contains(PoseType.PORTRAIT) && !types.contains(PoseType.PROFILE) && wet(in)) continue;
-            boolean first = true;
-            for (int i = 0; i < in.length; i++) {
-                if (in[i].getLabels().contains("look")) continue;
-                in[i] = new Ours(in[i], first, !stands, !stands && !walks);
-                first = false;
+            PoseKind kind = getKind(types);
+            if (types.contains(PoseType.SLEEP) || kind == null) continue;
+            PoseAnimation[] animations = pose.getAnimations();
+            if (animations.getClass().getComponentType() != PoseAnimation.class) continue;
+            if (!types.contains(PoseType.PORTRAIT) && !types.contains(PoseType.PROFILE)
+                    && Arrays.stream(animations).anyMatch(MegaStands::isSwimming)) {
+                continue;
             }
-            if (first) continue;
+            boolean isFirst = true;
+            for (int i = 0; i < animations.length; i++) {
+                if (animations[i].getLabels().contains("look")) continue;
+                animations[i] = new WrappedAnimation(animations[i], isFirst, kind);
+                isFirst = false;
+            }
             ModelQuirk<?>[] quirks = pose.getQuirks();
-            if (quirks.getClass().getComponentType() == ModelQuirk.class) {
-                for (int i = 0; i < quirks.length; i++) {
-                    if (!blinks(quirks[i], state)) quirks[i] = new Quiet(quirks[i], !stands && !walks);
-                }
+            if (isFirst || quirks.getClass().getComponentType() != ModelQuirk.class) continue;
+            for (int i = 0; i < quirks.length; i++) {
+                if (!isBlink(quirks[i], state)) quirks[i] = new PausedQuirk(quirks[i], kind);
             }
         }
     }
 
-    private static boolean wet(PoseAnimation[] in) {
-        for (PoseAnimation a : in) {
-            if (a instanceof BedrockPoseAnimation b && !name(b.getAnimation()).startsWith("ride_")
-                    && (name(b.getAnimation()).contains("water") || name(b.getAnimation()).contains("swim")))
-                return true;
-        }
-        return false;
+    private static @Nullable PoseKind getKind(Set<PoseType> types) {
+        if (types.stream().anyMatch(STANDING_POSES::contains)) return PoseKind.STAND;
+        if (types.contains(PoseType.WALK)) return PoseKind.WALK;
+        if (types.contains(PoseType.FLY)) return PoseKind.FLY;
+        if (types.contains(PoseType.FLOAT)) return PoseKind.FLOAT;
+        return types.contains(PoseType.SWIM) ? PoseKind.SWIM : null;
     }
 
-    private static String name(BedrockAnimation clip) {
-        return clip.getName().substring(clip.getName().lastIndexOf('.') + 1);
+    private static boolean isSwimming(PoseAnimation poseAnimation) {
+        if (!(poseAnimation instanceof BedrockPoseAnimation animation)) return false;
+        String name = getName(animation.getAnimation());
+        return !name.startsWith("ride_") && (name.contains("water") || name.contains("swim"));
     }
 
-    private static boolean blinks(ModelQuirk<?> quirk, PosableState state) {
+    private static String getName(BedrockAnimation animation) {
+        return animation.getName().substring(animation.getName().lastIndexOf('.') + 1);
+    }
+
+    private static boolean isBlink(ModelQuirk<?> quirk, PosableState state) {
         if (!(quirk instanceof SimpleQuirk simple)) return false;
         try {
-            for (ActiveAnimation a : simple.getAnimations().invoke(state)) {
-                ActiveAnimation in = a instanceof PrimaryAnimation p ? p.getAnimation() : a;
-                if (!(in instanceof BedrockActiveAnimation b) || !name(b.getAnimation()).contains("blink")) return false;
+            for (ActiveAnimation active : simple.getAnimations().invoke(state)) {
+                ActiveAnimation inner = active;
+                if (active instanceof PrimaryAnimation primary) inner = primary.getAnimation();
+                if (!(inner instanceof BedrockActiveAnimation bedrock) || !getName(bedrock.getAnimation()).contains("blink")) return false;
             }
             return true;
-        } catch (RuntimeException | LinkageError ex) {
+        } catch (RuntimeException | LinkageError error) {
             return false;
         }
     }
 
-    private static float much(PosableState state, boolean flying) {
-        On on = ON.get(state);
-        return on == null || on.stand == null || flying && !on.hangs ? 0 : Mth.sin(on.much * Mth.HALF_PI);
+    private static float getBlend(PosableState state, PoseKind kind) {
+        StandState standState = STAND_STATES.get(state);
+        if (standState == null || standState.getAnimation(kind) == null) return 0;
+        return Mth.sin(standState.blend * Mth.HALF_PI);
     }
 
-    private static final class Ours extends PoseAnimation {
-        private final PoseAnimation own;
-        private final boolean leads, walks, flies;
-        private final Map<BedrockAnimation, Boolean> apart = new WeakHashMap<>();
-        private final Map<BedrockAnimation, float[][]> fits = new WeakHashMap<>();
+    private static final class WrappedAnimation extends PoseAnimation {
+        private final PoseAnimation original;
+        private final boolean isPrimary;
+        private final PoseKind kind;
+        private final Map<BedrockAnimation, Boolean> separateBones = new WeakHashMap<>();
+        private final Map<BedrockAnimation, float[][]> framings = new WeakHashMap<>();
 
-        Ours(PoseAnimation own, boolean leads, boolean walks, boolean flies) {
-            this.own = own;
-            this.leads = leads;
-            this.walks = walks;
-            this.flies = flies;
-            setLabels(own.getLabels());
+        WrappedAnimation(PoseAnimation original, boolean isPrimary, PoseKind kind) {
+            this.original = original;
+            this.isPrimary = isPrimary;
+            this.kind = kind;
+            setLabels(original.getLabels());
         }
 
         @Override
-        protected void setupAnim(RenderContext context, PosableModel model, PosableState state, float swing, float swings, float age,
-                float yaw, float pitch, float intensity) {
-            float k = much(state, flies);
-            BedrockAnimation clip = k > 0 ? clip(state) : null;
-            float left = clip != null && apart(clip) ? 1 : 1 - k;
-            if (left > 0) own.apply(context, model, state, swing, swings, age, yaw, pitch, intensity * left);
-            if (clip != null && leads) clip.run(model, state, state.getAnimationSeconds(), swing, swings, age, intensity * k);
+        protected void setupAnim(RenderContext context, PosableModel model, PosableState state, float limbSwing, float limbSwingAmount,
+                float ageInTicks, float headYaw, float headPitch, float intensity) {
+            float blend = getBlend(state, kind);
+            BedrockAnimation animation = blend > 0 ? STAND_STATES.get(state).getAnimation(kind) : null;
+            float originalShare;
+            if (animation != null && sharesNoBones(animation)) originalShare = 1;
+            else originalShare = 1 - blend;
+            if (originalShare > 0) {
+                original.apply(context, model, state, limbSwing, limbSwingAmount, ageInTicks, headYaw, headPitch,
+                        intensity * originalShare);
+            }
+            if (isPrimary && STAND_STATES.get(state) instanceof StandState standState) standState.movingIdle = animation;
+            if (animation != null && isPrimary) {
+                animation.run(model, state, state.getAnimationSeconds(), limbSwing, limbSwingAmount, ageInTicks, intensity * blend);
+            }
         }
 
         @Override
-        public void applyEffects(@Nullable Entity entity, PosableState state, float before, float now) {
-            if (own.getCondition().invoke(state)) own.applyEffects(entity, state, before, now);
+        public void applyEffects(@Nullable Entity entity, PosableState state, float previousSeconds, float seconds) {
+            if (original.getCondition().invoke(state)) original.applyEffects(entity, state, previousSeconds, seconds);
         }
 
-        private BedrockAnimation clip(PosableState state) {
-            On on = ON.get(state);
-            return walks ? on.walk : on.stand;
-        }
-
-        private boolean apart(BedrockAnimation clip) {
-            return apart.computeIfAbsent(clip, c -> own instanceof BedrockPoseAnimation b
-                    && Collections.disjoint(b.getAnimation().getBoneTimelines().keySet(), c.getBoneTimelines().keySet()));
+        // If they don't move any of the same bones they can both play
+        private boolean sharesNoBones(BedrockAnimation animation) {
+            return separateBones.computeIfAbsent(animation, key -> original instanceof BedrockPoseAnimation originalAnimation
+                    && Collections.disjoint(originalAnimation.getAnimation().getBoneTimelines().keySet(), key.getBoneTimelines().keySet()));
         }
     }
 
-    private static final class Quiet extends ModelQuirk<QuirkData> {
-        private final ModelQuirk<?> own;
-        private final boolean flies;
+    private static final class PausedQuirk extends ModelQuirk<QuirkData> {
+        private final ModelQuirk<?> original;
+        private final PoseKind kind;
 
-        Quiet(ModelQuirk<?> own, boolean flies) {
-            this.own = own;
-            this.flies = flies;
+        PausedQuirk(ModelQuirk<?> original, PoseKind kind) {
+            this.original = original;
+            this.kind = kind;
         }
 
         @Override
         public QuirkData createData() {
             return new QuirkData() {
-                private @Nullable QuirkData known;
+                private @Nullable QuirkData originalData;
 
                 @Override
-                public void run(RenderContext context, PosableModel model, PosableState state, float swing, float swings, float age,
-                        float yaw, float pitch, float intensity) {
-                    if (much(state, flies) > 0) return;
-                    if (known != null) state.getQuirks().put(own, known);
-                    own.apply(context, model, state, swing, swings, age, yaw, pitch, intensity);
-                    known = state.getQuirks().get(own);
+                public void run(RenderContext context, PosableModel model, PosableState state, float limbSwing, float limbSwingAmount,
+                        float ageInTicks, float headYaw, float headPitch, float intensity) {
+                    if (getBlend(state, kind) > 0) return;
+                    if (originalData != null) state.getQuirks().put(original, originalData);
+                    original.apply(context, model, state, limbSwing, limbSwingAmount, ageInTicks, headYaw, headPitch, intensity);
+                    originalData = state.getQuirks().get(original);
                 }
             };
         }
 
-        @Override
-        protected void apply(RenderContext context, PosableState state, QuirkData data) {
-        }
+        @Override protected void apply(RenderContext context, PosableState state, QuirkData data) {}
     }
 
-    private static void framed(PosableModel model, PosableState state) {
-        Object drawn;
+    // Portraits and menus are framed for the model's own idle so ours has to line up with it
+    private static void matchFraming(PosableModel model, PosableState state) {
+        Object renderState;
         try {
-            drawn = model.getContext().request(RenderContext.Companion.getRENDER_STATE());
-        } catch (RuntimeException ex) {
+            renderState = model.getContext().request(RenderContext.Companion.getRENDER_STATE());
+        } catch (RuntimeException error) {
             return;
         }
-        if (drawn != null && drawn != RenderContext.RenderState.PROFILE || !((Object) model.getRootPart() instanceof ModelPart root))
+
+        if (renderState != null && renderState != RenderContext.RenderState.PROFILE
+                || !((Object) model.getRootPart() instanceof ModelPart root)) {
             return;
+        }
+
         Pose pose = state.getCurrentPose() == null ? null : model.getPoses().get(state.getCurrentPose());
         if (pose == null) return;
-        for (PoseAnimation a : pose.getAnimations()) {
-            if (!(a instanceof Ours ours) || !ours.leads || much(state, ours.flies) <= 0) continue;
-            BedrockAnimation clip = ours.clip(state);
-            float[] to = fit(ours.fits.computeIfAbsent(clip, c -> new float[2][]), drawn == null, model, state, root, pose, clip);
-            root.x += to[0];
-            root.y += to[1];
-            root.z += to[2];
-            root.xScale *= to[3];
-            root.yScale *= to[3];
-            root.zScale *= to[3];
+        for (PoseAnimation animation : pose.getAnimations()) {
+            if (!(animation instanceof WrappedAnimation wrapped) || !wrapped.isPrimary
+                    || getBlend(state, wrapped.kind) <= 0) {
+                continue;
+            }
+            BedrockAnimation bedrock = STAND_STATES.get(state).getAnimation(wrapped.kind);
+            float[][] framings = wrapped.framings.computeIfAbsent(bedrock, key -> new float[2][]);
+            int framingIndex = renderState == null ? 1 : 0;
+            if (framings[framingIndex] == null) {
+                framings[framingIndex] = computeFraming(framingIndex == 1, model, state, root, pose, bedrock);
+            }
+            float[] framing = framings[framingIndex];
+            root.x += framing[0];
+            root.y += framing[1];
+            root.z += framing[2];
+            root.xScale *= framing[3];
+            root.yScale *= framing[3];
+            root.zScale *= framing[3];
             return;
         }
     }
 
-    private static float[] fit(float[][] known, boolean portrait, PosableModel model, PosableState state, ModelPart root, Pose pose,
-            BedrockAnimation clip) {
-        int i = portrait ? 1 : 0;
-        if (known[i] != null) return known[i];
-        clip.run(model, state, 0, 0, 0, 0, 1);
-        Box ours = new Box(root, portrait);
+    private static float[] computeFraming(boolean isPortrait, PosableModel model, PosableState state, ModelPart root, Pose pose,
+            BedrockAnimation bedrock) {
+        bedrock.run(model, state, 0, 0, 0, 0, 1);
+        Box ourBox = new Box(root, isPortrait);
         model.setDefault();
-        for (PoseAnimation a : pose.getAnimations()) {
-            if (own(a) instanceof BedrockPoseAnimation b && b.getCondition().invoke(state))
-                b.getAnimation().run(model, state, 0, 0, 0, 0, 1);
+        for (PoseAnimation poseAnimation : pose.getAnimations()) {
+            if (getOriginal(poseAnimation) instanceof BedrockPoseAnimation animation && animation.getCondition().invoke(state)) {
+                animation.getAnimation().run(model, state, 0, 0, 0, 0, 1);
+            }
         }
-        Box theirs = new Box(root, portrait);
+
+        Box originalBox = new Box(root, isPortrait);
         model.setDefault();
-        if (ours.none() || theirs.none()) return known[i] = new float[]{0, 0, 0, 1};
-        float size = portrait ? 1 : theirs.size() / ours.size();
-        if (size > 0.95f) size = 1;
-        float[] at = {root.x, root.y, root.z};
-        float[] to = {0, 0, 0, size};
-        for (int d = 0; d < 3; d++) {
-            to[d] = theirs.middle(d) - at[d] - size * (ours.middle(d) - at[d]);
+        if (ourBox.isEmpty() || originalBox.isEmpty()) return new float[]{0, 0, 0, 1};
+        float scale = isPortrait ? 1 : originalBox.getSize() / ourBox.getSize();
+        if (scale > 0.95f) scale = 1;
+        float[] rootPos = {root.x, root.y, root.z};
+        float[] framing = {0, 0, 0, scale};
+        for (int axis = 0; axis < 3; axis++) {
+            framing[axis] = originalBox.getCentre(axis) - rootPos[axis] - scale * (ourBox.getCentre(axis) - rootPos[axis]);
         }
-        return known[i] = to;
+        return framing;
     }
 
+    // Menus turn them 35 degrees either way and that gets measured as well
     private static final class Box {
         private static final float COS = Mth.cos(35 * Mth.DEG_TO_RAD);
         private static final float SIN = Mth.sin(35 * Mth.DEG_TO_RAD);
-        private final float[] from = new float[5];
-        private final float[] to = new float[5];
+        private final float[] min = new float[5], max = new float[5];
 
-        Box(ModelPart root, boolean head) {
-            if (head && (take(root, "/head") || take(root, "/jaw"))) return;
-            take(root, "");
+        Box(ModelPart root, boolean onlyHead) {
+            if (onlyHead && (measure(root, "/head") || measure(root, "/jaw"))) return;
+            measure(root, "");
         }
 
-        private boolean take(ModelPart root, String part) {
-            Arrays.fill(from, Float.POSITIVE_INFINITY);
-            Arrays.fill(to, Float.NEGATIVE_INFINITY);
-            Vector3f v = new Vector3f();
+        private boolean measure(ModelPart root, String part) {
+            Arrays.fill(min, Float.POSITIVE_INFINITY);
+            Arrays.fill(max, Float.NEGATIVE_INFINITY);
+            Vector3f corner = new Vector3f();
             root.visit(new PoseStack(), (pose, path, index, cube) -> {
                 if (!path.endsWith(part)) return;
-                for (int c = 0; c < 8; c++) {
-                    v.set((c & 1) == 0 ? cube.minX : cube.maxX, (c & 2) == 0 ? cube.minY : cube.maxY, (c & 4) == 0 ? cube.minZ : cube.maxZ)
-                            .div(16);
-                    pose.pose().transformPosition(v).mul(16);
-                    float[] at = {v.x, v.y, v.z, v.x * COS - v.z * SIN, v.x * COS + v.z * SIN};
-                    for (int d = 0; d < 5; d++) {
-                        from[d] = Math.min(from[d], at[d]);
-                        to[d] = Math.max(to[d], at[d]);
+                for (int cornerIndex = 0; cornerIndex < 8; cornerIndex++) {
+                    float cubeX = (cornerIndex & 1) == 0 ? cube.minX : cube.maxX;
+                    float cubeY = (cornerIndex & 2) == 0 ? cube.minY : cube.maxY;
+                    float cubeZ = (cornerIndex & 4) == 0 ? cube.minZ : cube.maxZ;
+                    corner.set(cubeX, cubeY, cubeZ).div(16);
+                    pose.pose().transformPosition(corner).mul(16);
+                    float[] values = {corner.x, corner.y, corner.z, corner.x * COS - corner.z * SIN, corner.x * COS + corner.z * SIN};
+                    for (int axis = 0; axis < 5; axis++) {
+                        min[axis] = Math.min(min[axis], values[axis]);
+                        max[axis] = Math.max(max[axis], values[axis]);
                     }
                 }
             });
-            return !none();
+            return !isEmpty();
         }
 
-        boolean none() {
-            return from[0] > to[0];
-        }
-
-        float middle(int d) {
-            return (from[d] + to[d]) / 2;
-        }
-
-        float size() {
-            return Math.max(to[1] - from[1], Math.max(to[3] - from[3], to[4] - from[4]));
-        }
+        boolean isEmpty() { return min[0] > max[0]; }
+        float getCentre(int axis) { return (min[axis] + max[axis]) / 2; }
+        float getSize() { return Math.max(max[1] - min[1], Math.max(max[3] - min[3], max[4] - min[4])); }
     }
 }

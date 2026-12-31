@@ -3,6 +3,7 @@ package dev.raiddenplus.arena;
 import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.client.entity.PokemonClientDelegate;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.SvRaidDensClient;
@@ -12,136 +13,89 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
-import java.util.Locale;
 
-/** The Dynamax end on each client near it, as Sword's. */
-public final class DynamaxShrinkClient {
-    private static final class Run {
-        final int id;
-        final String name;
-        final double from, to, start, giant, own;
-        final long seed;
-        Vec3 feet;
-        boolean handed;
+import static dev.raiddenplus.battleanim.ModelParts.smooth;
 
-        Run(int id, String name, double from, double to, double start, double giant, double own, Vec3 feet) {
-            this.id = id;
-            this.name = name;
-            this.from = from;
-            this.to = to;
-            this.start = start;
-            this.giant = giant;
-            this.own = own;
-            this.feet = feet;
-            seed = 0x5EEDL * id + (long) (start * 1000);
+final class DynamaxShrinkClient {
+    private static final class ActiveShrink {
+        final DynamaxShrink.ShrinkPacket packet;
+        final DynamaxPalette palette;
+        final double startTime = TransformTiming.now();
+        final double giantHeight;
+        final double ownHeight;
+        Vec3 groundPos;
+        boolean hasFinished;
+
+        ActiveShrink(DynamaxShrink.ShrinkPacket packet, PokemonEntity entity) {
+            this.packet = packet;
+            palette = DynamaxPalette.fromEntity(entity);
+            giantHeight = Math.max(0.4, entity.getBbHeight());
+            ownHeight = Math.max(0.4, giantHeight * packet.endScale() / Math.max(1e-3, packet.startScale()));
+            groundPos = entity.position();
         }
     }
 
     private static final ResourceLocation SOUND = RaidDenPlus.id("max_raid.dyn_shrink");
-    private static final List<Run> RUNS = new ArrayList<>();
+    private static final List<ActiveShrink> ACTIVE_SHRINKS = new ArrayList<>();
     private static final RandomSource RANDOM = RandomSource.create();
 
-    private DynamaxShrinkClient() {
-    }
-
     static void register() {
-        Packets.onClient(DynamaxShrink.Go.TYPE, payload -> Minecraft.getInstance().execute(() -> start(payload)));
-        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> Minecraft.getInstance().execute(RUNS::clear));
+        Packets.setClientHandler(DynamaxShrink.ShrinkPacket.TYPE, payload -> Minecraft.getInstance().execute(() -> start(payload)));
+        LeftWorld.onLeave(ACTIVE_SHRINKS::clear);
     }
 
-    static double now() {
-        return System.nanoTime() / 1e9;
+    private static void start(DynamaxShrink.ShrinkPacket packet) {
+        if (!(TransformTiming.getEntity(packet.entityId()) instanceof PokemonEntity entity)) return;
+        ACTIVE_SHRINKS.removeIf(shrink -> shrink.packet.entityId() == packet.entityId());
+        ActiveShrink shrink = new ActiveShrink(packet, entity);
+        ACTIVE_SHRINKS.add(shrink);
+        ArenaFx.hasFailed = false;
+        boolean isEverywhere = CobblemonClient.INSTANCE.getBattle() != null || SvRaidDensClient.getDenType() != null;
+        Minecraft.getInstance().getSoundManager().play(isEverywhere
+                ? new SimpleSoundInstance(SOUND, SoundSource.PLAYERS, 1f, 1f, RANDOM, false, 0,
+                        SoundInstance.Attenuation.NONE, 0, 0, 0, true)
+                : new SimpleSoundInstance(SOUND, SoundSource.PLAYERS, 2f, 1f, RANDOM, false, 0,
+                        SoundInstance.Attenuation.LINEAR, entity.getX(), entity.getY() + shrink.giantHeight * 0.5, entity.getZ(), false));
     }
 
-    private static void start(DynamaxShrink.Go go) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) return;
-        Entity e = mc.level.getEntity(go.entity());
-        if (!(e instanceof PokemonEntity mon)) {
-            RaidDenPlus.LOGGER.debug("A Dynamax shrink of entity {}, which this client doesn't have", go.entity());
-            return;
-        }
-        RUNS.removeIf(r -> r.id == go.entity());
-        double giant = Math.max(0.4, e.getBbHeight());
-        double own = giant * go.to() / Math.max(1e-3, go.from());
-        Run r = new Run(go.entity(), mon.getPokemon().getSpecies().getName(), go.from(), go.to(), now(), giant, own, e.position());
-        RUNS.add(r);
-        boolean everywhere = CobblemonClient.INSTANCE.getBattle() != null || SvRaidDensClient.type() != null;
-        mc.getSoundManager()
-                .play(everywhere
-                        ? new SimpleSoundInstance(SOUND, SoundSource.PLAYERS, 1f, 1f, RANDOM, false, 0, SoundInstance.Attenuation.NONE, 0,
-                                0, 0, true)
-                        : new SimpleSoundInstance(SOUND, SoundSource.PLAYERS, 2f, 1f, RANDOM, false, 0, SoundInstance.Attenuation.LINEAR,
-                                e.getX(), e.getY() + giant * 0.5, e.getZ(), false));
-        RaidDenPlus.LOGGER.debug("{} shrinks back (id {}): scale {} -> {}, {} -> {} blocks tall over {} s, sound {}", r.name, r.id,
-                f(r.from), f(r.to), f(giant), f(own), f(DynamaxShrink.SECONDS),
-                everywhere ? "everywhere (in a battle or a den)" : "from the Pokémon");
-    }
-
-    static void frame() {
-        if (RUNS.isEmpty()) return;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) {
-            RUNS.clear();
-            return;
-        }
-        double t0 = now();
-        for (Iterator<Run> it = RUNS.iterator(); it.hasNext();) {
-            Run r = it.next();
-            double t = t0 - r.start;
-            Entity e = mc.level.getEntity(r.id);
-            PokemonEntity mon = e instanceof PokemonEntity p && !p.isRemoved() ? p : null;
-            if (mon != null && t < DynamaxShrink.SECONDS) r.feet = mon.position();
-            if (mon != null && mon.getDelegate() instanceof PokemonClientDelegate d && !r.handed) {
-                if (t >= DynamaxShrink.SECONDS + 0.25) {
-                    r.handed = true;
-                    d.setActiveSendoutScale(1f);
-                    RaidDenPlus.LOGGER.debug("{} is its normal size again, drawn at Mega Showdown's scale {} ({} s)", r.name,
-                            f(mon.getPokemon().getScaleModifier()), f(t));
-                } else {
-                    double u = Math.max(0, Math.min(1, t / DynamaxShrink.SECONDS));
-                    double want = r.from + (r.to - r.from) * u * u * (3 - 2 * u);
-                    double now = mon.getPokemon().getScaleModifier();
-                    d.setActiveSendoutScale(now > 1e-4 ? (float) Math.min(1, want / now) : 1f);
+    static void updateSizes() {
+        if (Minecraft.getInstance().level == null) ACTIVE_SHRINKS.clear();
+        double now = TransformTiming.now();
+        ACTIVE_SHRINKS.removeIf(shrink -> {
+            double sinceStart = now - shrink.startTime;
+            if (TransformTiming.getEntity(shrink.packet.entityId()) instanceof PokemonEntity entity && !entity.isRemoved()) {
+                if (sinceStart < DynamaxShrink.SHRINK_SECONDS) shrink.groundPos = entity.position();
+                if (!shrink.hasFinished && entity.getDelegate() instanceof PokemonClientDelegate delegate) {
+                    shrink.hasFinished = sinceStart >= DynamaxShrink.SHRINK_SECONDS + 0.25;
+                    double wantedScale = Mth.lerp(smooth(sinceStart / DynamaxShrink.SHRINK_SECONDS), shrink.packet.startScale(),
+                            shrink.packet.endScale());
+                    double currentScale = entity.getPokemon().getScaleModifier();
+                    delegate.setActiveSendoutScale(!shrink.hasFinished && currentScale > 1e-4
+                            ? (float) Math.min(1, wantedScale / currentScale) : 1f);
                 }
             }
-            if (t > DynamaxFx.SHRINK_LIFE) {
-                if (!r.handed && mon != null && mon.getDelegate() instanceof PokemonClientDelegate d) d.setActiveSendoutScale(1f);
-                it.remove();
-            }
-        }
+            return sinceStart > DynamaxFx.SHRINK_LIFE;
+        });
     }
 
-    static boolean active() {
-        return !RUNS.isEmpty();
-    }
+    static boolean isActive() { return !ACTIVE_SHRINKS.isEmpty(); }
 
-    static void draw(TransformStreaks.Sink out, Vec3 cam, Vec3 eyeRight, Vec3 eyeUp) {
-        double t0 = now();
-        double[] eye = {cam.x, cam.y, cam.z};
-        double[] er = {eyeRight.x, eyeRight.y, eyeRight.z};
-        double[] eu = {eyeUp.x, eyeUp.y, eyeUp.z};
-        for (Run r : RUNS) {
-            DynamaxPalette before = DynamaxPalette.use(DynamaxPalette.of(r.name));
+    static void draw(FxPen pen) {
+        double now = TransformTiming.now();
+        for (ActiveShrink shrink : ACTIVE_SHRINKS) {
+            DynamaxPalette previousPalette = DynamaxPalette.use(shrink.palette);
             try {
-                DynamaxFx.shrink(out, new double[]{r.feet.x, r.feet.y, r.feet.z}, r.giant, r.own, t0 - r.start, DynamaxShrink.SECONDS,
-                        r.seed, eye, er, eu);
+                DynamaxFx.drawShrink(pen, shrink.groundPos, shrink.giantHeight, shrink.ownHeight, now - shrink.startTime,
+                        DynamaxShrink.SHRINK_SECONDS, 0x5EEDL * shrink.packet.entityId() + (long) (shrink.startTime * 1000));
             } finally {
-                DynamaxPalette.use(before);
+                DynamaxPalette.use(previousPalette);
             }
         }
-    }
-
-    private static String f(double v) {
-        return String.format(Locale.ROOT, "%.2f", v);
     }
 }

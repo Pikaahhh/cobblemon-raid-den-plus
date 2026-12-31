@@ -12,57 +12,41 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
-import java.util.Locale;
-import java.util.Map;
-import java.util.UUID;
-import java.util.WeakHashMap;
+import java.util.*;
 
-/** Tracks which Pokémon in a battle are Terastallized and into what type, and sends it to the battle's players so the move panel shows the
- * right effectiveness against Tera types. */
 public final class BattleTera {
-    public record State(UUID battle, Map<UUID, String> types) implements CustomPacketPayload {
+    public record State(UUID battleId, Map<UUID, String> teraTypes) implements CustomPacketPayload {
         public static final Type<State> TYPE = new Type<>(RaidDenPlus.id("battle_tera"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, State> CODEC = StreamCodec.composite(UUIDUtil.STREAM_CODEC, State::battle,
-                ByteBufCodecs.map(HashMap::new, UUIDUtil.STREAM_CODEC, ByteBufCodecs.STRING_UTF8), State::types, State::new);
+        public static final StreamCodec<RegistryFriendlyByteBuf, State> CODEC = StreamCodec.composite(
+                UUIDUtil.STREAM_CODEC, State::battleId,
+                ByteBufCodecs.map(HashMap::new, UUIDUtil.STREAM_CODEC, ByteBufCodecs.STRING_UTF8), State::teraTypes,
+                State::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
     private static final Map<PokemonBattle, Map<UUID, String>> BATTLES = new WeakHashMap<>();
 
     public static void register() {
-        Packets.toClient(State.TYPE, State.CODEC);
+        Packets.registerToClient(State.TYPE, State.CODEC);
         CobblemonEvents.TERASTALLIZATION.subscribe(Priority.HIGHEST, event -> {
-            mark(event.getBattle(), event.getPokemon().getUuid(), event.getTeraType().showdownId());
+            setTeraType(event.getBattle(), event.getPokemon().getUuid(), event.getTeraType().showdownId());
             return Unit.INSTANCE;
         });
         CobblemonEvents.BATTLE_FAINTED.subscribe(Priority.NORMAL, event -> {
-            mark(event.getBattle(), event.getKilled().getUuid(), null);
+            setTeraType(event.getBattle(), event.getKilled().getUuid(), null);
             return Unit.INSTANCE;
         });
     }
 
-    public static void mark(PokemonBattle battle, UUID pokemon, @Nullable String type) {
-        Map<UUID, String> types = BATTLES.get(battle);
-        if (type == null) {
-            if (types == null || types.remove(pokemon) == null) return;
-        } else {
-            if (types == null) BATTLES.put(battle, types = new HashMap<>());
-            String id = type.toLowerCase(Locale.ROOT);
-            if (id.equals(types.put(pokemon, id))) return;
-        }
-        RaidDenPlus.LOGGER.debug("battle {}: {} is {}", battle.getBattleId(), pokemon,
-                type == null ? "no longer Terastallized" : "Tera " + type);
+    public static void setTeraType(PokemonBattle battle, UUID pokemon, @Nullable String type) {
+        Map<UUID, String> types = BATTLES.computeIfAbsent(battle, key -> new HashMap<>());
+        String newType = type == null ? null : type.toLowerCase(Locale.ROOT);
+        String oldType = newType == null ? types.remove(pokemon) : types.put(pokemon, newType);
+        if (Objects.equals(newType, oldType)) return;
         State state = new State(battle.getBattleId(), Map.copyOf(types));
-        for (ServerPlayer player : battle.getPlayers()) {
-            if (Packets.canSend(player, State.TYPE)) PacketDistributor.sendToPlayer(player, state);
-        }
+        for (ServerPlayer player : battle.getPlayers()) Packets.send(player, state);
     }
 }

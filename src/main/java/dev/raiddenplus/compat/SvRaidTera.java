@@ -9,82 +9,60 @@ import com.cobblemon.mod.common.battles.runner.graal.GraalShowdownService;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.necro.raid.dens.common.raids.RaidInstance;
 import dev.raiddenplus.RaidDenPlus;
+import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Locale;
 
-/** Terastallizes the raid boss in Showdown in every raider's battle, as in Scarlet and Violet, so its Tera type decides its weaknesses and
- * boosts its moves. */
 public final class SvRaidTera {
-    private static final String ANSWER = "globalThis.raidDenPlusRaidTera";
-    private static final String SCRIPT = ">eval " + ANSWER + " = 'the script failed'; " + ANSWER + " = (() => { "
-            + "const p = battle.sides.flatMap(s => s.pokemon).find(q => q.uuid === '%s'), t = '%s'; "
-            + "if (!p) return 'the boss is not in it'; " + "const own = p.getTypes(false, true).join('/'); " + "if (!p.terastallized) { "
-            + "if (!battle.dex.types.isName(t)) return 'Showdown has no type ' + t; "
-            + "p.teraType = t; p.terastallized = t; p.addedType = ''; p.knownType = true; p.apparentType = t; p.canMegaEvo = null; "
-            + "for (const a of p.side.pokemon) a.canTerastallize = null; } "
-            + "if (p.terastallized === 'Stellar') { p.raidDenPlusStellarBoss = true; const acts = battle.actions; if (!acts.raidDenPlusStellar) { acts.raidDenPlusStellar = true; "
-            + "const md = acts.modifyDamage; acts.modifyDamage = function (d, source) { if (source && source.raidDenPlusStellarBoss) source.stellarBoostedTypes = []; "
-            + "return md.apply(this, arguments); }; } } "
-            + "return 'ok|' + p.terastallized + '|' + p.species.name + ' is Tera ' + p.terastallized + ' (its type now ' + p.getTypes().join('/') + ', its own ' + own + ')'; })()";
-
-    private SvRaidTera() {
-    }
-
-    public static void battleAdded(RaidInstance raid, PokemonBattle battle) {
+    public static void terastallizeBoss(RaidInstance raid, PokemonBattle battle) {
         try {
-            if (!SvRaidAccess.ours(raid)) return;
-            String who = battle.getPlayers().isEmpty() ? "nobody" : battle.getPlayers().getFirst().getName().getString();
-            BattlePokemon boss = boss(raid, battle);
+            if (!SvRaidAccess.isInOurDen(raid)) return;
+            String playerName = "nobody";
+            if (!battle.getPlayers().isEmpty()) playerName = battle.getPlayers().getFirst().getName().getString();
+            BattlePokemon boss = findBoss(raid, battle);
             if (boss == null) {
-                RaidDenPlus.LOGGER.warn("{}'s raid battle has no boss to Terastallize", who);
+                RaidDenPlus.LOGGER.warn("{}'s raid battle has no boss to Terastallize", playerName);
                 return;
             }
-            String id = boss.getEffectedPokemon().getTeraType().showdownId().toLowerCase(Locale.ROOT);
-            if (!id.matches("[a-z]+")) {
-                RaidDenPlus.LOGGER.warn("{}'s raid boss has a Tera type Showdown doesn't know ({}), so it isn't Terastallized", who, id);
+            String type = boss.getEffectedPokemon().getTeraType().showdownId().toLowerCase(Locale.ROOT);
+            if (!type.matches("[a-z]+")) {
+                RaidDenPlus.LOGGER.warn("{}'s raid boss has a Tera type Showdown doesn't know ({}), so it isn't Terastallized",
+                        playerName, type);
                 return;
             }
-            battle.writeShowdownAction(
-                    String.format(Locale.ROOT, SCRIPT, boss.getUuid(), id.substring(0, 1).toUpperCase(Locale.ROOT) + id.substring(1)));
-            String said = answer();
-            String[] parts = said.split("\\|", 3);
-            if (parts.length < 3 || !parts[0].equals("ok")) {
-                RaidDenPlus.LOGGER.warn("Couldn't Terastallize the boss in {}'s raid battle: {}", who, said);
-                return;
-            }
-            RaidDenPlus.LOGGER.debug("{}'s raid battle, as Showdown has it: {}", who, parts[2]);
-            BattleTera.mark(battle, boss.getUuid(), parts[1]);
-        } catch (ReflectiveOperationException | RuntimeException e) {
+            ShowdownScripts.runInBattle(battle, "tera_boss", boss.getUuid().toString(), StringUtils.capitalize(type));
+            String answer = readAnswer();
+            String[] parts = answer.split("\\|", 3);
+            if (parts.length == 3 && parts[0].equals("ok")) BattleTera.setTeraType(battle, boss.getUuid(), parts[1]);
+            else RaidDenPlus.LOGGER.warn("Couldn't Terastallize the boss in {}'s raid battle: {}", playerName, answer);
+        } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't Terastallize the boss in a raid battle", e);
         }
     }
 
-    static @Nullable BattlePokemon boss(RaidInstance raid, PokemonBattle battle) {
-        PokemonEntity entity = SvRaidAccess.boss(raid);
-        BattlePokemon wild = null;
+    static @Nullable BattlePokemon findBoss(RaidInstance raid, PokemonBattle battle) {
+        PokemonEntity entity = SvRaidAccess.getBoss(raid);
+        BattlePokemon lastWild = null;
         for (BattleActor actor : battle.getActors()) {
-            if (!(actor instanceof PokemonBattleActor one)) continue;
-            BattlePokemon pokemon = one.getPokemon();
+            if (!(actor instanceof PokemonBattleActor wildActor)) continue;
+            BattlePokemon pokemon = wildActor.getPokemon();
             if (entity != null && pokemon.getUuid().equals(entity.getPokemon().getUuid())) return pokemon;
-            wild = pokemon;
+            lastWild = pokemon;
         }
-        return wild;
+        return lastWild;
     }
 
-    private static String answer() throws ReflectiveOperationException {
-        return read(ANSWER.substring("globalThis.".length()));
-    }
-
-    static String read(String global) {
+    // We can't compile against Graal
+    private static String readAnswer() {
         try {
-            if (!(ShowdownService.Companion.getService() instanceof GraalShowdownService service))
+            if (!(ShowdownService.Companion.getService() instanceof GraalShowdownService service)) {
                 return "it can't be read back from this Showdown";
+            }
             Object context = GraalShowdownService.class.getMethod("getContext").invoke(service);
-            Object said = context.getClass()
-                    .getMethod("eval", String.class, CharSequence.class)
-                    .invoke(context, "js", "String(globalThis." + global + ")");
-            return (String) said.getClass().getMethod("asString").invoke(said);
+            Object result = context.getClass().getMethod("eval", String.class, CharSequence.class)
+                    .invoke(context, "js", "String(globalThis.raidDenPlusRaidTera)");
+            return (String) result.getClass().getMethod("asString").invoke(result);
         } catch (ReflectiveOperationException | RuntimeException e) {
             return "not read back (" + e + ")";
         }

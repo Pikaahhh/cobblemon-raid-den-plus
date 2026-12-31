@@ -7,7 +7,6 @@ import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.RaidRender;
@@ -15,9 +14,7 @@ import dev.raiddenplus.maxmove.MaxMoveFx;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
@@ -26,631 +23,509 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.function.Consumer;
+import java.util.*;
 
-/** Client side of the acts that are thrown or fired. */
+import static dev.raiddenplus.maxmove.MaxMoveFx.clamp01;
+import static dev.raiddenplus.maxmove.MaxMoveFx.smooth;
+import static dev.raiddenplus.megafight.ActView.*;
+
 public final class ActsShotClient {
-    static final class Played {
-        final HandFx.Use use;
-        final double start;
-        final int on;
-
-        Played(String script, int num, int type, int on, double charge, double now) {
-            this(script, num, type, on, charge, now, (long) (now * 1000) * 31 + num);
-        }
-
-        Played(String script, int num, int type, int on, double charge, double now, long seed) {
-            use = new HandFx.Use(script, num, type, true, false, true, seed, HandFx.effect(script, num, false, true));
-            use.charge = charge;
-            if (charge <= 0) use.release = 0;
-            this.on = on;
-            start = now;
-        }
-
-        HandFx.Shot shot(double now, Vec3 at, Vec3 way, double radius, double life, double floor) {
-            HandFx.Shot s = new HandFx.Shot(use.shots.size() + 1, now - start, new double[]{at.x, at.y, at.z},
-                    new double[]{way.x, way.y, way.z}, radius, life, 0, floor, true);
-            use.shots.add(s);
-            return s;
-        }
-
-        boolean draw(double now, MaxMoveFx.Painter p) {
-            Entity e = on < 0 || Minecraft.getInstance().level == null ? null : Minecraft.getInstance().level.getEntity(on);
-            if (on >= 0 && e == null || now - start > use.fx.length(use)) return false;
-            if (e != null) {
-                use.user = HandFxClient.body(e);
-            } else {
-                double[] at = use.shots.isEmpty() ? new double[3] : use.shots.getLast().from;
-                use.user = new MaxMoveFx.Body(at[0], at[1], at[2], 1.8, 0.6);
-            }
-            p.clock = now - start;
-            p.phase = 0;
-            use.fx.draw(use, now - start, p);
-            return true;
-        }
-    }
-
-    private static final List<Played> PLAYED = new ArrayList<>();
+    private static final List<PlayingScript> ACTIVE_EFFECTS = new ArrayList<>();
     private static final MultiBufferSource.BufferSource BUFFERS = MultiBufferSource.immediate(new ByteBufferBuilder(1 << 16));
-
-    private ActsShotClient() {
-    }
-
-    static void add() {
-        view("curse", ActsShotClient::curse, () -> {
-        });
-        view("watershuriken", ActsShotClient::shuriken, () -> {
-            phase = 0;
-            water = null;
-            SMALL.clear();
-        });
-        view("twister", ActsShotClient::twister, WINDS::clear);
-        view("lusterpurge", ActsShotClient::luster, () -> {
-            lit = 0;
-            RINGS.clear();
-        });
-        view("rockblast", ActsShotClient::rock, () -> {
-            FALLING.clear();
-            ROCKS.clear();
-            LANDING.clear();
-        });
-        HandFxClient.EXTRAS.add(new HandFxClient.Extra() {
-            @Override
-            public boolean on() {
-                return !PLAYED.isEmpty() || !SMALL.isEmpty() || phase != 0 || lit != 0 || !RINGS.isEmpty() || !ROCKS.isEmpty()
-                        || !LANDING.isEmpty();
-            }
-
-            @Override
-            public void draw(double now, MaxMoveFx.Painter p) {
-                winds(now);
-                PLAYED.removeIf(each -> !each.draw(now, p));
-                thrown(now, p);
-                smalls(now, p);
-                light(now, p);
-                rocks(now, p);
-                BUFFERS.endBatch();
-            }
-        });
-    }
-
-    private static void view(String move, Consumer<MegaFightNet.Fx> handle, Runnable clear) {
-        BossActsClient.add(move, new BossActsClient.View() {
-            @Override
-            public void handle(MegaFightNet.Fx fx) {
-                handle.accept(fx);
-            }
-
-            @Override
-            public void clear() {
-                PLAYED.clear();
-                clear.run();
-            }
-        });
-    }
-
-    private static Vec3 at(MegaFightNet.Fx fx) {
-        return new Vec3(fx.x(), fx.y(), fx.z());
-    }
-
-    private static Vec3 way(MegaFightNet.Fx fx) {
-        return new Vec3(fx.dx(), fx.dy(), fx.dz());
-    }
-
-    private static double eased(double k) {
-        k = Mth.clamp(k, 0, 1);
-        return k * k * (3 - 2 * k);
-    }
-
-    private static Vec3 vec(double[] v) {
-        return new Vec3(v[0], v[1], v[2]);
-    }
-
     private static final int GHOST = 7;
     private static final int WATER = 10;
     private static final int DRAGON = 15;
     private static final int PSYCHIC = 13;
     private static final int ROCK = 5;
-    private static @Nullable Played nail;
 
-    private static void curse(MegaFightNet.Fx fx) {
-        double now = HandFxClient.now();
-        switch (fx.target()) {
-            case CurseAct.GATHER -> PLAYED.add(nail = new Played("curse", 174, GHOST, fx.user(), fx.ticks() / 20.0, now));
-            case CurseAct.LAND -> {
-                if (nail != null) nail.use.release = now - nail.start;
-                nail = null;
+    private ActsShotClient() {}
+
+    static void register() {
+        BossActsClient.addView("curse", ActsShotClient::handleCurse, ACTIVE_EFFECTS::clear);
+        BossActsClient.addView("watershuriken", ActsShotClient::handleShuriken, () -> {
+            ACTIVE_EFFECTS.clear();
+            phase = 0;
+            waterTrail = null;
+            SMALL_SHURIKENS.clear();
+        });
+
+        BossActsClient.addView("twister", ActsShotClient::handleTwister, () -> {
+            ACTIVE_EFFECTS.clear();
+            WINDS.clear();
+        });
+        BossActsClient.addView("lusterpurge", ActsShotClient::handleLusterPurge, () -> {
+            ACTIVE_EFFECTS.clear();
+            lusterStep = 0;
+            RINGS.clear();
+            LusterLook.angleTable = null;
+        });
+
+        BossActsClient.addView("rockblast", ActsShotClient::handleRockBlast, () -> {
+            ACTIVE_EFFECTS.clear();
+            FALLING.clear();
+            ROCKS.clear();
+            LANDING.clear();
+        });
+
+        HandFxRenderer.EXTRAS.add(new HandFxClient.Extra() {
+            @Override
+            public boolean isActive() {
+                return !ACTIVE_EFFECTS.isEmpty() || !SMALL_SHURIKENS.isEmpty() || phase != 0 || lusterStep != 0 || !RINGS.isEmpty()
+                        || !ROCKS.isEmpty() || !LANDING.isEmpty();
             }
-            case CurseAct.ON -> {
-                Played p = new Played("curse", 174, GHOST, Math.round(fx.grow()), 0, now);
-                PLAYED.add(p);
-            }
-            default -> {
-            }
-        }
-    }
 
-    private static int phase;
-    private static int thrower = -1;
-    private static double since, thrownAt, lineAt, lineFor;
-    private static Vec3 lineFrom = Vec3.ZERO;
-    private static Vec3 lineWay = Vec3.ZERO;
-    private static @Nullable Played water;
-    private static boolean broken;
-    private static final double OFF = 0.4;
-    private static final double TURNS = 0.45;
-    private static final double RIDES = 69.7;
-    private static final double TURNS_AT = 34.8;
-    private static final double BLADES = 31.5;
-    private static final String BONE = "shuriken";
-    private static final double SPINS = 900;
-    private static final double TIPS = 12;
-
-    private record Small(Vec3 from, Vec3 way, double at, double lasts, Played water) {
-    }
-
-    private static final Map<Integer, Small> SMALL = new HashMap<>();
-
-    private static void small(MegaFightNet.Fx fx) {
-        double now = HandFxClient.now();
-        Small was = SMALL.remove(fx.flags());
-        if (was != null) end(was.water, now);
-        if (fx.ticks() <= 0) return;
-        Vec3 from = at(fx);
-        Vec3 way = way(fx).scale(20);
-        Played p = new Played("watershuriken@small", 594, WATER, -1, 0, now, fx.flags() * 7919L);
-        double lasts = fx.ticks() / 20.0;
-        p.shot(now, from, way, fx.radius(), lasts, from.y - ShurikenAct.HIGH);
-        PLAYED.add(p);
-        SMALL.put(fx.flags(), new Small(from, way, now, lasts, p));
-    }
-
-    private static void shuriken(MegaFightNet.Fx fx) {
-        if (fx.target() == ShurikenAct.SMALL) {
-            small(fx);
-            return;
-        }
-        double now = HandFxClient.now();
-        int was = phase;
-        phase = fx.target();
-        thrower = fx.user();
-        if (phase != was) since = now;
-        if (phase == ShurikenAct.WIND) broken = false;
-        if (phase != ShurikenAct.FLY && phase != ShurikenAct.HOME) {
-            if (water != null) end(water, now);
-            water = null;
-            return;
-        }
-        if (was != ShurikenAct.FLY && was != ShurikenAct.HOME) thrownAt = now;
-        lineAt = now;
-        lineFrom = at(fx);
-        lineWay = way(fx).scale(20);
-        lineFor = fx.grow() / 20.0;
-        if (water == null) {
-            PLAYED.add(water = new Played("watershuriken@act", 594, WATER, fx.user(), 0, now));
-        } else {
-            end(water, now);
-        }
-        water.shot(now, lineFrom, lineWay, fx.radius(), Math.max(0.05, lineFor), lineFrom.y - ShurikenAct.HIGH);
-    }
-
-    private static void end(Played p, double now) {
-        for (HandFx.Shot s : p.use.shots) {
-            if (s.spent < 0 && s.at + s.life > now - p.start) s.spent = now - p.start;
-        }
-    }
-
-    private static boolean off(double now) {
-        return phase == ShurikenAct.FLY || phase == ShurikenAct.HOME || phase == ShurikenAct.CAUGHT && now - since < OFF;
-    }
-
-    public static float turned(PokemonEntity e) {
-        if (phase < ShurikenAct.FLY || broken || e.getId() != thrower) return 0;
-        double now = HandFxClient.now();
-        return (float) (Math.PI * (phase == ShurikenAct.CAUGHT ? 1 - eased((now - since) / TURNS) : eased((now - thrownAt) / TURNS)));
-    }
-
-    public static double turnsAt(PokemonEntity e) {
-        return TURNS_AT * scale(e);
-    }
-
-    private static double scale(PokemonEntity e) {
-        Pokemon p = e.getPokemon();
-        return p.getForm().getBaseScale() * p.getScaleModifier() / 16;
-    }
-
-    public static @Nullable ModelPart gone(PokemonEntity e) {
-        if (phase == 0 || broken || e.getId() != thrower || !off(HandFxClient.now())) return null;
-        return bone(e);
-    }
-
-    public static void hides(PosableState state) {
-        if (phase == 0 || !(MegaFightAnims.entity(state) instanceof PokemonEntity e)) return;
-        ModelPart part = gone(e);
-        if (part != null) part.visible = false;
-    }
-
-    private static @Nullable ModelPart bone(PokemonEntity e) {
-        PosableModel model = e.getDelegate() instanceof PosableState state ? state.getCurrentModel() : null;
-        return model == null ? null : model.getRelevantPartsByName().get(BONE);
-    }
-
-    private static void thrown(double now, MaxMoveFx.Painter p) {
-        Minecraft mc = Minecraft.getInstance();
-        if (phase == 0 || broken || !off(now) || mc.level == null || !(mc.level.getEntity(thrower) instanceof PokemonEntity e)
-                || !(e.getDelegate() instanceof PosableState state))
-            return;
-        ModelPart part = bone(e);
-        if (part == null) return;
-        double s = scale(e);
-        double out = ShurikenAct.WIDE * 1.1 / (BLADES * s);
-        double high = RIDES * s;
-        Vec3 pos;
-        Vec3 home = HandFxClient.body(e).feet() instanceof double[] f ? vec(f) : e.position();
-        double grown;
-        if (phase == ShurikenAct.CAUGHT) {
-            double k = eased((now - since) / OFF);
-            pos = home.add(0, Mth.lerp(k, ShurikenAct.HIGH, high), 0);
-            grown = Mth.lerp(k, out, 1);
-        } else {
-            double k = eased((now - thrownAt) / OFF);
-            pos = lineFrom.add(lineWay.scale(Math.min(now - lineAt, lineFor))).add(0, (high - ShurikenAct.HIGH) * (1 - k), 0);
-            grown = Mth.lerp(k, 1, out);
-        }
-        PartPose was = part.storePose();
-        boolean seen = part.visible;
-        try {
-            spins(part, e, state, p, pos, (float) (s * 16 * grown), now, Math.min(1, (now - thrownAt) / OFF));
-        } catch (RuntimeException x) {
-            broken = true;
-            RaidDenPlus.LOGGER.warn("Mega fight: Greninja's shuriken couldn't be drawn in the air, so it stays on it", x);
-        } finally {
-            part.loadPose(was);
-            part.visible = seen;
-        }
-    }
-
-    private static void smalls(double now, MaxMoveFx.Painter p) {
-        Minecraft mc = Minecraft.getInstance();
-        if (SMALL.isEmpty() || broken || mc.level == null || !(mc.level.getEntity(thrower) instanceof PokemonEntity e)
-                || !(e.getDelegate() instanceof PosableState state))
-            return;
-        ModelPart part = bone(e);
-        if (part == null) return;
-        PartPose was = part.storePose();
-        boolean seen = part.visible;
-        try {
-            for (Small each : SMALL.values()) {
-                spins(part, e, state, p, each.from.add(each.way.scale(Math.min(now - each.at, each.lasts))),
-                        (float) (ShurikenAct.SMALL_WIDE * 1.15 / BLADES * 16), now + each.at * 3, 1);
-            }
-        } catch (RuntimeException x) {
-            broken = true;
-            RaidDenPlus.LOGGER.warn("Mega fight: Greninja's small shurikens couldn't be drawn", x);
-        } finally {
-            part.loadPose(was);
-            part.visible = seen;
-        }
-    }
-
-    private static void spins(ModelPart part, PokemonEntity e, PosableState state, MaxMoveFx.Painter p, Vec3 pos, float size, double now,
-            double tips) {
-        part.loadPose(PartPose.ZERO);
-        part.visible = true;
-        float[] mid = middle(part);
-        PoseStack poses = new PoseStack();
-        poses.translate(pos.x - p.eye[0], pos.y - p.eye[1], pos.z - p.eye[2]);
-        poses.mulPose(Axis.YP.rotationDegrees((float) (now * 40 % 360)));
-        poses.mulPose(Axis.XP.rotationDegrees((float) (TIPS * tips)));
-        poses.mulPose(Axis.YP.rotationDegrees((float) (-now * SPINS % 360)));
-        poses.scale(-size, -size, size);
-        poses.translate(-mid[0], -mid[1], -mid[2]);
-        RenderType type = RenderType
-                .entityCutout(VaryingModelRepository.INSTANCE.getTexture(e.getPokemon().getSpecies().getResourceIdentifier(), state));
-        part.render(poses, BUFFERS.getBuffer(type),
-                LevelRenderer.getLightColor(Minecraft.getInstance().level, BlockPos.containing(pos.x, pos.y + 1, pos.z)),
-                OverlayTexture.NO_OVERLAY, -1);
-    }
-
-    private static float[] middle(ModelPart part) {
-        float[] low = {1e9f, 1e9f, 1e9f};
-        float[] high = {-1e9f, -1e9f, -1e9f};
-        Vector3f v = new Vector3f();
-        part.visit(new PoseStack(), (pose, path, index, cube) -> {
-            for (int c = 0; c < 8; c++) {
-                pose.pose()
-                        .transformPosition(((c & 1) == 0 ? cube.minX : cube.maxX) / 16f, ((c & 2) == 0 ? cube.minY : cube.maxY) / 16f,
-                                ((c & 4) == 0 ? cube.minZ : cube.maxZ) / 16f, v);
-                for (int i = 0; i < 3; i++) {
-                    low[i] = Math.min(low[i], v.get(i));
-                    high[i] = Math.max(high[i], v.get(i));
-                }
+            @Override
+            public void draw(double now, MaxMoveFx.Painter painter) {
+                WINDS.values().forEach(wind -> wind.move(now));
+                ACTIVE_EFFECTS.removeIf(effect -> !effect.draw(now, painter));
+                drawShurikens(now, painter);
+                drawLusterPurge(now, painter);
+                drawRocks(now, painter);
+                BUFFERS.endBatch();
             }
         });
-        return new float[]{(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2};
     }
 
-    private static final double WORD = 0.2;
+    private static PlayingScript play(PlayingScript played) {
+        ACTIVE_EFFECTS.add(played);
+        return played;
+    }
 
-    private static final class Wind {
-        final Played played;
-        final HandFx.Shot shot;
-        final double floor;
-        Vec3 from, to;
-        double at;
-
-        Wind(Played played, HandFx.Shot shot, Vec3 at, double now) {
-            this.played = played;
-            this.shot = shot;
-            floor = at.y;
-            from = to = at;
-            this.at = now;
-        }
-
-        Vec3 now(double now) {
-            return from.lerp(to, Mth.clamp((now - at) / WORD, 0, 1));
+    private static void endShots(PlayingScript played, double now) {
+        for (HandFx.Shot shot : played.use.shots) {
+            if (shot.hitTime < 0 && shot.startTime + shot.life > now - played.startedAt) shot.hitTime = now - played.startedAt;
         }
     }
 
+    private static @Nullable PlayingScript curseNail;
+
+    private static void handleCurse(MegaFightNet.Fx fx) {
+        double now = HandFxClient.now();
+        switch (fx.target()) {
+            case CurseAct.GATHER -> curseNail = play(new PlayingScript("curse", 174, GHOST, fx.user(), fx.ticks() / 20.0, now));
+            case CurseAct.LAND -> {
+                if (curseNail != null) curseNail.use.releaseTime = now - curseNail.startedAt;
+                curseNail = null;
+            }
+            case CurseAct.CURSED -> play(new PlayingScript("curse", 174, GHOST, Math.round(fx.grow()), 0, now));
+            default -> {
+            }
+        }
+    }
+
+    // Greninja throws the shuriken that's on its model so that part gets hidden and drawn where it's flying
+    private record SmallShuriken(Vec3 from, Vec3 velocity, double startedAt, double duration, PlayingScript effect) {}
+
+    private static final Map<Integer, SmallShuriken> SMALL_SHURIKENS = new HashMap<>();
+    private static final double LEAVE_SECONDS = 0.4;
+    private static final double TURN_SECONDS = 0.45;
+
+    private static final double MODEL_HEIGHT = 69.7;
+    private static final double TURN_HEIGHT = 34.8;
+    private static final double MODEL_WIDTH = 31.5;
+    private static final double SPIN_DEGREES_PER_SECOND = 900;
+    private static final double TILT_DEGREES = 12;
+
+    private static int phase;
+    private static int throwerId = -1;
+    private static double phaseStartedAt;
+    private static double thrownAt;
+    private static double flightUpdatedAt;
+    private static double flightSeconds;
+    private static Vec3 flightStart = Vec3.ZERO;
+    private static Vec3 flightVelocity = Vec3.ZERO;
+    private static @Nullable PlayingScript waterTrail;
+    private static boolean drawFailed;
+
+    private static void handleSmallShuriken(MegaFightNet.Fx fx) {
+        double now = HandFxClient.now();
+        double duration = fx.ticks() / 20.0;
+        SmallShuriken previous = SMALL_SHURIKENS.remove(fx.flags());
+        if (previous != null) endShots(previous.effect, now);
+        if (fx.ticks() <= 0) return;
+        Vec3 from = getPos(fx);
+        Vec3 velocity = getDirection(fx).scale(20);
+        PlayingScript played = play(new PlayingScript("watershuriken@small", 594, WATER, -1, 0, now, fx.flags() * 7919L));
+        played.addShot(now, from, velocity, fx.radius(), duration, from.y - ShurikenAct.FLY_HEIGHT);
+        SMALL_SHURIKENS.put(fx.flags(), new SmallShuriken(from, velocity, now, duration, played));
+    }
+
+    private static void handleShuriken(MegaFightNet.Fx fx) {
+        if (fx.target() == ShurikenAct.SMALL_STAR) {
+            handleSmallShuriken(fx);
+            return;
+        }
+
+        double now = HandFxClient.now();
+        boolean wasFlying = phase == ShurikenAct.FLY || phase == ShurikenAct.RETURN;
+        if (phase != fx.target()) phaseStartedAt = now;
+        phase = fx.target();
+        throwerId = fx.user();
+        if (phase == ShurikenAct.WIND_UP) drawFailed = false;
+        if (waterTrail != null) endShots(waterTrail, now);
+        if (phase != ShurikenAct.FLY && phase != ShurikenAct.RETURN) {
+            waterTrail = null;
+            return;
+        }
+        if (!wasFlying) thrownAt = now;
+        flightUpdatedAt = now;
+        flightStart = getPos(fx);
+        flightVelocity = getDirection(fx).scale(20);
+        flightSeconds = fx.grow() / 20.0;
+        if (waterTrail == null) waterTrail = play(new PlayingScript("watershuriken@act", 594, WATER, fx.user(), 0, now));
+        waterTrail.addShot(now, flightStart, flightVelocity, fx.radius(), Math.max(0.05, flightSeconds),
+                flightStart.y - ShurikenAct.FLY_HEIGHT);
+    }
+
+    private static boolean isOffModel(double now) {
+        return phase == ShurikenAct.FLY || phase == ShurikenAct.RETURN
+                || phase == ShurikenAct.CAUGHT && now - phaseStartedAt < LEAVE_SECONDS;
+    }
+
+    public static float getTurnAngle(PokemonEntity entity) {
+        if (phase < ShurikenAct.FLY || drawFailed || entity.getId() != throwerId) return 0;
+        double now = HandFxClient.now();
+        return (float) (Math.PI * (phase == ShurikenAct.CAUGHT ? 1 - smooth((now - phaseStartedAt) / TURN_SECONDS)
+                : smooth((now - thrownAt) / TURN_SECONDS)));
+    }
+
+    public static double getTurnHeight(PokemonEntity entity) { return TURN_HEIGHT * getModelScale(entity); }
+
+    private static double getModelScale(PokemonEntity entity) {
+        Pokemon pokemon = entity.getPokemon();
+        return pokemon.getForm().getBaseScale() * pokemon.getScaleModifier() / 16;
+    }
+
+    public static @Nullable ModelPart getHiddenPart(PokemonEntity entity) {
+        if (phase == 0 || drawFailed || entity.getId() != throwerId || !isOffModel(HandFxClient.now())) return null;
+        return findShurikenPart(entity);
+    }
+
+    public static void hideThrownPart(PosableState state) {
+        if (phase != 0 && MegaFightAnims.getEntity(state) instanceof PokemonEntity entity
+                && getHiddenPart(entity) instanceof ModelPart part) {
+            part.visible = false;
+        }
+    }
+
+    private static @Nullable ModelPart findShurikenPart(PokemonEntity entity) {
+        PosableModel model = entity.getDelegate() instanceof PosableState state ? state.getCurrentModel() : null;
+        if (model == null) return null;
+        return model.getRelevantPartsByName().get("shuriken");
+    }
+
+    private static void drawShurikens(double now, MaxMoveFx.Painter painter) {
+        boolean isFlying = phase != 0 && isOffModel(now);
+        if (drawFailed || !isFlying && SMALL_SHURIKENS.isEmpty()) return;
+        if (!(ActView.getEntity(throwerId) instanceof PokemonEntity entity) || !(findShurikenPart(entity) instanceof ModelPart part)) {
+            return;
+        }
+
+        PartPose previousPose = part.storePose();
+        boolean wasVisible = part.visible;
+        try {
+            if (isFlying) drawLargeShuriken(part, entity, painter, now);
+            for (SmallShuriken shuriken : SMALL_SHURIKENS.values()) {
+                drawSpinning(part, entity, painter, shuriken.from.add(shuriken.velocity.scale(Math.min(now - shuriken.startedAt,
+                        shuriken.duration))), ShurikenAct.SMALL_RADIUS * 1.15 / MODEL_WIDTH * 16, now + shuriken.startedAt * 3, 1);
+            }
+        } catch (RuntimeException e) {
+            drawFailed = true;
+            RaidDenPlus.LOGGER.warn("Mega fight: Greninja's shuriken couldn't be drawn in the air, so it stays on it", e);
+        } finally {
+            part.loadPose(previousPose);
+            part.visible = wasVisible;
+        }
+    }
+
+    private static void drawLargeShuriken(ModelPart part, PokemonEntity entity, MaxMoveFx.Painter painter, double now) {
+        boolean isCaught = phase == ShurikenAct.CAUGHT;
+        double scale = getModelScale(entity);
+        double flightScale = ShurikenAct.RADIUS * 1.1 / (MODEL_WIDTH * scale);
+        double modelHeight = MODEL_HEIGHT * scale;
+        double progress = smooth((now - (isCaught ? phaseStartedAt : thrownAt)) / LEAVE_SECONDS);
+        double awayShare = isCaught ? 1 - progress : progress;
+        Vec3 pos = flightStart.add(flightVelocity.scale(Math.min(now - flightUpdatedAt, flightSeconds)));
+        if (isCaught) pos = toVec3(EffectBodies.getBody(entity).feet()).add(0, ShurikenAct.FLY_HEIGHT, 0);
+        drawSpinning(part, entity, painter, pos.add(0, (modelHeight - ShurikenAct.FLY_HEIGHT) * (1 - awayShare), 0),
+                scale * 16 * Mth.lerp(awayShare, 1, flightScale), now, Math.min(1, (now - thrownAt) / LEAVE_SECONDS));
+    }
+
+    private static void drawSpinning(ModelPart part, PokemonEntity entity, MaxMoveFx.Painter painter, Vec3 pos, double scale, double now,
+            double tilt) {
+        part.loadPose(PartPose.ZERO);
+        part.visible = true;
+        float size = (float) scale;
+        Vector3f centre = findCentre(part);
+        PoseStack poseStack = new PoseStack();
+        poseStack.translate(pos.x - painter.cameraPos[0], pos.y - painter.cameraPos[1], pos.z - painter.cameraPos[2]);
+        poseStack.mulPose(Axis.YP.rotationDegrees((float) (now * 40 % 360)));
+        poseStack.mulPose(Axis.XP.rotationDegrees((float) (TILT_DEGREES * tilt)));
+        poseStack.mulPose(Axis.YP.rotationDegrees((float) (-now * SPIN_DEGREES_PER_SECOND % 360)));
+        poseStack.scale(-size, -size, size);
+        poseStack.translate(-centre.x, -centre.y, -centre.z);
+        RenderType type = RenderType.entityCutout(VaryingModelRepository.INSTANCE.getTexture(entity.getPokemon().getSpecies()
+                .getResourceIdentifier(), (PosableState) entity.getDelegate()));
+        int light = LevelRenderer.getLightColor(Minecraft.getInstance().level, BlockPos.containing(pos.x, pos.y + 1, pos.z));
+        part.render(poseStack, BUFFERS.getBuffer(type), light, OverlayTexture.NO_OVERLAY, -1);
+    }
+
+    private static Vector3f findCentre(ModelPart part) {
+        Vector3f min = new Vector3f(1e9f), max = new Vector3f(-1e9f);
+        Vector3f point = new Vector3f();
+        part.visit(new PoseStack(), (pose, path, index, cube) -> {
+            for (int corner = 0; corner < 8; corner++) {
+                float cornerX = (corner & 1) == 0 ? cube.minX : cube.maxX;
+                float cornerY = (corner & 2) == 0 ? cube.minY : cube.maxY;
+                float cornerZ = (corner & 4) == 0 ? cube.minZ : cube.maxZ;
+                pose.pose().transformPosition(cornerX / 16f, cornerY / 16f, cornerZ / 16f, point);
+                min.min(point);
+                max.max(point);
+            }
+        });
+        return min.add(max).div(2);
+    }
+
+    private static final double WIND_UPDATE_SECONDS = 0.2;
     private static final Map<Integer, Wind> WINDS = new HashMap<>();
 
-    private static void twister(MegaFightNet.Fx fx) {
+    private static final class Wind {
+        final PlayingScript played;
+        final HandFx.Shot shot;
+        Vec3 from, to;
+        double updatedAt;
+
+        Wind(MegaFightNet.Fx fx, double now) {
+            from = to = getPos(fx).subtract(getDirection(fx).scale(4));
+            updatedAt = now;
+            played = play(new PlayingScript("twister@act", 239, DRAGON, -1, 0, now));
+            shot = played.addShot(now, from.add(0, 0.5, 0), Vec3.ZERO, fx.radius(), fx.ticks() / 20.0 + 1, fx.y());
+        }
+
+        Vec3 getCurrentPos(double now) {
+            return from.lerp(to, clamp01((now - updatedAt) / WIND_UPDATE_SECONDS));
+        }
+
+        // Keeps the twister where the server says it is. The effect goes off where it started so that has to move too
+        void move(double now) {
+            Vec3 pos = getCurrentPos(now);
+            Vec3 velocity = to.subtract(from).scale(1 / WIND_UPDATE_SECONDS);
+            if (velocity.length() > 4) velocity = Vec3.ZERO;
+            double elapsed = now - played.startedAt - shot.startTime;
+            shot.velocity[0] = velocity.x;
+            shot.velocity[2] = velocity.z;
+            shot.from[0] = pos.x - velocity.x * elapsed;
+            shot.from[2] = pos.z - velocity.z * elapsed;
+        }
+    }
+
+    private static void handleTwister(MegaFightNet.Fx fx) {
         double now = HandFxClient.now();
-        int which = fx.flags();
         switch (fx.target()) {
-            case TwisterAct.SIGN -> {
-                Played p = new Played("twister@sign", 239, DRAGON, -1, 0, now);
-                p.shot(now, at(fx).add(0, 0.5, 0), Vec3.ZERO, fx.radius(), fx.ticks() / 20.0, fx.y());
-                PLAYED.add(p);
-            }
-            case TwisterAct.STANDS -> {
-                Wind w = WINDS.get(which);
-                if (w == null) {
-                    Played p = new Played("twister@act", 239, DRAGON, -1, 0, now);
-                    Vec3 back = at(fx).subtract(way(fx).scale(4));
-                    w = new Wind(p, p.shot(now, back.add(0, 0.5, 0), Vec3.ZERO, fx.radius(), fx.ticks() / 20.0 + 1, fx.y()), back, now);
-                    PLAYED.add(p);
-                    WINDS.put(which, w);
-                }
-                w.from = w.now(now);
-                w.to = at(fx);
-                w.at = now;
+            case TwisterAct.WARNING -> play(new PlayingScript("twister@sign", 239, DRAGON, -1, 0, now))
+                    .addShot(now, getPos(fx).add(0, 0.5, 0), Vec3.ZERO, fx.radius(), fx.ticks() / 20.0, fx.y());
+            case TwisterAct.ACTIVE -> {
+                Wind wind = WINDS.computeIfAbsent(fx.flags(), key -> new Wind(fx, now));
+                wind.from = wind.getCurrentPos(now);
+                wind.to = getPos(fx);
+                wind.updatedAt = now;
             }
             case TwisterAct.GONE -> {
-                Wind w = WINDS.remove(which);
-                if (w != null) w.shot.spent = now - w.played.start;
+                Wind wind = WINDS.remove(fx.flags());
+                if (wind != null) wind.shot.hitTime = now - wind.played.startedAt;
             }
             default -> {
             }
         }
     }
 
-    private static void winds(double now) {
-        for (Wind w : WINDS.values()) {
-            Vec3 at = w.now(now);
-            Vec3 way = w.to.subtract(w.from).scale(1 / WORD);
-            if (way.length() > 4) way = Vec3.ZERO;
-            double gone = now - w.played.start - w.shot.at;
-            double[] from = w.shot.from;
-            double[] vel = w.shot.vel;
-            vel[0] = way.x;
-            vel[1] = 0;
-            vel[2] = way.z;
-            from[0] = at.x - way.x * gone;
-            from[1] = w.floor + 0.5;
-            from[2] = at.z - way.z * gone;
+    private record Ring(LusterLook.Place place, double gapAngle, double startedAt) {
+        double getRadius(double now) {
+            return LusterAct.RING_START_RADIUS + Math.max(0, (now - startedAt) * 20 - LusterAct.RING_WARNING_TICKS) * LusterAct.RING_SPEED;
         }
-    }
-
-    private record Ring(LusterLook.Place place, double gap, double at) {
     }
 
     private static final List<Ring> RINGS = new ArrayList<>();
-    private static int lit;
-    private static int user = -1;
-    private static double litAt, litFor;
-    private static final int ORDER = 33;
-    private static final int ORDER_GLOW = 37;
-    private static final double BALL = 2.2;
+    private static final int RING_ORDER = 33;
+    private static final int GLOW_ORDER = 37;
+    private static final double BALL_SIZE = 2.2;
+    private static int lusterStep;
+    private static int lusterUserId = -1;
+    private static double lusterStartedAt;
+    private static double lusterDuration;
 
-    private static void luster(MegaFightNet.Fx fx) {
+    private static void handleLusterPurge(MegaFightNet.Fx fx) {
         double now = HandFxClient.now();
         if (fx.target() == LusterAct.RING) {
-            MegaFightNet.State s = MegaFightClient.state;
-            RINGS.add(new Ring(new LusterLook.Place(fx.x(), fx.y(), fx.z(), s.wallX(), s.wallZ(), s.wallRadius()), fx.grow(), now));
+            MegaFightNet.State state = MegaFightClient.state;
+            RINGS.add(new Ring(new LusterLook.Place(fx.x(), fx.y(), fx.z(), state.wall().x(), state.wall().z(), state.wall().radius()),
+                    fx.grow(), now));
             return;
         }
-        if (fx.target() == LusterAct.PURGE && Minecraft.getInstance().level != null
-                && Minecraft.getInstance().level.getEntity(fx.user()) instanceof Entity e) {
-            Vec3 at = ball(e);
-            Played p = new Played("lusterpurge", 295, PSYCHIC, -1, 0, now);
-            p.shot(now, at, Vec3.ZERO, 4.5, 0.4, at.y - 1.7);
-            PLAYED.add(p);
+
+        if (fx.target() == LusterAct.PURGE && ActView.getEntity(fx.user()) instanceof Entity entity) {
+            Vec3 pos = getBallPos(entity);
+            play(new PlayingScript("lusterpurge", 295, PSYCHIC, -1, 0, now)).addShot(now, pos, Vec3.ZERO, 4.5, 0.4, pos.y - 1.7);
         }
-        lit = fx.target();
-        litAt = now;
-        litFor = Math.max(1, fx.ticks()) / 20.0;
-        user = fx.user();
-        if (lit == 0) RINGS.clear();
+        lusterStep = fx.target();
+        lusterStartedAt = now;
+        lusterDuration = Math.max(1, fx.ticks()) / 20.0;
+        lusterUserId = fx.user();
+        if (lusterStep == 0) RINGS.clear();
     }
 
-    private static Vec3 ball(Entity e) {
-        Vec3 ahead = Vec3.directionFromRotation(0, e.getYRot());
-        return vec(HandFxClient.body(e).feet()).add(0, e.getBbHeight() * 0.5 + 0.4, 0).add(ahead.scale(e.getBbWidth() / 2 + BALL * 0.9));
+    private static Vec3 toVec3(double[] vector) { return new Vec3(vector[0], vector[1], vector[2]); }
+
+    private static Vec3 getBallPos(Entity entity) {
+        Vec3 ahead = Vec3.directionFromRotation(0, entity.getYRot());
+        return toVec3(EffectBodies.getBody(entity).feet()).add(0, entity.getBbHeight() * 0.5 + 0.4, 0)
+                .add(ahead.scale(entity.getBbWidth() / 2 + BALL_SIZE * 0.9));
     }
 
-    private static void light(double now, MaxMoveFx.Painter p) {
-        Minecraft mc = Minecraft.getInstance();
-        RINGS.removeIf(r -> reach(r, now) > 2 * r.place.r() + LusterAct.THICK);
-        Vec3 cam = vec(p.eye);
-        double[] right = p.right;
-        double[] up = p.up;
+    private static void drawLusterPurge(double now, MaxMoveFx.Painter painter) {
+        RINGS.removeIf(ring -> ring.getRadius(now) > 2 * ring.place.wallRadius() + LusterAct.RING_THICKNESS);
+        Vec3 cameraPos = toVec3(painter.cameraPos);
+        Vec3 right = toVec3(painter.right), up = toVec3(painter.up);
         if (!RINGS.isEmpty()) {
             List<Ring> rings = List.copyOf(RINGS);
-            RaidRender.submit(ORDER, type(), out -> {
-                LusterLook.Out pen = pen(out, cam);
-                for (Ring r : rings) {
-                    double k = (now - r.at) / (LusterAct.SIGN / 20.0);
-                    if (k < 1) {
-                        LusterLook.sign(pen, r.place, r.gap, k, now);
-                    } else {
-                        LusterLook.ring(pen, r.place, reach(r, now), r.gap, now);
+            RaidRender.submit(RING_ORDER, ActsPainter.getWhiteType(), consumer -> {
+                for (Ring ring : rings) {
+                    double progress = (now - ring.startedAt) / (LusterAct.RING_WARNING_TICKS / 20.0);
+                    if (progress < 1) LusterLook.drawWarning(new PlainPen(consumer, cameraPos), ring.place, ring.gapAngle, progress, now);
+                    else LusterLook.drawRing(new PlainPen(consumer, cameraPos), ring.place, ring.getRadius(now), ring.gapAngle, now);
+                }
+            });
+            RaidRender.submit(GLOW_ORDER, ActsPainter.getWhiteType(), consumer -> {
+                for (Ring ring : rings) {
+                    if (now - ring.startedAt > LusterAct.RING_WARNING_TICKS / 20.0) {
+                        LusterLook.drawSparks(new PlainPen(consumer, cameraPos), ring.place, ring.getRadius(now), ring.gapAngle,
+                                right, up, now);
                     }
                 }
             });
-            RaidRender.submit(ORDER_GLOW, type(), out -> {
-                LusterLook.Out pen = pen(out, cam);
-                for (Ring r : rings) {
-                    if (now - r.at > LusterAct.SIGN / 20.0) LusterLook.sparks(pen, r.place, reach(r, now), r.gap, right, up, now);
-                }
-            });
         }
-        if (lit != LusterAct.GATHER || mc.level == null || !(mc.level.getEntity(user) instanceof Entity e)) return;
-        double k = Mth.clamp((now - litAt) / litFor, 0, 1);
-        double size = (0.25 + 0.75 * Math.sqrt(k)) * BALL * (1 + 0.04 * Math.sin(now * 20));
-        Vec3 at = ball(e);
-        double[] mid = {at.x, at.y, at.z};
-        RaidRender.submit(ORDER_GLOW, type(), out -> {
-            LusterLook.Out pen = pen(out, cam);
-            LusterLook.gather(pen, mid, size, right, up, now, k);
-            LusterLook.ball(pen, mid, size, right, up, now);
+
+        if (lusterStep != LusterAct.GATHER || !(ActView.getEntity(lusterUserId) instanceof Entity entity)) return;
+        double progress = clamp01((now - lusterStartedAt) / lusterDuration);
+        double size = (0.25 + 0.75 * Math.sqrt(progress)) * BALL_SIZE * (1 + 0.04 * Math.sin(now * 20));
+        Vec3 centre = getBallPos(entity);
+        RaidRender.submit(GLOW_ORDER, ActsPainter.getWhiteType(), consumer -> {
+            LusterLook.drawGathering(new PlainPen(consumer, cameraPos), centre, size, right, up, now, progress);
+            LusterLook.drawBall(new PlainPen(consumer, cameraPos), centre, size, right, up, now);
         });
     }
 
-    private static double reach(Ring r, double now) {
-        return LusterAct.STARTS + Math.max(0, (now - r.at) * 20 - LusterAct.SIGN) * LusterAct.PACE;
-    }
-
-    private static RenderType type() {
-        return RaidRender.texColor("ruin_core_blend", RaidDenPlus.id("textures/mega_fx/ruin_core.png"), RaidRender.Blend.TRANSLUCENT,
-                false);
-    }
-
-    private static LusterLook.Out pen(VertexConsumer out, Vec3 cam) {
-        float uv = 0.5f / 64;
-        return (x, y, z, ax, ay, az, bx, by, bz, argb) -> {
-            double cx = x - cam.x;
-            double cy = y - cam.y;
-            double cz = z - cam.z;
-            out.addVertex((float) (cx - ax - bx), (float) (cy - ay - by), (float) (cz - az - bz)).setUv(uv, uv).setColor(argb);
-            out.addVertex((float) (cx - ax + bx), (float) (cy - ay + by), (float) (cz - az + bz)).setUv(uv, uv).setColor(argb);
-            out.addVertex((float) (cx + ax + bx), (float) (cy + ay + by), (float) (cz + az + bz)).setUv(uv, uv).setColor(argb);
-            out.addVertex((float) (cx + ax - bx), (float) (cy + ay - by), (float) (cz + az - bz)).setUv(uv, uv).setColor(argb);
-        };
-    }
-
     private static final class Rock {
-        final Played played;
+        final PlayingScript played;
         final Vec3 foot;
-        final double from;
-        double told;
-        double seen = 1;
+        final double landsAt;
+        double confirmedAt;
+        double visibility = 1;
 
-        Rock(Vec3 foot, int seed, double from) {
-            played = new Played("rockblast@wall", 350, ROCK, -1, 0, from, seed);
-            played.shot(from, foot, Vec3.ZERO, RockWalls.ROUND, 1.0E5, foot.y);
+        Rock(Vec3 foot, int seed, double landsAt) {
+            played = new PlayingScript("rockblast@wall", 350, ROCK, -1, 0, landsAt, seed);
+            played.addShot(landsAt, foot, Vec3.ZERO, RockWalls.RADIUS, 1e5, foot.y);
             this.foot = foot;
-            this.from = told = from;
+            this.landsAt = confirmedAt = landsAt;
         }
     }
 
-    private static final Map<Integer, Played> FALLING = new HashMap<>();
+    // Rocks that are about to land wait in here until the server gives them their own number
+    private static final Map<Integer, PlayingScript> FALLING = new HashMap<>();
     private static final Map<Integer, Rock> ROCKS = new HashMap<>();
     private static final Map<Integer, Rock> LANDING = new HashMap<>();
-    private static final double UNSAID = 3;
-    private static final double LANDED = 1;
-    private static final double THIN = 0.25;
-    private static final double THINS = 6;
-    private static final double STEPS = 4;
-    private static double lastRocks;
+    private static final double UNCONFIRMED_SECONDS = 3;
+    private static final double LANDING_SECONDS = 1;
+    private static final double MIN_VISIBILITY = 0.25;
+    private static final double FADE_PER_SECOND = 6;
+    private static final double FADE_STEPS = 4;
+    private static double rocksDrawnAt;
 
-    private static void rock(MegaFightNet.Fx fx) {
+    private static void handleRockBlast(MegaFightNet.Fx fx) {
         double now = HandFxClient.now();
-        int which = fx.flags();
+        int rockId = fx.flags();
+        int seedAndStays = Math.round(fx.grow());
+        Vec3 pos = getPos(fx);
         switch (fx.target()) {
-            case RockBlastAct.ROCK -> {
-                int more = Math.round(fx.grow());
-                int seed = more % RockBlastAct.STAYS;
-                Vec3 from = at(fx);
-                Vec3 foot = from.add(way(fx));
-                Vec3 mid = foot.add(0, BoulderShape.MIDDLE, 0);
+            case RockBlastAct.ROCK_THROWN -> {
+                int seed = seedAndStays % RockBlastAct.STAYS_FLAG;
                 double life = fx.ticks() / 20.0;
-                Played p = new Played("rockblast@act", 350, ROCK, -1, 0, now, seed);
-                p.shot(now, from, mid.subtract(from).scale(1 / life), fx.radius(), life, foot.y);
-                PLAYED.add(p);
-                FALLING.put(which, p);
-                if (more >= RockBlastAct.STAYS) {
-                    LANDING.put(which, new Rock(foot, seed, now + life));
-                } else {
-                    LANDING.remove(which);
+                Vec3 foot = pos.add(getDirection(fx));
+                Vec3 middle = foot.add(0, BoulderShape.MIDDLE_HEIGHT, 0);
+                PlayingScript played = play(new PlayingScript("rockblast@act", 350, ROCK, -1, 0, now, seed));
+                played.addShot(now, pos, middle.subtract(pos).scale(1 / life), fx.radius(), life, foot.y);
+                FALLING.put(rockId, played);
+                LANDING.remove(rockId);
+                if (seedAndStays >= RockBlastAct.STAYS_FLAG) LANDING.put(rockId, new Rock(foot, seed, now + life));
+            }
+            case RockBlastAct.ROCK_BREAKS -> {
+                PlayingScript played = FALLING.remove(rockId);
+                if (played != null) endShots(played, now);
+                LANDING.remove(rockId);
+            }
+            case RockWalls.ROCK_STANDS -> {
+                Rock rock = ROCKS.get(rockId);
+                if (rock == null || rock.foot.distanceToSqr(pos) > 0.01) {
+                    rock = takeLandingRock(pos);
+                    if (rock == null) rock = new Rock(pos, seedAndStays, now);
+                    ROCKS.put(rockId, rock);
                 }
+                rock.confirmedAt = now;
             }
-            case RockBlastAct.BREAKS -> {
-                Played p = FALLING.remove(which);
-                if (p != null) end(p, now);
-                LANDING.remove(which);
-            }
-            case RockWalls.LIES -> {
-                Rock r = ROCKS.get(which);
-                if (r == null || r.foot.distanceToSqr(at(fx)) > 0.01) {
-                    r = null;
-                    for (var it = LANDING.values().iterator(); r == null && it.hasNext();) {
-                        Rock l = it.next();
-                        if (l.foot.distanceToSqr(at(fx)) > 0.01) continue;
-                        r = l;
-                        it.remove();
-                    }
-                    ROCKS.put(which, r = r != null ? r : new Rock(at(fx), Math.round(fx.grow()), now));
-                }
-                r.told = now;
-            }
-            case RockWalls.CRUMBLES -> {
-                Rock r = ROCKS.get(which);
-                if (r != null) end(r.played, now);
+            case RockWalls.ROCK_CRUMBLES -> {
+                Rock rock = ROCKS.get(rockId);
+                if (rock != null) endShots(rock.played, now);
             }
             default -> {
             }
         }
     }
 
-    private static void rocks(double now, MaxMoveFx.Painter p) {
-        double passed = Mth.clamp(now - lastRocks, 0, 0.1);
-        lastRocks = now;
-        LANDING.values().removeIf(r -> now - r.from > LANDED);
-        for (Rock r : LANDING.values()) {
-            if (now >= r.from) r.played.draw(now, p);
+    private static @Nullable Rock takeLandingRock(Vec3 pos) {
+        for (var iterator = LANDING.values().iterator(); iterator.hasNext();) {
+            Rock rock = iterator.next();
+            if (rock.foot.distanceToSqr(pos) > 0.01) continue;
+            iterator.remove();
+            return rock;
         }
-        if (ROCKS.isEmpty()) return;
-        Entity me = Minecraft.getInstance().getCameraEntity();
-        MaxMoveFx.Sink out = FxScript.sink;
-        for (var it = ROCKS.values().iterator(); it.hasNext();) {
-            Rock r = it.next();
-            if (now < r.from) continue;
-            if (now - r.told > UNSAID) end(r.played, now);
-            boolean hides = me != null && hides(r.foot, vec(p.eye), me.getEyePosition());
-            r.seen = Mth.clamp(r.seen + (hides ? -THINS : THINS) * passed, THIN, 1);
-            int share = (int) Math.ceil(r.seen * STEPS - 1.0E-6);
-            FxScript.sink = share >= STEPS ? out
-                    : (q, uv, argb, glow) -> out.quad(q, uv, (argb >>> 24) * share / (int) STEPS << 24 | argb & 0xFFFFFF, glow);
-            FxScript.thin = share < STEPS;
+        return null;
+    }
+
+    private static void drawRocks(double now, MaxMoveFx.Painter painter) {
+        double passed = Mth.clamp(now - rocksDrawnAt, 0, 0.1);
+        rocksDrawnAt = now;
+        LANDING.values().removeIf(rock -> now - rock.landsAt > LANDING_SECONDS);
+        for (Rock rock : LANDING.values()) if (now >= rock.landsAt) rock.played.draw(now, painter);
+        Entity viewer = Minecraft.getInstance().getCameraEntity();
+        MaxMoveFx.Sink sink = FxScript.sink;
+        for (var iterator = ROCKS.values().iterator(); iterator.hasNext();) {
+            Rock rock = iterator.next();
+            if (now < rock.landsAt) continue;
+            if (now - rock.confirmedAt > UNCONFIRMED_SECONDS) endShots(rock.played, now);
+            boolean isBlocking = viewer != null && isBlockingView(rock.foot, toVec3(painter.cameraPos), viewer.getEyePosition());
+            rock.visibility = Mth.clamp(rock.visibility + (isBlocking ? -FADE_PER_SECOND : FADE_PER_SECOND) * passed, MIN_VISIBILITY, 1);
+            int stepsShown = (int) Math.ceil(rock.visibility * FADE_STEPS - 1e-6);
+            FxScript.isThin = stepsShown < FADE_STEPS;
+            if (FxScript.isThin) {
+                FxScript.sink = (corners, uv, argb, glow) ->
+                        sink.quad(corners, uv, (argb >>> 24) * stepsShown / (int) FADE_STEPS << 24 | argb & 0xFFFFFF, glow);
+            }
             try {
-                if (!r.played.draw(now, p)) it.remove();
+                if (!rock.played.draw(now, painter)) iterator.remove();
             } finally {
-                FxScript.thin = false;
-                FxScript.sink = out;
+                FxScript.isThin = false;
+                FxScript.sink = sink;
             }
         }
     }
 
-    private static boolean hides(Vec3 foot, Vec3 eye, Vec3 at) {
-        Vec3 way = at.subtract(eye);
-        double flat = way.x * way.x + way.z * way.z;
-        double k = flat < 1.0E-4 ? 0 : Mth.clamp(((foot.x - eye.x) * way.x + (foot.z - eye.z) * way.z) / flat, 0, 1);
-        return Math.hypot(eye.x + way.x * k - foot.x, eye.z + way.z * k - foot.z) < RockWalls.ROUND
-                && eye.y + way.y * k < foot.y + RockWalls.TALL + 0.5;
+    private static boolean isBlockingView(Vec3 foot, Vec3 eye, Vec3 targetPos) {
+        Vec3 toTarget = targetPos.subtract(eye);
+        double flatLengthSqr = toTarget.x * toTarget.x + toTarget.z * toTarget.z;
+        double progress;
+        if (flatLengthSqr < 1e-4) progress = 0;
+        else progress = clamp01(((foot.x - eye.x) * toTarget.x + (foot.z - eye.z) * toTarget.z) / flatLengthSqr);
+        return Math.hypot(eye.x + toTarget.x * progress - foot.x, eye.z + toTarget.z * progress - foot.z) < RockWalls.RADIUS
+                && eye.y + toTarget.y * progress < foot.y + RockWalls.HEIGHT + 0.5;
     }
 }

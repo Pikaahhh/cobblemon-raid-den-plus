@@ -3,97 +3,45 @@ package dev.raiddenplus.compat;
 import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.client.battle.ClientBattle;
 import com.cobblemon.mod.common.client.battle.SingleActionRequest;
-import com.cobblemon.mod.common.client.gui.battle.BattleGUI;
-import com.cobblemon.mod.common.client.gui.battle.subscreen.BattleActionSelection;
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.Packets;
-import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.megafight.MegaDuelClient;
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.UUID;
 
-/** Client side of a shared raid battle. */
 public final class RaidTurnsClient {
-    static final String WAITING = "raid_den_plus.raid.waiting_picks";
-    private static volatile int waiting;
-
-    private RaidTurnsClient() {
-    }
+    private static int waitState;
 
     static void register() {
-        Packets.onClient(RaidTurns.Wait.TYPE, payload -> {
-            waiting = payload.state();
-            RaidDenPlus.LOGGER.debug("Raid battle menu: {}",
-                    payload.state() == RaidTurns.Wait.PICKS ? "waiting for the others" : "not waiting");
-        });
-        Packets.onClient(RaidTurns.MenuAsk.TYPE, payload -> {
-            String lost = lost(payload.battle());
-            RaidDenPlus.LOGGER.debug("Raid battle menu check: {}", lost.isEmpty() ? "it's here (" + menu() + ")" : "lost, " + lost);
-            PacketDistributor.sendToServer(new RaidTurns.MenuTold(payload.battle(), !lost.isEmpty(), lost.isEmpty() ? menu() : lost));
-        });
-        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> waiting = RaidTurns.Wait.NONE);
+        Packets.setClientHandler(RaidTurns.Wait.TYPE, payload -> waitState = payload.state());
+        Packets.setClientHandler(RaidTurns.MenuCheck.TYPE, payload -> PacketDistributor
+                .sendToServer(new RaidTurns.MenuAnswer(payload.battle(), isMenuLost(payload.battle()), "")));
+        LeftWorld.onLeave(() -> waitState = RaidTurns.Wait.NONE);
     }
 
-    private static String lost(UUID id) {
+    private static boolean isMenuLost(UUID battleId) {
         ClientBattle battle = CobblemonClient.INSTANCE.getBattle();
-        if (battle == null) return "no battle on this client";
-        if (!battle.getBattleId().equals(id)) return "this client is in battle " + shortened(battle.getBattleId());
-        if (!battle.getMustChoose()) return "the battle isn't asking here";
-        return battle.getFirstUnansweredRequest() == null ? "no request to answer here" : "";
+        return battle == null || !battle.getBattleId().equals(battleId) || !battle.getMustChoose()
+                || battle.getFirstUnansweredRequest() == null;
     }
 
-    private static String menu() {
-        if (!(Minecraft.getInstance().screen instanceof BattleGUI gui)) return "the battle screen is closed";
-        BattleActionSelection open = gui.getCurrentActionSelection();
-        return open == null ? "no menu drawn yet" : open.getClass().getSimpleName();
-    }
-
-    public static SingleActionRequest current(SingleActionRequest request) {
+    public static SingleActionRequest getCurrentRequest(SingleActionRequest request) {
         ClientBattle battle = CobblemonClient.INSTANCE.getBattle();
-        if (battle == null || request == null || SvRaidDensClient.type() == null && !MegaDuelClient.on()) return request;
-        SingleActionRequest now = current(battle.getPendingActionRequests(), request);
-        if (now != request) {
-            RaidDenPlus.LOGGER.debug("Raid pick came from an outdated menu, moved to the current request");
-        }
-        return now;
+        if (battle == null || request == null || SvRaidDensClient.getDenType() == null && !MegaDuelClient.isActive()) return request;
+        List<SingleActionRequest> pending = battle.getPendingActionRequests();
+        if (pending.contains(request)) return request;
+        return pending.stream().filter(other -> other.getResponse() == null && other.getActivePokemon() == request.getActivePokemon())
+                .findFirst().orElse(request);
     }
 
-    static SingleActionRequest current(List<SingleActionRequest> pending, SingleActionRequest request) {
-        for (SingleActionRequest each : pending) {
-            if (each == request) return request;
-        }
-        for (SingleActionRequest each : pending) {
-            if (each.getResponse() == null && each.getActivePokemon() == request.getActivePokemon()) return each;
-        }
-        return request;
-    }
-
-    public static void picked(ClientBattle battle) {
-        if (SvRaidDensClient.type() == null && !MegaDuelClient.on()) return;
-        int open = 0;
-        for (SingleActionRequest each : battle.getPendingActionRequests()) {
-            if (each.getResponse() == null) open++;
-        }
-        RaidDenPlus.LOGGER.debug("Raid pick in battle {}: {}, {}", shortened(battle.getBattleId()),
-                battle.getPendingActionRequests().stream().map(each -> RaidTurns.said(each.getResponse())).toList(),
-                open == 0 ? "sent" : "NOT sent, " + open + " request(s) still to answer");
-    }
-
-    private static String shortened(UUID id) {
-        return id.toString().substring(0, 8);
-    }
-
-    public static @Nullable MutableComponent waitHint() {
-        if (waiting != RaidTurns.Wait.PICKS) return null;
+    public static @Nullable MutableComponent getWaitHint() {
         ClientBattle battle = CobblemonClient.INSTANCE.getBattle();
-        if (battle == null || battle.getMustChoose() || battle.getSpectating()) return null;
-        return Component.translatable(WAITING);
+        if (waitState != RaidTurns.Wait.PICKS || battle == null || battle.getMustChoose() || battle.getSpectating()) return null;
+        return Component.translatable("raid_den_plus.raid.waiting_picks");
     }
 }

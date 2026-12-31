@@ -6,166 +6,166 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-/** Mega Steelix's Dig: it sinks into the floor and goes after a trainer under it, the ground breaking up over it all the way. */
 final class DigAct extends LeapAct {
     static final int DOWN = 1;
     static final int FOLLOW = 2;
     static final int STOP = 3;
     static final int UP = 4;
     static final int STAND = 5;
-    static final int TIMES = 3;
-    static final int SINKS = 18;
-    static final int LEAST = 26;
-    static final int MOST = 90;
-    static final int WAITS = 18;
-    static final int RISES = 14;
-    static final int STANDS = 26;
-    private static final int UNDER = 9;
-    static final double FAR = 0.5;
-    static final double FAST = 0.36;
-    static final double NEAR = 0.5;
-    private static final int EASE = 8;
-    static final double WIDE = 6;
-    static final double TRAINER = 40;
-    private static final double HOLE = 3;
-    private static final double PARTNER = 1.1;
-    static final int HITS_IN = 2;
-    static final int HITS = 4;
-    private static final double JUMPS = 1.8;
-    private static final int UP_BY = 6;
-    private static final double CLEARS = 4;
-    private static final double ARC = 1.6;
-    private static final int TRAIL = 3;
 
-    private final double deep;
-    private Vec3 spot;
-    private @Nullable Vec3 lands;
-    private int times;
+    static final int DIG_COUNT = 3;
+    static final int SINK_TICKS = 18;
+    static final int MIN_FOLLOW_TICKS = 26;
+    static final int MAX_FOLLOW_TICKS = 90;
+    static final int STOP_TICKS = 18;
+    static final int RISE_TICKS = 14;
+    static final int STAND_TICKS = 26;
+    static final int HIT_DELAY_TICKS = 2;
+    static final int HIT_TICKS = 4;
+
+    private static final int UNDERGROUND_TICK = 9;
+    private static final int SPEED_UP_TICKS = 8;
+    private static final int SURFACE_TICKS = 6;
+    private static final int DUST_EVERY_TICKS = 3;
+
+    static final double FAR_FOLLOW_SPEED = 0.5;
+    static final double FOLLOW_SPEED = 0.36;
+    static final double CAUGHT_DISTANCE = 0.5;
+    static final double RADIUS = 6;
+    static final double TRAINER_DAMAGE = 40;
+    private static final double HOLE_RADIUS = 3;
+    private static final double PARTNER_DAMAGE_SCALE = 1.1;
+    private static final double SURFACE_HEIGHT = 1.8;
+    private static final double LANDING_GAP = 4;
+    private static final double JUMP_ARC_HEIGHT = 1.6;
+
+    private final double depth;
+    private @Nullable Vec3 landingSpot;
+    private int digsDone;
 
     DigAct(MegaFight fight, ZaMoves.Move move) {
-        super(fight, move, PARTNER);
-        double[] size = ZaBosses.size(ZaBosses.sizeKey(boss.pokemon));
-        deep = 1.2 + (size == null ? MegaFight.BOSS_DRAWN * boss.entity.getBbHeight()
-                : Math.max(MegaFight.BOSS_TALL, size[1]) * MegaFight.METRE);
-        spot = onFloor(boss.entity.position());
-        begin(DOWN);
+        super(fight, move, PARTNER_DAMAGE_SCALE);
+        double[] size = ZaBosses.getSize(ZaBosses.getSizeKey(boss.pokemon));
+        depth = 1.2 + (size == null ? BossMaker.DRAWN_HEIGHT_PER_HITBOX * boss.entity.getBbHeight()
+                : Math.max(BossMaker.MIN_BOSS_METRES, size[1]) * BossMaker.BLOCKS_PER_METRE);
+        startPhase(DOWN);
+    }
+
+    @Override boolean isAway() {
+        return phase == FOLLOW || phase == STOP || phase == DOWN && phaseTicks >= UNDERGROUND_TICK;
     }
 
     @Override
-    boolean away() {
-        return phase == FOLLOW || phase == STOP || phase == DOWN && age >= UNDER;
-    }
-
-    @Override
-    void begun() {
+    void onPhaseStart() {
         switch (phase) {
             case DOWN -> {
-                spot = onFloor(from);
+                strikePos = onFloor(phaseStartPos);
                 boss.stopSlide();
                 boss.entity.noPhysics = true;
-                if (times == 0) says();
-                fight.pose(boss, "dig", MegaFightAnims.RELEASE_PHYSICAL);
-                looks(true, -1, spot, HOLE, 1);
-                shows(MegaFightNet.FX_SHOT, true, 0, spot.add(0, 0.5, 0), HOLE, SINKS);
-                charges();
-                tell(DOWN, spot, Vec3.ZERO, HOLE, SINKS, STILL, 0);
+                if (digsDone == 0) logMove(move);
+                fight.packets.sendPose(boss, "dig", MegaFightAnims.RELEASE_PHYSICAL);
+                showCharge(true, -1, strikePos, HOLE_RADIUS, 1);
+                showBurst(true, strikePos, HOLE_RADIUS, SINK_TICKS);
+                playChargeSound(move);
+                sendPhase(DOWN, strikePos, Vec3.ZERO, HOLE_RADIUS, SINK_TICKS, FLAG_STILL, 0);
             }
             case FOLLOW -> {
-                target = fight.pickFocus();
-                tell(FOLLOW, spot, Vec3.ZERO, WIDE, MOST, STILL, 0);
+                target = fight.turns.pickFocus();
+                sendPhase(FOLLOW, strikePos, Vec3.ZERO, RADIUS, MAX_FOLLOW_TICKS, FLAG_STILL, 0);
             }
             case STOP -> {
-                looks(false, -1, spot, WIDE, WAITS);
-                charges();
-                tell(STOP, spot, Vec3.ZERO, WIDE, WAITS, STILL, 0);
+                showCharge(false, -1, strikePos, RADIUS, STOP_TICKS);
+                playChargeSound(move);
+                sendPhase(STOP, strikePos, Vec3.ZERO, RADIUS, STOP_TICKS, FLAG_STILL, 0);
             }
             case UP -> {
-                lands = null;
-                strike(spot, WIDE, TRAINER, HITS_IN, HITS, 0);
-                fight.pose(boss, "dig_up", MegaActs.CLOSE, HITS_IN + 2);
-                shows(MegaFightNet.FX_SHOT, false, 0, spot.add(0, 0.5, 0), WIDE, 8);
-                releases(spot);
-                tell(UP, spot, Vec3.ZERO, WIDE, RISES, STILL, 0);
-            }
-            case STAND -> {
-                times++;
-                boss.entity.noPhysics = false;
-                if (lands != null) spot = lands;
-                land(spot);
-                tell(STAND, spot, Vec3.ZERO, WIDE, STANDS, 0, 0);
+                landingSpot = null;
+                addStrike(strikePos, RADIUS, TRAINER_DAMAGE, HIT_DELAY_TICKS, HIT_TICKS, 0);
+                fight.packets.sendPose(boss, "dig_up", MegaActs.CLOSE, HIT_DELAY_TICKS + 2);
+                showBurst(false, strikePos, RADIUS, 8);
+                playReleaseSound(move, strikePos);
+                sendPhase(UP, strikePos, Vec3.ZERO, RADIUS, RISE_TICKS, FLAG_STILL, 0);
             }
             default -> {
+                digsDone++;
+                boss.entity.noPhysics = false;
+                if (landingSpot != null) strikePos = landingSpot;
+                landAt(strikePos);
+                sendPhase(STAND, strikePos, RADIUS, STAND_TICKS);
             }
         }
     }
 
     @Override
-    boolean tick() {
-        age++;
+    boolean step() {
         switch (phase) {
             case DOWN -> {
-                double k = age / (double) SINKS;
-                sink(deep * Math.pow(k, 1.5));
-                if (age >= SINKS) begin(FOLLOW);
+                sink(depth * Math.pow(phaseTicks / (double) SINK_TICKS, 1.5));
+                if (phaseTicks >= SINK_TICKS) startPhase(FOLLOW);
             }
             case FOLLOW -> {
-                Vec3 at = under();
-                if (at != null) {
-                    spot = towards(spot, at, (flat(spot, at) > 4 ? FAR : FAST) * Math.min(1, age / (double) EASE));
+                Vec3 targetPos = findTargetFloorPos();
+                if (targetPos != null) {
+                    strikePos = stepTowards(strikePos, targetPos,
+                            (horizontalDistance(strikePos, targetPos) > 4 ? FAR_FOLLOW_SPEED : FOLLOW_SPEED) * Math.min(1,
+                            phaseTicks / (double) SPEED_UP_TICKS));
                 }
-                sink(deep);
-                boss.turnTo(at == null ? spot : at, 4);
-                if (age % TRAIL == 1) puff(spot);
-                if (age % 12 == 6) releases(spot);
-                if (at == null || age >= MOST || age >= LEAST && flat(spot, at) < NEAR) begin(STOP);
+                sink(depth);
+                boss.turnTo(targetPos == null ? strikePos : targetPos, 4);
+                if (phaseTicks % DUST_EVERY_TICKS == 1) showPuff(strikePos);
+                if (phaseTicks % 12 == 6) playReleaseSound(move, strikePos);
+                if (targetPos == null || phaseTicks >= MAX_FOLLOW_TICKS
+                        || phaseTicks >= MIN_FOLLOW_TICKS && horizontalDistance(strikePos, targetPos) < CAUGHT_DISTANCE) {
+                    startPhase(STOP);
+                }
             }
             case STOP -> {
-                sink(deep);
-                if (age >= WAITS) begin(UP);
+                sink(depth);
+                if (phaseTicks >= STOP_TICKS) startPhase(UP);
             }
             case UP -> {
-                double up = 1 - Mth.clamp(age / (double) UP_BY, 0, 1);
-                double down = Mth.clamp((age - UP_BY) / (double) (RISES - UP_BY), 0, 1);
-                if (age <= UP_BY) {
-                    sink((deep + JUMPS) * up * up - JUMPS);
-                } else {
-                    if (lands == null) {
-                        Vec3 who = where();
-                        lands = who == null ? spot : roomFrom(who, front() + CLEARS);
-                    }
-                    Vec3 on = spot.lerp(lands, down);
-                    fight.stepTo(boss, new Vec3(on.x, on.y + JUMPS * (1 - down * down) + ARC * 4 * down * (1 - down), on.z));
-                    if (where() instanceof Vec3 who) boss.turnTo(who, 4);
-                }
-                if (age >= RISES) begin(STAND);
-            }
-            case STAND -> {
-                stand(where());
-                if (age >= STANDS) {
-                    if (times < TIMES && where() != null) {
-                        begin(DOWN);
-                    } else {
-                        drop();
-                        return true;
-                    }
-                }
+                riseUp();
+                if (phaseTicks >= RISE_TICKS) startPhase(STAND);
             }
             default -> {
+                standFacing(findTargetPos());
+                if (phaseTicks < STAND_TICKS) return false;
+                if (digsDone >= DIG_COUNT || findTargetPos() == null) return finish();
+                startPhase(DOWN);
             }
         }
         return false;
     }
 
-    private void sink(double by) {
-        fight.stepTo(boss, spot.add(0, -by, 0));
+    private void riseUp() {
+        if (phaseTicks <= SURFACE_TICKS) {
+            double underground = 1 - phaseTicks / (double) SURFACE_TICKS;
+            sink((depth + SURFACE_HEIGHT) * underground * underground - SURFACE_HEIGHT);
+            return;
+        }
+
+        if (landingSpot == null) {
+            if (findTargetPos() instanceof Vec3 trainerPos) {
+                landingSpot = findSpotAwayFrom(trainerPos, getFrontLength() + LANDING_GAP);
+            } else {
+                landingSpot = strikePos;
+            }
+        }
+
+        double landing = Mth.clamp((phaseTicks - SURFACE_TICKS) / (double) (RISE_TICKS - SURFACE_TICKS), 0, 1);
+        Vec3 pos = strikePos.lerp(landingSpot, landing);
+        fight.arena.moveTo(boss, new Vec3(pos.x, pos.y + SURFACE_HEIGHT * (1 - landing * landing)
+                + JUMP_ARC_HEIGHT * 4 * landing * (1 - landing), pos.z));
+        if (findTargetPos() instanceof Vec3 trainerPos) boss.turnTo(trainerPos, 4);
     }
 
+    private void sink(double sinkDepth) { fight.arena.moveTo(boss, strikePos.add(0, -sinkDepth, 0)); }
+
     @Override
-    List<MegaFightNet.Mark> marks() {
-        return switch (phase) {
-            case FOLLOW -> List.of(ring(spot, WIDE, 0, 0));
-            case STOP -> List.of(ring(spot, WIDE, age, WAITS + HITS_IN));
-            default -> List.of();
-        };
+    List<MegaFightNet.Mark> getMarks() {
+        if (phase == FOLLOW || phase == STOP) {
+            return List.of(createRingMark(strikePos, RADIUS, phaseTicks, phase == STOP ? STOP_TICKS + HIT_DELAY_TICKS : 0));
+        }
+        return List.of();
     }
 }

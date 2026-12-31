@@ -1,8 +1,8 @@
 package dev.raiddenplus.megafight;
 
-import dev.raiddenplus.maxmove.MaxMoveFx;
 import dev.raiddenplus.maxmove.MaxMoveFx.Body;
 import dev.raiddenplus.maxmove.MaxMoveFx.Painter;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -10,24 +10,15 @@ import java.util.function.DoubleBinaryOperator;
 
 import static dev.raiddenplus.maxmove.MaxMoveFx.*;
 
-/** How the Mega fight's hand-made move effects look. */
 final class HandFx {
     static final int STAR_Y = 58;
-    static final int DIZZY = 59;
     static final int BLADE = 60;
     static final int TWINKLE = 61;
-    static final int RAY = 62;
-    static final int SPIRAL = 63;
-    static final int CREST = 251;
-    static final int GEM = 252;
     static final int FLAKE = 253;
     static final int ARC = 254;
-    static final int RIPPLE = 255;
-    static final int LAVA = MaxMoveFx.FIST;
-
-    static final int BOSS_NUM = 2000;
+    static final int FIRST_BOSS_MOVE_NUMBER = 2000;
     static final int ABSOL_DARK_PULSE = 2399;
-    static final int T_NORMAL = 0;
+
     static final int T_FIGHTING = 1;
     static final int T_FLYING = 2;
     static final int T_POISON = 3;
@@ -45,394 +36,391 @@ final class HandFx {
     static final int T_DRAGON = 15;
     static final int T_DARK = 16;
     static final int T_FAIRY = 17;
-    static final double TAIL = 1.2;
-    static final double NO_RELEASE = 3;
+
+    static final double FADE_OUT_SECONDS = 1.2;
+    static final double MAX_RELEASE_WAIT = 3;
+    static final String STUN = "stun";
+    private static final String BIG_FIELD = "bigfield";
+    private static final String SECOND_LOOK_SUFFIX = "@second";
+    private static final int[] DARK_COLOURS = {0x9A9280, 0xA0461A, 0x4A84C0, 0x5C1C80, 0x6E4E24, 0x5E5034, 0x4E7010, 0x3A2470, 0x5A6678,
+            0xB02A08, 0x1846A8, 0x22700E, 0xB08A00, 0xA0245C, 0x3A90C0, 0x2E22A0, 0x4A0820, 0xC04A90};
 
     static final class Shot {
         final int id;
-        final double at;
-        final double[] from, vel;
-        final double radius, life, grow;
-        final double floor;
-        final boolean area;
-        double spent = -1;
-        boolean ray;
-        final List<double[]> legs = new ArrayList<>(0);
-        private double[] madeFrom, madeVel;
+        final double startTime;
+        final double radius;
+        final double life;
+        final double growSeconds;
+        final double floorY;
+        final double[] from;
+        final double[] velocity;
+        final boolean isArea;
+        // Every time the beam gets turned while it's firing. Start time, how long it takes, which spot it ends up on
+        final List<double[]> beamTurns = new ArrayList<>(0);
+        double hitTime = -1, travelSeconds; // hitTime stays -1 until it hits something
+        boolean isRay;
+        boolean hasLeftModel;
+        private double[] originalFrom;
+        private double[] originalVelocity;
+        private double[] hitboxFrom;
+        private double[] hitboxVelocity;
+        private double[] riderOffset;
+        private double arcHeight;
+        private double arcSeconds = 1;
+        private double growStart = Double.NaN;
+        private boolean wasDrawn;
+        private int ridesOn; // What it moves along with, 1 is the user and 2 is the target
 
-        private double pipedAt = Double.NaN;
-        private boolean drawn;
-
-        double piped(boolean along, double now) {
-            if (Double.isNaN(pipedAt) && along) pipedAt = drawn && now - at > 0.12 ? now : now - 1;
-            drawn = true;
-            return Double.isNaN(pipedAt) ? 0 : Math.max(0, Math.min(1, Math.ceil((now - pipedAt) / 0.3 * 4) / 4));
-        }
-
-        private double[] boxFrom, boxVel;
-        double over;
-        boolean left;
-        private int rider;
-        private double[] off;
-
-        private double bow;
-        private double bowed = 1;
-
-        void bows(double high, double time) {
-            bow = high;
-            bowed = time;
-        }
-
-        double above(double s) {
-            double k = s / bowed;
-            return bow == 0 ? 0 : k <= 1 ? 4 * bow * k * (1 - k) : Math.max(4 * bow * k * (1 - k), floor + 0.1 - from[1] - vel[1] * s);
-        }
-
-        double[] way(double s) {
-            return bow == 0 ? vel : new double[]{vel[0], vel[1] + 4 * bow * (1 - 2 * Math.max(0, Math.min(1, s / bowed))) / bowed, vel[2]};
-        }
-
-        void rides(int who, double x, double y, double z) {
-            rider = who;
-            off = new double[]{x, y, z};
-        }
-
-        void starts(double x, double y, double z) {
-            if (boxFrom == null) {
-                boxFrom = from.clone();
-                boxVel = vel.clone();
-            }
-            double[] by = {x, y, z};
-            for (int i = 0; i < 3; i++) {
-                from[i] = boxFrom[i] + by[i];
-                vel[i] = boxVel[i] - by[i] / over;
-            }
-        }
-
-        double[] boxFrom() {
-            return boxFrom == null ? from : boxFrom;
-        }
-
-        double[] boxVel() {
-            return boxVel == null ? vel : boxVel;
-        }
-
-        void turned(double by, double x, double z) {
-            if (madeFrom == null) {
-                madeFrom = from.clone();
-                madeVel = vel.clone();
-            }
-            double c = Math.cos(by);
-            double s = Math.sin(by);
-            double dx = madeFrom[0] - x;
-            double dz = madeFrom[2] - z;
-            from[0] = x + dx * c - dz * s;
-            from[2] = z + dx * s + dz * c;
-            vel[0] = madeVel[0] * c - madeVel[2] * s;
-            vel[2] = madeVel[0] * s + madeVel[2] * c;
-        }
-
-        void lead(double s) {
-            if (madeVel == null) madeVel = vel.clone();
-            double[] end = {from[0] + madeVel[0] * life, from[1] + madeVel[1] * life, from[2] + madeVel[2] * life};
-            for (double[] l : legs) {
-                double k = Math.max(0, Math.min(1, (s - l[0]) / Math.max(1e-3, l[1])));
-                for (int i = 0; i < 3; i++) {
-                    end[i] += (l[2 + i] - end[i]) * k;
-                }
-            }
-            for (int i = 0; i < 3; i++) {
-                vel[i] = (end[i] - from[i]) / life;
-            }
-        }
-
-        Shot(int id, double at, double[] from, double[] vel, double radius, double life, double grow, double floor, boolean area) {
+        Shot(int id, double startTime, double[] from, double[] velocity, double radius, double life, double growSeconds, double floorY,
+                boolean isArea) {
             this.id = id;
-            this.at = at;
+            this.startTime = startTime;
             this.from = from;
-            this.vel = vel;
+            this.velocity = velocity;
             this.radius = radius;
             this.life = life;
-            this.grow = grow;
-            this.floor = floor;
-            this.area = area;
+            this.growSeconds = growSeconds;
+            this.floorY = floorY;
+            this.isArea = isArea;
         }
 
-        Shot grounded(double height) {
-            Shot s = new Shot(id, at, from, vel, radius, life, grow, height, area);
-            s.spent = spent;
-            s.ray = ray;
-            s.rider = rider;
-            s.off = off;
-            s.bows(bow, bowed);
-            return s;
+        private Shot copy(double startTime, double hitTime, double floorY) {
+            Shot shot = new Shot(id, startTime, from, velocity, radius, life, growSeconds, floorY, isArea);
+            shot.hitTime = hitTime;
+            shot.isRay = isRay;
+            shot.ridesOn = ridesOn;
+            shot.riderOffset = riderOffset;
+            shot.setArc(arcHeight, arcSeconds);
+            return shot;
         }
 
-        Shot later(double seconds) {
+        Shot withFloor(double floorY) { return copy(startTime, hitTime, floorY); }
+
+        Shot delayedBy(double seconds) {
             if (seconds == 0) return this;
-            Shot s = new Shot(id, at + seconds, from, vel, radius, life, grow, floor, area);
-            s.spent = spent < 0 ? spent : spent + seconds;
-            s.ray = ray;
-            s.rider = rider;
-            s.off = off;
-            s.bows(bow, bowed);
-            return s;
+            return copy(startTime + seconds, hitTime < 0 ? hitTime : hitTime + seconds, floorY);
         }
 
-        double[] ground(double s) {
-            double[] q = pos(s);
-            return new double[]{q[0], floor + 0.04, q[2]};
+        double getGrownShare(boolean growsAlong, double now) {
+            if (Double.isNaN(growStart) && growsAlong) {
+                if (wasDrawn && now - startTime > 0.12) growStart = now;
+                else growStart = now - 1;
+            }
+            wasDrawn = true;
+            if (Double.isNaN(growStart)) return 0;
+            return clamp01(Math.ceil((now - growStart) / 0.3 * 4) / 4);
         }
 
-        boolean flies() {
-            return len(vel) > 1e-3;
+        void setArc(double height, double seconds) {
+            arcHeight = height;
+            arcSeconds = seconds;
         }
 
-        double[] pos(double s) {
-            double k = Math.max(0, Math.min(s, spent >= 0 ? spent - at : life));
-            double[] at = add(from, mul(vel, k));
-            at[1] += above(k);
-            return at;
+        double getArcOffset(double elapsed) {
+            double progress = elapsed / arcSeconds;
+            double arcOffset = 4 * arcHeight * progress * (1 - progress);
+            if (arcHeight == 0) return 0;
+            if (progress <= 1) return arcOffset;
+            return Math.max(arcOffset, floorY + 0.1 - from[1] - velocity[1] * elapsed);
         }
 
-        double reach(double s) {
-            return grow <= 0 ? radius : radius * Math.max(0.05, Math.min(1, s / grow));
+        double[] getVelocity(double elapsed) {
+            if (arcHeight == 0) return velocity;
+            return new double[]{velocity[0],
+                    velocity[1] + 4 * arcHeight * (1 - 2 * clamp01(elapsed / arcSeconds)) / arcSeconds, velocity[2]};
         }
 
-        double end() {
-            return spent >= 0 ? Math.min(spent, at + life) : at + life;
+        void follow(int bodyIndex, double x, double y, double z) {
+            ridesOn = bodyIndex;
+            riderOffset = new double[]{x, y, z};
         }
-    }
 
-    static double eased(double t) {
-        return t <= 0 ? 0 : t >= 1 ? 1 : (1 - Math.cos(Math.PI * t)) / 2;
+        void moveStart(double x, double y, double z) {
+            if (hitboxFrom == null) {
+                hitboxFrom = from.clone();
+                hitboxVelocity = velocity.clone();
+            }
+            double[] offset = {x, y, z};
+            for (int i = 0; i < 3; i++) {
+                from[i] = hitboxFrom[i] + offset[i];
+                velocity[i] = hitboxVelocity[i] - offset[i] / travelSeconds;
+            }
+        }
+
+        double[] getHitboxFrom() {
+            if (hitboxFrom == null) return from;
+            return hitboxFrom;
+        }
+        double[] getHitboxVelocity() {
+            if (hitboxVelocity == null) return velocity;
+            return hitboxVelocity;
+        }
+
+        void rotateAround(double angle, double x, double z) {
+            if (originalFrom == null) {
+                originalFrom = from.clone();
+                originalVelocity = velocity.clone();
+            }
+            double cos = Math.cos(angle), sin = Math.sin(angle);
+            double dx = originalFrom[0] - x, dz = originalFrom[2] - z;
+            from[0] = x + dx * cos - dz * sin;
+            from[2] = z + dx * sin + dz * cos;
+            velocity[0] = originalVelocity[0] * cos - originalVelocity[2] * sin;
+            velocity[2] = originalVelocity[0] * sin + originalVelocity[2] * cos;
+        }
+
+        void steerBeam(double elapsed) {
+            if (originalVelocity == null) originalVelocity = velocity.clone();
+            double[] end = add(from, mul(originalVelocity, life));
+            for (double[] beamTurn : beamTurns) {
+                double progress = clamp01((elapsed - beamTurn[0]) / Math.max(1e-3, beamTurn[1]));
+                for (int i = 0; i < 3; i++) end[i] += (beamTurn[2 + i] - end[i]) * progress;
+            }
+            for (int i = 0; i < 3; i++) velocity[i] = (end[i] - from[i]) / life;
+        }
+
+        boolean isMoving() { return lengthOf(velocity) > 1e-3; }
+
+        double[] getPos(double elapsed) {
+            double flownSeconds = Math.max(0, Math.min(elapsed, hitTime >= 0 ? hitTime - startTime : life));
+            double[] shotPos = add(from, mul(velocity, flownSeconds));
+            shotPos[1] += getArcOffset(flownSeconds);
+            return shotPos;
+        }
+
+        double[] getFloorPos(double elapsed) {
+            double[] shotPos = getPos(elapsed);
+            return new double[]{shotPos[0], floorY + 0.04, shotPos[2]};
+        }
+
+        double getRadius(double elapsed) {
+            if (growSeconds <= 0) return radius;
+            return radius * Math.clamp(elapsed / growSeconds, 0.05, 1);
+        }
+
+        double getEndTime() {
+            if (hitTime >= 0) return Math.min(hitTime, startTime + life);
+            return startTime + life;
+        }
     }
 
     static final class Use {
         final String move;
-        final int num, type;
-        final boolean boss, big, area;
-        boolean physical;
-        boolean shoots, beam;
-        double[] mouth;
-        double[][] mouths;
-        String from = "";
-        double level = 0.5;
+        final int moveNumber;
+        final int type;
+        final boolean isBoss;
+        final boolean coversField;
+        final boolean isArea;
         final long seed;
-        final Effect fx;
-        double charge;
-        double release = -1;
-        double loop;
-        double dropped = -1;
-        double due = -1;
-        Body user, target;
-        double[] spot;
-        double radius;
-        double[] dashTo, dashFrom;
-        double[][] dashVia;
-        final double[][] seen = new double[13][];
-
-        double[] field;
-        double[] door;
-        DoubleBinaryOperator floor;
-
-        boolean ordinary() {
-            return battle || staged && !fight;
-        }
-
-        double view;
-        double viewed = -1;
-        double dashAt = -1;
-        double dashFor;
-        boolean beside;
-        boolean behind;
-        boolean lifts, follows;
-        boolean holds;
-        double raised;
-        Body own;
-        int across;
+        final Effect effect;
         final List<Shot> shots = new ArrayList<>();
-        final List<double[]> turns = new ArrayList<>(0);
+        final List<double[]> hits = new ArrayList<>(), turns = new ArrayList<>(0);
+        final double[][] lastDirections = new double[13][];
+        boolean isPhysical;
+        boolean shoots;
+        boolean isBeam;
+        boolean isBesideTarget;
+        boolean comesFromBehind;
+        boolean liftsTarget;
+        boolean followsTarget;
+        boolean holdsReaction;
+        boolean isStaged;
+        boolean userStays;
+        boolean isReturning;
+        boolean isOrdinaryBattle;
+        boolean isMegaFight;
+        boolean isSplitMove;
+        boolean isSettling;
+        String originPart = "";
+        double chargeSeconds;
+        double releaseTime = -1;
+        double loopSeconds;
+        double stopTime = -1;
+        double normalReleaseTime = -1;
+        double dashStart = -1;
+        double dashSeconds;
+        double leadSeconds;
+        double originLevel = 0.5;
+        double radius;
+        double targetLift;
+        double viewYaw;
+        double viewUpdatedAt = -1;
+        int cameraSide;
+        int movePart;
+        Body user;
+        Body target;
+        Body ownBody;
+        Body standingBody;
+        double[] mouthPos;
+        double[] targetPos;
+        double[] dashTo, dashFrom;
+        double[] fieldCircle;
+        double[] door;
+        double[][] cannonMuzzles;
+        double[][] dashVia;
+        DoubleBinaryOperator floorHeights;
 
-        boolean staged, stays, back;
-        boolean battle, fight;
-        Body stand;
-        int part;
-        double lead;
-        boolean apart, settles;
-
-        void settles(double gathers) {
-            settles = true;
-            charge = dropped = gathers + BattleParts.HOLD;
-        }
-
-        void ride() {
-            for (Shot s : shots) {
-                Body b = s.rider == 1 ? user : s.rider == 2 ? target : null;
-                if (b == null) continue;
-                s.from[0] = b.x() + s.off[0];
-                s.from[1] = b.y() + s.off[1];
-                s.from[2] = b.z() + s.off[2];
-            }
-        }
-
-        void turn(double t) {
-            for (Shot s : shots) {
-                if (!s.legs.isEmpty()) s.lead(t - s.at);
-            }
-            if (turns.isEmpty()) return;
-            for (Shot s : shots) {
-                if (s.ray) s.turned(round(t) - round(s.at), turns.getLast()[3], turns.getLast()[4]);
-            }
-        }
-
-        private double round(double t) {
-            double sum = 0;
-            for (double[] r : turns) {
-                sum += r[2] * eased((t - r[0]) / r[1]);
-            }
-            return sum;
-        }
-
-        final List<double[]> hits = new ArrayList<>();
-
-        Use(String move, int num, int type, boolean boss, boolean big, boolean area, long seed, Effect fx) {
+        Use(String move, int moveNumber, int type, boolean isBoss, boolean coversField, boolean isArea, long seed, Effect effect) {
             this.move = move;
-            this.num = num;
+            this.moveNumber = moveNumber;
             this.type = type;
-            this.boss = boss;
-            this.big = big;
-            this.area = area;
+            this.isBoss = isBoss;
+            this.coversField = coversField;
+            this.isArea = isArea;
             this.seed = seed;
-            this.fx = fx;
+            this.effect = effect;
         }
 
-        Scene scene(boolean landed) {
-            Body t = target;
-            if (t == null && spot != null) t = new Body(spot[0], spot[1], spot[2], 1, 1);
-            return new Scene(move, user, t == null ? new Body[0] : new Body[]{t}, landed, seed, 0);
+        boolean looksOrdinary() { return isOrdinaryBattle || isStaged && !isMegaFight; }
+
+        void settle(double gatherSeconds) {
+            isSettling = true;
+            chargeSeconds = stopTime = gatherSeconds + BattleParts.HOLD_SECONDS;
         }
 
-        double[] aim() {
-            double[] to = target != null ? target.feet() : spot;
-            if (to == null || user == null) return new double[]{0, 0, 1};
-            double dx = to[0] - user.x();
-            double dz = to[2] - user.z();
-            double n = Math.hypot(dx, dz);
-            return n < 1e-4 ? new double[]{0, 0, 1} : new double[]{dx / n, 0, dz / n};
+        void setDash(@Nullable UserPath path) {
+            if (path == null || path.dashStart < 0) return;
+            dashStart = leadSeconds + path.dashStart;
+            dashSeconds = path.dashSeconds;
+            dashFrom = path.dashFromPos;
+            dashTo = path.dashToPos;
+            dashVia = path.dashBends;
         }
 
-        double ku() {
-            return user == null ? 1 : Math.max(1, user.h());
-        }
-
-        double spentBy() {
-            double end = release >= 0 ? release + loop : charge + NO_RELEASE;
-            for (Shot s : shots) {
-                end = Math.max(end, s.end());
+        void moveRiders() {
+            for (Shot shot : shots) {
+                Body body = null;
+                if (shot.ridesOn == 1) body = user;
+                else if (shot.ridesOn == 2) body = target;
+                if (body == null) continue;
+                shot.from[0] = body.x() + shot.riderOffset[0];
+                shot.from[1] = body.y() + shot.riderOffset[1];
+                shot.from[2] = body.z() + shot.riderOffset[2];
             }
-            for (double[] h : hits) {
-                end = Math.max(end, h[0]);
+        }
+
+        void turnBeams(double time) {
+            for (Shot shot : shots) if (!shot.beamTurns.isEmpty()) shot.steerBeam(time - shot.startTime);
+            if (turns.isEmpty()) return;
+            for (Shot shot : shots) {
+                if (shot.isRay) {
+                    shot.rotateAround(getTurnedAngle(time) - getTurnedAngle(shot.startTime), turns.getLast()[3], turns.getLast()[4]);
+                }
             }
-            if (dashAt >= 0) end = Math.max(end, dashAt + dashFor);
-            if (dropped >= 0) end = Math.min(end, dropped);
+        }
+
+        private double getTurnedAngle(double time) {
+            double angle = 0;
+            for (double[] beamTurn : turns) angle += beamTurn[2] * easeInOut((time - beamTurn[0]) / beamTurn[1]);
+            return angle;
+        }
+
+        Scene createScene(boolean hasLanded) {
+            Body shownTarget = target;
+            if (target == null && targetPos != null) shownTarget = new Body(targetPos[0], targetPos[1], targetPos[2], 1, 1);
+            return new Scene(move, user, shownTarget == null ? new Body[0] : new Body[]{shownTarget}, hasLanded, seed, 0);
+        }
+
+        double[] getDirection() {
+            double[] aimPos = target == null ? targetPos : target.feet();
+            if (aimPos == null || user == null) return new double[]{0, 0, 1};
+            double dx = aimPos[0] - user.x(), dz = aimPos[2] - user.z();
+            double distance = Math.hypot(dx, dz);
+            if (distance < 1e-4) return new double[]{0, 0, 1};
+            return new double[]{dx / distance, 0, dz / distance};
+        }
+
+        double getUserScale() {
+            if (user == null) return 1;
+            return Math.max(1, user.height());
+        }
+
+        double getEndTime() {
+            double end = releaseTime >= 0 ? releaseTime + loopSeconds : chargeSeconds + MAX_RELEASE_WAIT;
+            for (Shot shot : shots) end = Math.max(end, shot.getEndTime());
+            for (double[] hit : hits) end = Math.max(end, hit[0]);
+            if (dashStart >= 0) end = Math.max(end, dashStart + dashSeconds);
+            if (stopTime >= 0) return Math.min(end, stopTime);
             return end;
         }
     }
 
     abstract static class Effect {
-        abstract void draw(Use u, double t, Painter p);
+        abstract void draw(Use use, double time, Painter painter);
 
-        double length(Use u) {
-            return u.spentBy() + TAIL;
-        }
+        double getDuration(Use use) { return use.getEndTime() + FADE_OUT_SECONDS; }
     }
 
     private static final Effect TYPE_AREA = new FxTypeArea();
     private static final Effect TYPE_SHOT = new FxTypeShot();
-    static final String BIG_FIELD = "bigfield";
-    static final String STUN = "stun";
-    static final String SECOND = "@second";
 
-    private HandFx() {
-    }
+    private HandFx() {}
 
-    static Effect effect(String move, int num, boolean big, boolean area) {
-        FxScripts.Script script = big && num != ABSOL_DARK_PULSE ? FxScripts.script(BIG_FIELD, 0) : FxScripts.script(move, num);
+    static Effect getEffect(String move, int moveNumber, boolean coversField, boolean isArea) {
+        FxScripts.Script script;
+        if (coversField && moveNumber != ABSOL_DARK_PULSE) script = FxScripts.getScript(BIG_FIELD, 0);
+        else script = FxScripts.getScript(move, moveNumber);
         if (script != null) return new FxScript(script);
-        return area ? TYPE_AREA : TYPE_SHOT;
+        return isArea ? TYPE_AREA : TYPE_SHOT;
     }
 
-    static Effect effect(String move, int num, boolean big, boolean area, boolean second) {
-        return effect(second && !big && FxScripts.script(move + SECOND, num) != null ? move + SECOND : move, num, big, area);
+    static Effect getEffect(String move, int moveNumber, boolean coversField, boolean isArea, boolean usesSecondLook) {
+        return getEffect(usesSecondLook && !coversField && FxScripts.getScript(move + SECOND_LOOK_SUFFIX, moveNumber) != null
+                ? move + SECOND_LOOK_SUFFIX : move, moveNumber, coversField, isArea);
     }
 
-    static final int[] DARK_RGB = {0x9A9280, 0xA0461A, 0x4A84C0, 0x5C1C80, 0x6E4E24, 0x5E5034, 0x4E7010, 0x3A2470, 0x5A6678, 0xB02A08,
-            0x1846A8, 0x22700E, 0xB08A00, 0xA0245C, 0x3A90C0, 0x2E22A0, 0x4A0820, 0xC04A90};
-
-    static int main(int type) {
-        return ZaFxBits.typeRgb(type, false);
+    static double easeInOut(double progress) {
+        if (progress <= 0) return 0;
+        if (progress >= 1) return 1;
+        return (1 - Math.cos(Math.PI * progress)) / 2;
     }
 
-    static int light(int type) {
-        return ZaFxBits.typeRgb(type, true);
-    }
+    static int getMainColour(int type) { return HitAndBeamFx.getTypeColour(type, false); }
+    static int getLightColour(int type) { return HitAndBeamFx.getTypeColour(type, true); }
+    static int getDarkColour(int type) { return DARK_COLOURS[Math.floorMod(type, DARK_COLOURS.length)]; }
 
-    static int dark(int type) {
-        return DARK_RGB[Math.floorMod(type, DARK_RGB.length)];
-    }
+    static void drawCharging(Use use, double time, Painter painter) {
+        double shownSeconds = time - use.leadSeconds;
+        if (use.looksOrdinary() || use.isSplitMove || use.isReturning || use.user == null) return;
+        if (shownSeconds < 0 || time < 0 || time > use.chargeSeconds) return;
+        if (use.releaseTime >= 0 && time > use.releaseTime || use.stopTime >= 0 && time > use.stopTime) return;
 
-    static void ready(Use u, double t, Painter p) {
-        double shown = t - u.lead;
-        if (u.ordinary() || u.apart || shown < 0) return;
-        if (u.user == null || u.back || u.stays && u.stand != null
-                && Math.abs(u.user.x() - u.stand.x()) + Math.abs(u.user.y() - u.stand.y()) + Math.abs(u.user.z() - u.stand.z()) > 0.5
-                || t < 0 || t > u.charge || (u.release >= 0 && t > u.release) || (u.dropped >= 0 && t > u.dropped))
-            return;
-        Body b = u.stays && u.stand != null ? u.stand : u.user;
-        if (u.boss && HandFxClient.floats(b)) return;
-        int c = u.boss ? 0xFFFFFF : main(u.type);
-        int l = u.boss ? 0xFFFFFF : light(u.type);
-        double k = u.charge <= 0 ? 1 : t / u.charge;
-        double r = Math.max(0.6, b.half() + 0.25);
-        double in = quarter(Math.min(1, shown / 0.12));
-        double[] feet = {b.x(), b.y() + 0.04, b.z()};
-        p.flat(RING, feet, r, t * 0.8, argb(c, 0.9 * in), true);
-        p.flat(SHOCK, feet, r * (1.7 - 0.7 * smooth(k)), -t * 0.5, argb(l, 0.7 * in * quarter(0.4 + 0.6 * k)), true);
+        Body body = use.user;
+        if (use.userStays && use.standingBody != null) body = use.standingBody;
+        if (Math.abs(use.user.x() - body.x()) + Math.abs(use.user.y() - body.y()) + Math.abs(use.user.z() - body.z()) > 0.5) return;
+        if (use.isBoss && EffectFloors.isFloating(body)) return;
+        int mainColour = 0xFFFFFF;
+        int lightColour = 0xFFFFFF;
+        if (!use.isBoss) {
+            mainColour = getMainColour(use.type);
+            lightColour = getLightColour(use.type);
+        }
+
+        double progress = use.chargeSeconds <= 0 ? 1 : time / use.chargeSeconds;
+        double radius = Math.max(0.6, body.getHalfWidth() + 0.25);
+        double opacity = toQuarters(Math.min(1, shownSeconds / 0.12));
+        double[] feetPos = {body.x(), body.y() + 0.04, body.z()};
+        painter.drawFlat(RING, feetPos, radius, time * 0.8, argb(mainColour, 0.9 * opacity), true);
+        painter.drawFlat(SHOCK, feetPos, radius * (1.7 - 0.7 * smooth(progress)), -time * 0.5,
+                argb(lightColour, 0.7 * opacity * toQuarters(0.4 + 0.6 * progress)), true);
         for (int i = 0; i < 6; i++) {
-            double cyc = t / 0.5 + hash(u.seed + 31, i);
-            double age = cyc - Math.floor(cyc);
-            double az = 2 * Math.PI * (i + hash(u.seed + 32, (long) cyc * 7 + i)) / 6;
-            double[] at = {b.x() + Math.cos(az) * r * 0.9, b.y() + b.h() * 0.6 * age, b.z() + Math.sin(az) * r * 0.9};
-            p.sprite(SPARK, at, 0.12 * (3 - Math.floor(age * 3)) / 3 * Math.max(1, b.h() * 0.4), argb(i % 2 == 0 ? l : c, 0.9 * in), true);
+            double cycle = time / 0.5 + hash(use.seed + 31, i);
+            double age = cycle - Math.floor(cycle);
+            double angle = 2 * Math.PI * (i + hash(use.seed + 32, (long) cycle * 7 + i)) / 6;
+            double[] sparkPos = {body.x() + Math.cos(angle) * radius * 0.9, body.y() + body.height() * 0.6 * age,
+                    body.z() + Math.sin(angle) * radius * 0.9};
+            painter.drawSprite(SPARK, sparkPos, 0.12 * (3 - Math.floor(age * 3)) / 3 * Math.max(1, body.height() * 0.4),
+                    argb(i % 2 == 0 ? lightColour : mainColour, 0.9 * opacity), true);
         }
     }
 
-    static void edge(Painter p, double[] centre, double r, int rgb, int inner, double a, double turn) {
-        double[] at = {centre[0], centre[1] + 0.05, centre[2]};
-        p.flat(RING, at, r, turn, argb(rgb, a), true);
-        p.flat(RING, at, r * 0.94, -turn, argb(inner, 0.7 * a), true);
+    static void drawEdge(Painter painter, double[] centre, double radius, int rgb, int innerRgb, double a, double angle) {
+        double[] raisedCentre = {centre[0], centre[1] + 0.05, centre[2]};
+        painter.drawFlat(RING, raisedCentre, radius, angle, argb(rgb, a), true);
+        painter.drawFlat(RING, raisedCentre, radius * 0.94, -angle, argb(innerRgb, 0.7 * a), true);
     }
 
-    static void star(Painter p, double[] at, double half, double ang, int rgb, double a) {
-        p.spin(STAR_Y | STILL, at, half, ang, argb(rgb, a), false);
-    }
-
-    static double[] ground(Body b) {
-        return new double[]{b.x(), b.y() + 0.04, b.z()};
-    }
-
-    static double[] ground(double[] at, double floor) {
-        return new double[]{at[0], floor + 0.04, at[2]};
-    }
-
-    static double[] turn(double[] d, double a) {
-        double c = Math.cos(a);
-        double s = Math.sin(a);
-        return new double[]{d[0] * c - d[2] * s, 0, d[0] * s + d[2] * c};
-    }
-
-    static double ramp(double t, double from, double span) {
-        return clamp01((t - from) / Math.max(1e-6, span));
+    static void drawStar(Painter painter, double[] pos, double halfSize, double angle, int rgb, double a) {
+        painter.drawTurned(STAR_Y | STILL, pos, halfSize, angle, argb(rgb, a), false);
     }
 }

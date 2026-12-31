@@ -11,6 +11,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.necro.raid.dens.common.raids.RaidInstance;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.dev.DevBuild;
 import dev.raiddenplus.dev.DevCommands;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.commands.CommandSourceStack;
@@ -23,374 +24,319 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 
-/** Sword and Shield's cheer for a knocked out raider in a Max raid. */
 public final class RaidMaxCheer {
-    static final int WAIT = 200;
-    private static final int HIT = 58;
-    private static final int WEAK = 42;
-    private static final float SEEN = 2.5f;
-    static final String CHEERED = "raid_den_plus.max_raid.cheered";
-    static final String CHEERED_YOU = "raid_den_plus.max_raid.cheered_you";
-    static final String FEEBLE = "raid_den_plus.max_raid.cheer_feeble";
+    private static final int MENU_TICKS = 200;
+    private static final int EFFECT_TICK = 58;
+    private static final int FAIL_TICK = 42;
 
     public record Menu(boolean open) implements CustomPacketPayload {
         public static final Type<Menu> TYPE = new Type<>(RaidDenPlus.id("max_raid_cheer_menu"));
-        public static final StreamCodec<ByteBuf, Menu> CODEC = StreamCodec.composite(ByteBufCodecs.BOOL, Menu::open, Menu::new);
+        public static final StreamCodec<ByteBuf, Menu> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BOOL, Menu::open,
+                Menu::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
     public record Press() implements CustomPacketPayload {
         public static final Type<Press> TYPE = new Type<>(RaidDenPlus.id("max_raid_cheer"));
         public static final StreamCodec<ByteBuf, Press> CODEC = StreamCodec.unit(new Press());
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record Effect(String kind, List<Integer> on) implements CustomPacketPayload {
+    public record Effect(String kind, List<Integer> entityIds) implements CustomPacketPayload {
         public static final Type<Effect> TYPE = new Type<>(RaidDenPlus.id("max_raid_cheer_effect"));
-        public static final StreamCodec<ByteBuf, Effect> CODEC = StreamCodec.composite(ByteBufCodecs.stringUtf8(32), Effect::kind,
-                ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(16)), Effect::on, Effect::new);
+        public static final StreamCodec<ByteBuf, Effect> CODEC = StreamCodec.composite(
+                ByteBufCodecs.stringUtf8(32), Effect::kind,
+                ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(16)), Effect::entityIds,
+                Effect::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
     private static final class Cheer {
         final ServerPlayer player;
         final CheerRoll roll;
-        final boolean works;
+        final boolean succeeds;
         int ticks;
 
-        Cheer(ServerPlayer player, CheerRoll roll, boolean works) {
+        Cheer(ServerPlayer player, CheerRoll roll, boolean succeeds) {
             this.player = player;
             this.roll = roll;
-            this.works = works;
+            this.succeeds = succeeds;
         }
     }
 
     private static final class Round {
-        final Set<UUID> open = new LinkedHashSet<>();
-        final Set<UUID> cheers = new LinkedHashSet<>();
-        final Set<UUID> waiting = new LinkedHashSet<>();
-        int waited;
-        @Nullable
-        Cheer on;
+        final Set<UUID> menusOpen = new LinkedHashSet<>();
+        final Set<UUID> queuedCheers = new LinkedHashSet<>();
+        final Set<UUID> shownWaiting = new LinkedHashSet<>();
+        int menuTicks;
+        @Nullable Cheer currentCheer;
     }
 
     private static final Map<RaidInstance, Round> ROUNDS = new HashMap<>();
-    private static @Nullable CheerRoll next;
-    private static final Set<UUID> FAINTING = new HashSet<>();
-
-    private RaidMaxCheer() {
-    }
+    private static final Set<UUID> FAINT_NEXT_ROUND = new HashSet<>();
+    private static @Nullable CheerRoll forcedRoll;
 
     static void register() {
-        Packets.toClient(Menu.TYPE, Menu.CODEC);
-        Packets.toClient(Effect.TYPE, Effect.CODEC);
-        Packets.toServer(Press.TYPE, Press.CODEC);
-        Packets.onServer(Press.TYPE, (payload, player) -> press(player));
+        Packets.registerToClient(Menu.TYPE, Menu.CODEC);
+        Packets.registerToClient(Effect.TYPE, Effect.CODEC);
+        Packets.registerToServer(Press.TYPE, Press.CODEC, (payload, player) -> onCheerPressed(player));
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             ROUNDS.clear();
-            FAINTING.clear();
-            next = null;
+            FAINT_NEXT_ROUND.clear();
+            forcedRoll = null;
         });
         devCommands();
     }
 
-    static boolean hold(RaidInstance raid, String pool, List<BattleActor> team, boolean ready) {
-        List<RaidKnockouts.Down> down = RaidKnockouts.in(raid);
-        Round r = ROUNDS.get(raid);
-        if (r == null) {
-            if (down.isEmpty()) return false;
-            ROUNDS.put(raid, r = new Round());
+    static boolean holdTurn(RaidInstance raid, String pool, List<BattleActor> team, boolean everyoneReady) {
+        List<RaidKnockouts.KnockedOutRaider> downRaiders = RaidKnockouts.getKnockedOut(raid);
+        if (downRaiders.isEmpty() && !ROUNDS.containsKey(raid)) return false;
+
+        Round round = ROUNDS.computeIfAbsent(raid, key -> new Round());
+        Set<UUID> downIds = new HashSet<>();
+        for (RaidKnockouts.KnockedOutRaider raider : downRaiders) {
+            ServerPlayer player = raider.getPlayer();
+            if (player == null || !SvRaidTimer.isReviving(player)) continue;
+            downIds.add(raider.playerId);
+            offerCheer(round, raider, player);
         }
-        for (RaidKnockouts.Down each : down) {
-            offer(r, each);
+
+        round.menusOpen.retainAll(downIds);
+        round.queuedCheers.retainAll(downIds);
+        if (!everyoneReady) round.menuTicks = 0;
+        if (!everyoneReady || !round.menusOpen.isEmpty()) {
+            updateWaitMessages(round, downRaiders, true);
+            if (!everyoneReady) return false;
+            if (round.menuTicks++ < MENU_TICKS) return true;
+            closeMenus(round, downRaiders);
         }
-        Set<UUID> out = new LinkedHashSet<>();
-        for (RaidKnockouts.Down each : down) {
-            if (each.player() != null && SvRaidTimer.reviving(each.player())) out.add(each.id);
-        }
-        r.open.retainAll(out);
-        r.cheers.retainAll(out);
-        if (!ready) {
-            r.waited = 0;
-            showWaits(r, down, true);
-            return false;
-        }
-        if (!r.open.isEmpty()) {
-            showWaits(r, down, true);
-            if (r.waited++ < WAIT) return true;
-            for (RaidKnockouts.Down each : down) {
-                if (!r.open.remove(each.id)) continue;
-                menu(each.player(), false);
-                RaidDenPlus.LOGGER.debug("{} didn't cheer within {} s: the round goes on", name(each.player()), WAIT / 20);
+
+        round.menuTicks = 0;
+        updateWaitMessages(round, downRaiders, false);
+        if (round.currentCheer == null && !round.queuedCheers.isEmpty()) {
+            UUID nextId = round.queuedCheers.iterator().next();
+            round.queuedCheers.remove(nextId);
+            for (RaidKnockouts.KnockedOutRaider raider : downRaiders) {
+                if (raider.playerId.equals(nextId)) round.currentCheer = startCheer(raid, pool, raider.getPlayer());
             }
         }
-        r.waited = 0;
-        showWaits(r, down, false);
-        if (r.on == null && !r.cheers.isEmpty()) {
-            UUID first = r.cheers.iterator().next();
-            r.cheers.remove(first);
-            for (RaidKnockouts.Down each : down) {
-                if (each.id.equals(first)) r.on = begin(raid, pool, each.player());
-            }
-        }
-        if (r.on == null) return false;
-        if (play(raid, pool, team, r.on)) r.on = null;
+
+        if (round.currentCheer == null) return false;
+        if (playCheer(raid, pool, team, round.currentCheer)) round.currentCheer = null;
         return true;
     }
 
-    static boolean choosing(RaidInstance raid) {
-        Round r = ROUNDS.get(raid);
-        return r != null && !r.open.isEmpty();
+    static boolean isAnyoneChoosing(RaidInstance raid) {
+        Round round = ROUNDS.get(raid);
+        return round != null && !round.menusOpen.isEmpty();
     }
 
-    static void over(RaidInstance raid, String why) {
-        Round r = ROUNDS.remove(raid);
-        if (r == null) return;
-        List<RaidKnockouts.Down> down = RaidKnockouts.in(raid);
-        for (RaidKnockouts.Down each : down) {
-            if (!r.open.contains(each.id)) continue;
-            menu(each.player(), false);
-            RaidDenPlus.LOGGER.debug("{}'s cheer menu closed: {}", name(each.player()), why);
+    static void endCheering(RaidInstance raid, String reason) {
+        Round round = ROUNDS.remove(raid);
+        if (round == null) return;
+        List<RaidKnockouts.KnockedOutRaider> downRaiders = RaidKnockouts.getKnockedOut(raid);
+        closeMenus(round, downRaiders);
+        updateWaitMessages(round, downRaiders, false);
+    }
+
+    private static void closeMenus(Round round, List<RaidKnockouts.KnockedOutRaider> downRaiders) {
+        for (RaidKnockouts.KnockedOutRaider raider : downRaiders) {
+            if (round.menusOpen.remove(raider.playerId)) sendMenu(raider.getPlayer(), false);
         }
-        showWaits(r, down, false);
     }
 
-    private static void offer(Round r, RaidKnockouts.Down down) {
-        ServerPlayer player = down.player();
-        if (down.cheered || player == null || !SvRaidTimer.reviving(player) || !Packets.canSend(player, Menu.TYPE)) return;
-        down.cheered = true;
-        if (RaidTurns.autoplays(player)) {
-            r.cheers.add(down.id);
-            RaidDenPlus.LOGGER.debug("{} is knocked out: the server cheers for them", name(player));
+    private static void offerCheer(Round round, RaidKnockouts.KnockedOutRaider raider, ServerPlayer player) {
+        if (raider.cheerUsed || !Packets.canSend(player, Menu.TYPE)) return;
+        raider.cheerUsed = true;
+        if (RaidTurns.isAutoplayed(player)) round.queuedCheers.add(raider.playerId);
+        else {
+            round.menusOpen.add(raider.playerId);
+            sendMenu(player, true);
+        }
+    }
+
+    private static void onCheerPressed(ServerPlayer player) {
+        for (Round round : ROUNDS.values()) {
+            if (!round.menusOpen.remove(player.getUUID())) continue;
+            round.queuedCheers.add(player.getUUID());
             return;
         }
-        r.open.add(down.id);
-        menu(player, true);
-        RaidDenPlus.LOGGER.debug("{} is knocked out: cheer menu shown", name(player));
     }
 
-    private static void press(ServerPlayer player) {
-        for (Round r : ROUNDS.values()) {
-            if (!r.open.remove(player.getUUID())) continue;
-            r.cheers.add(player.getUUID());
-            RaidDenPlus.LOGGER.debug("{} picked Cheer", name(player));
-            return;
-        }
-        RaidDenPlus.LOGGER.debug("{} picked Cheer, but has no cheer to make now", name(player));
+    private static void sendMenu(@Nullable ServerPlayer player, boolean open) {
+        if (player != null) Packets.send(player, new Menu(open));
     }
 
-    private static void menu(@Nullable ServerPlayer player, boolean open) {
-        if (player != null && Packets.canSend(player, Menu.TYPE)) PacketDistributor.sendToPlayer(player, new Menu(open));
-    }
-
-    private static void showWaits(Round r, List<RaidKnockouts.Down> down, boolean picking) {
-        for (RaidKnockouts.Down each : down) {
-            boolean wait = picking && r.cheers.contains(each.id);
-            if (wait ? !r.waiting.add(each.id) : !r.waiting.remove(each.id)) continue;
-            ServerPlayer player = each.player();
-            if (player != null && Packets.canSend(player, RaidTurns.Wait.TYPE)) {
-                PacketDistributor.sendToPlayer(player, new RaidTurns.Wait(wait ? RaidTurns.Wait.PICKS : RaidTurns.Wait.NONE));
+    private static void updateWaitMessages(Round round, List<RaidKnockouts.KnockedOutRaider> downRaiders, boolean othersPicking) {
+        for (RaidKnockouts.KnockedOutRaider raider : downRaiders) {
+            boolean shouldWait = othersPicking && round.queuedCheers.contains(raider.playerId);
+            boolean changed;
+            if (shouldWait) changed = round.shownWaiting.add(raider.playerId);
+            else changed = round.shownWaiting.remove(raider.playerId);
+            ServerPlayer player = raider.getPlayer();
+            if (changed && player != null) {
+                Packets.send(player, new RaidTurns.Wait(shouldWait ? RaidTurns.Wait.PICKS : RaidTurns.Wait.NONE));
             }
         }
     }
 
-    private static @Nullable Cheer begin(RaidInstance raid, String pool, @Nullable ServerPlayer player) {
+    private static @Nullable Cheer startCheer(RaidInstance raid, String pool, @Nullable ServerPlayer player) {
         if (player == null) return null;
-        CheerRoll roll = next;
-        next = null;
-        if (roll == null) {
-            ThreadLocalRandom random = ThreadLocalRandom.current();
-            roll = CheerRoll.of(random.nextInt(100), random.nextInt(CheerRoll.Stat.values().length));
+
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        CheerRoll roll = forcedRoll;
+        if (forcedRoll == null) {
+            roll = CheerRoll.fromRolls(random.nextInt(100), random.nextInt(CheerRoll.Stat.values().length));
         }
-        boolean works = !roll.asked().isEmpty() && RaidShowdown.cheer(pool, roll.asked(), true) > 0;
-        RaidDenPlus.LOGGER.debug("{} cheers: rolled {}{}", name(player), roll.effect(),
-                works || roll.asked().isEmpty() ? "" : ", which can't do anything now");
-        SvRaidCheerAnim.play(player, "knocked out in a Max raid", !works ? SvRaidCheerAnim.NO_LIGHT : switch (roll.kind()) {
+        forcedRoll = null;
+        boolean works = !roll.getShowdownCheer().isEmpty() && RaidShowdown.cheer(pool, roll.getShowdownCheer(), true) > 0;
+        SvRaidCheerAnim.showCheer(player, !works ? SvRaidCheerAnim.NO_LIGHT : switch (roll.kind()) {
             case STAT -> SvRaidCheer.ATTACK;
             case REFLECT, LIGHTSCREEN -> SvRaidCheer.DEFENCE;
             default -> SvRaidCheer.HEAL;
         });
-        RaidTurns.tell(raid, Component.translatable(CHEERED, player.getName()), player, Component.translatable(CHEERED_YOU));
+
+        RaidMessages.tellRaid(raid, Component.translatable("raid_den_plus.max_raid.cheered", player.getName()), player,
+                Component.translatable("raid_den_plus.max_raid.cheered_you"));
         return new Cheer(player, roll, works);
     }
 
-    private static boolean play(RaidInstance raid, String pool, List<BattleActor> team, Cheer cheer) {
-        int t = cheer.ticks++;
-        if (!cheer.works) {
-            if (t == WEAK) feeble(raid, cheer.player);
-            return t >= HIT;
+    private static boolean playCheer(RaidInstance raid, String pool, List<BattleActor> team, Cheer cheer) {
+        int tick = cheer.ticks++;
+        if (!cheer.succeeds) {
+            if (tick == FAIL_TICK) showFeebleCheer(raid, cheer.player);
+            return tick >= EFFECT_TICK;
         }
-        if (t < HIT) return false;
-        int changed = RaidShowdown.cheer(pool, cheer.roll.asked(), false);
-        if (changed <= 0) {
-            feeble(raid, cheer.player);
+        if (tick < EFFECT_TICK) return false;
+        if (RaidShowdown.cheer(pool, cheer.roll.getShowdownCheer(), false) <= 0) {
+            showFeebleCheer(raid, cheer.player);
             return true;
         }
-        List<Integer> on = new ArrayList<>();
-        Map<UUID, PokemonEntity> own = new HashMap<>();
-        PokemonEntity any = null;
-        for (BattleActor side : team) {
-            for (ActiveBattlePokemon each : side.getActivePokemon()) {
-                BattlePokemon mon = each.getBattlePokemon();
-                PokemonEntity entity = mon == null || mon.getHealth() <= 0 ? null : mon.getEntity();
+
+        List<Integer> entityIds = new ArrayList<>();
+        Map<UUID, PokemonEntity> ownPokemon = new HashMap<>();
+        PokemonEntity lastPokemon = null;
+        for (BattleActor actor : team) {
+            for (ActiveBattlePokemon slot : actor.getActivePokemon()) {
+                BattlePokemon pokemon = slot.getBattlePokemon();
+                PokemonEntity entity;
+                if (pokemon == null || pokemon.getHealth() <= 0) entity = null;
+                else entity = pokemon.getEntity();
                 if (entity == null || entity.isRemoved()) continue;
-                on.add(entity.getId());
-                any = entity;
-                for (UUID id : side.getPlayerUUIDs()) {
-                    own.put(id, entity);
-                }
+                entityIds.add(entity.getId());
+                lastPokemon = entity;
+                for (UUID id : actor.getPlayerUUIDs()) ownPokemon.put(id, entity);
             }
         }
-        if (any != null) {
-            for (ServerPlayer player : SvRaidAccess.players(raid)) {
-                RaidCam.look(player, own.getOrDefault(player.getUUID(), any), SEEN);
+
+        if (lastPokemon != null) {
+            for (ServerPlayer player : SvRaidAccess.getPlayers(raid)) {
+                RaidCam.lookAt(player, ownPokemon.getOrDefault(player.getUUID(), lastPokemon), 2.5f);
             }
         }
-        show(raid, cheer.roll.effect(), on);
-        RaidDenPlus.LOGGER.debug("{}'s cheer: {} in {} battle(s), shown on {} Pokémon", name(cheer.player), cheer.roll.effect(), changed,
-                on.size());
+        sendEffect(raid, cheer.roll.getEffectName(), entityIds);
         return true;
     }
 
-    private static void feeble(RaidInstance raid, ServerPlayer player) {
-        RaidTurns.tell(raid, Component.translatable(FEEBLE), null, null);
-        for (ServerPlayer each : SvRaidAccess.players(raid)) {
-            RaidCam.look(each, player, 1.6f);
-        }
-        show(raid, "feeble", List.of(player.getId()));
-        RaidDenPlus.LOGGER.debug("{}'s cheer echoed feebly", name(player));
+    private static void showFeebleCheer(RaidInstance raid, ServerPlayer player) {
+        RaidMessages.tellRaid(raid, Component.translatable("raid_den_plus.max_raid.cheer_feeble"), null, null);
+        for (ServerPlayer viewer : SvRaidAccess.getPlayers(raid)) RaidCam.lookAt(viewer, player, 1.6f);
+        sendEffect(raid, "feeble", List.of(player.getId()));
     }
 
-    private static void show(RaidInstance raid, String kind, List<Integer> on) {
-        for (ServerPlayer player : SvRaidAccess.players(raid)) {
-            if (Packets.canSend(player, Effect.TYPE)) PacketDistributor.sendToPlayer(player, new Effect(kind, on));
-        }
+    private static void sendEffect(RaidInstance raid, String kind, List<Integer> entityIds) {
+        for (ServerPlayer player : SvRaidAccess.getPlayers(raid)) Packets.send(player, new Effect(kind, entityIds));
     }
 
-    private static String name(@Nullable ServerPlayer player) {
-        return player == null ? "Someone" : player.getName().getString();
-    }
-
-    private interface Use {
-        int with(CommandSourceStack source, CheerRoll roll) throws CommandSyntaxException;
+    private interface CheerAction {
+        int run(CommandSourceStack source, CheerRoll roll) throws CommandSyntaxException;
     }
 
     private static void devCommands() {
-        DevCommands.register(dev -> {
+        if (DevBuild.isDevBuild()) DevCommands.register(dev -> {
             dev.then(Commands.literal("raidfaint")
-                    .executes(c -> hit(c.getSource().getPlayerOrException(), true))
-                    .then(Commands.literal("round").executes(c -> {
-                        FAINTING.add(c.getSource().getPlayerOrException().getUUID());
+                    .executes(context -> hurtPokemon(context.getSource().getPlayerOrException(), true))
+                    .then(Commands.literal("round").executes(context -> {
+                        FAINT_NEXT_ROUND.add(context.getSource().getPlayerOrException().getUUID());
                         return 1;
                     })));
-            dev.then(Commands.literal("raidhurt").executes(c -> hit(c.getSource().getPlayerOrException(), false)));
-            var cheer = Commands.literal("raidcheer");
-            var show = Commands.literal("show");
-            kinds(cheer, (source, roll) -> {
-                next = roll;
-                RaidDenPlus.LOGGER.debug("The next cheer in a Max raid: {}", roll.effect());
+            dev.then(Commands.literal("raidhurt").executes(context -> hurtPokemon(context.getSource().getPlayerOrException(), false)));
+            dev.then(createCheerCommand("raidcheer", (source, roll) -> {
+                forcedRoll = roll;
                 return 1;
-            });
-            kinds(show, (source, roll) -> {
-                ServerPlayer player = source.getPlayerOrException();
-                RaidInstance raid = SvRaidAccess.raidOf(player);
-                if (raid == null) return 0;
-                Set<Integer> on = new LinkedHashSet<>();
-                Entity seen = player;
-                if (roll.asked().isEmpty()) {
-                    on.add(player.getId());
-                } else {
-                    for (PokemonBattle battle : SvRaidAccess.battles(raid)) {
-                        for (ActiveBattlePokemon each : battle.getSide1().getActivePokemon()) {
-                            PokemonEntity entity = each.getBattlePokemon() == null ? null : each.getBattlePokemon().getEntity();
-                            if (entity == null || entity.isRemoved()) continue;
-                            on.add(entity.getId());
-                            if (battle.getActor(player) == null) seen = entity;
-                        }
-                    }
-                }
-                RaidCam.look(player, seen, 3f);
-                PacketDistributor.sendToPlayer(player, new Effect(roll.effect(), List.copyOf(on)));
-                RaidDenPlus.LOGGER.debug("Showing {} on {} of the raid, the camera on {}", roll.effect(), on.size(),
-                        seen.getName().getString());
-                return on.size();
-            });
-            cheer.then(show);
-            cheer.then(Commands.literal("press").executes(c -> {
-                ServerPlayer player = c.getSource().getPlayerOrException();
-                press(player);
-                menu(player, false);
+            }).then(createCheerCommand("show", RaidMaxCheer::showOnly)).then(Commands.literal("press").executes(context -> {
+                onCheerPressed(context.getSource().getPlayerOrException());
+                sendMenu(context.getSource().getPlayerOrException(), false);
                 return 1;
-            }));
-            dev.then(cheer);
+            })));
         });
     }
 
-    private static void kinds(LiteralArgumentBuilder<CommandSourceStack> to, Use use) {
-        for (CheerRoll.Kind kind : CheerRoll.Kind.values()) {
-            var literal = Commands.literal(kind.name().toLowerCase(Locale.ROOT))
-                    .executes(c -> use.with(c.getSource(), new CheerRoll(kind,
-                            CheerRoll.Stat.values()[ThreadLocalRandom.current().nextInt(CheerRoll.Stat.values().length)])));
-            if (kind == CheerRoll.Kind.STAT) {
-                for (CheerRoll.Stat stat : CheerRoll.Stat.values()) {
-                    literal.then(Commands.literal(stat.name().toLowerCase(Locale.ROOT))
-                            .executes(c -> use.with(c.getSource(), new CheerRoll(kind, stat))));
+    private static int showOnly(CommandSourceStack source, CheerRoll roll) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        RaidInstance raid = SvRaidAccess.getRaidOf(player);
+        if (raid == null) return 0;
+
+        Set<Integer> entityIds = new LinkedHashSet<>();
+        Entity lookTarget = player;
+        if (roll.getShowdownCheer().isEmpty()) entityIds.add(player.getId());
+        else {
+            for (PokemonBattle battle : SvRaidAccess.getBattles(raid)) {
+                for (ActiveBattlePokemon slot : battle.getSide1().getActivePokemon()) {
+                    PokemonEntity entity = null;
+                    if (slot.getBattlePokemon() != null) entity = slot.getBattlePokemon().getEntity();
+                    if (entity == null || entity.isRemoved()) continue;
+                    entityIds.add(entity.getId());
+                    if (battle.getActor(player) == null) lookTarget = entity;
                 }
             }
-            to.then(literal);
         }
+
+        RaidCam.lookAt(player, lookTarget, 3f);
+        Packets.send(player, new Effect(roll.getEffectName(), List.copyOf(entityIds)));
+        return entityIds.size();
     }
 
-    static boolean faintsNow(RaidInstance raid) {
-        boolean any = false;
-        for (ServerPlayer player : FAINTING.isEmpty() ? List.<ServerPlayer>of() : SvRaidAccess.players(raid)) {
-            if (FAINTING.remove(player.getUUID()) && hit(player, true) > 0) any = true;
-        }
-        return any;
-    }
-
-    private static int hit(ServerPlayer player, boolean faint) {
-        PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
-        RaidInstance raid = battle == null ? null : RaidTurns.raidOf(battle);
-        if (raid == null) return 0;
-        String did;
-        if (faint) {
-            did = RaidShowdown.knockOut(battle.getBattleId().toString());
-        } else {
-            List<String> ids = new ArrayList<>();
-            for (PokemonBattle each : SvRaidAccess.battles(raid)) {
-                if (!each.getEnded()) ids.add(each.getBattleId().toString());
+    private static LiteralArgumentBuilder<CommandSourceStack> createCheerCommand(String name, CheerAction action) {
+        var command = Commands.literal(name);
+        CheerRoll.Stat[] stats = CheerRoll.Stat.values();
+        for (CheerRoll.Kind kind : CheerRoll.Kind.values()) {
+            var literal = Commands.literal(kind.name().toLowerCase(Locale.ROOT))
+                    .executes(context -> action.run(context.getSource(),
+                    new CheerRoll(kind, stats[ThreadLocalRandom.current().nextInt(stats.length)])));
+            for (CheerRoll.Stat stat : kind == CheerRoll.Kind.STAT ? stats : new CheerRoll.Stat[0]) {
+                literal.then(Commands.literal(stat.name().toLowerCase(Locale.ROOT))
+                        .executes(context -> action.run(context.getSource(), new CheerRoll(kind, stat))));
             }
-            did = RaidShowdown.hurt(ids);
+            command.then(literal);
         }
-        RaidDenPlus.LOGGER.debug("{} {}: {}", name(player),
-                faint ? "knocks their own Pokémon out" : "has the raiders' Pokémon hurt and burned", did);
+        return command;
+    }
+
+    static boolean faintMarkedRaiders(RaidInstance raid) {
+        boolean anyFainted = false;
+        for (ServerPlayer player : SvRaidAccess.getPlayers(raid)) {
+            if (FAINT_NEXT_ROUND.remove(player.getUUID()) && hurtPokemon(player, true) > 0) anyFainted = true;
+        }
+        return anyFainted;
+    }
+
+    private static int hurtPokemon(ServerPlayer player, boolean faint) {
+        PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
+        RaidInstance raid = battle == null ? null : RaidTurns.getRaid(battle);
+        if (raid == null) return 0;
+        if (faint) RaidShowdown.knockOut(battle.getBattleId().toString());
+        else RaidShowdown.hurt(SvRaidAccess.getBattles(raid).stream()
+                .filter(raidBattle -> !raidBattle.getEnded()).map(raidBattle -> raidBattle.getBattleId().toString()).toList());
         return 1;
     }
 }

@@ -4,165 +4,151 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 
-/** Mega Charizard X's Flare Blitz. */
 final class FlareBlitzAct extends LeapAct {
     static final int WARN = 1;
     static final int CHARGE = 2;
     static final int REST = 3;
-    static final int MOST = 5;
-    static final int FEWER = 4;
-    static final int FIRST = 46;
-    static final int FIXED = 20;
-    static final int TURNS = 17;
-    static final int RESTS = 50;
-    static final double FAST = 1.45;
-    static final double OVER = 0.6;
-    static final double EDGE = 1.2;
-    private static final int EASE = 3;
-    static final double WIDE = 1.7;
-    static final double TRAINER = 34;
-    private static final double PARTNER = 0.8;
-    static final double SHORTEST = 9;
+    static final int LOW_HP_DASHES = 5;
 
-    private Vec3 way = Vec3.ZERO;
-    private Vec3 nextWay = Vec3.ZERO;
-    private double whole, nextWhole, gone;
-    private int legs, ticks, fixed;
+    static final int NORMAL_DASHES = 4;
+    static final int FIRST_WARNING_TICKS = 46;
+    static final int AIM_LOCKED_TICKS = 20;
+    static final int TURN_TICKS = 17;
+    static final int REST_TICKS = 50;
+    private static final int SPEED_UP_TICKS = 3;
+
+    static final double DASH_SPEED = 1.45;
+    static final double HOVER_HEIGHT = 0.6;
+    static final double WALL_MARGIN = 1.2;
+    static final double DASH_RADIUS = 1.7;
+    static final double TRAINER_DAMAGE = 34;
+    static final double MIN_DISTANCE = 9;
+    private static final double PARTNER_DAMAGE_SCALE = 0.8;
+
+    private Vec3 nextDirection = Vec3.ZERO;
+    private double nextLength;
+    private int dashCount;
+    private int warningTicks;
+    private int lockedTicks;
 
     FlareBlitzAct(MegaFight fight, ZaMoves.Move move) {
-        super(fight, move, PARTNER);
-        begin(WARN);
-    }
-
-    private int most() {
-        return boss.hp < boss.maxHp / 2 ? MOST : FEWER;
+        super(fight, move, PARTNER_DAMAGE_SCALE);
+        startPhase(WARN);
     }
 
     @Override
-    void begun() {
+    void onPhaseStart() {
         switch (phase) {
             case WARN -> {
-                boolean first = legs == 0;
-                ticks = first ? FIRST : TURNS;
-                fixed = first ? FIXED : TURNS;
-                looks(false, -1, from, WIDE, ticks);
-                charges();
-                if (first) {
+                boolean isFirst = dashCount == 0;
+                if (isFirst) {
+                    warningTicks = FIRST_WARNING_TICKS;
+                    lockedTicks = AIM_LOCKED_TICKS;
+                } else {
+                    warningTicks = TURN_TICKS;
+                    lockedTicks = TURN_TICKS;
+                }
+                showCharge(false, -1, phaseStartPos, DASH_RADIUS, warningTicks);
+                playChargeSound(move);
+                if (isFirst) {
                     boss.stopSlide();
-                    fight.bossRoars();
-                    aim(from);
+                    fight.phases.bossRoar();
+                    aimDash();
                 } else {
-                    way = nextWay;
-                    whole = nextWhole;
-                    boss.faceYaw(yaw(way));
+                    dashDirection = nextDirection;
+                    dashLength = nextLength;
+                    nextLength = 0;
+                    boss.faceYaw(Combatant.yawOf(dashDirection));
                 }
-                pose(first ? "ready" : "turn", -1, 0, true);
-                tell(WARN, from, way, WIDE, ticks, 0, 0);
+                playPose(isFirst ? "ready" : "turn", -1, 0, true);
+                sendPhase(WARN, phaseStartPos, dashDirection, DASH_RADIUS, warningTicks, 0, 0);
             }
             case CHARGE -> {
-                if (legs++ == 0) says();
-                gone = 0;
-                boss.faceYaw(yaw(way));
-                int takes = (int) Math.ceil(whole / FAST) + EASE;
-                pose("dash", -1, 0, true);
-                shows(MegaFightNet.FX_DASH, false, -1, to, WIDE, takes);
-                releases(boss.centre());
-                sweep(WIDE, TRAINER, 4 * takes);
-                tell(CHARGE, from, way, WIDE, takes, 0, 0);
-            }
-            case REST -> {
-                pose("land", -1, 0, true);
-                tell(REST, from, Vec3.ZERO, WIDE, RESTS, 0, 0);
+                if (dashCount++ == 0) logMove(move);
+                dashedDistance = 0;
+                boss.faceYaw(Combatant.yawOf(dashDirection));
+                int dashTicks = (int) Math.ceil(dashLength / DASH_SPEED) + SPEED_UP_TICKS;
+                playPose("dash", -1, 0, true);
+                releaseDash(false, -1, goalPos, DASH_RADIUS, dashTicks, 0);
+                startSweep(DASH_RADIUS, TRAINER_DAMAGE, 4 * dashTicks);
             }
             default -> {
+                playPose("land", -1, 0, true);
+                sendPhase(REST, phaseStartPos, DASH_RADIUS, REST_TICKS);
             }
         }
     }
 
     @Override
-    boolean tick() {
-        age++;
+    boolean step() {
         switch (phase) {
             case WARN -> {
-                if (legs == 0 && age < ticks - fixed) {
-                    aim(from);
-                    boss.turnTo(to, 3);
+                if (dashCount == 0 && phaseTicks < warningTicks - lockedTicks) {
+                    aimDash();
+                    boss.turnTo(goalPos, 3);
                 }
-                double up = legs == 0 ? OVER * eased(age / 14.0) : OVER;
-                Vec3 at = from.add(way.scale(-0.8 * eased((age - ticks + 9) / 9.0)));
-                fly(new Vec3(at.x, fight.floor(at) + up, at.z));
-                if (age >= ticks) begin(CHARGE);
+                double height = HOVER_HEIGHT;
+                if (dashCount == 0) height = HOVER_HEIGHT * easeInOut(phaseTicks / 14.0);
+                flyOver(phaseStartPos.add(dashDirection.scale(-0.8 * easeInOut((phaseTicks - warningTicks + 9) / 9.0))), height);
+                if (phaseTicks >= warningTicks) startPhase(CHARGE);
             }
             case CHARGE -> {
-                gone = Math.min(whole, gone + FAST * Math.min(1, age / (double) EASE));
-                Vec3 at = from.add(way.scale(gone));
-                fly(new Vec3(at.x, fight.floor(at) + OVER, at.z));
-                swept();
-                if (ranInto()) shows(MegaFightNet.FX_SHOT, false, 0, at.add(0, 1, 0), WIDE, 6);
-                if (another()) next();
-                if (gone >= whole) {
-                    boolean on = another();
+                Vec3 pos = advanceDash(DASH_SPEED, SPEED_UP_TICKS);
+                flyOver(pos, HOVER_HEIGHT);
+                updateSweep();
+                if (hasHitSomeoneNew()) sendEffect(MegaFightNet.FX_SHOT, false, 0, pos.add(0, 1, 0), DASH_RADIUS, 6);
+                if (hasAnotherDash()) planNextDash();
+                if (dashedDistance >= dashLength) {
+                    boolean goesOn = hasAnotherDash();
                     stopShot();
-                    begin(on ? WARN : REST);
+                    startPhase(goesOn ? WARN : REST);
                 }
             }
-            case REST -> {
-                double down = eased(age / 10.0);
-                if (down < 1) {
-                    fly(new Vec3(from.x, fight.floor(from) + OVER * (1 - down), from.z));
-                } else {
-                    if (age == 10) land(from);
-                    stand(where());
-                }
-                if (age >= RESTS) {
-                    drop();
-                    return true;
-                }
-            }
-            default -> {
-            }
+            default -> descend(HOVER_HEIGHT, 10);
         }
-        return false;
+        return phase == REST && phaseTicks >= REST_TICKS && finish();
     }
 
-    private boolean another() {
-        return legs < most() && where() != null;
+    private boolean hasAnotherDash() {
+        return dashCount < (boss.hp < boss.maxHp / 2 ? LOW_HP_DASHES : NORMAL_DASHES) && findTargetPos() != null;
     }
 
-    private void aim(Vec3 here) {
-        Vec3 at = under();
-        Vec3 off = at == null ? Vec3.ZERO : new Vec3(at.x - here.x, 0, at.z - here.z);
-        way = off.lengthSqr() < 0.25 ? boss.forward() : off.normalize();
-        whole = far(here, way);
-        to = here.add(way.scale(whole));
+    private void aimDash() {
+        Vec3 pos = findTargetFloorPos();
+        dashDirection = directionOr(pos == null ? Vec3.ZERO : horizontalOffset(phaseStartPos, pos), 0.25, boss.forward());
+        dashLength = lengthToWall(phaseStartPos, dashDirection);
+        goalPos = phaseStartPos.add(dashDirection.scale(dashLength));
     }
 
-    private void next() {
-        Vec3 at = under();
-        Vec3 here = from.add(way.scale(whole));
-        if (at == null) return;
-        Vec3 off = new Vec3(at.x - here.x, 0, at.z - here.z);
-        nextWay = off.lengthSqr() < 0.25 ? way.scale(-1) : off.normalize();
-        nextWhole = far(here, nextWay);
-        if (nextWhole < SHORTEST) {
-            Vec3 mid = fight.wallCentre.subtract(here);
-            nextWay = nextWay.add(new Vec3(mid.x, 0, mid.z).normalize()).normalize();
-            nextWhole = far(here, nextWay);
+    private void planNextDash() {
+        Vec3 pos = findTargetFloorPos();
+        Vec3 dashEnd = phaseStartPos.add(dashDirection.scale(dashLength));
+        if (pos == null) return;
+        nextDirection = directionOr(horizontalOffset(dashEnd, pos), 0.25, dashDirection.scale(-1));
+        nextLength = lengthToWall(dashEnd, nextDirection);
+        if (nextLength < MIN_DISTANCE) {
+            nextDirection = nextDirection.add(horizontalOffset(dashEnd, fight.wallCentre).normalize()).normalize();
+            nextLength = lengthToWall(dashEnd, nextDirection);
         }
-        to = here.add(nextWay.scale(nextWhole));
+        goalPos = dashEnd.add(nextDirection.scale(nextLength));
     }
 
-    private double far(Vec3 here, Vec3 along) {
-        return Math.max(1, flat(here, edge(onFloor(here), along)) - EDGE - boss.halfWidth());
+    private double lengthToWall(Vec3 here, Vec3 direction) {
+        return Math.max(1, horizontalDistance(here, findArenaEdge(onFloor(here), direction)) - WALL_MARGIN - boss.halfWidth());
     }
 
     @Override
-    List<MegaFightNet.Mark> marks() {
-        int now = legs % 2;
-        if (phase == WARN) return List.of(lane(now, from, way, whole, WIDE, age - ticks + fixed, age <= ticks - fixed ? 0 : fixed));
+    List<MegaFightNet.Mark> getMarks() {
+        int laneIndex = dashCount % 2;
+        if (phase == WARN) {
+            return List.of(createLaneMark(laneIndex, phaseStartPos, dashDirection, dashLength, DASH_RADIUS,
+                    phaseTicks - warningTicks + lockedTicks, phaseTicks <= warningTicks - lockedTicks ? 0 : lockedTicks));
+        }
         if (phase != CHARGE) return List.of();
-        MegaFightNet.Mark on = lane(1 - now, from, way, whole, WIDE, FIXED, FIXED);
-        return nextWhole <= 0 || !another() ? List.of(on)
-                : List.of(on, lane(now, from.add(way.scale(whole)), nextWay, nextWhole, WIDE, 0, 0));
+        MegaFightNet.Mark currentLane = createLaneMark(1 - laneIndex, phaseStartPos, dashDirection, dashLength, DASH_RADIUS,
+                AIM_LOCKED_TICKS, AIM_LOCKED_TICKS);
+        if (nextLength <= 0 || !hasAnotherDash()) return List.of(currentLane);
+        return List.of(currentLane, createLaneMark(laneIndex, phaseStartPos.add(dashDirection.scale(dashLength)), nextDirection,
+                nextLength, DASH_RADIUS, 0, 0));
     }
 }

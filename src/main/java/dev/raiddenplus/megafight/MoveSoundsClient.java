@@ -8,58 +8,56 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
-/** Plays a battle move's sounds along with its effect. */
 final class MoveSoundsClient {
-    record Blow(double at, Vec3 point, Entity on) {
-    }
+    record Hit(double seconds, Vec3 point, Entity target) {}
 
     private static final float SAME_TIME_VOLUME = 0.4f;
 
-    private MoveSoundsClient() {
-    }
+    private MoveSoundsClient() {}
 
-    static void used(String move, String look, Entity user, int turn, double release, double hit, List<Blow> blows,
-            BiConsumer<Double, Runnable> later) {
-        Map<String, MoveSounds.Cue> its = MoveSounds.of(move, look);
-        if (its.isEmpty()) return;
-        boolean lingers = BattleParts.LINGERS.contains(move);
-        boolean hasGoSound = its.containsKey(MoveSounds.GO);
-        if (turn == UserPath.GO && !lingers) {
-            MoveSounds.Cue c = its.getOrDefault(MoveSounds.GO, its.get(MoveSounds.CHARGE));
-            if (c != null) {
-                later.accept(c.to() == MoveSounds.To.START ? Math.max(0, c.at()) : 0, () -> play(c, middle(user), user, 1));
+    static void playMoveSounds(String move, String look, Entity user, int turn, double releaseSeconds, double hitSeconds, List<Hit> hits,
+            BiConsumer<Double, Runnable> scheduler) {
+        Map<String, MoveSounds.Cue> cues = MoveSounds.getCues(move, look);
+        boolean lingers = BattleParts.DELAYED_EFFECTS.contains(move);
+        boolean comesBack = turn == UserPath.COME_ONLY;
+        if (cues.isEmpty() || comesBack && lingers) return;
+
+        if (turn == UserPath.GO_ONLY && !lingers) {
+            MoveSounds.Cue goCue = cues.getOrDefault(MoveSounds.GO, cues.get(MoveSounds.CHARGE));
+            if (goCue != null) {
+                scheduler.accept(goCue.countedFrom() == MoveSounds.CountedFrom.START ? Math.max(0, goCue.delaySeconds()) : 0,
+                        () -> play(goCue, user));
             }
             return;
         }
-        if (turn == UserPath.COME && lingers) return;
-        its.forEach((slot, c) -> {
-            if (slot.equals(MoveSounds.GO) || slot.equals(MoveSounds.HIT)
-                    || slot.equals(MoveSounds.CHARGE) && turn == UserPath.COME && !hasGoSound)
-                return;
-            later.accept(Math.max(0, c.at() + switch (c.to()) {
+
+        cues.forEach((slot, goCue) -> {
+            boolean alreadyPlayed = slot.equals(MoveSounds.CHARGE) && comesBack && !cues.containsKey(MoveSounds.GO);
+            if (slot.equals(MoveSounds.GO) || slot.equals(MoveSounds.HIT) || alreadyPlayed) return;
+            scheduler.accept(Math.max(0, goCue.delaySeconds() + switch (goCue.countedFrom()) {
                 case START -> 0;
-                case RELEASE -> release;
-                case HIT -> hit;
-            }), () -> play(c, middle(user), user, 1));
+                case RELEASE -> releaseSeconds;
+                case HIT -> hitSeconds;
+            }), () -> play(goCue, user));
         });
-        MoveSounds.Cue c = its.get(MoveSounds.HIT);
-        double last = -1;
-        if (c != null) {
-            for (Blow b : blows) {
-                float loudness = Math.abs(b.at - last) < 0.01 ? SAME_TIME_VOLUME : 1;
-                last = b.at;
-                later.accept(Math.max(0, b.at + c.at()), () -> play(c, b.point, b.on, loudness));
-            }
+
+        MoveSounds.Cue hitCue = cues.get(MoveSounds.HIT);
+        double previousSeconds = -1;
+        for (Hit hit : hitCue == null ? List.<Hit>of() : hits) {
+            float loudness = Math.abs(hit.seconds - previousSeconds) < 0.01 ? SAME_TIME_VOLUME : 1;
+            previousSeconds = hit.seconds;
+            scheduler.accept(Math.max(0, hit.seconds + hitCue.delaySeconds()), () -> play(hitCue, hit.point, hit.target, loudness));
         }
     }
 
-    private static Vec3 middle(Entity e) {
-        return e.position().add(0, e.getBbHeight() / 2, 0);
+    private static void play(MoveSounds.Cue cue, Entity source) {
+        play(cue, source.position().add(0, source.getBbHeight() / 2, 0), source, 1);
     }
 
-    private static void play(MoveSounds.Cue c, Vec3 at, Entity by, float loudness) {
+    private static void play(MoveSounds.Cue cue, Vec3 pos, Entity source, float loudness) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || by.level() != mc.level) return;
-        mc.level.playLocalSound(at.x, at.y, at.z, c.sound(), by.getSoundSource(), c.volume() * loudness, 1, false);
+        if (mc.level != null && source.level() == mc.level) {
+            mc.level.playLocalSound(pos.x, pos.y, pos.z, cue.sound(), source.getSoundSource(), cue.volume() * loudness, 1, false);
+        }
     }
 }

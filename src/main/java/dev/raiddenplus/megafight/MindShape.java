@@ -1,72 +1,72 @@
 package dev.raiddenplus.megafight;
 
-/** The shapes and paths of the acts of ActsMind, shared by the server and the client. */
+import net.minecraft.util.Mth;
+
+import static dev.raiddenplus.maxmove.MaxMoveFx.smooth;
+
+// Shared so the server and the client agree on who gets hit
 final class MindShape {
-    private MindShape() {
+    private MindShape() {}
+
+    static boolean isInGaze(double x, double z, double wayX, double wayZ) {
+        double distance = Math.hypot(x, z);
+        return distance <= HypnosisAct.GAZE_RANGE && (distance < 0.5
+                || (x * wayX + z * wayZ) / distance >= Math.cos(Math.toRadians(HypnosisAct.GAZE_HALF_ANGLE)));
     }
 
-    private static double eased(double k) {
-        k = Math.max(0, Math.min(1, k));
-        return k * k * (3 - 2 * k);
+    static double getLiftHeight(double ticks) {
+        double slamProgress = Mth.clamp((ticks - LiftAct.LIFT_TICKS - LiftAct.HANG_TICKS) / LiftAct.SLAM_TICKS, 0, 1);
+        return LiftAct.LIFT_HEIGHT * smooth(ticks / LiftAct.LIFT_TICKS) * (1 - slamProgress * slamProgress);
     }
 
-    static boolean gazed(double x, double z, double wayX, double wayZ) {
-        double far = Math.hypot(x, z);
-        return far <= GazeAct.FAR && (far < 0.5 || (x * wayX + z * wayZ) / far >= Math.cos(Math.toRadians(GazeAct.SIDE)));
-    }
-
-    static double lifted(double age) {
-        if (age <= LiftAct.UP) return LiftAct.HIGH * eased(age / LiftAct.UP);
-        if (age <= LiftAct.UP + LiftAct.HANGS) return LiftAct.HIGH;
-        double k = Math.min(1, (age - LiftAct.UP - LiftAct.HANGS) / LiftAct.SLAM);
-        return LiftAct.HIGH * (1 - k * k);
-    }
-
-    static boolean frozen(double x, double z, double wayX, double wayZ, double length, double half) {
+    static boolean isInFreezeLane(double x, double z, double wayX, double wayZ, double length, double halfWidth) {
         double along = x * wayX + z * wayZ;
-        return along >= -half && along <= length + half && Math.abs(x * wayZ - z * wayX) <= FreezeAct.WIDE + half;
+        return along >= -halfWidth && along <= length + halfWidth
+                && Math.abs(x * wayZ - z * wayX) <= FreezeDryAct.BREATH_RADIUS + halfWidth;
     }
 
     static final class Drift {
-        double x, z, wayX, wayZ;
-        final double speed, bends;
-        int age, lasts;
-        private final int fades;
-        boolean past;
+        final double speed;
+        final double turnDegrees;
+        double x, z;
+        double wayX, wayZ;
+        int age;
+        int lifetime;
+        boolean hasPassed;
+        private final int fadeTicks;
 
-        Drift(double x, double z, double wayX, double wayZ, double speed, double bends, int lasts, int fades) {
+        Drift(double x, double z, double wayX, double wayZ, double speed, double turnDegrees, int lifetime, int fadeTicks) {
+            double length = Math.max(1e-6, Math.hypot(wayX, wayZ));
             this.x = x;
             this.z = z;
-            double n = Math.max(1.0E-6, Math.hypot(wayX, wayZ));
-            this.wayX = wayX / n;
-            this.wayZ = wayZ / n;
+            this.wayX = wayX / length;
+            this.wayZ = wayZ / length;
             this.speed = speed;
-            this.bends = bends;
-            this.lasts = lasts;
-            this.fades = fades;
+            this.turnDegrees = turnDegrees;
+            this.lifetime = lifetime;
+            this.fadeTicks = fadeTicks;
         }
 
         boolean step(double toX, double toZ) {
-            double dx = toX - x;
-            double dz = toZ - z;
-            double far = Math.hypot(dx, dz);
-            if (!past && bends > 0 && far > 0.05) {
-                double round = Math.atan2(wayX * dz - wayZ * dx, wayX * dx + wayZ * dz);
-                if (Math.abs(round) > Math.PI / 2 && far < 3) {
-                    past = true;
-                    lasts = Math.min(lasts, age + fades);
+            double dx = toX - x, dz = toZ - z;
+            double distance = Math.hypot(dx, dz);
+            if (!hasPassed && turnDegrees > 0 && distance > 0.05) {
+                double angle = Math.atan2(wayX * dz - wayZ * dx, wayX * dx + wayZ * dz);
+                if (Math.abs(angle) > Math.PI / 2 && distance < 3) {
+                    hasPassed = true;
+                    lifetime = Math.min(lifetime, age + fadeTicks);
                 } else {
-                    double by = Math.max(-Math.toRadians(bends), Math.min(Math.toRadians(bends), round));
-                    double c = Math.cos(by);
-                    double s = Math.sin(by);
-                    double nx = wayX * c - wayZ * s;
-                    wayZ = wayX * s + wayZ * c;
-                    wayX = nx;
+                    double turn = Mth.clamp(angle, -Math.toRadians(turnDegrees), Math.toRadians(turnDegrees));
+                    double cos = Math.cos(turn), sin = Math.sin(turn);
+                    double oldWayX = wayX;
+                    wayX = oldWayX * cos - wayZ * sin;
+                    wayZ = oldWayX * sin + wayZ * cos;
                 }
             }
+
             x += wayX * speed;
             z += wayZ * speed;
-            return ++age < lasts;
+            return ++age < lifetime;
         }
     }
 }

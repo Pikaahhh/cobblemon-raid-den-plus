@@ -13,16 +13,13 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Keeps folded wings on the torso of a body that acts in a scene. */
 @Mixin(ElytraLayer.class)
 public abstract class ElytraPoseMixin<T extends LivingEntity, M extends EntityModel<T>> extends RenderLayer<T, M> {
-    protected ElytraPoseMixin(RenderLayerParent<T, M> parent) {
-        super(parent);
-    }
+    protected ElytraPoseMixin(RenderLayerParent<T, M> parent) { super(parent); }
 
     @Inject(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/world/entity/LivingEntity;FFFFFF)V", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V", shift = At.Shift.AFTER), require = 0)
     private void raid_den_plus$followTorso(PoseStack poseStack, MultiBufferSource buffers, int light, T entity, float limbSwing,
-            float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch, CallbackInfo ci) {
-        if (BattleAnims.cape(entity) != null) BattleAnims.followTorso(poseStack, getParentModel(), entity);
+            float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch, CallbackInfo info) {
+        if (BattleAnims.getCape(entity) != null) BattleAnims.followTorso(poseStack, getParentModel(), entity);
     }
 }

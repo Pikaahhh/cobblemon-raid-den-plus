@@ -1,130 +1,105 @@
 package dev.raiddenplus.look;
 
 import dev.raiddenplus.RaidDenPlus;
-import net.minecraft.client.sounds.AudioStream;
-import net.minecraft.client.sounds.ChunkedSampleByteBuf;
-import net.minecraft.client.sounds.JOrbisAudioStream;
-import org.jetbrains.annotations.Nullable;
+import net.minecraft.client.sounds.*;
 
-import java.io.ByteArrayInputStream;
-import java.io.FilterInputStream;
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.*;
 import java.nio.ByteBuffer;
 import javax.sound.sampled.AudioFormat;
 
-/** A looping music stream that plays its file from the start once and then repeats only the part between its loop points, sample-exact. */
 public final class LoopStream implements AudioStream {
-    public record Loop(long start, long end, int fade, int rate) {
+    // All in samples. Whatever's after the end gets mixed into the start or you'd hear the loop click
+    public record Loop(long startFrame, long endFrame, int fadeFrames, int sampleRate) {
+        public long getFrameAfter(long playedFrames) {
+            long frame = Math.max(0, playedFrames);
+            if (endFrame > startFrame && frame >= endFrame) {
+                return startFrame + (frame - startFrame) % (endFrame - startFrame);
+            }
+            return frame;
+        }
     }
 
     private static final int MAX_RESTARTS_PER_READ = 4;
+    private static final double FADE_IN_SECONDS = 0.03;
     private final ByteArrayInputStream input;
     private final Loop loop;
     private final int channels;
-    private final float[] tail;
+    private final float[] fadeTail;
     private JOrbisAudioStream decoder;
     private long position;
-    private boolean repeating;
-    private @Nullable ChunkedSampleByteBuf out;
-    private long first;
-    private long firstAsked;
-    private static final double SOFT_SECONDS = 0.03;
+    private long firstFrame;
+    private long firstAskedAt;
+    private boolean isRepeating;
 
-    public LoopStream(InputStream in, Loop loop) throws IOException {
-        try (in) {
-            this.input = new ByteArrayInputStream(in.readAllBytes());
+    public LoopStream(InputStream file, Loop loop) throws IOException {
+        try (file) {
+            input = new ByteArrayInputStream(file.readAllBytes());
         }
-        this.decoder = new JOrbisAudioStream(unclosed());
-        this.channels = decoder.getFormat().getChannels();
-        int rate = Math.round(decoder.getFormat().getSampleRate());
-        if (rate != loop.rate()) {
-            RaidDenPlus.LOGGER.warn("Music file is {} Hz but its loop points are for {} Hz, looping the whole file instead", rate,
-                    loop.rate());
-            loop = new Loop(0, Long.MAX_VALUE / 4, 0, rate);
+        decoder = openDecoder();
+        channels = decoder.getFormat().getChannels();
+        int sampleRate = Math.round(decoder.getFormat().getSampleRate());
+        if (sampleRate != loop.sampleRate) {
+            RaidDenPlus.LOGGER.warn("Music file is {} Hz but its loop points are for {} Hz, looping the whole file instead", sampleRate,
+                    loop.sampleRate);
+            loop = new Loop(0, Long.MAX_VALUE / 4, 0, sampleRate);
         }
         this.loop = loop;
-        this.tail = new float[loop.fade() * channels];
+        fadeTail = new float[loop.fadeFrames * channels];
     }
 
-    public void startAt(long frame, long asked) {
-        if (frame <= 0 || frame >= loop.end()) return;
-        first = frame;
-        firstAsked = asked;
+    // Closing a decoder closes the file too and we still need that
+    private JOrbisAudioStream openDecoder() throws IOException {
+        return new JOrbisAudioStream(new FilterInputStream(input) { @Override public void close() {} });
     }
 
-    @Override
-    public AudioFormat getFormat() {
-        return decoder.getFormat();
+    public void startAt(long frame, long askedAt) {
+        if (frame <= 0 || frame >= loop.endFrame) return;
+        firstFrame = frame;
+        firstAskedAt = askedAt;
     }
+
+    @Override public AudioFormat getFormat() { return decoder.getFormat(); }
 
     @Override
     public ByteBuffer read(int expectedSize) throws IOException {
         ChunkedSampleByteBuf buffer = new ChunkedSampleByteBuf(expectedSize + 8192);
-        out = buffer;
         int restarts = 0;
-        try {
-            while (buffer.size() < expectedSize) {
-                boolean more = decoder.readChunk(this::route);
-                if (!more || position >= (loop.end() + loop.fade()) * channels) {
-                    if (++restarts > MAX_RESTARTS_PER_READ) break;
-                    restart();
-                }
-            }
-        } finally {
-            out = null;
+        while (buffer.size() < expectedSize) {
+            if (decoder.readChunk(sample -> addSample(sample, buffer)) && position < (loop.endFrame + loop.fadeFrames) * channels) continue;
+            if (++restarts > MAX_RESTARTS_PER_READ) break;
+            decoder.close();
+            input.reset();
+            decoder = openDecoder();
+            position = 0;
+            isRepeating = true;
         }
         return buffer.get();
     }
 
-    private void route(float sample) {
-        long p = position++;
-        long frame = p / channels;
-        if (frame >= loop.end()) {
-            if (frame < loop.end() + loop.fade()) tail[(int) (p - loop.end() * channels)] = sample;
-            return;
-        }
-        if (!repeating) {
-            if (frame < first) return;
-            if (firstAsked != 0) {
-                catchUp();
-                if (frame < first) return;
+    private void addSample(float sample, ChunkedSampleByteBuf buffer) {
+        long sampleIndex = position++;
+        long frame = sampleIndex / channels;
+        if (frame >= loop.endFrame) {
+            if (frame < loop.endFrame + loop.fadeFrames) fadeTail[(int) (sampleIndex - loop.endFrame * channels)] = sample;
+        } else if (isRepeating) {
+            if (frame < loop.startFrame) return;
+            long loopFrame = frame - loop.startFrame;
+            if (loopFrame < loop.fadeFrames) {
+                float blend = (loopFrame + 0.5f) / loop.fadeFrames;
+                sample = fadeTail[(int) (sampleIndex - loop.startFrame * channels)] * (1 - blend) + sample * blend;
             }
-            long in = frame - first;
-            int soft = first == 0 ? 0 : (int) (SOFT_SECONDS * loop.rate());
-            out.accept(in < soft ? sample * in / soft : sample);
-            return;
-        }
-        if (frame < loop.start()) return;
-        long into = frame - loop.start();
-        if (into < loop.fade()) {
-            float w = (into + 0.5f) / loop.fade();
-            out.accept(tail[(int) (p - loop.start() * channels)] * (1 - w) + sample * w);
-        } else {
-            out.accept(sample);
-        }
-    }
-
-    private void catchUp() {
-        long late = Math.max(0, Math.round((System.nanoTime() - firstAsked) / 1e9 * loop.rate()));
-        firstAsked = 0;
-        if (first + late < loop.end()) first += late;
-    }
-
-    private void restart() throws IOException {
-        decoder.close();
-        input.reset();
-        decoder = new JOrbisAudioStream(unclosed());
-        position = 0;
-        repeating = true;
-    }
-
-    private InputStream unclosed() {
-        return new FilterInputStream(input) {
-            @Override
-            public void close() {
+            buffer.accept(sample);
+        } else if (frame >= firstFrame) {
+            if (firstAskedAt != 0) {
+                long missedFrames = Math.max(0, Math.round((System.nanoTime() - firstAskedAt) / 1e9 * loop.sampleRate));
+                firstAskedAt = 0;
+                if (firstFrame + missedFrames < loop.endFrame) firstFrame += missedFrames;
+                if (frame < firstFrame) return;
             }
-        };
+            long playedFrames = frame - firstFrame;
+            int fadeInFrames = firstFrame == 0 ? 0 : (int) (FADE_IN_SECONDS * loop.sampleRate);
+            buffer.accept(playedFrames < fadeInFrames ? sample * playedFrames / fadeInFrames : sample);
+        }
     }
 
     @Override

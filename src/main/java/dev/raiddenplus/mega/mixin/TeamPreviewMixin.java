@@ -9,11 +9,10 @@ import org.spongepowered.asm.mixin.injection.At;
 
 import java.util.List;
 
-/** Hides Mega Showdown's team preview in our raids. */
 @Mixin(value = BattleHUD.class, remap = false)
 public abstract class TeamPreviewMixin {
     @ModifyExpressionValue(method = "hudCallback", at = @At(value = "FIELD", opcode = Opcodes.GETSTATIC, ordinal = 1, target = "Lcom/github/yajatkaul/mega_showdown/client/battle/hud/BattleHUD;teamPreviews:Ljava/util/List;"))
     private static List<?> raid_den_plus$noneInRaids(List<?> previews) {
-        return SvRaidBattleLayout.active() ? List.of() : previews;
+        return SvRaidBattleLayout.isActive() ? List.of() : previews;
     }
 }

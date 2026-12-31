@@ -15,31 +15,31 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Encodes a battle's team update on the server thread as it is created. */
+// The Pokemon can change before the network thread gets around to it
 @Mixin(value = BattleUpdateTeamPokemonPacket.class, remap = false)
 public abstract class BattleTeamSnapshotMixin {
-    @Unique
-    private byte[] raid_den_plus$written;
+    @Unique private byte[] raid_den_plus$written;
 
     @Inject(method = "<init>", at = @At("RETURN"))
-    private void raid_den_plus$write(Pokemon pokemon, CallbackInfo info) {
+    private void raid_den_plus$writeEarly(Pokemon pokemon, CallbackInfo info) {
         MinecraftServer server = DistributionUtilsKt.server();
         if (server == null || !server.isSameThread()) return;
-        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), server.registryAccess(), ConnectionType.NEOFORGE);
+        RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), server.registryAccess(), ConnectionType.NEOFORGE);
         try {
-            ((BattleUpdateTeamPokemonPacket) (Object) this).encode(buf);
-            raid_den_plus$written = ByteBufUtil.getBytes(buf);
+            ((BattleUpdateTeamPokemonPacket) (Object) this).encode(buffer);
+            raid_den_plus$written = ByteBufUtil.getBytes(buffer);
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't encode {}'s team update early", pokemon.getSpecies().getName(), e);
         } finally {
-            buf.release();
+            buffer.release();
         }
     }
 
     @Inject(method = "encode", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$send(RegistryFriendlyByteBuf buf, CallbackInfo info) {
-        if (raid_den_plus$written == null || !buf.getConnectionType().isNeoForge()) return;
-        buf.writeBytes(raid_den_plus$written);
+    private void raid_den_plus$sendWritten(RegistryFriendlyByteBuf buffer, CallbackInfo info) {
+        // If the client doesn't have NeoForge then items get written differently
+        if (raid_den_plus$written == null || !buffer.getConnectionType().isNeoForge()) return;
+        buffer.writeBytes(raid_den_plus$written);
         info.cancel();
     }
 }

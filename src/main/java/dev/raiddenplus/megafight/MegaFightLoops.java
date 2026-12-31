@@ -8,79 +8,73 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import org.jetbrains.annotations.Nullable;
 
-/** The boss's looping sounds on this client, from the fight's state. */
 final class MegaFightLoops {
-    static final float AURA_VOLUME = 1.6f;
-    static final float STUN_VOLUME = 1.8f;
-    static final int FADE_TICKS = 10;
+    private static @Nullable Loop currentLoop;
+    private static @Nullable SoundEvent currentSound;
 
-    private static @Nullable Loop playing;
-    private static @Nullable SoundEvent current;
-
-    private MegaFightLoops() {
-    }
+    private MegaFightLoops() {}
 
     static void tick(Minecraft mc) {
-        MegaFightNet.State s = MegaFightClient.state;
-        Entity boss = !s.active() || mc.level == null || s.boss() < 0 ? null : mc.level.getEntity(s.boss());
-        SoundEvent want = boss == null || !boss.isAlive() ? null
-                : s.bossStunned() ? MegaFightSounds.LOOP_STUN
-                        : s.bossPhase() > 0 ? MegaFightSounds.LOOP_AURA_HEATED : MegaFightSounds.LOOP_AURA;
-        if (want == current && (playing == null || !playing.isStopped())) return;
-        if (playing != null) playing.fadeOut();
-        playing = null;
-        current = want;
-        if (want == null) return;
-        playing = new Loop(want, boss, want == MegaFightSounds.LOOP_STUN ? STUN_VOLUME : AURA_VOLUME);
-        mc.getSoundManager().play(playing);
+        MegaFightNet.State state = MegaFightClient.state;
+        Entity boss;
+        if (!state.active() || mc.level == null || state.boss().entity() < 0) boss = null;
+        else boss = mc.level.getEntity(state.boss().entity());
+        SoundEvent wantedSound = null;
+        if (boss != null && boss.isAlive()) {
+            if (state.boss().stunned()) wantedSound = MegaFightSounds.LOOP_STUN;
+            else if (state.boss().phase() > 0) wantedSound = MegaFightSounds.LOOP_AURA_HEATED;
+            else wantedSound = MegaFightSounds.LOOP_AURA;
+        }
+
+        if (wantedSound == currentSound && (currentLoop == null || !currentLoop.isStopped())) return;
+        clear();
+        currentSound = wantedSound;
+        if (wantedSound == null) return;
+        currentLoop = new Loop(wantedSound, boss, wantedSound == MegaFightSounds.LOOP_STUN ? 1.8f : 1.6f);
+        mc.getSoundManager().play(currentLoop);
     }
 
     static void clear() {
-        if (playing != null) playing.fadeOut();
-        playing = null;
-        current = null;
+        if (currentLoop != null) currentLoop.fadeOut();
+        currentLoop = null;
+        currentSound = null;
     }
 
     private static final class Loop extends AbstractTickableSoundInstance {
+        private static final float FADE_TICKS = 10;
         private final Entity entity;
-        private final float full;
-        private int age;
-        private int fadingFrom = -1;
+        private final float fullVolume;
+        private int ticks;
+        private int fadeStartTick = -1;
 
-        Loop(SoundEvent sound, Entity entity, float full) {
+        Loop(SoundEvent sound, Entity entity, float fullVolume) {
             super(sound, SoundSource.HOSTILE, SoundInstance.createUnseededRandom());
             this.entity = entity;
-            this.full = full;
-            this.looping = true;
-            this.delay = 0;
-            this.volume = 0.01f;
-            this.attenuation = SoundInstance.Attenuation.LINEAR;
-            this.x = entity.getX();
-            this.y = entity.getY() + entity.getBbHeight() * 0.5;
-            this.z = entity.getZ();
+            this.fullVolume = fullVolume;
+            looping = true;
+            volume = 0.01f; // The game doesn't start the sound at all if it's 0
+            followEntity();
         }
 
-        void fadeOut() {
-            if (fadingFrom < 0) fadingFrom = age;
-        }
-
-        @Override
-        public void tick() {
-            age++;
-            if (entity.isRemoved()) {
-                stop();
-                return;
-            }
+        private void followEntity() {
             x = entity.getX();
             y = entity.getY() + entity.getBbHeight() * 0.5;
             z = entity.getZ();
-            float in = Math.min(1f, age / (float) FADE_TICKS);
-            float out = fadingFrom < 0 ? 1f : 1f - (age - fadingFrom) / (float) FADE_TICKS;
-            if (out <= 0) {
+        }
+
+        void fadeOut() { if (fadeStartTick < 0) fadeStartTick = ticks; }
+
+        @Override
+        public void tick() {
+            ticks++;
+            float fadeOut = 1f;
+            if (fadeStartTick >= 0) fadeOut = 1f - (ticks - fadeStartTick) / FADE_TICKS;
+            if (entity.isRemoved() || fadeOut <= 0) {
                 stop();
                 return;
             }
-            volume = Math.max(0.01f, full * in * out);
+            followEntity();
+            volume = Math.max(0.01f, fullVolume * Math.min(1f, ticks / FADE_TICKS) * fadeOut);
         }
     }
 }

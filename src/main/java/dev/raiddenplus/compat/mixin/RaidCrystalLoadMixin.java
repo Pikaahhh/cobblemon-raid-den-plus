@@ -13,16 +13,15 @@ import org.spongepowered.asm.mixin.injection.At;
 
 import java.util.Map;
 
-/** Tells MapDens about each raid crystal added to a server chunk. */
+// NeoForge doesn't have an event for when a block entity loads
 @Mixin(LevelChunk.class)
 public abstract class RaidCrystalLoadMixin {
-    @Shadow
-    public abstract Level getLevel();
+    @Shadow public abstract Level getLevel();
 
     @WrapOperation(method = "setBlockEntity", at = @At(value = "INVOKE", target = "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"))
-    private Object raid_den_plus$crystalLoaded(Map<Object, Object> map, Object pos, Object entity, Operation<Object> put) {
-        Object old = put.call(map, pos, entity);
-        if (entity != old && getLevel() instanceof ServerLevel level) MapDens.loaded((BlockEntity) entity, level);
-        return old;
+    private Object raid_den_plus$crystalLoaded(Map<Object, Object> map, Object pos, Object entity, Operation<Object> original) {
+        Object previous = original.call(map, pos, entity);
+        if (entity != previous && getLevel() instanceof ServerLevel level) MapDens.onLoaded((BlockEntity) entity, level);
+        return previous;
     }
 }

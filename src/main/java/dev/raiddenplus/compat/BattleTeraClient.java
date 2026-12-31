@@ -18,97 +18,93 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
-/** Tera types on the battle's move screen, client side. */
 public final class BattleTeraClient {
     private static final String STELLAR = "stellar";
     private static final Set<String> TERA_MOVES = Set.of("terablast", "revelationdance", "terastarstorm");
     private static @Nullable BattleTera.State state;
-    private static @Nullable String attack, user;
+    private static @Nullable String attackType, userTeraType;
 
     public static void register() {
-        Packets.onClient(BattleTera.State.TYPE, packet -> state = packet);
+        Packets.setClientHandler(BattleTera.State.TYPE, packet -> state = packet);
     }
 
-    public static @Nullable String type(@Nullable UUID pokemon) {
+    public static @Nullable String getTeraType(@Nullable UUID pokemon) {
         ClientBattle battle = CobblemonClient.INSTANCE.getBattle();
-        if (state == null || battle == null || pokemon == null || !state.battle().equals(battle.getBattleId())) return null;
-        return state.types().get(pokemon);
+        if (state == null || battle == null || pokemon == null || !state.battleId().equals(battle.getBattleId())) return null;
+        return state.teraTypes().get(pokemon);
     }
 
-    public static @Nullable ElementalType tile(BattleMoveSelection.MoveTile tile) {
+    public static @Nullable ElementalType readTile(BattleMoveSelection.MoveTile tile) {
         MoveTemplate move = tile.getMoveTemplate();
-        attack = (move.getName().equals(tile.getMove().getId()) ? tile.getElementalType() : move.getElementalType()).getShowdownId();
-        ClientBattlePokemon active = tile.getMoveSelection().getRequest().getActivePokemon().getBattlePokemon();
-        user = active == null ? null : type(active.getUuid());
-        if (user == null && TERA_MOVES.contains(move.getName()) && tile instanceof BattleGimmickButton.GimmickTile
+        attackType = (move.getName().equals(tile.getMove().getId()) ? tile.getElementalType() : move.getElementalType()).getShowdownId();
+        ClientBattlePokemon activePokemon = tile.getMoveSelection().getRequest().getActivePokemon().getBattlePokemon();
+        userTeraType = activePokemon == null ? null : getTeraType(activePokemon.getUuid());
+        if (userTeraType == null && TERA_MOVES.contains(move.getName()) && tile instanceof BattleGimmickButton.GimmickTile
                 && ShowdownMoveset.Gimmick.TERASTALLIZATION.getId().equals(tile.getResponse().getGimmickID())) {
-            ShowdownMoveset moves = tile.getMoveSelection().getRequest().getMoveSet();
-            if (moves != null && moves.getCanTerastallize() != null) user = moves.getCanTerastallize().toLowerCase(Locale.ROOT);
-        }
-        if (user == null) return null;
-        boolean stellar = user.equals(STELLAR);
-        switch (move.getName()) {
-            case "terablast" -> attack = user;
-            case "revelationdance" -> {
-                if (!stellar) attack = user;
+            ShowdownMoveset moveSet = tile.getMoveSelection().getRequest().getMoveSet();
+            if (moveSet != null && moveSet.getCanTerastallize() != null) {
+                userTeraType = moveSet.getCanTerastallize().toLowerCase(Locale.ROOT);
             }
+        }
+
+        if (userTeraType == null) return null;
+        boolean isStellar = userTeraType.equals(STELLAR);
+        switch (move.getName()) {
+            case "terablast" -> attackType = userTeraType;
+            case "revelationdance" -> attackType = isStellar ? attackType : userTeraType;
             case "terastarstorm" -> {
-                if (stellar && active != null && active.getSpecies().getResourceIdentifier().getPath().equals("terapagos"))
-                    attack = STELLAR;
+                if (isStellar && activePokemon != null && activePokemon.getSpecies().getResourceIdentifier().getPath()
+                        .equals("terapagos")) {
+                    attackType = STELLAR;
+                }
             }
             default -> {
                 return null;
             }
         }
-        ElementalType shown = ElementalTypes.get(attack);
-        return shown == tile.getElementalType() ? null : shown;
+
+        ElementalType changedType = ElementalTypes.get(attackType);
+        if (changedType == tile.getElementalType()) return null;
+        return changedType;
     }
 
-    public static @Nullable String attack() {
-        return attack;
-    }
+    public static @Nullable String getAttackType() { return attackType; }
+    public static boolean hasTeraStab() { return userTeraType != null && userTeraType.equals(attackType); }
 
-    public static boolean teraStab() {
-        return user != null && user.equals(attack);
-    }
-
-    public static MutableComponent line(MoveTemplate move, @Nullable String attack) {
+    public static MutableComponent createEffectivenessText(MoveTemplate move, @Nullable String attackType) {
         MutableComponent text = Component.empty();
         if (move.getDamageCategory() == DamageCategories.INSTANCE.getSTATUS()) return text;
-        String type = attack != null ? attack : move.getElementalType().getShowdownId();
-        boolean first = true;
+        String type = attackType == null ? move.getElementalType().getShowdownId() : attackType;
         for (BattlePokemonMemory foe : BattleHUD.getActiveOpponents()) {
             if (foe.getRenderablePokemon() == null) continue;
-            List<String> own = new ArrayList<>();
-            for (ElementalType t : foe.getRenderablePokemon().getForm().getTypes()) {
-                own.add(t.getShowdownId());
-            }
-            text.append(first ? "x" : ", x").append(String.valueOf(effectiveness(move.getName(), type, own, type(foe.getUuid()))));
-            first = false;
+            List<String> foeTypes = new ArrayList<>();
+            for (ElementalType pokemonType : foe.getRenderablePokemon().getForm().getTypes()) foeTypes.add(pokemonType.getShowdownId());
+            text.append((text.getSiblings().isEmpty() ? "x" : ", x")
+                    + effectiveness(move.getName(), type, foeTypes, getTeraType(foe.getUuid())));
         }
         return text;
     }
 
-    static double effectiveness(String move, String attack, List<String> own, @Nullable String tera) {
-        if (tera != null && attack.equals(STELLAR)) return 2;
-        List<String> types = tera == null || tera.equals(STELLAR) ? own : List.of(tera);
+    private static double effectiveness(String move, String attackType, List<String> foeTypes, @Nullable String teraType) {
+        if (teraType != null && attackType.equals(STELLAR)) return 2;
+        List<String> types;
+        if (teraType == null || teraType.equals(STELLAR)) types = foeTypes;
+        else types = List.of(teraType);
         if (move.equals("thousandarrows") && types.contains("flying")) return 1;
-        double all = 1;
+        double total = 1;
         for (String type : types) {
-            double one = move.equals("freezedry") && type.equals("water") ? 2 : chart(attack, type);
-            all *= move.equals("flyingpress") ? one * chart("flying", type) : one;
+            double multiplier;
+            if (move.equals("freezedry") && type.equals("water")) multiplier = 2;
+            else multiplier = getTypeMultiplier(attackType, type);
+            total *= move.equals("flyingpress") ? multiplier * getTypeMultiplier("flying", type) : multiplier;
         }
-        return all;
+        return total;
     }
 
-    private static double chart(String attack, String type) {
-        double x = TypeEffectivenessUtils.getEffectiveness(attack, type);
-        return x < 0 ? 1 : x;
+    private static double getTypeMultiplier(String attackType, String type) {
+        double multiplier = TypeEffectivenessUtils.getEffectiveness(attackType, type);
+        return multiplier < 0 ? 1 : multiplier;
     }
 }

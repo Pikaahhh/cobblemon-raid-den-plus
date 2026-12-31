@@ -7,23 +7,21 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** Keeps the raids' cameras inside a den from a datapack, which can have less room than ours. */
 public final class DenCameraClient {
-    private static final double OFF = 0.5;
+    private static final double WALL_DISTANCE = 0.5;
 
-    private DenCameraClient() {
-    }
-
-    public static Vec3 inside(Vec3 want) {
+    public static Vec3 keepInsideDen(Vec3 wanted) {
         Minecraft mc = Minecraft.getInstance();
-        MegaArena mega = mc.level == null ? null : MegaArena.here(mc.level);
-        if (mc.player == null || !RaidUtils.isRaidDimension(mc.level) || OtherDens.here() == null && (mega == null || mega.centre == null))
-            return want;
-        Vec3 from = mc.player.position().add(0, 1.8, 0);
-        Vec3 way = want.subtract(from);
-        if (way.lengthSqr() < 0.01) return want;
-        HitResult wall = mc.level.clip(
-                new ClipContext(from, want.add(way.normalize().scale(OFF)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
-        return wall.getType() == HitResult.Type.MISS ? want : wall.getLocation().subtract(way.normalize().scale(OFF));
+        if (mc.player == null || !RaidUtils.isRaidDimension(mc.level)) return wanted;
+        MegaArena mega = MegaArena.getCurrent(mc.level);
+        if (OtherDens.getCurrentDen() == null && (mega == null || mega.centre == null)) return wanted;
+        Vec3 playerPos = mc.player.position().add(0, 1.8, 0);
+        Vec3 direction = wanted.subtract(playerPos);
+        if (direction.lengthSqr() < 0.01) return wanted;
+        Vec3 wallOffset = direction.normalize().scale(WALL_DISTANCE);
+        HitResult hit = mc.level.clip(new ClipContext(playerPos, wanted.add(wallOffset), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE,
+                mc.player));
+        if (hit.getType() == HitResult.Type.MISS) return wanted;
+        return hit.getLocation().subtract(wallOffset);
     }
 }

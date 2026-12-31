@@ -20,95 +20,85 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Tera and Max raids fought in a den a datapack made: one it added to our pools, or one its boss's file names. */
 public final class OtherDens {
-    public record Inside(String kind, double x, double y, double z) implements CustomPacketPayload {
-        public static final Type<Inside> TYPE = new Type<>(RaidDenPlus.id("other_den"));
-        public static final StreamCodec<ByteBuf, Inside> CODEC = StreamCodec.composite(ByteBufCodecs.STRING_UTF8, Inside::kind,
-                ByteBufCodecs.DOUBLE, Inside::x, ByteBufCodecs.DOUBLE, Inside::y, ByteBufCodecs.DOUBLE, Inside::z, Inside::new);
-        static final Inside NONE = new Inside("", 0, 0, 0);
+    public record InsideDenPacket(String kind, double x, double y, double z) implements CustomPacketPayload {
+        public static final Type<InsideDenPacket> TYPE = new Type<>(RaidDenPlus.id("other_den"));
+        public static final StreamCodec<ByteBuf, InsideDenPacket> CODEC = StreamCodec.composite(
+                ByteBufCodecs.STRING_UTF8, InsideDenPacket::kind,
+                ByteBufCodecs.DOUBLE, InsideDenPacket::x,
+                ByteBufCodecs.DOUBLE, InsideDenPacket::y,
+                ByteBufCodecs.DOUBLE, InsideDenPacket::z,
+                InsideDenPacket::new);
+        static final InsideDenPacket NONE = new InsideDenPacket("", 0, 0, 0);
 
-        @Override
-        public Type<Inside> type() {
-            return TYPE;
-        }
+        @Override public Type<InsideDenPacket> type() { return TYPE; }
     }
 
-    private record Den(BlockPos centre, String kind) {
-    }
+    record Den(BlockPos centre, String kind) {}
 
     private static final Map<UUID, Den> DENS = new ConcurrentHashMap<>();
-    private static final Map<UUID, String> TOLD = new HashMap<>();
-    private static volatile Inside here = Inside.NONE;
-
-    private OtherDens() {
-    }
+    private static final Map<UUID, String> SENT_KINDS = new HashMap<>();
+    private static volatile InsideDenPacket currentDen = InsideDenPacket.NONE;
 
     public static void register() {
-        Packets.toClient(Inside.TYPE, Inside.CODEC);
+        Packets.registerToClient(InsideDenPacket.TYPE, InsideDenPacket.CODEC);
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             DENS.clear();
-            TOLD.clear();
+            SENT_KINDS.clear();
         });
-        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> TOLD.remove(event.getEntity().getUUID()));
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> SENT_KINDS.remove(event.getEntity().getUUID()));
     }
 
-    public static void started(RaidCrystalBlockEntity crystal, RaidRegion region) {
+    public static void onRaidStarted(RaidCrystalBlockEntity crystal, RaidRegion region) {
         RaidBoss boss = crystal.getRaidBoss();
-        if (boss == null || SvRaidDens.ours(region.structure())) return;
-        String kind = SvRaidDens.kind(boss);
+        if (boss == null || SvRaidDens.isOurDen(region.structure())) return;
+
+        String kind = SvRaidDens.getDenType(boss);
         if (kind == null) return;
         if (!kind.equals(MaxRaids.STELLAR)) kind = crystal.getBlockState().getValue(RaidCrystalBlock.RAID_TYPE).getSerializedName();
         DENS.put(crystal.getUuid(), new Den(region.centre().immutable(), kind));
-        RaidDenPlus.LOGGER.debug("A {} raid starts in the den {}", kind, region.structure());
     }
 
-    public static void entering(ServerPlayer player, RaidRegion region) {
-        String kind = kind(region.centre().getX(), region.centre().getZ());
-        String told = kind == null ? "" : kind;
-        String was = TOLD.put(player.getUUID(), told);
-        if (kind == null && (was == null || was.isEmpty())) return;
-        Vec3 boss = region.getBossPos();
-        if (Packets.canSend(player, Inside.TYPE)) {
-            PacketDistributor.sendToPlayer(player, kind == null ? Inside.NONE : new Inside(kind, boss.x, boss.y, boss.z));
+    public static void onPlayerEntering(ServerPlayer player, RaidRegion region) {
+        String kind = findKind(DENS, region.centre().getX(), region.centre().getZ());
+        String lastSent = SENT_KINDS.put(player.getUUID(), kind == null ? "" : kind);
+        if (kind == null && (lastSent == null || lastSent.isEmpty())) return;
+        Vec3 bossPos = region.getBossPos();
+        Packets.send(player, kind == null ? InsideDenPacket.NONE : new InsideDenPacket(kind, bossPos.x, bossPos.y, bossPos.z));
+    }
+
+    static void setCurrentDen(InsideDenPacket den) { currentDen = den; }
+
+    static @Nullable InsideDenPacket getCurrentDen() {
+        InsideDenPacket den = currentDen;
+        if (den.kind().isEmpty()) return null;
+        return den;
+    }
+
+    static boolean isInOtherDen(RaidSession raid) { return DENS.containsKey(raid.getRaid()); }
+
+    static @Nullable String getKindAt(Level level, @Nullable Vec3 pos) {
+        if (level.isClientSide()) {
+            InsideDenPacket den = getCurrentDen();
+            if (den != null && RaidUtils.isRaidDimension(level)) return den.kind();
+            return null;
         }
-    }
-
-    static void told(Inside inside) {
-        here = inside;
-    }
-
-    static @Nullable Inside here() {
-        return here.kind().isEmpty() ? null : here;
-    }
-
-    static boolean is(RaidSession raid) {
-        return DENS.containsKey(raid.getRaid());
-    }
-
-    static @Nullable String at(Level level, @Nullable Vec3 pos) {
-        if (level.isClientSide()) return here() != null && RaidUtils.isRaidDimension(level) ? here.kind() : null;
         if (pos == null || DENS.isEmpty() || !RaidUtils.isRaidDimension(level)) return null;
-        return kind(Math.round(pos.x / 2000) * 2000, Math.round(pos.z / 2000) * 2000);
+        // Raid Dens puts its dens 2000 blocks apart
+        return findKind(DENS, Math.round(pos.x / 2000) * 2000, Math.round(pos.z / 2000) * 2000);
     }
 
-    private static @Nullable String kind(long x, long z) {
-        for (Map.Entry<UUID, Den> each : DENS.entrySet()) {
-            RaidRegion region = RaidRegionHelper.getRegion(each.getKey());
-            BlockPos at = each.getValue().centre();
-            if (region == null || !region.centre().equals(at)) {
-                DENS.remove(each.getKey());
-            } else if (at.getX() == x && at.getZ() == z) {
-                return each.getValue().kind();
-            }
+    static @Nullable String findKind(Map<UUID, Den> dens, long x, long z) {
+        for (Map.Entry<UUID, Den> entry : dens.entrySet()) {
+            RaidRegion region = RaidRegionHelper.getRegion(entry.getKey());
+            BlockPos pos = entry.getValue().centre();
+            if (region == null || !region.centre().equals(pos)) dens.remove(entry.getKey());
+            else if (pos.getX() == x && pos.getZ() == z) return entry.getValue().kind();
         }
         return null;
     }

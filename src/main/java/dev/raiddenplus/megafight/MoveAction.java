@@ -3,117 +3,108 @@ package dev.raiddenplus.megafight;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** One use of a move by a Combatant, as it runs on the server. */
 final class MoveAction {
-    final Set<UUID> trainersHit = new HashSet<>();
+    enum Phase { APPROACH, CHARGE, ATTACK }
 
-    enum Phase {
-        APPROACH, CHARGE, ATTACK
-    }
+    enum Placement { AT_TARGET, AROUND_USER, IN_FRONT, FLYING, LINE }
 
-    enum Placement {
-        AT_TARGET, AROUND_USER, IN_FRONT, FLYING, LINE
-    }
+    private static final AtomicInteger NEXT_ID = new AtomicInteger();
 
+    final int id = NEXT_ID.incrementAndGet();
+    final int slot;
     final Combatant user;
     final ZaMoves.Move move;
-    final int slot;
+    final Set<UUID> trainersHit = new HashSet<>();
+    final Map<Combatant, Long> lastHit = new HashMap<>();
+    final Set<Combatant> impactShownOn = new HashSet<>();
+    final Map<Combatant, Double> usedUpBoosts = new HashMap<>();
     @Nullable
     Combatant target;
     @Nullable
     Fighter trainer;
     Phase phase = Phase.APPROACH;
-    long phaseAt;
     Placement placement;
-    @Nullable
-    Vec3 spot, aim;
-    double lineLength;
+    @Nullable Vec3 spot;
+    @Nullable Vec3 aim;
+    @Nullable Vec3 destination;
+    @Nullable Vec3 standOffset;
     @Nullable
     ZaMoves.Attack blastHit;
-    Vec3 blast = Vec3.ZERO;
-    double blastRadius;
-    int blastDelay;
-    double radius;
-    int windup;
-    int winds;
-    boolean swapped;
-    int begins;
-    int shotsLeft, gap;
-    long nextShot, attackEnd;
-    final Map<Combatant, Long> lastHit = new HashMap<>();
-    final Set<Combatant> impacted = new HashSet<>();
-    boolean big, animated;
     @Nullable
     BossStage stage;
-    boolean unlucky;
-    double closest = Double.MAX_VALUE;
-    boolean zaFull, dashShown;
-    boolean placed;
-    int alone;
     @Nullable
-    BattleMove look;
-    String as = "";
-    int flight, times;
-    boolean sure, plus;
-    int fired, landed;
-    double took;
-    boolean paid;
-    boolean second;
-    long timelineAt;
+    BattleMove battleMove;
+    Vec3 blastPos = Vec3.ZERO;
+    String lookVariant = "";
+    long phaseStartedAt;
+    long nextShotAt;
+    long attackEndsAt;
+    long timelineStartsAt;
+    long destinationUntil;
+    long nearestSince;
+    int windup;
+    int originalWindup;
+    int timelineStartTick;
+    int blastDelay;
+    int shotsLeft;
+    int shotInterval;
+    int ownAnimationTicks;
+    int travelTicks;
+    long chargeSoundAt = -1;
+    int shotsFired;
+    int shotsLanded;
+    double lineLength;
+    double blastRadius;
+    double radius;
+    double damageTaken;
     double damageScale = 1;
-    double hurts = 1;
-    boolean lunge;
-    @Nullable
-    Vec3 dest;
-    long destUntil;
-    @Nullable
-    Vec3 goal;
-    double nearest = Double.MAX_VALUE;
-    long nearestAt;
-    final int id = NEXT_ID.incrementAndGet();
-    private static final AtomicInteger NEXT_ID = new AtomicInteger();
+    double damageMultiplier;
+    double nearestDistance = Double.MAX_VALUE;
+    boolean windupSwapped;
+    boolean isBigMove;
+    boolean animated;
+    boolean usesFullZaEffect;
+    boolean dashShown;
+    boolean hasPlacedEffect;
+    boolean neverMisses;
+    boolean isPlusMove;
+    boolean ownStatsChanged;
+    boolean usesSecondLook;
+    boolean isLunging;
 
     MoveAction(Combatant user, ZaMoves.Move move, int slot, @Nullable Combatant target, @Nullable Fighter trainer, long now,
             Placement placement) {
         this.user = user;
-        hurts = user.hurts;
+        damageMultiplier = user.damageMultiplier;
         this.move = move;
         this.slot = slot;
         this.target = target;
         this.trainer = trainer;
-        this.phaseAt = now;
+        phaseStartedAt = now;
         this.placement = placement;
     }
 
-    boolean marked() {
-        return user.boss() || turned();
+    boolean isMarked() { return user.isBoss() || isAgainstTrainer(); }
+    boolean isAgainstTrainer() { return trainer != null && user.owner != null; }
+
+    boolean hasBodyAnimation() {
+        return battleMove != null && battleMove.userMovement.needsBodyAnimation() && BattleMoves.FIGHT_BODY_MOVES.contains(move.id);
     }
 
-    boolean turned() {
-        return trainer != null && user.owner != null;
-    }
-
-    void phase(Phase phase, long now) {
+    void setPhase(Phase phase, long now) {
         this.phase = phase;
-        this.phaseAt = now;
+        phaseStartedAt = now;
     }
 
-    int chargeTicks() {
-        return (int) Math.round(move.chargeFrames() / 1.5);
+    double scaleToWindup(double ticks) {
+        if (!windupSwapped) return ticks;
+        if (ticks < originalWindup) return ticks * windup / originalWindup;
+        return ticks - originalWindup + windup;
     }
 
-    double real(double ticks) {
-        return !swapped ? ticks : ticks < winds ? ticks * windup / winds : ticks - winds + windup;
-    }
-
-    int loopTicks() {
-        return Math.max(10, (int) Math.round(move.loopFrames() / 1.5));
-    }
+    int getChargeTicks() { return (int) Math.round(move.chargeFrames / 1.5); }
+    int getLoopTicks() { return Math.max(10, (int) Math.round(move.loopFrames / 1.5)); }
 }

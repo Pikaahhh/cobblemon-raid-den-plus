@@ -8,24 +8,24 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.necro.raid.dens.common.raids.RaidInstance;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.dev.DevBuild;
 import dev.raiddenplus.dev.DevCommands;
-import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
+import io.netty.buffer.ByteBuf;
+import net.minecraft.commands.*;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Comparator;
 import java.util.List;
 
-/** Server side of the Tera raid's scenes: tells one player's client to play one. */
 public final class SvRaidFx {
     public static final String BEATEN = "beaten";
     public static final String NO_CATCH = "nocatch";
@@ -34,100 +34,85 @@ public final class SvRaidFx {
     public static final String TERA = "tera";
     public static final String GAME_OVER = "gameover";
     public static final String LOSE = "lose";
-    public static final String WHITE = "whiteout";
+    public static final String WHITE_SCREEN = "whiteout";
     public static final String STOP = "stop";
-    static final List<String> KINDS = List.of(BEATEN, NO_CATCH, REVIVE, RESEND, TERA, GAME_OVER, LOSE, WHITE, STOP);
+    private static final List<String> KINDS = List.of(BEATEN, NO_CATCH, REVIVE, RESEND, TERA, GAME_OVER, LOSE, WHITE_SCREEN, STOP);
 
-    public record Play(String kind, int entity, Vec3 at, String tera, Component name, int number) implements CustomPacketPayload {
-        public static final Type<Play> TYPE = new Type<>(RaidDenPlus.id("sv_raid_fx"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Play> CODEC = StreamCodec.of((buf, p) -> {
-            buf.writeUtf(p.kind);
-            buf.writeVarInt(p.entity);
-            buf.writeDouble(p.at.x);
-            buf.writeDouble(p.at.y);
-            buf.writeDouble(p.at.z);
-            buf.writeUtf(p.tera);
-            ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf, p.name);
-            buf.writeVarInt(p.number);
-        }, buf -> new Play(buf.readUtf(), buf.readVarInt(), new Vec3(buf.readDouble(), buf.readDouble(), buf.readDouble()), buf.readUtf(),
-                ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf), buf.readVarInt()));
+    public record PlayScenePacket(String kind, int entityId, Vec3 pos, String teraType, Component pokemonName,
+            int number) implements CustomPacketPayload {
+        public static final Type<PlayScenePacket> TYPE = new Type<>(RaidDenPlus.id("sv_raid_fx"));
+        private static final StreamCodec<ByteBuf, Vec3> POS_CODEC = StreamCodec.composite(
+                ByteBufCodecs.DOUBLE, Vec3::x,
+                ByteBufCodecs.DOUBLE, Vec3::y,
+                ByteBufCodecs.DOUBLE, Vec3::z,
+                Vec3::new);
+        public static final StreamCodec<RegistryFriendlyByteBuf, PlayScenePacket> CODEC = StreamCodec.composite(
+                ByteBufCodecs.STRING_UTF8, PlayScenePacket::kind,
+                ByteBufCodecs.VAR_INT, PlayScenePacket::entityId,
+                POS_CODEC, PlayScenePacket::pos,
+                ByteBufCodecs.STRING_UTF8, PlayScenePacket::teraType,
+                ComponentSerialization.TRUSTED_STREAM_CODEC, PlayScenePacket::pokemonName,
+                ByteBufCodecs.VAR_INT, PlayScenePacket::number,
+                PlayScenePacket::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
-    }
-
-    private SvRaidFx() {
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
     static void register() {
-        Packets.toClient(Play.TYPE, Play.CODEC);
-        DevCommands.register(dev -> dev.then(Commands.literal("svfx")
-                .then(Commands.argument("kind", StringArgumentType.word())
-                        .suggests((c, b) -> SharedSuggestionProvider.suggest(KINDS, b))
-                        .executes(c -> dev(c, 10))
-                        .then(Commands.argument("number", IntegerArgumentType.integer(0, 600))
-                                .executes(c -> dev(c, IntegerArgumentType.getInteger(c, "number")))))));
+        Packets.registerToClient(PlayScenePacket.TYPE, PlayScenePacket.CODEC);
+        if (DevBuild.isDevBuild()) DevCommands.register(dev -> dev.then(Commands.literal("svfx").then(Commands.argument("kind", StringArgumentType.word())
+                .suggests((context, suggestions) -> SharedSuggestionProvider.suggest(KINDS, suggestions))
+                .executes(context -> runDevCommand(context, 10))
+                .then(Commands.argument("number", IntegerArgumentType.integer(0, 600))
+                        .executes(context -> runDevCommand(context, IntegerArgumentType.getInteger(context, "number")))))));
     }
 
-    public static void play(ServerPlayer player, String kind, @Nullable Entity entity, Vec3 at, String tera, Component name, int number) {
-        if (!Packets.canSend(player, Play.TYPE)) return;
-        PacketDistributor.sendToPlayer(player, new Play(kind, entity == null ? -1 : entity.getId(), at, tera, name, number));
+    public static void playScene(ServerPlayer player, String kind, @Nullable Entity entity, Vec3 pos, String teraType, Component pokemonName,
+            int number) {
+        Packets.send(player, new PlayScenePacket(kind, entity == null ? -1 : entity.getId(), pos, teraType, pokemonName, number));
     }
 
-    private static int dev(CommandContext<CommandSourceStack> ctx, int number) throws CommandSyntaxException {
-        ServerPlayer player = ctx.getSource().getPlayerOrException();
-        String kind = StringArgumentType.getString(ctx, "kind");
+    private static int runDevCommand(CommandContext<CommandSourceStack> context, int number) throws CommandSyntaxException {
+        ServerPlayer player = context.getSource().getPlayerOrException();
+        String kind = StringArgumentType.getString(context, "kind");
         if (!KINDS.contains(kind)) {
-            ctx.getSource().sendFailure(Component.literal("[svfx] kinds: " + KINDS));
+            context.getSource().sendFailure(Component.literal("[svfx] kinds: " + KINDS));
             return 0;
         }
+
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle();
-        boolean own = kind.equals(RESEND) || kind.equals(TERA);
-        PokemonEntity best = own ? null : SvRaidWin.copyOf(player.getUUID());
-        String from = best != null ? "their copy of the won boss" : "";
-        RaidInstance raid = SvRaidAccess.raidOf(player);
-        PokemonEntity raidBoss = raid != null ? SvRaidAccess.boss(raid) : null;
-        if (best == null && !own && raidBoss != null && !raidBoss.isRemoved()) {
-            best = raidBoss;
-            from = "the raid's boss";
+        boolean onOwnPokemon = kind.equals(RESEND) || kind.equals(TERA);
+        RaidInstance raid = SvRaidAccess.getRaidOf(player);
+        PokemonEntity boss = raid == null ? null : SvRaidAccess.getBoss(raid);
+        PokemonEntity target = onOwnPokemon ? null : SvRaidWin.getCopy(player.getUUID());
+        if (target == null && !onOwnPokemon && boss != null && !boss.isRemoved()) target = boss;
+        if (target == null) {
+            target = player.level().getEntitiesOfClass(PokemonEntity.class, player.getBoundingBox().inflate(32),
+                    entity -> onOwnPokemon ? player.getUUID().equals(entity.getOwnerUUID()) : entity.getOwnerUUID() == null).stream()
+                    .min(Comparator.comparingDouble(entity -> {
+                        Vec3 toEntity = entity.position().add(0, entity.getBbHeight() / 2, 0).subtract(eye);
+                        return toEntity.length() * (2 - toEntity.normalize().dot(look));
+                    })).orElse(null);
         }
-        if (best == null) {
-            double bestScore = Double.MAX_VALUE;
-            for (PokemonEntity e : player.level().getEntitiesOfClass(PokemonEntity.class, player.getBoundingBox().inflate(32))) {
-                if (own ? !player.getUUID().equals(e.getOwnerUUID()) : e.getOwnerUUID() != null) continue;
-                Vec3 to = e.position().add(0, e.getBbHeight() / 2, 0).subtract(eye);
-                double score = to.length() * (2 - to.normalize().dot(look));
-                if (score < bestScore) {
-                    bestScore = score;
-                    best = e;
-                }
-            }
-            if (best != null) from = own ? "their own Pokémon" : "the nearest wild Pokémon";
+
+        PokemonEntity posSource = onOwnPokemon ? boss : target;
+        Vec3 lastBossPos = SvRaidWin.getLastBossPos(player.getUUID());
+        Vec3 pos;
+        if (posSource != null) pos = posSource.position();
+        else if (lastBossPos != null) pos = lastBossPos;
+        else pos = eye.add(look.scale(onOwnPokemon ? 12 : 8));
+        String teraType = "normal";
+        if (target != null) {
+            teraType = target.getPokemon().getAspects().stream().filter(aspect -> aspect.startsWith("msd:tera_"))
+                    .map(aspect -> aspect.substring(9)).findFirst().orElse(target.getPokemon().getTeraType().showdownId());
         }
-        Vec3 spot = SvRaidWin.lastBossSpot(player.getUUID());
-        Vec3 at = best != null ? best.position() : spot != null ? spot : eye.add(look.scale(8));
-        if (own) {
-            at = raidBoss != null ? raidBoss.position() : spot != null ? spot : eye.add(look.scale(12));
-        }
-        if (best == null) from = spot != null ? "nothing near: the last won boss's place" : "nothing near: 8 ahead";
-        String tera = "normal";
-        if (best != null) {
-            tera = best.getPokemon()
-                    .getAspects()
-                    .stream()
-                    .filter(a -> a.startsWith("msd:tera_"))
-                    .map(a -> a.substring(9))
-                    .findFirst()
-                    .orElse(best.getPokemon().getTeraType().showdownId());
-        }
-        Component name = best != null ? best.getPokemon().getSpecies().getTranslatedName() : Component.literal("Pokémon");
-        play(player, kind, best, at, tera, name, number);
-        RaidDenPlus.LOGGER.debug("Dev scene {} by {} on {} ({}), at {} {} {}", kind, player.getName().getString(),
-                best == null ? "-" : best.getName().getString(), from, Math.round(at.x), Math.round(at.y), Math.round(at.z));
-        ctx.getSource().sendSuccess(() -> Component.literal("[svfx] " + kind + " on " + name.getString()), false);
+
+        Component pokemonName;
+        if (target != null) pokemonName = target.getPokemon().getSpecies().getTranslatedName();
+        else pokemonName = Component.literal("Pokémon");
+        playScene(player, kind, target, pos, teraType, pokemonName, number);
+        context.getSource().sendSuccess(() -> Component.literal("[svfx] " + kind + " on " + pokemonName.getString()), false);
         return 1;
     }
 }

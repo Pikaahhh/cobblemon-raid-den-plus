@@ -5,41 +5,39 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.util.Mth;
 
-/** The white flash of Dazzling Gleam. */
 final class MindFlash {
-    private static final long SOFT_IN = 500;
-    private static final float SOFT = 0.5f;
-    private static final long WHOLE = 150;
-    private static final long APART = 10000;
-    private static long at = Long.MIN_VALUE / 2;
-    private static long lasts;
+    private static final long SOFT_FADE_IN_MS = 500;
+    private static final long FULL_WHITE_MS = 150;
+    private static final long MIN_GAP_MS = 10000;
+    private static final float SOFT_STRENGTH = 0.5f;
+    private static long startedAt = Long.MIN_VALUE / 2;
+    private static long durationMs;
 
-    private MindFlash() {
-    }
+    private MindFlash() {}
 
     static void start(int ticks) {
         long now = Util.getMillis();
-        if (now - at < APART) return;
-        at = now;
-        lasts = ticks * 50L;
+        if (now - startedAt < MIN_GAP_MS) return;
+        startedAt = now;
+        durationMs = ticks * 50L;
     }
 
-    static void clear() {
-        lasts = 0;
-    }
+    static void clear() { durationMs = 0; }
 
-    static float white(long age, long lasts, boolean soft) {
-        if (age < 0 || age >= lasts) return 0;
-        if (soft && age < SOFT_IN) return SOFT * age / SOFT_IN;
-        long from = soft ? SOFT_IN : WHOLE;
-        if (age < from) return 1;
-        float left = 1 - (age - from) / (float) (lasts - from);
-        return (soft ? SOFT : 1) * left * left * (3 - 2 * left);
+    // If lightning flashes are turned off it fades in and only goes half white
+    static float getWhiteness(long elapsed, long duration, boolean isSoft) {
+        if (elapsed < 0 || elapsed >= duration) return 0;
+        if (isSoft && elapsed < SOFT_FADE_IN_MS) return SOFT_STRENGTH * elapsed / SOFT_FADE_IN_MS;
+        long fadeStart = isSoft ? SOFT_FADE_IN_MS : FULL_WHITE_MS;
+        if (elapsed < fadeStart) return 1;
+        float remaining = 1 - (elapsed - fadeStart) / (float) (duration - fadeStart);
+        return (isSoft ? SOFT_STRENGTH : 1) * remaining * remaining * (3 - 2 * remaining);
     }
 
     static void draw(GuiGraphics graphics) {
-        float white = white(Util.getMillis() - at, lasts, Minecraft.getInstance().options.hideLightningFlash().get());
-        int alpha = Mth.clamp(Math.round(white * 255), 0, 255);
+        float whiteness = getWhiteness(Util.getMillis() - startedAt, durationMs,
+                Minecraft.getInstance().options.hideLightningFlash().get());
+        int alpha = Mth.clamp(Math.round(whiteness * 255), 0, 255);
         if (alpha > 0) graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), alpha << 24 | 0xFFFFFF);
     }
 }

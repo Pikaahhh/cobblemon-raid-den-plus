@@ -11,85 +11,78 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
 import net.minecraft.resources.ResourceLocation;
-import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import org.jetbrains.annotations.Nullable;
 
-/** Draws a HelperNpc in a plain Cobblemon trainer look: the player model with wide or slim arms at a player's 0.9375 scale, with the look's
- * skin. */
 public class HelperNpcRenderer extends HumanoidMobRenderer<HelperNpc, PlayerModel<HelperNpc>> {
-    public static final ModelLayerLocation WIDE = new ModelLayerLocation(RaidDenPlus.id("raid_helper"), "wide");
-    public static final ModelLayerLocation SLIM = new ModelLayerLocation(RaidDenPlus.id("raid_helper"), "slim");
-    public static final ModelLayerLocation TALL = new ModelLayerLocation(RaidDenPlus.id("raid_helper"), "trainer");
+    private static final ModelLayerLocation WIDE_LAYER = createLayer("wide");
+    private static final ModelLayerLocation SLIM_LAYER = createLayer("slim");
+    private static final ModelLayerLocation TALL_LAYER = createLayer("trainer");
 
     @FunctionalInterface
     public interface Pose {
-        boolean pose(PlayerModel<HelperNpc> model, HelperNpc person, float partial);
+        boolean apply(PlayerModel<HelperNpc> model, HelperNpc npc, float partialTick);
     }
 
-    public static volatile @Nullable Pose pose;
+    public static volatile @Nullable Pose customPose;
 
-    private final PlayerModel<HelperNpc> wide, slim, tall;
+    private final PlayerModel<HelperNpc> wideModel;
+    private final PlayerModel<HelperNpc> slimModel;
+    private final PlayerModel<HelperNpc> tallModel;
 
     public HelperNpcRenderer(EntityRendererProvider.Context context) {
-        this(context, new Model(context.bakeLayer(WIDE), false));
+        super(context, new Model(context.bakeLayer(WIDE_LAYER), false), 0.5f);
+        wideModel = model;
+        slimModel = new Model(context.bakeLayer(SLIM_LAYER), true);
+        tallModel = new Model(context.bakeLayer(TALL_LAYER), false);
     }
 
-    private HelperNpcRenderer(EntityRendererProvider.Context context, Model wide) {
-        super(context, wide, 0.5f);
-        this.wide = wide;
-        this.slim = new Model(context.bakeLayer(SLIM), true);
-        this.tall = new Model(context.bakeLayer(TALL), false);
+    private static ModelLayerLocation createLayer(String name) {
+        return new ModelLayerLocation(RaidDenPlus.id("raid_helper"), name);
     }
 
-    public static void register(IEventBus modBus) {
-        modBus.addListener(EntityRenderersEvent.RegisterLayerDefinitions.class, event -> {
-            event.registerLayerDefinition(WIDE, () -> LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, false), 64, 64));
-            event.registerLayerDefinition(SLIM, () -> LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, true), 64, 64));
-            event.registerLayerDefinition(TALL, () -> LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, false), 64, 128));
+    public static void register() {
+        RaidDenPlus.modBus.addListener(EntityRenderersEvent.RegisterLayerDefinitions.class, event -> {
+            event.registerLayerDefinition(WIDE_LAYER, () -> createSkinLayer(false, 64));
+            event.registerLayerDefinition(SLIM_LAYER, () -> createSkinLayer(true, 64));
+            event.registerLayerDefinition(TALL_LAYER, () -> createSkinLayer(false, 128));
         });
-        modBus.addListener(EntityRenderersEvent.RegisterRenderers.class,
+        RaidDenPlus.modBus.addListener(EntityRenderersEvent.RegisterRenderers.class,
                 event -> event.registerEntityRenderer(HelperNpc.TYPE.get(), HelperNpcRenderer::new));
     }
 
-    @Override
-    public void render(HelperNpc person, float yaw, float partialTick, PoseStack poses, MultiBufferSource buffers, int light) {
-        HelperNpc.Look look = person.look();
-        model = look.tall() ? tall : look.slim() ? slim : wide;
-        super.render(person, yaw, partialTick, poses, buffers, light);
+    private static LayerDefinition createSkinLayer(boolean isSlim, int textureHeight) {
+        return LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, isSlim), 64, textureHeight);
     }
 
     @Override
-    protected void scale(HelperNpc person, PoseStack poses, float partialTick) {
-        poses.scale(0.9375f, 0.9375f, 0.9375f);
+    public void render(HelperNpc npc, float yaw, float partialTick, PoseStack poseStack, MultiBufferSource buffers, int light) {
+        HelperNpc.Look look = TrainerSkins.getLook(npc);
+        if (look.isTall()) model = tallModel;
+        else if (look.isSlim()) model = slimModel;
+        else model = wideModel;
+        super.render(npc, yaw, partialTick, poseStack, buffers, light);
     }
 
-    @Override
-    public ResourceLocation getTextureLocation(HelperNpc person) {
-        return person.look().texture();
+    @Override protected void scale(HelperNpc npc, PoseStack poseStack, float partialTick) {
+        poseStack.scale(0.9375f, 0.9375f, 0.9375f);
     }
 
-    @Override
-    protected boolean shouldShowName(HelperNpc person) {
-        return false;
-    }
+    @Override public ResourceLocation getTextureLocation(HelperNpc npc) { return TrainerSkins.getLook(npc).texture(); }
+    @Override protected boolean shouldShowName(HelperNpc npc) { return false; }
 
     private static final class Model extends PlayerModel<HelperNpc> {
-        Model(ModelPart root, boolean slim) {
-            super(root, slim);
-        }
+        Model(ModelPart root, boolean isSlim) { super(root, isSlim); }
 
         @Override
-        public void setupAnim(HelperNpc person, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw,
-                float headPitch) {
-            super.setupAnim(person, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
-            Pose hook = pose;
-            if (hook == null) return;
+        public void setupAnim(HelperNpc npc, float limbSwing, float limbSwingAmount, float age, float headYaw, float headPitch) {
+            super.setupAnim(npc, limbSwing, limbSwingAmount, age, headYaw, headPitch);
+            Pose currentPose = customPose;
             try {
-                if (!hook.pose(this, person, ageInTicks - person.tickCount)) return;
+                if (currentPose == null || !currentPose.apply(this, npc, age - npc.tickCount)) return;
             } catch (RuntimeException e) {
                 RaidDenPlus.LOGGER.error("Helper pose hook failed and was turned off", e);
-                pose = null;
+                customPose = null;
                 return;
             }
             hat.copyFrom(head);

@@ -8,9 +8,12 @@ import com.cobblemon.mod.common.pokemon.Species;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battle.BattleHold;
+import dev.raiddenplus.megaden.UnsetMegas;
+import io.netty.buffer.ByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.MinecraftServer;
@@ -24,180 +27,154 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
-/** Server side of the scene before a Mega den's fight. */
 public final class MegaEntrance {
-    static final int WAIT = 200;
-    private static final float PLAIN = 0.5f;
-
     static final int OPEN = 0;
     static final int BEGIN = 1;
-    static final int OFF = 2;
+    static final int CANCEL = 2;
+    private static final int READY_TIMEOUT_TICKS = 200;
+    private static final float PLAIN_FORM_SCALE = 0.5f;
 
-    public record Scene(int kind, int boss, int plain, float yaw, int ticks, Component name) implements CustomPacketPayload {
-        public static final Type<Scene> TYPE = new Type<>(RaidDenPlus.id("mega_entrance"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Scene> CODEC = StreamCodec.of((buf, p) -> {
-            buf.writeByte(p.kind);
-            buf.writeVarInt(p.boss);
-            buf.writeVarInt(p.plain);
-            buf.writeFloat(p.yaw);
-            buf.writeVarInt(p.ticks);
-            ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf, p.name);
-        }, buf -> new Scene(buf.readByte(), buf.readVarInt(), buf.readVarInt(), buf.readFloat(), buf.readVarInt(),
-                ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf)));
+    record EntrancePacket(int kind, int bossId, int plainFormId, float yaw, int startTick, Component name) implements CustomPacketPayload {
+        static final Type<EntrancePacket> TYPE = new Type<>(RaidDenPlus.id("mega_entrance"));
+        static final StreamCodec<RegistryFriendlyByteBuf, EntrancePacket> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BYTE.map(Byte::intValue, Integer::byteValue), EntrancePacket::kind,
+                ByteBufCodecs.VAR_INT, EntrancePacket::bossId,
+                ByteBufCodecs.VAR_INT, EntrancePacket::plainFormId,
+                ByteBufCodecs.FLOAT, EntrancePacket::yaw,
+                ByteBufCodecs.VAR_INT, EntrancePacket::startTick,
+                ComponentSerialization.TRUSTED_STREAM_CODEC, EntrancePacket::name,
+                EntrancePacket::new);
 
-        @Override
-        public Type<Scene> type() {
-            return TYPE;
-        }
+        @Override public Type<EntrancePacket> type() { return TYPE; }
     }
 
-    public record Ready(float high, float wide) implements CustomPacketPayload {
-        public static final Type<Ready> TYPE = new Type<>(RaidDenPlus.id("mega_entrance_ready"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Ready> CODEC = StreamCodec.of((buf, p) -> {
-            buf.writeFloat(p.high);
-            buf.writeFloat(p.wide);
-        }, buf -> new Ready(buf.readFloat(), buf.readFloat()));
+    // Nothing uses the size anymore but other versions of the mod still expect it in the packet
+    record Ready(float height, float width) implements CustomPacketPayload {
+        static final Type<Ready> TYPE = new Type<>(RaidDenPlus.id("mega_entrance_ready"));
+        static final StreamCodec<ByteBuf, Ready> CODEC = StreamCodec.composite(
+                ByteBufCodecs.FLOAT, Ready::height,
+                ByteBufCodecs.FLOAT, Ready::width,
+                Ready::new);
 
-        @Override
-        public Type<Ready> type() {
-            return TYPE;
-        }
+        @Override public Type<Ready> type() { return TYPE; }
     }
 
-    private static final Map<UUID, Long> HELD = new HashMap<>();
-    private static long now;
+    private static final Map<UUID, Long> HELD_UNTIL = new HashMap<>();
+    private static long currentTick;
 
     private final MegaFight fight;
-    private final PokemonEntity plain;
-    private final Vec3 facing;
-    private final Map<UUID, Vec3> spots = new HashMap<>();
-    private final Set<UUID> ready = new HashSet<>();
-    private final Component name;
-    private double high, wide;
-    private int waited;
-    private int ticks = -1;
+    private final PokemonEntity plainForm;
+    private final Map<UUID, Vec3> startPositions = new HashMap<>();
+    private final Set<UUID> readyPlayers = new HashSet<>();
+    private final Component bossName;
+    private int ticksWaited;
+    private int sceneTicks = -1;
 
-    private MegaEntrance(MegaFight fight, PokemonEntity plain, Component name) {
+    private MegaEntrance(MegaFight fight, PokemonEntity plainForm, Component bossName) {
         this.fight = fight;
-        this.plain = plain;
-        this.name = name;
-        facing = Vec3.directionFromRotation(0, fight.boss.entity.getYRot());
-        high = fight.boss.entity.getBbHeight();
-        wide = fight.boss.entity.getBbWidth();
+        this.plainForm = plainForm;
+        this.bossName = bossName;
     }
 
-    public static void register() {
-        Packets.toClient(Scene.TYPE, Scene.CODEC);
-        Packets.toServer(Ready.TYPE, Ready.CODEC);
-        Packets.onServer(Ready.TYPE, (payload, from) -> {
-            from.server.execute(() -> {
-                MegaFight fight = MegaFights.BY_PLAYER.get(from.getUUID());
-                if (fight != null && fight.entrance != null) fight.entrance.ready(from, payload);
+    static void register() {
+        Packets.registerToClient(EntrancePacket.TYPE, EntrancePacket.CODEC);
+        Packets.registerToServer(Ready.TYPE, Ready.CODEC, (payload, player) -> {
+            player.server.execute(() -> {
+                MegaFight fight = MegaFights.BY_PLAYER.get(player.getUUID());
+                if (fight != null && fight.entrance != null) fight.entrance.onReady(player);
             });
         });
-        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Pre.class, event -> MegaEntrance.serverTick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Pre.class, event -> serverTick(event.getServer()));
         NeoForge.EVENT_BUS.addListener(LivingIncomingDamageEvent.class, event -> {
-            if (event.getEntity() instanceof ServerPlayer p && HELD.containsKey(p.getUUID())
-                    && !event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY))
+            if (HELD_UNTIL.containsKey(event.getEntity().getUUID()) && !event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
                 event.setCanceled(true);
+            }
         });
-        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> HELD.remove(event.getEntity().getUUID()));
-        NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, event -> {
-            HELD.clear();
-        });
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> HELD_UNTIL.remove(event.getEntity().getUUID()));
+        NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, event -> HELD_UNTIL.clear());
     }
 
     private static void serverTick(MinecraftServer server) {
-        now++;
-        if (!HELD.isEmpty()) {
-            for (Map.Entry<UUID, Long> e : List.copyOf(HELD.entrySet())) {
-                if (now >= e.getValue()) {
-                    ServerPlayer p = server.getPlayerList().getPlayer(e.getKey());
-                    if (p != null) release(p);
-                    HELD.remove(e.getKey());
-                }
-            }
+        currentTick++;
+        for (Map.Entry<UUID, Long> entry : List.copyOf(HELD_UNTIL.entrySet())) {
+            if (currentTick < entry.getValue()) continue;
+            ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
+            if (player != null) release(player);
+            HELD_UNTIL.remove(entry.getKey());
         }
     }
 
-    private static void hold(ServerPlayer p, int ticks) {
-        BattleHold.lock(p);
-        HELD.put(p.getUUID(), now + ticks);
+    private static void holdInPlace(ServerPlayer player, int ticks) {
+        BattleHold.lock(player);
+        HELD_UNTIL.put(player.getUUID(), currentTick + ticks);
     }
 
-    static void release(ServerPlayer p) {
-        if (HELD.remove(p.getUUID()) != null) BattleHold.unlock(p);
+    static void release(ServerPlayer player) {
+        if (HELD_UNTIL.remove(player.getUUID()) != null) BattleHold.unlock(player);
     }
 
-    private static void discard(PokemonEntity e) {
-        if (!e.isRemoved()) e.discard();
-        MegaFights.LIVE.remove(e.getUUID());
+    private static void discard(PokemonEntity entity) {
+        if (!entity.isRemoved()) entity.discard();
+        MegaFights.LIVE_ENTITIES.remove(entity.getUUID());
     }
 
-    private static void send(ServerPlayer p, Scene scene) {
-        if (Packets.canSend(p, Scene.TYPE)) PacketDistributor.sendToPlayer(p, scene);
+    static Component getBossName(Species species, @Nullable String aspect) {
+        String formSuffix = "";
+        if (aspect != null && aspect.matches(".*_[xyz]")) formSuffix = aspect.substring(aspect.length() - 2);
+        return Component.translatable("raid_den_plus.megafight.boss" + formSuffix, species.getTranslatedName());
     }
 
-    static Component name(Species species, @Nullable String aspect) {
-        boolean lettered = aspect != null && (aspect.endsWith("_x") || aspect.endsWith("_y") || aspect.endsWith("_z"));
-        String end = lettered ? aspect.substring(aspect.length() - 2) : "";
-        return Component.translatable("raid_den_plus.megafight.boss" + end, species.getTranslatedName());
-    }
-
-    private static @Nullable PokemonEntity stand(ServerLevel level, Species species, Pokemon like, float scale, Vec3 at, float yaw) {
+    private static @Nullable PokemonEntity spawnPlainForm(ServerLevel level, Species species, Pokemon bossPokemon, float scale, Vec3 pos,
+            float yaw) {
         Pokemon pokemon;
         try {
-            pokemon = PokemonProperties.Companion
-                    .parse(species.getResourceIdentifier().getPath() + " level=" + like.getLevel() + " uncatchable=yes")
-                    .create();
-            pokemon.setShiny(like.getShiny());
-            pokemon.setGender(like.getGender());
+            pokemon = PokemonProperties.Companion.parse(species.getResourceIdentifier().getPath() + " level=" + bossPokemon.getLevel()
+                    + " uncatchable=yes").create();
+            if (UnsetMegas.isMarked(bossPokemon)) {
+                PokemonProperties.Companion.parse(UnsetMegas.getBaseForm(bossPokemon).trim()).apply(pokemon);
+            }
+            pokemon.setShiny(bossPokemon.getShiny());
+            pokemon.setGender(bossPokemon.getGender());
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Mega entrance: couldn't make {}'s plain form", species.getName(), e);
             return null;
         }
+
         pokemon.setScaleModifier(pokemon.getScaleModifier() * scale);
         PokemonEntity entity = new PokemonEntity(level, pokemon, CobblemonEntities.POKEMON);
         entity.refreshDimensions();
-        entity.moveTo(at.x, at.y, at.z, yaw, 0f);
+        entity.moveTo(pos.x, pos.y, pos.z, yaw, 0f);
         entity.setYBodyRot(yaw);
         entity.setYHeadRot(yaw);
         entity.setNoAi(true);
         entity.setInvulnerable(true);
         entity.getEntityData().set(PokemonEntity.getUNBATTLEABLE(), true);
         entity.getEntityData().set(PokemonEntity.getCOUNTS_TOWARDS_SPAWN_CAP(), false);
-        entity.addTag(MegaFight.TAG);
-        MegaFights.LIVE.add(entity.getUUID());
+        entity.addTag(MegaFight.FIGHT_TAG);
+        MegaFights.LIVE_ENTITIES.add(entity.getUUID());
         if (level.addFreshEntity(entity)) return entity;
-        MegaFights.LIVE.remove(entity.getUUID());
+        MegaFights.LIVE_ENTITIES.remove(entity.getUUID());
         return null;
     }
 
     static @Nullable MegaEntrance open(MegaFight fight, Species species, @Nullable String aspect, float scale, List<ServerPlayer> players) {
         if (aspect == null) return null;
+
         PokemonEntity boss = fight.boss.entity;
-        PokemonEntity plain = stand(fight.level, species, fight.boss.pokemon, Math.max(1, scale * PLAIN), boss.position(), boss.getYRot());
-        if (plain == null) return null;
-        MegaEntrance entrance = new MegaEntrance(fight, plain, name(species, aspect));
+        PokemonEntity plainForm = spawnPlainForm(fight.level, species, fight.boss.pokemon, Math.max(1, scale * PLAIN_FORM_SCALE),
+                boss.position(), boss.getYRot());
+        if (plainForm == null) return null;
+        MegaEntrance entrance = new MegaEntrance(fight, plainForm, getBossName(species, aspect));
         try {
-            for (ServerPlayer p : players) {
-                entrance.spots.put(p.getUUID(), p.position());
-                hold(p, WAIT + EntranceScene.TICKS + 100);
-                if (Packets.canSend(p, Scene.TYPE)) {
-                    entrance.tell(p, OPEN, 0);
-                } else {
-                    entrance.ready.add(p.getUUID());
-                }
+            for (ServerPlayer player : players) {
+                entrance.startPositions.put(player.getUUID(), player.position());
+                holdInPlace(player, READY_TIMEOUT_TICKS + EntranceScene.TICKS_UNTIL_FIGHT + 100);
+                if (Packets.canSend(player, EntrancePacket.TYPE)) entrance.sendScene(player, OPEN, 0);
+                else entrance.readyPlayers.add(player.getUUID());
             }
         } catch (RuntimeException e) {
             entrance.close(players, true);
@@ -206,67 +183,49 @@ public final class MegaEntrance {
         return entrance;
     }
 
-    private void tell(ServerPlayer p, int kind, int in) {
-        send(p, new Scene(kind, fight.boss.entity.getId(), plain.getId(), fight.boss.entity.getYRot(), in, name));
+    private void sendScene(ServerPlayer player, int kind, int startTick) {
+        PokemonEntity boss = fight.boss.entity;
+        Packets.send(player, new EntrancePacket(kind, boss.getId(), plainForm.getId(), boss.getYRot(), startTick, bossName));
     }
 
-    private void ready(ServerPlayer p, Ready size) {
-        if (!ready.add(p.getUUID())) return;
-        if (Float.isFinite(size.high) && Float.isFinite(size.wide)) {
-            double least = fight.boss.entity.getBbHeight();
-            high = Math.max(high, Mth.clamp(size.high, least, least * 3));
-            wide = Math.max(wide, Mth.clamp(size.wide, 0, least * 4));
-        }
-        if (ticks >= 0) tell(p, BEGIN, ticks);
+    private void onReady(ServerPlayer player) {
+        if (readyPlayers.add(player.getUUID()) && sceneTicks >= 0) sendScene(player, BEGIN, sceneTicks);
     }
 
     boolean tick(List<ServerPlayer> players) {
-        if (ticks < 0) {
-            boolean all = true;
-            for (ServerPlayer p : players) {
-                all &= ready.contains(p.getUUID());
-            }
-            if (!all && ++waited < WAIT) return false;
-            ticks = 0;
-            for (ServerPlayer p : players) {
-                if (ready.contains(p.getUUID())) tell(p, BEGIN, 0);
-            }
-            RaidDenPlus.LOGGER.debug("Mega entrance: {} begins after {} ticks of loading{}", name.getString(), waited,
-                    all ? "" : ", not everyone has loaded");
+        if (sceneTicks < 0) {
+            boolean allReady = players.stream().allMatch(player -> readyPlayers.contains(player.getUUID()));
+            if (!allReady && ++ticksWaited < READY_TIMEOUT_TICKS) return false;
+            sceneTicks = 0;
+            for (ServerPlayer player : players) if (readyPlayers.contains(player.getUUID())) sendScene(player, BEGIN, 0);
             return false;
         }
-        ticks++;
-        if (ticks == EntranceScene.ticks(EntranceScene.BREAK) + 10) discard(plain);
-        if (ticks == EntranceScene.ticks(EntranceScene.ROAR - 2)) fight.roar();
-        return ticks >= EntranceScene.TICKS;
+        sceneTicks++;
+        if (sceneTicks == EntranceScene.ticks(EntranceScene.BREAK) + 10) discard(plainForm);
+        if (sceneTicks == EntranceScene.ticks(EntranceScene.ROAR - 2)) fight.showRoar();
+        return sceneTicks >= EntranceScene.TICKS_UNTIL_FIGHT;
     }
 
-    private void back(List<ServerPlayer> players) {
-        for (ServerPlayer p : players) {
-            Vec3 spot = spots.get(p.getUUID());
-            if (spot != null) move(p, spot);
-        }
-    }
-
-    private void move(ServerPlayer p, Vec3 at) {
-        p.teleportTo(fight.level, at.x, at.y, at.z, Mth.wrapDegrees(fight.boss.entity.getYRot() + 180), 0f);
-    }
-
-    void leave(UUID id, @Nullable ServerPlayer p) {
-        ready.remove(id);
-        spots.remove(id);
-        HELD.remove(id);
-        if (p == null) return;
-        BattleHold.unlock(p);
-        tell(p, OFF, 0);
+    void removePlayer(UUID id, @Nullable ServerPlayer player) {
+        readyPlayers.remove(id);
+        startPositions.remove(id);
+        HELD_UNTIL.remove(id);
+        if (player == null) return;
+        BattleHold.unlock(player);
+        sendScene(player, CANCEL, 0);
     }
 
     void close(List<ServerPlayer> players, boolean failed) {
-        discard(plain);
-        if (failed) back(players);
-        for (ServerPlayer p : players) {
-            release(p);
-            if (failed) tell(p, OFF, 0);
+        discard(plainForm);
+        for (ServerPlayer player : players) {
+            Vec3 startPos = startPositions.get(player.getUUID());
+            if (failed && startPos != null) {
+                player.teleportTo(fight.level, startPos.x, startPos.y, startPos.z, Mth.wrapDegrees(fight.boss.entity.getYRot() + 180), 0f);
+            }
+        }
+        for (ServerPlayer player : players) {
+            release(player);
+            if (failed) sendScene(player, CANCEL, 0);
         }
     }
 }

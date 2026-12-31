@@ -22,184 +22,146 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.network.PacketDistributor;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-/** Server side of the Scarlet/Violet raid Cheers in our battle menu. */
+// These are Raid Dens' own cheers but you don't need the items for them
 public final class SvRaidCheer {
     public static final int ATTACK = 0;
     public static final int DEFENCE = 1;
     public static final int HEAL = 2;
-    private static final String[] ITEMS = {"cobblemonraiddens:cheer_attack", "cobblemonraiddens:cheer_defense",
-            "cobblemonraiddens:cheer_heal"};
-    private static final String[] NAMES = {"Let's Go All Out!", "Hang Tough!", "Heal Up!"};
+    private static final String[] CHEER_ITEMS = {"cheer_attack", "cheer_defense", "cheer_heal"};
+    private static final String[] MESSAGES = {"cheered_attack", "cheered_defence", "cheered_heal"};
+    private static final double HOLD_SECONDS = 175 / 60.0;
 
     public interface Listener {
-        void cheered(ServerPlayer player, int kind);
+        void onCheer(ServerPlayer player, int kind);
     }
 
     private static final List<Listener> LISTENERS = new CopyOnWriteArrayList<>();
+    private static final Map<UUID, Long> MESSAGE_SHOWN_UNTIL = new HashMap<>();
+    private static boolean cheering;
 
-    public static void listen(Listener listener) {
-        LISTENERS.add(listener);
+    public static void addListener(Listener listener) { LISTENERS.add(listener); }
+
+    public record CheerPacket(int kind) implements CustomPacketPayload {
+        public static final Type<CheerPacket> TYPE = new Type<>(RaidDenPlus.id("sv_raid_cheer"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, CheerPacket> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, CheerPacket::kind,
+                CheerPacket::new);
+
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record Use(int kind) implements CustomPacketPayload {
-        public static final Type<Use> TYPE = new Type<>(RaidDenPlus.id("sv_raid_cheer"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Use> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Use::kind,
-                Use::new);
+    public record CheersLeftPacket(int cheersLeft, boolean hasAllies) implements CustomPacketPayload {
+        public static final Type<CheersLeftPacket> TYPE = new Type<>(RaidDenPlus.id("sv_raid_cheer_state"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, CheersLeftPacket> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, CheersLeftPacket::cheersLeft,
+                ByteBufCodecs.BOOL, CheersLeftPacket::hasAllies,
+                CheersLeftPacket::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
-    }
-
-    public record State(int left, boolean others) implements CustomPacketPayload {
-        public static final Type<State> TYPE = new Type<>(RaidDenPlus.id("sv_raid_cheer_state"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, State> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, State::left,
-                ByteBufCodecs.BOOL, State::others, State::new);
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
-    }
-
-    private SvRaidCheer() {
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
     static void register() {
-        Packets.toServer(Use.TYPE, Use.CODEC);
-        Packets.toClient(State.TYPE, State.CODEC);
-        Packets.onServer(Use.TYPE, (payload, player) -> use(player, payload.kind()));
+        Packets.registerToServer(CheerPacket.TYPE, CheerPacket.CODEC, (payload, player) -> onCheerChosen(player, payload.kind()));
+        Packets.registerToClient(CheersLeftPacket.TYPE, CheersLeftPacket.CODEC);
     }
 
-    private static final double HOLD = 175 / 60.0;
-    private static final Map<UUID, Long> TOLD = new HashMap<>();
-    private static final String[] MESSAGES = {"cheer_attack", "cheer_defense", "cheer_heal"};
-    private static boolean running;
+    public static boolean isCheering() { return cheering; }
 
-    public static boolean running() {
-        return running;
+    public static boolean hasShownMessage(PokemonBattle battle) {
+        Long shownUntil = MESSAGE_SHOWN_UNTIL.remove(battle.getBattleId());
+        return shownUntil != null && System.nanoTime() < shownUntil;
     }
 
-    public static boolean told(PokemonBattle battle) {
-        Long till = TOLD.remove(battle.getBattleId());
-        return till != null && System.nanoTime() < till;
+    private static final class BattleHold {
+        final long startedAt = System.nanoTime();
+        boolean cancelled;
+
+        boolean isDone() { return cancelled || System.nanoTime() - startedAt >= (long) (HOLD_SECONDS * 1e9); }
     }
 
-    private static final class Hold {
-        final long began = System.nanoTime();
-        boolean dropped;
-
-        boolean done() {
-            return dropped || System.nanoTime() - began >= (long) (HOLD * 1e9);
-        }
-    }
-
-    private static List<PokemonBattle> hold(RaidInstance raid, PokemonBattle own, Hold hold) {
-        List<PokemonBattle> battles = new ArrayList<>(SvRaidAccess.battles(raid));
-        if (!battles.contains(own)) battles.add(own);
-        TOLD.values().removeIf(deadline -> hold.began > deadline);
+    private static List<PokemonBattle> holdBattles(RaidInstance raid, PokemonBattle ownBattle, BattleHold hold) {
+        List<PokemonBattle> battles = new ArrayList<>(SvRaidAccess.getBattles(raid));
+        if (!battles.contains(ownBattle)) battles.add(ownBattle);
+        MESSAGE_SHOWN_UNTIL.values().removeIf(shownUntil -> hold.startedAt > shownUntil);
         for (PokemonBattle battle : battles) {
-            battle.dispatch((BattleDispatch) b -> new UntilDispatch(hold::done));
-            TOLD.put(battle.getBattleId(), hold.began + 30_000_000_000L);
+            battle.dispatch((BattleDispatch) ignored -> new UntilDispatch(hold::isDone));
+            MESSAGE_SHOWN_UNTIL.put(battle.getBattleId(), hold.startedAt + 30_000_000_000L);
         }
         return battles;
     }
 
-    private static void use(ServerPlayer player, int kind) {
-        RaidInstance raid = SvRaidAccess.raidOf(player);
-        if (raid == null || !SvRaidAccess.ours(raid)) {
-            state(player, raid);
+    private static void onCheerChosen(ServerPlayer player, int kind) {
+        RaidInstance raid = SvRaidAccess.getRaidOf(player);
+        // When the menu opens it sends -1 to ask how many are left
+        if (raid != null && SvRaidAccess.isInOurDen(raid) && kind >= ATTACK && kind <= HEAL && !MaxRaids.isInMaxRaid(player)) {
+            tryCheer(player, raid, kind);
+        }
+        sendState(player, raid);
+    }
+
+    private static void tryCheer(ServerPlayer player, RaidInstance raid, int kind) {
+        String playerName = player.getName().getString();
+        boolean worked = false;
+        BattleHold hold = new BattleHold();
+        List<PokemonBattle> battles = List.of();
+        try {
+            PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
+            BattleActor actor = battle == null ? null : battle.getActor(player);
+            BattlePokemon battlePokemon;
+            if (actor == null || actor.getActivePokemon().isEmpty()) battlePokemon = null;
+            else battlePokemon = actor.getActivePokemon().getFirst().getBattlePokemon();
+            Item item = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("cobblemonraiddens", CHEER_ITEMS[kind]));
+            if (battlePokemon != null && item instanceof CheerItem cheerItem) {
+                battles = holdBattles(raid, battle, hold);
+                cheering = true;
+                worked = cheerItem.handleInteraction(player, battlePokemon, new ItemStack(item));
+            }
+        } catch (RuntimeException e) {
+            RaidDenPlus.LOGGER.warn("{}'s {} failed in Raid Dens", playerName, CHEER_ITEMS[kind], e);
+        } finally {
+            cheering = false;
+        }
+
+        if (!worked) {
+            hold.cancelled = true;
+            for (PokemonBattle battle : battles) MESSAGE_SHOWN_UNTIL.remove(battle.getBattleId());
             return;
         }
-        if (kind >= ATTACK && kind <= HEAL && MaxRaids.noCheer(player, "the raid menu")) {
-            state(player, raid);
-            return;
+        for (PokemonBattle battle : battles) {
+            battle.broadcastChatMessage(Component.translatable("raid_den_plus.sv_raid." + MESSAGES[kind], playerName));
         }
-        if (kind >= ATTACK && kind <= HEAL) {
-            String who = player.getName().getString();
-            boolean done = false;
-            Hold hold = new Hold();
-            List<PokemonBattle> battles = List.of();
+        for (Listener listener : LISTENERS) {
             try {
-                PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
-                BattleActor actor = battle == null ? null : battle.getActor(player);
-                BattlePokemon mon = actor == null || actor.getActivePokemon().isEmpty() ? null
-                        : actor.getActivePokemon().getFirst().getBattlePokemon();
-                Item item = BuiltInRegistries.ITEM.getOptional(ResourceLocation.parse(ITEMS[kind])).orElse(null);
-                if (mon != null && item instanceof CheerItem cheer) {
-                    battles = hold(raid, battle, hold);
-                    running = true;
-                    done = cheer.handleInteraction(player, mon, new ItemStack(item));
-                }
+                listener.onCheer(player, kind);
             } catch (RuntimeException e) {
-                RaidDenPlus.LOGGER.warn("{}'s {} cheer failed in Raid Dens", who, NAMES[kind], e);
-            } finally {
-                running = false;
-            }
-            if (!done) {
-                hold.dropped = true;
-                for (PokemonBattle battle : battles) {
-                    TOLD.remove(battle.getBattleId());
-                }
-            } else {
-                for (PokemonBattle battle : battles) {
-                    battle.broadcastChatMessage(Component.translatable("battle.cobblemonraiddens.cheer." + MESSAGES[kind], who));
-                }
-                RaidDenPlus.LOGGER.debug("{} battle(s)' messages held {} s for the shot", battles.size(),
-                        String.format(Locale.ROOT, "%.2f", HOLD));
-            }
-            int left = left(raid, player);
-            if (done) {
-                RaidDenPlus.LOGGER.debug("{} cheers {} ({} left)", who, NAMES[kind], left);
-                for (Listener listener : LISTENERS) {
-                    try {
-                        listener.cheered(player, kind);
-                    } catch (RuntimeException e) {
-                        RaidDenPlus.LOGGER.warn("A cheer listener failed", e);
-                    }
-                }
-            } else {
-                RaidDenPlus.LOGGER.debug("{}'s {} refused ({} left)", who, NAMES[kind], left);
-            }
-        }
-        state(player, raid);
-    }
-
-    static void refresh() {
-        for (RaidInstance raid : SvRaidAccess.raids()) {
-            for (ServerPlayer player : SvRaidAccess.players(raid)) {
-                state(player, raid);
+                RaidDenPlus.LOGGER.warn("A cheer listener failed", e);
             }
         }
     }
 
-    private static void state(ServerPlayer player, RaidInstance raid) {
-        if (!Packets.canSend(player, State.TYPE)) return;
-        boolean others = false;
-        if (raid != null) {
-            for (ServerPlayer them : SvRaidAccess.players(raid)) {
-                others |= !them.getUUID().equals(player.getUUID());
-            }
+    static void sendStates() {
+        for (RaidInstance raid : SvRaidAccess.getRaids()) {
+            for (ServerPlayer player : SvRaidAccess.getPlayers(raid)) sendState(player, raid);
         }
-        PacketDistributor.sendToPlayer(player, new State(raid == null ? 0 : left(raid, player), others));
     }
 
-    private static int left(RaidInstance raid, ServerPlayer player) {
-        RaidInstance.RaidPlayer entry = ((RaidInstanceAccessor) raid).raid_den_plus$getPlayerMap().get(player.getUUID());
-        if (entry != null) return entry.getCheers();
+    private static void sendState(ServerPlayer player, @Nullable RaidInstance raid) {
+        boolean hasAllies = raid != null && SvRaidAccess.getPlayers(raid).stream()
+                .anyMatch(other -> !other.getUUID().equals(player.getUUID()));
+        Packets.send(player, new CheersLeftPacket(raid == null ? 0 : getCheersLeft(raid, player), hasAllies));
+    }
+
+    private static int getCheersLeft(RaidInstance raid, ServerPlayer player) {
+        RaidInstance.RaidPlayer raidPlayer = ((RaidInstanceAccessor) raid).raid_den_plus$getPlayerMap().get(player.getUUID());
+        if (raidPlayer != null) return raidPlayer.getCheers();
         RaidBoss boss = raid.boss();
-        Integer max = boss == null ? null : boss.getMaxCheers();
-        return max == null ? 0 : max;
+        Integer maxCheers = boss == null ? null : boss.getMaxCheers();
+        if (maxCheers == null) return 0;
+        return maxCheers;
     }
 }

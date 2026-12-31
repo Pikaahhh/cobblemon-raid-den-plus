@@ -8,22 +8,22 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Every Mega's and Primal's own cry. */
 final class MegaVoice {
-    private static final Map<String, Boolean> THERE = new ConcurrentHashMap<>();
+    private static final Map<String, Boolean> CRY_EXISTS = new ConcurrentHashMap<>();
 
-    private MegaVoice() {
-    }
+    private MegaVoice() {}
 
-    static @Nullable ResourceLocation of(String species, Set<String> aspects) {
-        String form = null;
+    static @Nullable ResourceLocation findCry(String species, Set<String> aspects) {
+        String form = null; // The longest one wins, so mega_x beats mega
         for (String aspect : aspects) {
-            String a = aspect.substring(aspect.indexOf('=') + 1);
-            if ((a.startsWith("mega") || a.equals("primal")) && (form == null || a.length() > form.length())) form = a;
+            String value = aspect.substring(aspect.indexOf('=') + 1);
+            if ((value.startsWith("mega") || value.equals("primal")) && (form == null || value.length() > form.length())) form = value;
         }
         if (form == null) return null;
         String name = species + "_" + form;
-        boolean there = THERE.computeIfAbsent(name, n -> AddonFiles.has("/assets/raid_den_plus/sounds/megafight/cry/" + n + ".ogg"));
-        return there ? RaidDenPlus.id("cry." + name) : null;
+        boolean exists = CRY_EXISTS.computeIfAbsent(name,
+                key -> AddonFiles.has("/assets/raid_den_plus/sounds/megafight/cry/" + key + ".ogg"));
+        if (exists) return RaidDenPlus.id("cry." + name);
+        return null;
     }
 }

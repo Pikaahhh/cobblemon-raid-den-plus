@@ -3,6 +3,7 @@ package dev.raiddenplus.compat;
 import com.cobblemon.mod.common.Cobblemon;
 import com.cobblemon.mod.common.api.pokemon.PokemonProperties;
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
+import com.cobblemon.mod.common.api.storage.StoreCoordinates;
 import com.cobblemon.mod.common.api.storage.party.PlayerPartyStore;
 import com.cobblemon.mod.common.api.storage.pc.PCPosition;
 import com.cobblemon.mod.common.api.storage.pc.PCStore;
@@ -13,15 +14,14 @@ import com.cobblemon.mod.common.net.messages.client.storage.pc.ClosePCPacket;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.cobblemon.mod.common.pokemon.Species;
 import com.cobblemon.mod.common.util.PlayerExtensionsKt;
+import com.necro.raid.dens.common.blocks.block.RaidCrystalBlock;
 import com.necro.raid.dens.common.blocks.entity.RaidCrystalBlockEntity;
 import com.necro.raid.dens.common.data.dimension.RaidRegion;
 import com.necro.raid.dens.common.data.raid.RaidBoss;
 import com.necro.raid.dens.common.events.RaidEvents;
 import com.necro.raid.dens.common.events.RaidJoinEvent;
 import com.necro.raid.dens.common.raids.RaidSession;
-import com.necro.raid.dens.common.raids.helpers.RaidHelper;
-import com.necro.raid.dens.common.raids.helpers.RaidJoinHelper;
-import com.necro.raid.dens.common.raids.helpers.RaidRegionHelper;
+import com.necro.raid.dens.common.raids.helpers.*;
 import com.necro.raid.dens.common.util.RaidUtils;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
@@ -36,20 +36,20 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.UuidArgument;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.chat.ClickEvent;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentSerialization;
+import net.minecraft.network.chat.*;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.Property;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -58,1027 +58,747 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
-/** Server side of the Scarlet/Violet style Tera Raid lobby. */
 public final class SvRaidLobby {
-    public static final int MAX = 4;
-    public static final int CHOOSE_TICKS = 300 * 20;
-    public static final int CHOOSE = 0;
-    public static final int OPEN = 1;
-    public static final int CLOSED = 2;
-    public static final int GROUP = 0;
-    public static final int ALONE = 1;
-    public static final int CHANGE = 2;
-    public static final int READY = 3;
-    public static final int START = 4;
-    public static final int CANCEL = 5;
-    static final String KEY = "raid_den_plus.raid_lobby.";
-    public static final String JOIN_COMMAND = "/crd join ";
+    public static final int MAX_PLAYERS = 4;
+    public static final int TIME_LIMIT_TICKS = 300 * 20;
 
-    public static int most(String card) {
-        return card.equals(MegaDens.CARD) ? MegaRaids.MAX_PLAYERS : MAX;
+    public static final int PHASE_CHOOSING = 0;
+    public static final int PHASE_OPEN = 1;
+    public static final int PHASE_CLOSED = 2;
+
+    public static final int ACTION_GROUP = 0;
+    public static final int ACTION_ALONE = 1;
+    public static final int ACTION_CHANGE_POKEMON = 2;
+    public static final int ACTION_READY = 3;
+    public static final int ACTION_START = 4;
+    public static final int ACTION_CANCEL = 5;
+
+    private static final int JOIN_TIMEOUT_TICKS = 60 * 20;
+    private static final String TRANSLATION_PREFIX = "raid_den_plus.raid_lobby.";
+
+    public static int getMaxPlayers(String raidType) {
+        return raidType.equals(MegaDens.MAP_CARD) ? MegaRaids.MAX_PLAYERS : MAX_PLAYERS;
     }
 
-    public record Seat(UUID id, String name, boolean human, boolean host, boolean ready, String species, List<String> aspects,
-            String pokemon, int level, boolean shiny) {
-        static void write(RegistryFriendlyByteBuf buf, Seat s) {
-            buf.writeUUID(s.id);
-            buf.writeUtf(s.name);
-            buf.writeBoolean(s.human);
-            buf.writeBoolean(s.host);
-            buf.writeBoolean(s.ready);
-            buf.writeUtf(s.species);
-            strings(buf, s.aspects);
-            buf.writeUtf(s.pokemon);
-            buf.writeVarInt(s.level);
-            buf.writeBoolean(s.shiny);
+    public record Seat(UUID id, String name, boolean isHuman, boolean isHost, boolean isReady, String species, List<String> aspects,
+            String pokemonName, int level, boolean isShiny) {
+        static void write(FriendlyByteBuf buf, Seat seat) {
+            buf.writeUUID(seat.id).writeUtf(seat.name).writeBoolean(seat.isHuman).writeBoolean(seat.isHost).writeBoolean(seat.isReady)
+                    .writeUtf(seat.species);
+            buf.writeCollection(seat.aspects, FriendlyByteBuf::writeUtf);
+            buf.writeUtf(seat.pokemonName).writeVarInt(seat.level).writeBoolean(seat.isShiny);
         }
 
-        static Seat read(RegistryFriendlyByteBuf buf) {
+        static Seat read(FriendlyByteBuf buf) {
             return new Seat(buf.readUUID(), buf.readUtf(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readUtf(),
-                    strings(buf), buf.readUtf(), buf.readVarInt(), buf.readBoolean());
+                    buf.readList(FriendlyByteBuf::readUtf), buf.readUtf(), buf.readVarInt(), buf.readBoolean());
         }
     }
 
-    public record State(UUID lobby, int phase, boolean host, boolean group, String boss, List<String> bossAspects, int bossLevel, int stars,
-            String tera, List<Seat> seats, boolean change, String reason, int blockingCap) implements CustomPacketPayload {
+    public record State(UUID lobbyId, int phase, boolean isHost, boolean isGroup, String bossSpecies, List<String> bossAspects,
+            int bossLevel, int stars, String raidType, List<Seat> seats, boolean canChangePokemon, String reason,
+            int blockingCap) implements CustomPacketPayload {
         public static final Type<State> TYPE = new Type<>(RaidDenPlus.id("sv_raid_lobby"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, State> CODEC = StreamCodec.of((buf, p) -> {
-            buf.writeUUID(p.lobby);
-            buf.writeVarInt(p.phase);
-            buf.writeBoolean(p.host);
-            buf.writeBoolean(p.group);
-            buf.writeUtf(p.boss);
-            strings(buf, p.bossAspects);
-            buf.writeVarInt(p.bossLevel);
-            buf.writeVarInt(p.stars);
-            buf.writeUtf(p.tera);
-            buf.writeVarInt(p.seats.size());
-            for (Seat s : p.seats) {
-                Seat.write(buf, s);
-            }
-            buf.writeBoolean(p.change);
-            buf.writeUtf(p.reason);
-            buf.writeVarInt(p.blockingCap);
-        }, buf -> {
-            UUID lobby = buf.readUUID();
-            int phase = buf.readVarInt();
-            boolean host = buf.readBoolean();
-            boolean group = buf.readBoolean();
-            String boss = buf.readUtf();
-            List<String> aspects = strings(buf);
-            int bossLevel = buf.readVarInt();
-            int stars = buf.readVarInt();
-            String tera = buf.readUtf();
-            int n = buf.readVarInt();
-            List<Seat> seats = new ArrayList<>();
-            for (int i = 0; i < n; i++) {
-                seats.add(Seat.read(buf));
-            }
-            return new State(lobby, phase, host, group, boss, aspects, bossLevel, stars, tera, seats, buf.readBoolean(), buf.readUtf(),
-                    buf.readVarInt());
-        });
+        public static final StreamCodec<RegistryFriendlyByteBuf, State> CODEC = StreamCodec.of((buf, payload) -> {
+            buf.writeUUID(payload.lobbyId).writeVarInt(payload.phase).writeBoolean(payload.isHost).writeBoolean(payload.isGroup)
+                    .writeUtf(payload.bossSpecies);
+            buf.writeCollection(payload.bossAspects, FriendlyByteBuf::writeUtf);
+            buf.writeVarInt(payload.bossLevel).writeVarInt(payload.stars).writeUtf(payload.raidType);
+            buf.writeCollection(payload.seats, Seat::write);
+            buf.writeBoolean(payload.canChangePokemon).writeUtf(payload.reason).writeVarInt(payload.blockingCap);
+        }, buf -> new State(buf.readUUID(), buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), buf.readUtf(),
+                buf.readList(FriendlyByteBuf::readUtf), buf.readVarInt(), buf.readVarInt(), buf.readUtf(), buf.readList(Seat::read),
+                buf.readBoolean(), buf.readUtf(), buf.readVarInt()));
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record Note(Component line) implements CustomPacketPayload {
-        public static final Type<Note> TYPE = new Type<>(RaidDenPlus.id("sv_raid_lobby_note"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Note> CODEC = StreamCodec
-                .composite(ComponentSerialization.TRUSTED_STREAM_CODEC, Note::line, Note::new);
+    public record NotePacket(Component message) implements CustomPacketPayload {
+        public static final Type<NotePacket> TYPE = new Type<>(RaidDenPlus.id("sv_raid_lobby_note"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, NotePacket> CODEC = StreamCodec.composite(
+                ComponentSerialization.TRUSTED_STREAM_CODEC, NotePacket::message,
+                NotePacket::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record Act(UUID lobby, int action) implements CustomPacketPayload {
-        public static final Type<Act> TYPE = new Type<>(RaidDenPlus.id("sv_raid_lobby_act"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Act> CODEC = StreamCodec.of((buf, p) -> {
-            buf.writeUUID(p.lobby);
-            buf.writeVarInt(p.action);
-        }, buf -> new Act(buf.readUUID(), buf.readVarInt()));
+    public record LobbyActionPacket(UUID lobbyId, int action) implements CustomPacketPayload {
+        public static final Type<LobbyActionPacket> TYPE = new Type<>(RaidDenPlus.id("sv_raid_lobby_act"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, LobbyActionPacket> CODEC = StreamCodec.composite(
+                UUIDUtil.STREAM_CODEC, LobbyActionPacket::lobbyId,
+                ByteBufCodecs.VAR_INT, LobbyActionPacket::action,
+                LobbyActionPacket::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record OpenPc(UUID lobby, UUID store, @Nullable UUID pick, int cap) implements CustomPacketPayload {
+    public record OpenPc(UUID lobbyId, UUID pcId, @Nullable UUID pickedId, int levelCap) implements CustomPacketPayload {
         public static final Type<OpenPc> TYPE = new Type<>(RaidDenPlus.id("sv_raid_lobby_open_pc"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, OpenPc> CODEC = StreamCodec.of((buf, p) -> {
-            buf.writeUUID(p.lobby);
-            buf.writeUUID(p.store);
-            buf.writeBoolean(p.pick != null);
-            if (p.pick != null) buf.writeUUID(p.pick);
-            buf.writeVarInt(p.cap);
-        }, buf -> new OpenPc(buf.readUUID(), buf.readUUID(), buf.readBoolean() ? buf.readUUID() : null, buf.readVarInt()));
+        public static final StreamCodec<RegistryFriendlyByteBuf, OpenPc> CODEC = StreamCodec.composite(
+                UUIDUtil.STREAM_CODEC, OpenPc::lobbyId,
+                UUIDUtil.STREAM_CODEC, OpenPc::pcId,
+                ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC), payload -> Optional.ofNullable(payload.pickedId),
+                ByteBufCodecs.VAR_INT, OpenPc::levelCap,
+                (lobby, store, pick, cap) -> new OpenPc(lobby, store, pick.orElse(null), cap));
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record Pick(UUID lobby, UUID pokemon) implements CustomPacketPayload {
+    public record Pick(UUID lobbyId, UUID pokemonId) implements CustomPacketPayload {
         public static final Type<Pick> TYPE = new Type<>(RaidDenPlus.id("sv_raid_lobby_pick"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Pick> CODEC = StreamCodec.of((buf, p) -> {
-            buf.writeUUID(p.lobby);
-            buf.writeUUID(p.pokemon);
-        }, buf -> new Pick(buf.readUUID(), buf.readUUID()));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Pick> CODEC = StreamCodec.composite(
+                UUIDUtil.STREAM_CODEC, Pick::lobbyId,
+                UUIDUtil.STREAM_CODEC, Pick::pokemonId,
+                Pick::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record Invite(UUID lobby, String player) implements CustomPacketPayload {
+    public record Invite(UUID lobbyId, String playerName) implements CustomPacketPayload {
         public static final Type<Invite> TYPE = new Type<>(RaidDenPlus.id("sv_raid_lobby_invite"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Invite> CODEC = StreamCodec.of((buf, p) -> {
-            buf.writeUUID(p.lobby);
-            buf.writeUtf(p.player, 64);
-        }, buf -> new Invite(buf.readUUID(), buf.readUtf(64)));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Invite> CODEC = StreamCodec.composite(
+                UUIDUtil.STREAM_CODEC, Invite::lobbyId,
+                ByteBufCodecs.stringUtf8(64), Invite::playerName,
+                Invite::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
     private static final class Member {
         final UUID id;
         final String name;
         @Nullable
-        UUID pokemon;
-        boolean ready;
+        UUID pokemonId;
+        boolean isReady;
         int blockingCap;
 
         Member(ServerPlayer player) {
-            this.id = player.getUUID();
-            this.name = player.getName().getString();
+            id = player.getUUID();
+            name = player.getName().getString();
         }
     }
 
     private static final class Lobby {
         final UUID id = UUID.randomUUID();
-        final UUID host;
+        final UUID hostId;
+        final UUID raidId;
+        final RaidCrystalBlockEntity crystal;
         final ServerLevel level;
         final BlockPos pos;
-        final RaidCrystalBlockEntity crystal;
-        final UUID raid;
-        final String boss;
-        final List<String> bossAspects;
-        final int bossLevel;
         final int stars;
-        final String tera;
+        final int bossLevel;
+        final String raidType;
+        final long endTick = tick + TIME_LIMIT_TICKS;
         final Map<UUID, Member> members = new LinkedHashMap<>();
+        final Set<UUID> invitedPlayers = new HashSet<>();
+        String bossSpecies;
+        List<String> bossAspects;
         List<SvRaidHelpers.Helper> helpers = List.of();
-        int phase = CHOOSE;
-        boolean group;
-        long endsAt;
+        int phase = PHASE_CHOOSING;
+        boolean isGroup;
 
-        Lobby(ServerPlayer host, RaidCrystalBlockEntity crystal, UUID raid, String boss, List<String> bossAspects, int bossLevel, int stars,
-                String tera, long now) {
-            this.host = host.getUUID();
-            this.level = (ServerLevel) crystal.getLevel();
-            this.pos = crystal.getBlockPos();
+        Lobby(ServerPlayer hostId, RaidCrystalBlockEntity crystal, RaidBoss raidBoss, int stars) {
+            this.hostId = hostId.getUUID();
             this.crystal = crystal;
-            this.raid = raid;
-            this.boss = boss;
-            this.bossAspects = bossAspects;
-            this.bossLevel = bossLevel;
-            this.stars = stars;
-            this.tera = tera;
-            this.endsAt = now + CHOOSE_TICKS;
+            this.stars = Mth.clamp(stars, 1, 7);
+            raidId = crystal.getUuid();
+            level = (ServerLevel) crystal.getLevel();
+            pos = crystal.getBlockPos();
+            bossLevel = SvRaidTiers.getBossLevel(raidBoss);
+            BlockState state = crystal.getBlockState();
+            if (MegaDens.isMega(raidBoss)) raidType = MegaDens.MAP_CARD;
+            else raidType = MaxRaids.getPropertyValue(state, "raid_type");
+            PokemonProperties properties = raidBoss.getBossProperties();
+            try {
+                Pokemon pokemon = properties.create();
+                bossSpecies = pokemon.getSpecies().getResourceIdentifier().toString();
+                bossAspects = List.copyOf(pokemon.getAspects());
+            } catch (RuntimeException e) {
+                String speciesName = "";
+                if (properties.getSpecies() != null) speciesName = properties.getSpecies().toLowerCase(Locale.ROOT);
+                if (speciesName.isEmpty() || speciesName.contains(":")) bossSpecies = speciesName;
+                else bossSpecies = "cobblemon:" + speciesName;
+                bossAspects = List.copyOf(properties.getAspects());
+            }
+
+            if (MaxRaids.isMax(state) && Boolean.TRUE.equals(properties.getGmaxFactor()) && !bossAspects.contains(MaxRaids.GMAX_LOOK)) {
+                bossAspects = Stream.concat(bossAspects.stream(), Stream.of(MaxRaids.GMAX_LOOK)).toList();
+            }
         }
 
-        boolean mega() {
-            return tera.equals(MegaDens.CARD);
-        }
+        @Nullable
+        ServerPlayer getPlayer(UUID id) { return level.getServer().getPlayerList().getPlayer(id); }
 
-        boolean realTime() {
-            return mega() && MegaChoice.za(host);
-        }
+        boolean isFull() { return members.size() >= getMaxPlayers(raidType); }
+        boolean isEveryoneReady() { return members.values().stream().allMatch(member -> member.isReady); }
+        boolean isMegaRaid() { return raidType.equals(MegaDens.MAP_CARD); }
+        boolean isRealTime() { return isMegaRaid() && MegaChoice.isRealTime(hostId); }
 
-        List<String> foe() {
-            ResourceLocation id = boss.isEmpty() ? null : ResourceLocation.tryParse(boss);
+        List<String> getBossTypes() {
+            ResourceLocation id = ResourceLocation.tryParse(bossSpecies);
             Species species = id == null ? null : PokemonSpecies.getByIdentifier(id);
-            return SvRaidHelpers.foe(tera, species == null ? null : species.getForm(new HashSet<>(bossAspects)));
-        }
-
-        String describe() {
-            return "lobby " + id.toString().substring(0, 8) + " at " + pos.toShortString() + " (" + stars + " stars, " + tera + " Tera "
-                    + boss + ")";
+            return SvRaidHelpers.getBossTypes(raidType, species == null ? null : species.getForm(new HashSet<>(bossAspects)));
         }
     }
 
     private static final class LobbyPcLink extends PCLink {
-        LobbyPcLink(PCStore pc, UUID player) {
-            super(pc, player);
-        }
-
-        @Override
-        public boolean isPermitted(ServerPlayer player) {
-            return false;
-        }
+        LobbyPcLink(PCStore pc, UUID player) { super(pc, player); }
+        // You can only pick a Pokemon in here, not move or release anything
+        @Override public boolean isPermitted(ServerPlayer player) { return false; }
     }
+
+    private record StartingRaid(Lobby lobby, List<ServerPlayer> players, UUID hostId, long timeoutTick) {}
 
     private static final Map<UUID, Lobby> LOBBIES = new LinkedHashMap<>();
-    private static final Map<UUID, UUID> BY_PLAYER = new HashMap<>();
-    private static final Map<UUID, String> REFUSED = new HashMap<>();
-    private static final Map<UUID, Set<UUID>> INVITED = new HashMap<>();
-    private static final ThreadLocal<Boolean> STARTING = ThreadLocal.withInitial(() -> false);
+    private static final Map<UUID, Lobby> LOBBY_BY_PLAYER = new HashMap<>();
+    private static final List<StartingRaid> STARTING_RAIDS = new ArrayList<>();
+    private static final ThreadLocal<Boolean> IS_STARTING = ThreadLocal.withInitial(() -> false);
     private static long tick;
 
-    private record Going(Lobby lobby, List<ServerPlayer> people, UUID host, long until) {
-    }
-
-    private static final List<Going> GOING = new ArrayList<>();
-    private static final int GOING_TICKS = 60 * 20;
-
     public static void register() {
-        Packets.toClient(State.TYPE, State.CODEC);
-        Packets.toClient(Note.TYPE, Note.CODEC);
-        Packets.toClient(OpenPc.TYPE, OpenPc.CODEC);
-        Packets.toServer(Act.TYPE, Act.CODEC);
-        Packets.toServer(Pick.TYPE, Pick.CODEC);
-        Packets.toServer(Invite.TYPE, Invite.CODEC);
-        Packets.onServer(Act.TYPE, (payload, player) -> act(player, payload));
-        Packets.onServer(Pick.TYPE, (payload, player) -> pick(player, payload));
-        Packets.onServer(Invite.TYPE, (payload, player) -> invite(player, payload.lobby(), payload.player()));
-        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> SvRaidLobby.tick(event.getServer()));
-        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> left((ServerPlayer) event.getEntity()));
+        Packets.registerToClient(State.TYPE, State.CODEC);
+        Packets.registerToClient(NotePacket.TYPE, NotePacket.CODEC);
+        Packets.registerToClient(OpenPc.TYPE, OpenPc.CODEC);
+        Packets.registerToServer(LobbyActionPacket.TYPE, LobbyActionPacket.CODEC, (payload, player) -> onAction(player, payload));
+        Packets.registerToServer(Pick.TYPE, Pick.CODEC, (payload, player) -> onPick(player, payload));
+        Packets.registerToServer(Invite.TYPE, Invite.CODEC, (payload, player) -> onInvite(player, payload));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick());
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> leaveLobby((ServerPlayer) event.getEntity()));
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             LOBBIES.clear();
-            GOING.clear();
-            BY_PLAYER.clear();
-            REFUSED.clear();
-            INVITED.clear();
+            LOBBY_BY_PLAYER.clear();
+            STARTING_RAIDS.clear();
         });
-        NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class,
-                event -> event.getDispatcher()
-                        .register(Commands.literal("crd")
-                                .then(Commands.literal("join").then(Commands.argument("lobby", UuidArgument.uuid()).executes(context -> {
-                                    if (context.getSource().getEntity() instanceof ServerPlayer player)
-                                        joinInvite(player, UuidArgument.getUuid(context, "lobby"));
-                                    return 1;
-                                })))));
+
+        NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, event -> event.getDispatcher().register(Commands.literal("crd")
+                .then(Commands.literal("join").then(Commands.argument("lobby", UuidArgument.uuid()).executes(context -> {
+                    if (context.getSource().getEntity() instanceof ServerPlayer player) {
+                        String problem = joinInvite(player, UuidArgument.getUuid(context, "lobby"));
+                        if (problem != null) {
+                            player.sendSystemMessage(Component.translatable(TRANSLATION_PREFIX + problem).withStyle(ChatFormatting.RED));
+                        }
+                    }
+                    return 1;
+                })))));
         SvRaidCheer.register();
-        if (DevBuild.on()) SvRaidUiDev.register();
+        if (DevBuild.isDevBuild()) SvRaidUiDev.register();
     }
 
-    public static @Nullable Boolean clicked(Player who, RaidCrystalBlockEntity be) {
-        RaidsConfig.reread();
-        if (StandardDens.is(be) && who instanceof ServerPlayer raider && LevelCap.keepsOut(raider)) return false;
-        if (STARTING.get() || StandardDens.is(be) || !(who instanceof ServerPlayer player) || !(be.getLevel() instanceof ServerLevel))
+    // Null lets Raid Dens handle the click itself
+    public static @Nullable Boolean onCrystalClicked(Player clicker, RaidCrystalBlockEntity crystal) {
+        RaidsConfig.reloadIfChanged();
+        if (StandardDens.isStandard(crystal) && clicker instanceof ServerPlayer raider && LevelCap.keepsOut(raider)) return false;
+        if (IS_STARTING.get() || StandardDens.isStandard(crystal) || !(clicker instanceof ServerPlayer player)
+                || !(crystal.getLevel() instanceof ServerLevel level)) {
             return null;
+        }
+
         try {
-            int stars = 1 + ordinal(be.getBlockState(), "raid_tier");
-            if ((!SvRaidStars.offered(stars) || !SvRaidStars.keeps(stars, be.getRaidBossLocation()))
-                    && SvRaidCycle.redo((ServerLevel) be.getLevel(), be.getBlockPos(), be, be.getBlockState())) {
-                stars = 1 + ordinal(be.getLevel().getBlockState(be.getBlockPos()), "raid_tier");
+            int stars = getStars(crystal.getBlockState());
+            if ((!SvRaidStars.isOffered(stars) || !SvRaidStars.canKeepBoss(stars, crystal.getRaidBossLocation()))
+                    && SvRaidCycle.rerollDen(level, crystal.getBlockPos(), crystal, crystal.getBlockState())) {
+                // A distortion just went back to its first spot
+                if (crystal.isRemoved()) return false;
+                stars = getStars(level.getBlockState(crystal.getBlockPos()));
             }
-            if (!SvRaidStars.open(player, stars)) {
-                tell(player, stars == 7 ? "seven_off" : "champions");
-                RaidDenPlus.LOGGER.debug("{} clicked a {} star crystal: not for them", player.getName().getString(), stars);
-                return false;
+            Lobby openLobby = findLobby(crystal.getUuid());
+            if (!SvRaidStars.canOpen(player, stars)) sendNote(player, stars == 7 ? "seven_off" : "champions");
+            else if (openLobby != null && openLobby.members.containsKey(player.getUUID())) sendTo(openLobby, player);
+            else if (LOBBY_BY_PLAYER.containsKey(player.getUUID())) sendNote(player, "in_other");
+            else if (openLobby != null && openLobby.phase == PHASE_OPEN && openLobby.isGroup && !openLobby.isFull()) {
+                joinLobby(openLobby, player);
+            } else if (openLobby != null) sendNote(player, "busy");
+            else {
+                RaidBoss boss = crystal.getRaidBoss();
+                if (boss == null) return null;
+                joinLobby(new Lobby(player, crystal, boss, stars), player);
             }
-            UUID raid = be.getUuid();
-            Lobby there = lobbyAt(raid);
-            UUID mine = BY_PLAYER.get(player.getUUID());
-            if (there != null) {
-                if (there.members.containsKey(player.getUUID())) {
-                    send(there, player);
-                    RaidDenPlus.LOGGER.debug("{} clicked the crystal of their {}: the screen again", player.getName().getString(),
-                            there.describe());
-                    return false;
-                }
-                if (mine != null) {
-                    tell(player, "in_other");
-                    return false;
-                }
-                if (there.phase == OPEN && there.group && humans(there) < most(there.tera)) {
-                    join(there, player, "clicked its crystal");
-                    return false;
-                }
-                tell(player, "busy");
-                RaidDenPlus.LOGGER.debug("{} clicked the crystal of {}: taken", player.getName().getString(), there.describe());
-                return false;
-            }
-            if (mine != null) {
-                tell(player, "in_other");
-                return false;
-            }
-            RaidBoss raidBoss = be.getRaidBoss();
-            if (raidBoss == null) return null;
-            PokemonProperties props = raidBoss.getBossProperties();
-            String species;
-            List<String> aspects;
-            try {
-                Pokemon shape = props.create();
-                species = shape.getSpecies().getResourceIdentifier().toString();
-                aspects = List.copyOf(shape.getAspects());
-            } catch (RuntimeException e) {
-                String named = props.getSpecies() == null ? "" : props.getSpecies().toLowerCase(Locale.ROOT);
-                species = named.isEmpty() || named.contains(":") ? named : "cobblemon:" + named;
-                aspects = List.copyOf(props.getAspects());
-            }
-            BlockState state = be.getBlockState();
-            String tera = MegaDens.is(raidBoss) ? MegaDens.CARD : name(state, "raid_type");
-            if (MaxRaids.isMax(state) && Boolean.TRUE.equals(props.getGmaxFactor()) && !aspects.contains(MaxRaids.GMAX_LOOK)) {
-                List<String> withGmax = new ArrayList<>(aspects);
-                withGmax.add(MaxRaids.GMAX_LOOK);
-                aspects = List.copyOf(withGmax);
-            }
-            Lobby lobby = new Lobby(player, be, raid, species, aspects, SvRaidTiers.levelOf(raidBoss), Math.max(1, Math.min(7, stars)),
-                    tera, tick);
-            Member host = new Member(player);
-            host.pokemon = defaultPick(lobby, player);
-            lobby.members.put(host.id, host);
-            LOBBIES.put(lobby.id, lobby);
-            BY_PLAYER.put(host.id, lobby.id);
-            RaidDenPlus.LOGGER.debug("{} opened {}: picks {}", player.getName().getString(), lobby.describe(),
-                    describe(player, host.pokemon));
-            send(lobby);
-            tellIfPickChanged(lobby, player, host);
             return false;
         } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't open a raid lobby for {}; the raid starts the Raid Dens way", player.getName().getString(),
-                    e);
+            RaidDenPlus.LOGGER.warn("Couldn't open a raid lobby for {}; the raid starts the Raid Dens way",
+                    player.getName().getString(), e);
             return null;
         }
     }
 
-    static boolean hasLobby(@Nullable BlockEntity crystal) {
-        return crystal instanceof RaidCrystalBlockEntity raidCrystal && !LOBBIES.isEmpty() && lobbyAt(raidCrystal.getUuid()) != null;
+    private static int getStars(BlockState crystal) {
+        return crystal.getValue(RaidCrystalBlock.RAID_TIER).ordinal() + 1;
     }
 
-    private static @Nullable Lobby lobbyAt(UUID raid) {
-        for (Lobby lobby : LOBBIES.values()) {
-            if (lobby.raid.equals(raid)) return lobby;
-        }
-        return null;
+    public static boolean hasLobby(@Nullable BlockEntity crystal) {
+        return crystal instanceof RaidCrystalBlockEntity raidCrystal && !LOBBIES.isEmpty() && findLobby(raidCrystal.getUuid()) != null;
     }
 
-    private static int ordinal(BlockState state, String property) {
-        Property<?> prop = state.getBlock().getStateDefinition().getProperty(property);
-        return prop != null && state.getValue(prop) instanceof Enum<?> e ? e.ordinal() : 0;
+    private static @Nullable Lobby findLobby(UUID raidId) {
+        return LOBBIES.values().stream().filter(lobby -> lobby.raidId.equals(raidId)).findFirst().orElse(null);
     }
 
-    private static String name(BlockState state, String property) {
-        Property<?> prop = state.getBlock().getStateDefinition().getProperty(property);
-        return prop != null && state.getValue(prop) instanceof Enum<?> e ? e.name().toLowerCase(Locale.ROOT) : "stellar";
-    }
-
-    private static void act(ServerPlayer player, Act act) {
-        Lobby lobby = LOBBIES.get(act.lobby());
+    private static void onAction(ServerPlayer player, LobbyActionPacket request) {
+        Lobby lobby = LOBBIES.get(request.lobbyId());
         Member member = lobby == null ? null : lobby.members.get(player.getUUID());
         if (member == null) {
-            PacketDistributor.sendToPlayer(player, closed(act.lobby(), ""));
+            Packets.send(player, createClosedState(request.lobbyId(), ""));
             return;
         }
-        boolean host = lobby.host.equals(player.getUUID());
-        String who = player.getName().getString();
-        boolean starting = act.action() == GROUP || act.action() == ALONE || act.action() == READY;
-        if (starting && replacePickAboveCap(lobby, player, member) && member.pokemon != null) {
-            send(lobby);
-            return;
+
+        boolean isHost = lobby.hostId.equals(player.getUUID());
+        if (request.action() == ACTION_GROUP || request.action() == ACTION_ALONE || request.action() == ACTION_READY) {
+            if (replacePickAboveCap(lobby, player, member) && member.pokemonId != null) {
+                sendToAll(lobby);
+                return;
+            }
+            if (!ensureCanBattle(lobby, player, member)) {
+                if (getBlockingCap(lobby, player, member) > 0) sendTo(lobby, player);
+                else sendMessage(player, Component.translatable("cobblemon.challenge.error.insufficient_pokemon.self"));
+                return;
+            }
         }
-        if (starting && !able(lobby, player, member)) {
-            if (blockingCap(lobby, player, member) > 0) {
-                send(lobby, player);
-            } else {
-                say(player, Component.translatable("cobblemon.challenge.error.insufficient_pokemon.self"));
-            }
-            RaidDenPlus.LOGGER.debug("{} has no Pokémon able to battle: option {} refused in {}", who, act.action(), lobby.describe());
-            return;
-        }
-        switch (act.action()) {
-            case GROUP, ALONE -> {
-                if (!host || lobby.phase != CHOOSE) return;
-                lobby.phase = OPEN;
-                lobby.group = act.action() == GROUP;
-                if (lobby.group) {
-                    RaidDenPlus.LOGGER.debug("{} challenges {} as a group: open for invites", who, lobby.describe());
-                } else {
-                    lobby.helpers = lobby.mega() ? List.of() : SvRaidHelpers.roll(lobby.level, lobby.stars, MAX - 1, lobby.foe());
-                    RaidDenPlus.LOGGER.debug("{} challenges {} alone, with helpers {}", who, lobby.describe(), helperNames(lobby.helpers));
-                    start(lobby, "challenged alone");
+
+        switch (request.action()) {
+            case ACTION_GROUP, ACTION_ALONE -> {
+                if (!isHost || lobby.phase != PHASE_CHOOSING) return;
+                lobby.phase = PHASE_OPEN;
+                lobby.isGroup = request.action() == ACTION_GROUP;
+                if (lobby.isGroup) {
+                    sendToAll(lobby);
                     return;
                 }
-                send(lobby);
-            }
-            case CHANGE -> {
-                if (!lobby.realTime()) openPc(player, lobby, member);
-            }
-            case READY -> {
-                if (lobby.phase != OPEN || member.ready) return;
-                member.ready = true;
-                RaidDenPlus.LOGGER.debug("{} is ready in {} ({} of {} ready)", who, lobby.describe(), ready(lobby), humans(lobby));
-                send(lobby);
-            }
-            case START -> {
-                if (!host || lobby.phase != OPEN) return;
-                if (ready(lobby) < humans(lobby)) {
-                    RaidDenPlus.LOGGER.debug("{} asked to start {} with {} of {} ready: refused", who, lobby.describe(), ready(lobby),
-                            humans(lobby));
-                    send(lobby);
-                    return;
+                if (!lobby.isMegaRaid()) {
+                    lobby.helpers = SvRaidHelpers.rollHelpers(lobby.level, lobby.stars, MAX_PLAYERS - 1, lobby.getBossTypes());
                 }
-                for (Member each : lobby.members.values()) {
-                    ServerPlayer them = lobby.level.getServer().getPlayerList().getPlayer(each.id);
-                    if (them == null || !replacePickAboveCap(lobby, them, each) && able(lobby, them, each)) continue;
-                    each.ready = false;
-                    RaidDenPlus.LOGGER.debug("{} has no Pokémon able to battle now, or another than they picked: {} not started", each.name,
-                            lobby.describe());
-                }
-                if (ready(lobby) < humans(lobby)) {
-                    send(lobby);
-                    return;
-                }
-                start(lobby, "everyone ready, the host started it");
+                startRaid(lobby);
             }
-            case CANCEL -> {
-                if (host) {
-                    close(lobby, "closed_host", "the host cancelled");
-                } else {
-                    remove(lobby, player.getUUID());
-                    PacketDistributor.sendToPlayer(player, closed(lobby.id, ""));
-                    RaidDenPlus.LOGGER.debug("{} left {}", who, lobby.describe());
-                    send(lobby);
-                }
+            case ACTION_CHANGE_POKEMON -> {
+                if (!lobby.isRealTime()) openPc(player, lobby, member);
             }
-            default -> {
+            case ACTION_READY -> {
+                if (lobby.phase != PHASE_OPEN || member.isReady) return;
+                member.isReady = true;
+                sendToAll(lobby);
+            }
+            case ACTION_START -> {
+                if (!isHost || lobby.phase != PHASE_OPEN) return;
+                if (lobby.isEveryoneReady()) {
+                    // Their pick could have levelled past the cap since they readied up
+                    for (Member other : lobby.members.values()) {
+                        ServerPlayer otherPlayer = lobby.getPlayer(other.id);
+                        if (otherPlayer != null && (replacePickAboveCap(lobby, otherPlayer, other)
+                                || !ensureCanBattle(lobby, otherPlayer, other))) {
+                            other.isReady = false;
+                        }
+                    }
+                }
+                if (lobby.isEveryoneReady()) startRaid(lobby);
+                else sendToAll(lobby);
+            }
+            case ACTION_CANCEL -> {
+                leaveLobby(player);
+                if (!isHost) Packets.send(player, createClosedState(lobby.id, ""));
             }
         }
     }
 
-    public static void battleChanged(ServerPlayer player) {
-        UUID id = BY_PLAYER.get(player.getUUID());
-        Lobby lobby = id == null ? null : LOBBIES.get(id);
-        if (lobby != null && lobby.mega() && lobby.host.equals(player.getUUID())) send(lobby);
+    public static void onBattleModeChanged(ServerPlayer player) {
+        Lobby lobby = LOBBY_BY_PLAYER.get(player.getUUID());
+        if (lobby != null && lobby.isMegaRaid() && lobby.hostId.equals(player.getUUID())) sendToAll(lobby);
     }
 
     private static void openPc(ServerPlayer player, Lobby lobby, Member member) {
         if (PlayerExtensionsKt.isInBattle(player) || !Packets.canSend(player, OpenPc.TYPE)) return;
         PCStore pc = PlayerExtensionsKt.pc(player);
         PCLinkManager.INSTANCE.addLink(new LobbyPcLink(pc, player.getUUID()));
-        PacketDistributor.sendToPlayer(player, new OpenPc(lobby.id, pc.getUuid(), member.pokemon, LevelCap.of(player)));
-        RaidDenPlus.LOGGER.debug("{}: the PC opens to change their Pokémon for {}", player.getName().getString(), lobby.describe());
+        PacketDistributor.sendToPlayer(player, new OpenPc(lobby.id, pc.getUuid(), member.pokemonId, LevelCap.getLevelCap(player)));
     }
 
-    private static void pick(ServerPlayer player, Pick pick) {
-        Lobby lobby = LOBBIES.get(pick.lobby());
+    private static void onPick(ServerPlayer player, Pick pick) {
+        Lobby lobby = LOBBIES.get(pick.lobbyId());
         Member member = lobby == null ? null : lobby.members.get(player.getUUID());
         if (member == null) return;
-        Pokemon pokemon = find(player, pick.pokemon());
+        Pokemon pokemon = findPokemon(player, pick.pokemonId());
         if (!canBattle(pokemon)) {
-            RaidDenPlus.LOGGER.debug("Refused {}'s raid pick {} (not theirs, fainted, pastured or above their level cap)",
-                    player.getName().getString(), pick.pokemon());
-            if (LevelCap.above(pokemon)) LevelCap.tell(player, pokemon);
-            send(lobby, player);
+            if (LevelCap.isAboveCap(pokemon)) LevelCap.sendCapMessage(player, pokemon);
+            sendTo(lobby, player);
+        } else if (!pokemon.getUuid().equals(member.pokemonId)) {
+            member.pokemonId = pokemon.getUuid();
+            member.isReady = false;
+            sendToAll(lobby);
+        }
+    }
+
+    private static void onInvite(ServerPlayer inviter, Invite invite) {
+        Lobby lobby = LOBBIES.get(invite.lobbyId());
+        if (lobby == null || !lobby.members.containsKey(inviter.getUUID()) || lobby.phase != PHASE_OPEN || !lobby.isGroup
+                || lobby.isFull()) {
             return;
         }
-        if (Objects.equals(member.pokemon, pokemon.getUuid())) return;
-        member.pokemon = pokemon.getUuid();
-        member.ready = false;
-        RaidDenPlus.LOGGER.debug("{} picks {} for {}", player.getName().getString(), describe(player, member.pokemon), lobby.describe());
-        send(lobby);
+        ServerPlayer invitee = inviter.server.getPlayerList().getPlayerByName(invite.playerName());
+        if (invitee == null || invitee == inviter || lobby.members.containsKey(invitee.getUUID())) return;
+        lobby.invitedPlayers.add(invitee.getUUID());
+        Component joinLink = Component.translatable(TRANSLATION_PREFIX + "invited.here").withStyle(style -> style.withUnderlined(true)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/crd join " + lobby.id)));
+        String messageKey;
+        if (lobby.isMegaRaid()) messageKey = "raid_den_plus.mega_raid.lobby.invited";
+        else if (lobby.raidType.equals(MaxRaids.STELLAR)) messageKey = "raid_den_plus.max_raid.lobby.invited";
+        else messageKey = TRANSLATION_PREFIX + "invited";
+        invitee.sendSystemMessage(Component.translatable(messageKey, inviter.getName().getString(), joinLink));
     }
 
-    private static void closePc(MinecraftServer server, UUID id) {
-        if (!(PCLinkManager.INSTANCE.getLink(id) instanceof LobbyPcLink link)) return;
-        PCLinkManager.INSTANCE.removeLink(id);
-        ServerPlayer player = server.getPlayerList().getPlayer(id);
-        if (player != null) new ClosePCPacket(link.getPc().getUuid()).sendToPlayer(player);
-    }
-
-    public static boolean invite(ServerPlayer from, UUID id, String name) {
+    private static @Nullable String joinInvite(ServerPlayer player, UUID id) {
         Lobby lobby = LOBBIES.get(id);
-        String who = from.getName().getString();
-        if (lobby == null || !lobby.members.containsKey(from.getUUID()) || lobby.phase != OPEN || !lobby.group) {
-            RaidDenPlus.LOGGER.debug("{} invited {} to {}: not a group lobby of theirs open now", who, name, id);
-            return false;
-        }
-        ServerPlayer to = from.server.getPlayerList().getPlayerByName(name);
-        if (to == null || to == from || lobby.members.containsKey(to.getUUID())) {
-            RaidDenPlus.LOGGER.debug("{} invited {} to {}: {}", who, name, lobby.describe(), to == null ? "not online" : "already in it");
-            return false;
-        }
-        if (humans(lobby) >= most(lobby.tera)) {
-            RaidDenPlus.LOGGER.debug("{} invited {} to {}: full", who, name, lobby.describe());
-            return false;
-        }
-        INVITED.computeIfAbsent(lobby.id, k -> new HashSet<>()).add(to.getUUID());
-        boolean max = lobby.tera.equals(MaxRaids.STELLAR);
-        Component here = Component.translatable(KEY + "invited.here")
-                .withStyle(style -> style.withUnderlined(true)
-                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, JOIN_COMMAND + lobby.id)));
-        String line = lobby.mega() ? "raid_den_plus.mega_raid.lobby.invited"
-                : max ? "raid_den_plus.max_raid.lobby.invited" : KEY + "invited";
-        to.sendSystemMessage(Component.translatable(line, who, here));
-        RaidDenPlus.LOGGER.debug("{} invited {} to {}", who, to.getName().getString(), lobby.describe());
-        return true;
-    }
-
-    public static boolean joinInvite(ServerPlayer player, UUID id) {
-        Set<UUID> invited = INVITED.get(id);
-        if (invited == null || !invited.contains(player.getUUID())) {
-            RaidDenPlus.LOGGER.debug("{} asked to join {} uninvited (or it closed)", player.getName().getString(), id);
-            player.sendSystemMessage(Component.translatable(KEY + "gone").withStyle(ChatFormatting.RED));
-            return false;
-        }
-        if (invited(player, id)) return true;
-        player.sendSystemMessage(Component.translatable(KEY + REFUSED.getOrDefault(id, "gone")).withStyle(ChatFormatting.RED));
-        return false;
-    }
-
-    private static boolean invited(ServerPlayer player, UUID id) {
-        Lobby lobby = LOBBIES.get(id);
-        if (lobby == null || lobby.phase != OPEN) {
-            RaidDenPlus.LOGGER.debug("{} took up the invite to {}: no such lobby open", player.getName().getString(), id);
-            return false;
-        }
+        if (lobby == null || !lobby.invitedPlayers.contains(player.getUUID())) return "gone";
         if (lobby.members.containsKey(player.getUUID())) {
-            send(lobby, player);
-            return true;
+            sendTo(lobby, player);
+            return null;
         }
-        if (BY_PLAYER.containsKey(player.getUUID()) || MegaRaids.inFight(player) || StandardDens.at(player)) {
-            REFUSED.put(id, "in_other");
-            RaidDenPlus.LOGGER.debug("{} took up the invite to {}: already in another lobby", player.getName().getString(),
-                    lobby.describe());
-            return false;
+        if (LOBBY_BY_PLAYER.containsKey(player.getUUID()) || MegaRaids.isInFight(player) || StandardDens.isInStandardDen(player)) {
+            return "in_other";
         }
-        if (!SvRaidStars.open(player, lobby.stars)) {
-            REFUSED.put(id, lobby.stars == 7 ? "seven_off" : "champions");
-            RaidDenPlus.LOGGER.debug("{} took up the invite to {}: not for them", player.getName().getString(), lobby.describe());
-            return false;
+        if (!SvRaidStars.canOpen(player, lobby.stars)) {
+            return lobby.stars == 7 ? "seven_off" : "champions";
         }
-        if (humans(lobby) >= most(lobby.tera)) {
-            REFUSED.put(id, "full");
-            RaidDenPlus.LOGGER.debug("{} took up the invite to {}: full", player.getName().getString(), lobby.describe());
-            return false;
-        }
-        join(lobby, player, "took up an invite");
-        return true;
+        if (lobby.isFull()) return "full";
+        joinLobby(lobby, player);
+        return null;
     }
 
-    private static void join(Lobby lobby, ServerPlayer player, String how) {
+    private static void joinLobby(Lobby lobby, ServerPlayer player) {
         Member member = new Member(player);
-        member.pokemon = defaultPick(lobby, player);
+        member.pokemonId = getDefaultPick(lobby, player);
         lobby.members.put(member.id, member);
-        BY_PLAYER.put(member.id, lobby.id);
-        RaidDenPlus.LOGGER.debug("{} joined {} ({}): picks {}; {} of {} people", player.getName().getString(), lobby.describe(), how,
-                describe(player, member.pokemon), humans(lobby), most(lobby.tera));
-        send(lobby);
-        tellIfPickChanged(lobby, player, member);
+        LOBBIES.put(lobby.id, lobby);
+        LOBBY_BY_PLAYER.put(member.id, lobby);
+        sendToAll(lobby);
+        Pokemon bestPick = getDefaultPick(lobby, player, SvRaidLobby::isUntethered);
+        if (member.pokemonId != null && LevelCap.isAboveCap(bestPick)) LevelCap.sendCapMessage(player, bestPick);
     }
 
-    private static void tick(MinecraftServer server) {
+    private static void tick() {
         tick++;
-        if (!GOING.isEmpty()) {
-            for (Going going : List.copyOf(GOING)) {
-                going(server, going);
-            }
-        }
-        if (LOBBIES.isEmpty()) return;
+        for (StartingRaid going : List.copyOf(STARTING_RAIDS)) sendOthersIn(going);
         for (Lobby lobby : List.copyOf(LOBBIES.values())) {
-            if (!LOBBIES.containsKey(lobby.id)) continue;
-            if (server.getPlayerList().getPlayer(lobby.host) == null) {
-                close(lobby, "closed_host", "the host left the server");
+            if (lobby.getPlayer(lobby.hostId) == null) {
+                closeLobby(lobby, "closed_host");
                 continue;
             }
             for (UUID id : List.copyOf(lobby.members.keySet())) {
-                if (server.getPlayerList().getPlayer(id) == null) {
-                    remove(lobby, id);
-                    RaidDenPlus.LOGGER.debug("{} left {}: not on the server", id, lobby.describe());
-                    send(lobby);
-                }
+                if (lobby.getPlayer(id) != null) continue;
+                removeMember(lobby, id);
+                sendToAll(lobby);
             }
-            if (tick % 20 == 0 && !crystalOk(lobby)) {
-                close(lobby, "gone", "its crystal is gone or not startable");
+            if (tick % 20 == 0 && !isCrystalValid(lobby)) {
+                closeLobby(lobby, "gone");
                 continue;
             }
-            if (LevelCap.RCT && tick % 20 == 0) {
-                for (Member member : lobby.members.values()) {
-                    if (blockingCap(lobby, server.getPlayerList().getPlayer(member.id), member) == member.blockingCap) continue;
-                    send(lobby);
-                    break;
-                }
+            if (LevelCap.RCT_INSTALLED && tick % 20 == 0 && lobby.members.values().stream()
+                    .anyMatch(member -> getBlockingCap(lobby, lobby.getPlayer(member.id), member) != member.blockingCap)) {
+                sendToAll(lobby);
             }
-            if (lobby.phase == CHOOSE && tick >= lobby.endsAt) close(lobby, "", "the first screen waited too long");
+            if (lobby.phase == PHASE_CHOOSING && tick >= lobby.endTick) closeLobby(lobby, "");
         }
     }
 
-    private static boolean crystalOk(Lobby lobby) {
-        if (lobby.crystal.isRemoved() || !lobby.level.isLoaded(lobby.pos) || lobby.level.getBlockEntity(lobby.pos) != lobby.crystal)
-            return false;
-        BlockState state = lobby.level.getBlockState(lobby.pos);
-        Property<?> active = state.getBlock().getStateDefinition().getProperty("is_active");
-        if (active != null && Boolean.FALSE.equals(state.getValue(active))) return false;
-        return !RaidHelper.ACTIVE_RAIDS.containsKey(lobby.raid);
+    private static boolean isCrystalValid(Lobby lobby) {
+        return !lobby.crystal.isRemoved() && lobby.level.isLoaded(lobby.pos) && lobby.level.getBlockEntity(lobby.pos) == lobby.crystal
+                && !MaxRaids.getPropertyValue(lobby.level.getBlockState(lobby.pos), "is_active").equals("false")
+                && !RaidHelper.ACTIVE_RAIDS.containsKey(lobby.raidId);
     }
 
-    static void leaves(ServerPlayer player) {
-        if (BY_PLAYER.containsKey(player.getUUID())) left(player);
-    }
-
-    private static void left(ServerPlayer player) {
-        UUID id = BY_PLAYER.get(player.getUUID());
-        Lobby lobby = id == null ? null : LOBBIES.get(id);
+    static void leaveLobby(ServerPlayer player) {
+        Lobby lobby = LOBBY_BY_PLAYER.get(player.getUUID());
         if (lobby == null) return;
-        if (lobby.host.equals(player.getUUID())) {
-            close(lobby, "closed_host", "the host left the server");
+        if (lobby.hostId.equals(player.getUUID())) {
+            closeLobby(lobby, "closed_host");
         } else {
-            remove(lobby, player.getUUID());
-            RaidDenPlus.LOGGER.debug("{} left {}: disconnected", player.getName().getString(), lobby.describe());
-            send(lobby);
+            removeMember(lobby, player.getUUID());
+            sendToAll(lobby);
         }
     }
 
-    private static void remove(Lobby lobby, UUID player) {
-        lobby.members.remove(player);
-        BY_PLAYER.remove(player, lobby.id);
-        closePc(lobby.level.getServer(), player);
+    private static void removeMember(Lobby lobby, UUID playerId) {
+        lobby.members.remove(playerId);
+        unlinkPlayer(lobby, playerId);
     }
 
-    private static void close(Lobby lobby, String reason, String why) {
+    private static void unlinkPlayer(Lobby lobby, UUID playerId) {
+        LOBBY_BY_PLAYER.remove(playerId, lobby);
+        if (!(PCLinkManager.INSTANCE.getLink(playerId) instanceof LobbyPcLink link)) return;
+        PCLinkManager.INSTANCE.removeLink(playerId);
+        ServerPlayer player = lobby.getPlayer(playerId);
+        if (player != null) new ClosePCPacket(link.getPc().getUuid()).sendToPlayer(player);
+    }
+
+    private static void closeLobby(Lobby lobby, String reason) {
         if (LOBBIES.remove(lobby.id) == null) return;
-        REFUSED.remove(lobby.id);
-        INVITED.remove(lobby.id);
-        MinecraftServer server = lobby.level.getServer();
-        for (UUID id : lobby.members.keySet()) {
-            BY_PLAYER.remove(id, lobby.id);
-            closePc(server, id);
-            ServerPlayer player = server.getPlayerList().getPlayer(id);
-            boolean own = id.equals(lobby.host) && reason.equals("closed_host");
+        for (UUID playerId : lobby.members.keySet()) {
+            unlinkPlayer(lobby, playerId);
+            ServerPlayer player = lobby.getPlayer(playerId);
+            boolean isOwnDoing = playerId.equals(lobby.hostId) && reason.equals("closed_host");
             if (player != null) {
-                PacketDistributor.sendToPlayer(player, closed(lobby.id, reason.isEmpty() || own ? "" : KEY + reason));
+                Packets.send(player, createClosedState(lobby.id, reason.isEmpty() || isOwnDoing ? "" : TRANSLATION_PREFIX + reason));
             }
         }
-        RaidDenPlus.LOGGER.debug("{} closed: {}", lobby.describe(), why);
     }
 
-    private static State closed(UUID lobby, String reason) {
-        return new State(lobby, CLOSED, false, false, "", List.of(), 0, 0, "", List.of(), false, reason, 0);
+    private static State createClosedState(UUID lobbyId, String reason) {
+        return new State(lobbyId, PHASE_CLOSED, false, false, "", List.of(), 0, 0, "", List.of(), false, reason, 0);
     }
 
-    private static void start(Lobby lobby, String why) {
-        MinecraftServer server = lobby.level.getServer();
-        ServerPlayer host = server.getPlayerList().getPlayer(lobby.host);
-        if (host == null || !crystalOk(lobby)) {
-            close(lobby, host == null ? "closed_host" : "start_failed",
-                    "couldn't start: " + (host == null ? "no host" : "the crystal changed"));
+    private static void startRaid(Lobby lobby) {
+        ServerPlayer host = lobby.getPlayer(lobby.hostId);
+        if (host == null || !isCrystalValid(lobby)) {
+            closeLobby(lobby, host == null ? "closed_host" : "start_failed");
             return;
         }
-        List<ServerPlayer> people = new ArrayList<>();
-        boolean realTime = lobby.realTime();
+
+        List<ServerPlayer> players = new ArrayList<>();
+        boolean isRealTime = lobby.isRealTime();
         for (Member member : lobby.members.values()) {
-            ServerPlayer player = server.getPlayerList().getPlayer(member.id);
+            ServerPlayer player = lobby.getPlayer(member.id);
             if (player == null) continue;
-            people.add(player);
-            if (realTime) continue;
-            Pokemon pokemon = member.pokemon == null ? null : find(player, member.pokemon);
-            if (!canBattle(pokemon)) pokemon = find(player, defaultPick(lobby, player));
-            if (pokemon != null && toParty(player, pokemon)) SvRaidIntro.lead(player, pokemon.getUuid());
+            players.add(player);
+            if (isRealTime) continue;
+            Pokemon pokemon = findPokemon(player, member.pokemonId);
+            if (!canBattle(pokemon)) pokemon = findPokemon(player, getDefaultPick(lobby, player));
+            if (pokemon != null && moveToParty(player, pokemon)) SvRaidIntro.setLead(player, pokemon.getUuid());
         }
-        RaidDenPlus.LOGGER.debug("{} starts ({}): {}", lobby.describe(), why, people.stream().map(p -> p.getName().getString()).toList());
-        close(lobby, "", "started");
-        SvRaidIntro.handoff(people, lobby.tera.equals(MaxRaids.STELLAR), lobby.mega(), () -> begin(lobby, people));
+        closeLobby(lobby, "");
+        SvRaidIntro.startHandoff(players, lobby.raidType.equals(MaxRaids.STELLAR), lobby.isMegaRaid(), () -> sendHostIn(lobby, players));
     }
 
-    private static void begin(Lobby lobby, List<ServerPlayer> people) {
-        MinecraftServer server = lobby.level.getServer();
-        ServerPlayer host = server.getPlayerList().getPlayer(lobby.host);
-        if (lobby.mega()) {
-            List<ServerPlayer> all = people;
-            people = new ArrayList<>();
-            for (ServerPlayer each : all) {
-                ServerPlayer player = server.getPlayerList().getPlayer(each.getUUID());
-                if (player != null && MegaRaids.able(player)) {
-                    people.add(player);
-                } else if (player != null) {
-                    SvRaidIntro.handoffOff(List.of(player));
-                    tell(player, "start_failed");
-                }
+    private static void sendHostIn(Lobby lobby, List<ServerPlayer> players) {
+        ServerPlayer host = lobby.getPlayer(lobby.hostId);
+        if (lobby.isMegaRaid()) {
+            List<ServerPlayer> ablePlayers = new ArrayList<>();
+            for (ServerPlayer oldPlayer : players) {
+                ServerPlayer player = lobby.getPlayer(oldPlayer.getUUID());
+                if (player == null) continue;
+                if (MegaRaids.canJoin(player)) ablePlayers.add(player);
+                else sendStartFailed(List.of(player), null);
             }
-            if (!people.contains(host)) host = people.isEmpty() ? null : people.getFirst();
+            players = ablePlayers;
+            if (!players.contains(host)) {
+                host = players.isEmpty() ? null : players.getFirst();
+            }
         }
-        if (host == null || !crystalOk(lobby)) {
-            SvRaidIntro.handoffOff(people);
-            for (ServerPlayer player : people) {
-                if (!player.hasDisconnected()) tell(player, "start_failed");
-            }
-            RaidDenPlus.LOGGER.debug("{}: couldn't start after the hand-off ({})", lobby.describe(),
-                    host == null ? "no host" : "the crystal changed");
+
+        if (host == null || !isCrystalValid(lobby)) {
+            sendStartFailed(players, null);
             return;
         }
-        boolean in;
-        STARTING.set(true);
-        SvRaidReturn.denAt(lobby.level, lobby.pos);
-        SvRaidReturn.denLater(host, lobby.raid, lobby.level, lobby.pos);
+
+        boolean hasStarted = false;
+        IS_STARTING.set(true);
+        SvRaidReturn.setJoiningDen(lobby.level, lobby.pos);
+        SvRaidReturn.rememberHostDen(host, lobby.raidId, lobby.level, lobby.pos);
         try {
             BlockState state = lobby.crystal.getBlockState();
-            in = ((RaidCrystalBlockInvoker) state.getBlock()).raid_den_plus$startOrJoinRaid(host, state, lobby.crystal, null);
+            hasStarted = ((RaidCrystalBlockInvoker) state.getBlock()).raid_den_plus$startOrJoinRaid(host, state, lobby.crystal, null);
         } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't start raid {} through Raid Dens", lobby.describe(), e);
-            in = false;
+            RaidDenPlus.LOGGER.warn("Couldn't start raid {} through Raid Dens", lobby.bossSpecies + " at " + lobby.pos.toShortString(), e);
         } finally {
-            STARTING.set(false);
-            SvRaidReturn.denAt(null, null);
+            IS_STARTING.set(false);
+            SvRaidReturn.setJoiningDen(null, null);
         }
-        if (!in) {
-            SvRaidIntro.handoffOff(people);
-            for (ServerPlayer player : people) {
-                tell(player, "start_failed");
-            }
-            RaidDenPlus.LOGGER.debug("{}: Raid Dens didn't start it (its message went to the host)", lobby.describe());
+
+        if (!hasStarted) {
+            sendStartFailed(players, null);
             return;
         }
-        if (!lobby.mega()) BattleHeal.raidStart(host);
-        GOING.add(new Going(lobby, people, host.getUUID(), tick + GOING_TICKS));
+        if (!lobby.isMegaRaid()) BattleHeal.onRaidStart(host);
+        STARTING_RAIDS.add(new StartingRaid(lobby, players, host.getUUID(), tick + JOIN_TIMEOUT_TICKS));
     }
 
-    private static void going(MinecraftServer server, Going going) {
-        Lobby lobby = going.lobby();
-        List<ServerPlayer> people = going.people();
-        ServerPlayer host = server.getPlayerList().getPlayer(going.host());
-        RaidSession session = RaidHelper.ACTIVE_RAIDS.get(lobby.raid);
-        if (host != null && session != null && !session.isFinished() && session.getActive() == null && tick < going.until()) return;
-        GOING.remove(going);
-        if (host == null || session == null || session.isFinished() || session.getActive() == null) {
-            SvRaidIntro.handoffOff(people);
-            for (ServerPlayer player : people) {
-                if (!player.hasDisconnected() && player != host) tell(player, "start_failed");
-            }
-            RaidDenPlus.LOGGER.debug("{}: the raid didn't get going ({})", lobby.describe(), host == null ? "the host left"
-                    : session == null || session.isFinished() ? "Raid Dens closed it" : "no boss after " + GOING_TICKS / 20 + " s");
+    private static void sendStartFailed(List<ServerPlayer> players, @Nullable ServerPlayer skipped) {
+        SvRaidIntro.endHandoff(players);
+        for (ServerPlayer player : players) if (!player.hasDisconnected() && player != skipped) sendNote(player, "start_failed");
+    }
+
+    // Everyone else has to wait until the raid is really there
+    private static void sendOthersIn(StartingRaid starting) {
+        Lobby lobby = starting.lobby();
+        List<ServerPlayer> players = starting.players();
+        ServerPlayer host = lobby.getPlayer(starting.hostId());
+        RaidSession session = RaidHelper.ACTIVE_RAIDS.get(lobby.raidId);
+        boolean isRunning = host != null && session != null && !session.isFinished();
+        if (isRunning && session.getActive() == null && tick < starting.timeoutTick()) return;
+        STARTING_RAIDS.remove(starting);
+        if (!isRunning || session.getActive() == null) {
+            sendStartFailed(players, host);
             return;
         }
-        int inside = 1;
-        for (ServerPlayer player : people) {
+        int playersInside = 1;
+        for (ServerPlayer player : players) {
             if (player == host) continue;
             if (joinRaid(lobby, player)) {
-                if (!lobby.mega()) BattleHeal.raidStart(player);
-                inside++;
-            } else if (lobby.mega()) {
-                SvRaidIntro.handoffOff(List.of(player));
-            }
+                if (!lobby.isMegaRaid()) BattleHeal.onRaidStart(player);
+                playersInside++;
+            } else if (lobby.isMegaRaid()) SvRaidIntro.endHandoff(List.of(player));
         }
-        if (lobby.mega()) {
-            if (!MegaRaids.is(session)) SvRaidIntro.handoffCheck(people);
+
+        if (lobby.isMegaRaid()) {
+            if (!MegaRaids.isMegaRaid(session)) SvRaidIntro.endStuckHandoffs(players);
             return;
         }
-        int free = Math.max(0, MAX - inside);
-        List<SvRaidHelpers.Helper> helpers = new ArrayList<>();
-        for (SvRaidHelpers.Helper helper : lobby.helpers) {
-            if (helpers.size() < free) helpers.add(helper);
+        int freePlaces = Math.max(0, MAX_PLAYERS - playersInside);
+        List<SvRaidHelpers.Helper> helpers = new ArrayList<>(lobby.helpers.stream().limit(freePlaces).toList());
+        if (helpers.size() < freePlaces) {
+            helpers.addAll(SvRaidHelpers.rollHelpers(lobby.level, lobby.stars, freePlaces - helpers.size(), lobby.getBossTypes()));
         }
-        if (helpers.size() < free) {
-            helpers.addAll(SvRaidHelpers.roll(lobby.level, lobby.stars, free - helpers.size(), lobby.foe()));
-        }
-        RaidDenPlus.LOGGER.debug("{}: {} people in the den, helpers {} take the other places", lobby.describe(), inside,
-                helperNames(helpers));
-        if (!helpers.isEmpty()) SvRaidHelpers.join(host, helpers);
-        SvRaidIntro.handoffCheck(people);
+        SvRaidHelpers.queueHelpers(host, helpers);
+        SvRaidIntro.endStuckHandoffs(players);
     }
 
     private static boolean joinRaid(Lobby lobby, ServerPlayer player) {
-        String who = player.getName().getString();
         try {
             if (lobby.crystal.isFull()) {
-                tell(player, "full");
-                RaidDenPlus.LOGGER.debug("{} couldn't go in: the raid is full", who);
+                sendNote(player, "full");
                 return false;
             }
-            if (!RaidEvents.RAID_JOIN.postWithResult(new RaidJoinEvent(player, false, lobby.crystal.getRaidBoss()))) {
-                RaidDenPlus.LOGGER.debug("{} couldn't go in: Raid Dens' join event refused", who);
-                return false;
-            }
-            RaidRegion region = RaidRegionHelper.getRegion(lobby.raid);
-            RaidSession raid = RaidHelper.ACTIVE_RAIDS.get(lobby.raid);
-            if (region == null || raid == null) {
-                RaidDenPlus.LOGGER.debug("{} couldn't go in: the raid has no region or session", who);
-                return false;
-            }
-            if (!RaidJoinHelper.addParticipant(player, lobby.raid, false, true)) {
-                RaidDenPlus.LOGGER.debug("{} couldn't go in: already in a raid or its queue", who);
-                return false;
-            }
-            raid.addPlayer(player);
-            SvRaidReturn.denAt(lobby.level, lobby.pos);
+            if (!RaidEvents.RAID_JOIN.postWithResult(new RaidJoinEvent(player, false, lobby.crystal.getRaidBoss()))) return false;
+            RaidRegion region = RaidRegionHelper.getRegion(lobby.raidId);
+            RaidSession session = RaidHelper.ACTIVE_RAIDS.get(lobby.raidId);
+            if (region == null || session == null || !RaidJoinHelper.addParticipant(player, lobby.raidId, false, true)) return false;
+            session.addPlayer(player);
+            SvRaidReturn.setJoiningDen(lobby.level, lobby.pos);
             try {
                 RaidUtils.teleportPlayerToRaid(player, player.level().getServer(), region);
             } finally {
-                SvRaidReturn.denAt(null, null);
+                SvRaidReturn.setJoiningDen(null, null);
             }
             lobby.crystal.syncAspects(player);
-            RaidDenPlus.LOGGER.debug("{} went into the raid with the host", who);
             return true;
         } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't add {} to the raid", who, e);
+            RaidDenPlus.LOGGER.warn("Couldn't add {} to the raid", player.getName().getString(), e);
             return false;
         }
     }
 
-    private static boolean toParty(ServerPlayer player, Pokemon pokemon) {
+    // Raid Dens only uses the party so a Pokemon from the PC has to swap with the last slot
+    private static boolean moveToParty(ServerPlayer player, Pokemon pokemon) {
         PlayerPartyStore party = Cobblemon.INSTANCE.getStorage().getParty(player);
-        for (int i = 0; i < party.size(); i++) {
-            if (party.get(i) == pokemon) return true;
-        }
+        for (Pokemon partyPokemon : party) if (partyPokemon == pokemon) return true;
         PCStore pc = Cobblemon.INSTANCE.getStorage().getPC(player);
-        PCPosition at = null;
-        for (int b = 0; b < pc.getBoxes().size() && at == null; b++) {
-            for (Map.Entry<Integer, Pokemon> slot : pc.getBoxes().get(b).getNonEmptySlots().entrySet()) {
-                if (slot.getValue() == pokemon) at = new PCPosition(b, slot.getKey());
-            }
+        StoreCoordinates<?> coordinates = pokemon.getStoreCoordinates().get();
+        if (coordinates == null || coordinates.getStore() != pc || BattleRegistry.getBattleByParticipatingPlayer(player) != null) {
+            return false;
         }
-        if (at == null || BattleRegistry.getBattleByParticipatingPlayer(player) != null) return false;
-        String who = player.getName().getString();
+        PCPosition pcPosition = (PCPosition) coordinates.getPosition();
         if (party.getFirstAvailablePosition() != null) {
             if (!pc.remove(pokemon)) return false;
-            if (!party.add(pokemon)) {
-                pc.set(at, pokemon);
-                return false;
-            }
-            RaidDenPlus.LOGGER.debug("{}'s {} came out of the PC (box {} slot {}) into the party", who, pokemon.getSpecies().getName(),
-                    at.getBox() + 1, at.getSlot() + 1);
-            return true;
+            if (party.add(pokemon)) return true;
+            pc.set(pcPosition, pokemon);
+            return false;
         }
-        int last = party.size() - 1;
-        Pokemon out = party.get(last);
-        if (out == null) return false;
-        if (out.getEntity() != null) out.recall();
+
+        int lastSlot = party.size() - 1;
+        Pokemon swappedOut = party.get(lastSlot);
+        if (swappedOut == null) return false;
+        if (swappedOut.getEntity() != null) swappedOut.recall();
         if (!pc.remove(pokemon)) return false;
-        party.remove(out);
-        party.set(last, pokemon);
-        pc.set(at, out);
-        RaidDenPlus.LOGGER.debug("{}'s {} came out of the PC (box {} slot {}), swapped with {} from party slot {}", who,
-                pokemon.getSpecies().getName(), at.getBox() + 1, at.getSlot() + 1, out.getSpecies().getName(), last + 1);
+        party.remove(swappedOut);
+        party.set(lastSlot, pokemon);
+        pc.set(pcPosition, swappedOut);
         return true;
     }
 
-    private static @Nullable UUID defaultPick(Lobby lobby, ServerPlayer player) {
-        Pokemon pick = defaultPick(lobby, player, SvRaidLobby::canBattle);
-        return pick == null ? null : pick.getUuid();
+    private static @Nullable UUID getDefaultPick(Lobby lobby, ServerPlayer player) {
+        Pokemon pick = getDefaultPick(lobby, player, SvRaidLobby::canBattle);
+        if (pick == null) return null;
+        return pick.getUuid();
     }
 
-    private static @Nullable Pokemon defaultPick(Lobby lobby, ServerPlayer player, Predicate<Pokemon> able) {
-        if (lobby.realTime()) {
-            for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
-                if (able.test(pokemon) && pokemon.getCurrentHealth() > 0) return pokemon;
-            }
-            return null;
+    private static @Nullable Pokemon getDefaultPick(Lobby lobby, ServerPlayer player, Predicate<Pokemon> canPick) {
+        boolean isRealTime = lobby.isRealTime();
+        if (!isRealTime) {
+            Pokemon starter = findPokemon(player, Cobblemon.INSTANCE.getPlayerDataManager().getGenericData(player).getStarterUUID());
+            if (canPick.test(starter)) return starter;
         }
-        Pokemon starter = find(player, Cobblemon.INSTANCE.getPlayerDataManager().getGenericData(player).getStarterUUID());
-        if (able.test(starter)) return starter;
         for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
-            if (able.test(pokemon)) return pokemon;
+            if (canPick.test(pokemon) && (!isRealTime || pokemon.getCurrentHealth() > 0)) return pokemon;
         }
         return null;
     }
 
-    private static void tellIfPickChanged(Lobby lobby, ServerPlayer player, Member member) {
-        Pokemon first = defaultPick(lobby, player, SvRaidLobby::untethered);
-        if (member.pokemon != null && LevelCap.above(first)) LevelCap.tell(player, first);
-    }
-
-    private static int blockingCap(Lobby lobby, ServerPlayer player, Member member) {
-        if (!lobby.realTime() && canBattle(find(player, member.pokemon)) || defaultPick(lobby, player) != null) return 0;
-        return LevelCap.above(defaultPick(lobby, player, SvRaidLobby::untethered)) ? LevelCap.of(player) : 0;
+    private static int getBlockingCap(Lobby lobby, ServerPlayer player, Member member) {
+        if (!lobby.isRealTime() && canBattle(findPokemon(player, member.pokemonId)) || getDefaultPick(lobby, player) != null) return 0;
+        if (LevelCap.isAboveCap(getDefaultPick(lobby, player, SvRaidLobby::isUntethered))) {
+            return LevelCap.getLevelCap(player);
+        }
+        return 0;
     }
 
     private static boolean replacePickAboveCap(Lobby lobby, ServerPlayer player, Member member) {
-        Pokemon pick = lobby.realTime() ? null : find(player, member.pokemon);
-        if (!LevelCap.above(pick)) return false;
-        member.pokemon = defaultPick(lobby, player);
-        if (member.pokemon != null) LevelCap.tell(player, pick);
+        Pokemon pick = lobby.isRealTime() ? null : findPokemon(player, member.pokemonId);
+        if (!LevelCap.isAboveCap(pick)) return false;
+        member.pokemonId = getDefaultPick(lobby, player);
+        if (member.pokemonId != null) LevelCap.sendCapMessage(player, pick);
         return true;
     }
 
-    private static @Nullable Pokemon find(ServerPlayer player, @Nullable UUID id) {
+    private static @Nullable Pokemon findPokemon(ServerPlayer player, @Nullable UUID id) {
         if (id == null) return null;
-        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
-            if (pokemon != null && pokemon.getUuid().equals(id)) return pokemon;
-        }
-        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getPC(player)) {
-            if (pokemon != null && pokemon.getUuid().equals(id)) return pokemon;
-        }
-        return null;
+        Pokemon inParty = Cobblemon.INSTANCE.getStorage().getParty(player).get(id);
+        if (inParty != null) return inParty;
+        return Cobblemon.INSTANCE.getStorage().getPC(player).get(id);
     }
 
     private static boolean canBattle(@Nullable Pokemon pokemon) {
-        return untethered(pokemon) && !LevelCap.above(pokemon);
+        return isUntethered(pokemon) && !LevelCap.isAboveCap(pokemon);
     }
 
-    private static boolean untethered(@Nullable Pokemon pokemon) {
+    private static boolean isUntethered(@Nullable Pokemon pokemon) {
         return pokemon != null && pokemon.getTetheringId() == null;
     }
 
-    private static boolean able(Lobby lobby, ServerPlayer player, Member member) {
-        if (lobby.realTime() || !canBattle(find(player, member.pokemon))) member.pokemon = defaultPick(lobby, player);
-        return member.pokemon != null;
+    private static boolean ensureCanBattle(Lobby lobby, ServerPlayer player, Member member) {
+        if (lobby.isRealTime() || !canBattle(findPokemon(player, member.pokemonId))) member.pokemonId = getDefaultPick(lobby, player);
+        return member.pokemonId != null;
     }
 
-    private static String describe(ServerPlayer player, @Nullable UUID id) {
-        Pokemon pokemon = find(player, id);
-        return pokemon == null ? "nothing (no Pokémon able to battle)" : pokemon.getSpecies().getName() + " Lv." + pokemon.getLevel();
-    }
-
-    private static int humans(Lobby lobby) {
-        return lobby.members.size();
-    }
-
-    private static int ready(Lobby lobby) {
-        int n = 0;
-        for (Member member : lobby.members.values()) {
-            if (member.ready) n++;
-        }
-        return n;
-    }
-
-    private static void send(Lobby lobby) {
-        MinecraftServer server = lobby.level.getServer();
+    private static void sendToAll(Lobby lobby) {
         for (UUID id : lobby.members.keySet()) {
-            ServerPlayer player = server.getPlayerList().getPlayer(id);
-            if (player != null) send(lobby, player);
+            ServerPlayer player = lobby.getPlayer(id);
+            if (player != null) sendTo(lobby, player);
         }
     }
 
-    private static void send(Lobby lobby, ServerPlayer player) {
+    private static void sendTo(Lobby lobby, ServerPlayer player) {
         if (!Packets.canSend(player, State.TYPE)) return;
-        MinecraftServer server = lobby.level.getServer();
+
         List<Seat> seats = new ArrayList<>();
         for (Member member : lobby.members.values()) {
-            ServerPlayer them = server.getPlayerList().getPlayer(member.id);
-            Pokemon pokemon = them == null ? null : find(them, member.pokemon);
-            if (them != null && (lobby.realTime() || replacePickAboveCap(lobby, them, member) || !canBattle(pokemon))) {
-                member.pokemon = defaultPick(lobby, them);
-                pokemon = find(them, member.pokemon);
+            ServerPlayer memberPlayer = lobby.getPlayer(member.id);
+            Pokemon pokemon = memberPlayer == null ? null : findPokemon(memberPlayer, member.pokemonId);
+            if (memberPlayer != null && (lobby.isRealTime() || replacePickAboveCap(lobby, memberPlayer, member) || !canBattle(pokemon))) {
+                member.pokemonId = getDefaultPick(lobby, memberPlayer);
+                pokemon = findPokemon(memberPlayer, member.pokemonId);
             }
-            seats.add(new Seat(member.id, member.name, true, member.id.equals(lobby.host), member.ready,
-                    pokemon == null ? "" : pokemon.getSpecies().getResourceIdentifier().toString(),
-                    pokemon == null ? List.of() : List.copyOf(pokemon.getAspects()),
-                    pokemon == null ? "" : pokemon.getDisplayName(false).getString(), pokemon == null ? 0 : pokemon.getLevel(),
-                    pokemon != null && pokemon.getShiny()));
+            boolean isHost = member.id.equals(lobby.hostId);
+            seats.add(pokemon == null ? new Seat(member.id, member.name, true, isHost, member.isReady, "", List.of(), "", 0, false)
+                    : new Seat(member.id, member.name, true, isHost, member.isReady, pokemon.getSpecies().getResourceIdentifier().toString(),
+                    List.copyOf(pokemon.getAspects()), pokemon.getDisplayName(false).getString(), pokemon.getLevel(), pokemon.getShiny()));
         }
-        Member me = lobby.members.get(player.getUUID());
-        int cap = me == null ? 0 : blockingCap(lobby, player, me);
-        if (me != null) me.blockingCap = cap;
-        PacketDistributor.sendToPlayer(player, new State(lobby.id, lobby.phase, lobby.host.equals(player.getUUID()), lobby.group,
-                lobby.boss, lobby.bossAspects, lobby.bossLevel, lobby.stars, lobby.tera, seats, !lobby.realTime(), "", cap));
+
+        Member ownMember = lobby.members.get(player.getUUID());
+        ownMember.blockingCap = getBlockingCap(lobby, player, ownMember);
+        PacketDistributor.sendToPlayer(player, new State(lobby.id, lobby.phase, lobby.hostId.equals(player.getUUID()), lobby.isGroup,
+                lobby.bossSpecies, lobby.bossAspects, lobby.bossLevel, lobby.stars, lobby.raidType, seats, !lobby.isRealTime(), "",
+                ownMember.blockingCap));
     }
 
-    private static void tell(ServerPlayer player, String key) {
-        say(player, Component.translatable(KEY + key));
+    private static void sendNote(ServerPlayer player, String key) {
+        sendMessage(player, Component.translatable(TRANSLATION_PREFIX + key));
     }
 
-    static void say(ServerPlayer player, Component line) {
-        if (BY_PLAYER.containsKey(player.getUUID()) && Packets.canSend(player, Note.TYPE)) {
-            PacketDistributor.sendToPlayer(player, new Note(line));
+    static void sendMessage(ServerPlayer player, Component line) {
+        if (LOBBY_BY_PLAYER.containsKey(player.getUUID()) && Packets.canSend(player, NotePacket.TYPE)) {
+            PacketDistributor.sendToPlayer(player, new NotePacket(line));
         } else {
             player.displayClientMessage(line, true);
         }
-    }
-
-    private static List<String> helperNames(List<SvRaidHelpers.Helper> helpers) {
-        List<String> out = new ArrayList<>();
-        for (SvRaidHelpers.Helper helper : helpers) {
-            out.add(helper.name() + " (" + helper.species() + " Lv." + helper.level() + ")");
-        }
-        return out;
-    }
-
-    static void strings(RegistryFriendlyByteBuf buf, List<String> list) {
-        buf.writeVarInt(list.size());
-        for (String s : list) {
-            buf.writeUtf(s);
-        }
-    }
-
-    static List<String> strings(RegistryFriendlyByteBuf buf) {
-        int n = buf.readVarInt();
-        List<String> out = new ArrayList<>(n);
-        for (int i = 0; i < n; i++) {
-            out.add(buf.readUtf());
-        }
-        return out;
     }
 }

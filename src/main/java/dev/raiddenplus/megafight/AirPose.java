@@ -2,110 +2,111 @@ package dev.raiddenplus.megafight;
 
 import com.cobblemon.mod.common.client.render.models.blockbench.PosableModel;
 import com.cobblemon.mod.common.client.render.models.blockbench.PosableState;
-import com.cobblemon.mod.common.client.render.models.blockbench.animation.PoseAnimation;
-import com.cobblemon.mod.common.client.render.models.blockbench.animation.PoseTransitionAnimation;
-import com.cobblemon.mod.common.client.render.models.blockbench.animation.PrimaryAnimation;
-import com.cobblemon.mod.common.client.render.models.blockbench.animation.WingFlapIdleAnimation;
+import com.cobblemon.mod.common.client.render.models.blockbench.animation.*;
 import com.cobblemon.mod.common.client.render.models.blockbench.bedrock.animation.BedrockPoseAnimation;
 import com.cobblemon.mod.common.client.render.models.blockbench.pose.Pose;
 import com.cobblemon.mod.common.entity.PoseType;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Collections;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
-import java.util.WeakHashMap;
+import java.util.*;
 
-/** Has a Pokémon that a move holds in the air fly, if its model can. */
 public final class AirPose {
-    private static final int INTO = 4;
-    private static final double[] BELOW = {0.3, 1.3};
+    private static final int TRANSITION_TICKS = 4;
+    private static final Map<PosableModel, Optional<Pose>> FLYING_POSES = new WeakHashMap<>();
+    private static final Set<PosableState> FLYING_STATES = Collections.newSetFromMap(new WeakHashMap<>());
 
-    private static final Map<PosableModel, Optional<Pose>> FLIES = new WeakHashMap<>();
-    private static final Set<PosableState> IN = Collections.newSetFromMap(new WeakHashMap<>());
+    private AirPose() {}
 
-    private AirPose() {
-    }
+    public static @Nullable Pose findPose(PosableModel model, Object entity, PosableState state) {
+        if (!(entity instanceof PokemonEntity pokemon)) return null;
 
-    public static @Nullable Pose of(PosableModel model, Object entity, PosableState state) {
-        if (!(entity instanceof PokemonEntity e)) return null;
-        PrimaryAnimation over = state.getPrimaryAnimation();
-        boolean going = over != null && over.getAnimation() instanceof PoseTransitionAnimation;
-        boolean covered = over != null && !going && state.getPoseIntensity() < 0.01f;
-        Pose air = up(e) && !MegaStands.hangs(state) ? FLIES.computeIfAbsent(model, m -> Optional.ofNullable(find(m))).orElse(null) : null;
-        if (air == null) {
-            if (IN.contains(state) && !going) {
-                IN.remove(state);
-                if (covered) state.setPoseToFirstSuitable(type(model, e, e.getCurrentPoseType()));
+        PrimaryAnimation animation = state.getPrimaryAnimation();
+        boolean isTransitioning = animation != null && animation.getAnimation() instanceof PoseTransitionAnimation;
+        // If an animation is covering its whole body then nobody can see it swap to its flying pose
+        boolean isCovered = animation != null && !isTransitioning && state.getPoseIntensity() < 0.01f
+                && !IdleSway.isShowing(state);
+        Pose flyingPose;
+        if (isInAir(pokemon) && !MegaStands.isHanging(state)) {
+            flyingPose = FLYING_POSES.computeIfAbsent(model, key -> Optional.ofNullable(findFlyingPose(key))).orElse(null);
+        } else {
+            flyingPose = null;
+        }
+
+        if (flyingPose == null) {
+            if (!isTransitioning && FLYING_STATES.remove(state) && isCovered) {
+                state.setPoseToFirstSuitable(adjustPoseType(model, pokemon, pokemon.getCurrentPoseType()));
             }
             return null;
         }
-        IN.add(state);
-        String on = state.getCurrentPose();
-        Pose now = on == null ? null : model.getPoses().get(on);
-        if (now == air) return air;
-        if (now == null || covered) {
-            state.setPose(air.getPoseName());
-            return air;
+
+        FLYING_STATES.add(state);
+        String currentName = state.getCurrentPose();
+        Pose currentPose = currentName == null ? null : model.getPoses().get(currentName);
+        if (currentPose == null || isCovered && currentPose != flyingPose) {
+            state.setPose(flyingPose.getPoseName());
+            return flyingPose;
         }
-        if (over != null) return now;
-        PrimaryAnimation into = new PrimaryAnimation(new PoseTransitionAnimation(now, air, INTO, t -> t), t -> 1f, Set.of(), false);
-        into.setAfterAction(done -> {
-            state.setPose(air.getPoseName());
-            if (state.getPrimaryAnimation() == into) state.setPrimaryAnimation(null);
+        if (currentPose == flyingPose || animation != null) return currentPose;
+        PrimaryAnimation transition = new PrimaryAnimation(new PoseTransitionAnimation(currentPose, flyingPose, TRANSITION_TICKS, t -> t),
+                t -> 1f, Set.of(), false);
+        transition.setAfterAction(done -> {
+            state.setPose(flyingPose.getPoseName());
+            if (state.getPrimaryAnimation() == transition) state.setPrimaryAnimation(null);
         });
-        state.addPrimaryAnimation(into);
-        return now;
+        state.addPrimaryAnimation(transition);
+        return currentPose;
     }
 
-    public static PoseType type(PosableModel model, Object entity, PoseType type) {
-        if (type != PoseType.FLY && type != PoseType.HOVER || !(entity instanceof PokemonEntity e)) return type;
-        if (!MegaFightClient.active() && !MegaFightAnims.mega(e.getPokemon().getAspects())) return type;
-        for (Pose p : model.getPoses().values()) {
-            if (p.getPoseTypes().contains(PoseType.FLY) || p.getPoseTypes().contains(PoseType.HOVER)) return type;
-        }
+    // Megas without a flying pose wouldn't have a pose at all so they stand instead
+    public static PoseType adjustPoseType(PosableModel model, Object entity, PoseType type) {
+        if (type != PoseType.FLY && type != PoseType.HOVER || !(entity instanceof PokemonEntity pokemon)) return type;
+        if (!MegaFightClient.isActive() && !MegaFightAnims.isMega(pokemon.getPokemon().getAspects())) return type;
+        if (model.getPoses().values().stream().anyMatch(AirPose::isFlyingPose)) return type;
         return PoseType.STAND;
     }
 
-    private static boolean up(PokemonEntity e) {
-        if (UserMoves.flies(e)) return true;
-        if (!MegaFightClient.active() || e.onGround() || e.getCurrentPoseType() == PoseType.SLEEP) return false;
-        Level level = e.level();
-        for (double d : BELOW) {
-            BlockPos at = BlockPos.containing(e.getX(), e.getY() - d, e.getZ());
-            if (!level.getBlockState(at).getCollisionShape(level, at).isEmpty()) return false;
+    private static boolean isFlyingPose(Pose pose) {
+        return pose.getPoseTypes().contains(PoseType.FLY) || pose.getPoseTypes().contains(PoseType.HOVER);
+    }
+
+    private static boolean isInAir(PokemonEntity entity) {
+        if (UserMoves.isFlying(entity)) return true;
+        if (!MegaFightClient.isActive() || entity.onGround() || entity.getCurrentPoseType() == PoseType.SLEEP) return false;
+        for (double depth : new double[]{0.3, 1.3}) {
+            BlockPos pos = BlockPos.containing(entity.getX(), entity.getY() - depth, entity.getZ());
+            if (!entity.level().getBlockState(pos).getCollisionShape(entity.level(), pos).isEmpty()) return false;
         }
         return true;
     }
 
-    private static @Nullable Pose find(PosableModel model) {
-        Pose best = null;
-        double most = 0;
-        for (Pose p : model.getPoses().values()) {
-            Set<PoseType> types = p.getPoseTypes();
-            if (!types.contains(PoseType.FLY) && !types.contains(PoseType.HOVER) || types.contains(PoseType.SLEEP)) continue;
-            double flaps = 0;
-            boolean glides = false;
-            for (PoseAnimation a : p.getAnimations()) {
-                String name = MegaStands.own(a) instanceof BedrockPoseAnimation b ? b.getAnimation().getName() : "";
+    private static @Nullable Pose findFlyingPose(PosableModel model) {
+        Pose bestPose = null;
+        double bestScore = 0;
+        for (Pose pose : model.getPoses().values()) {
+            if (!isFlyingPose(pose) || pose.getPoseTypes().contains(PoseType.SLEEP)) continue;
+            double score = 0;
+            boolean isGliding = false;
+            for (PoseAnimation poseAnimation : pose.getAnimations()) {
+                PoseAnimation original = MegaStands.getOriginal(poseAnimation);
+                String name = "";
+                if (original instanceof BedrockPoseAnimation bedrockAnimation) {
+                    name = bedrockAnimation.getAnimation().getName();
+                }
                 name = name.substring(name.lastIndexOf('.') + 1);
                 if (name.contains("ride") || name.contains("quirk")) continue;
-                glides |= name.contains("glide") || name.contains("dive");
-                flaps = Math.max(flaps,
-                        MegaStands.own(a) instanceof WingFlapIdleAnimation || name.contains("fly") || name.contains("flap") ? 3
-                                : name.contains("air_") || name.contains("hover") ? 2 : 0);
+                isGliding |= name.contains("glide") || name.contains("dive");
+                if (original instanceof WingFlapIdleAnimation || name.contains("fly") || name.contains("flap")) score = 3;
+                else if (name.contains("air_") || name.contains("hover")) score = Math.max(score, 2);
             }
-            if (glides) flaps = 1;
-            if (flaps > 0 && types.contains(PoseType.FLY)) flaps += 0.5;
-            if (flaps > most) {
-                best = p;
-                most = flaps;
+            if (isGliding) score = 1;
+            if (score > 0 && pose.getPoseTypes().contains(PoseType.FLY)) score += 0.5;
+            if (score > bestScore) {
+                bestPose = pose;
+                bestScore = score;
             }
         }
-        return best;
+        return bestPose;
     }
 }

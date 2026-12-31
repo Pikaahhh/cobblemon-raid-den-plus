@@ -5,39 +5,31 @@ import dev.raiddenplus.maps.XaeroWorldMapDens;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Pseudo;
-import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Draws the raid dens on Xaero's World Map. */
 @Pseudo
 @Mixin(targets = "xaero.map.gui.GuiMap", remap = false)
 public abstract class XaeroWorldMapDensMixin {
-    @Shadow
-    private double cameraX;
-    @Shadow
-    private double cameraZ;
-    @Shadow
-    private double scale;
-    @Shadow
-    private double screenScale;
-    @Shadow
-    private ResourceKey<Level> lastViewedDimensionId;
+    @Shadow private double cameraX;
+    @Shadow private double cameraZ;
+    @Shadow private double scale;
+    @Shadow private double screenScale;
+    @Shadow private ResourceKey<Level> lastViewedDimensionId;
 
     @Inject(method = "render", at = @At("TAIL"), require = 0)
-    private void raid_den_plus$dens(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+    private void raid_den_plus$drawDens(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo info) {
         XaeroWorldMapDens.render(graphics, mouseX, mouseY, cameraX, cameraZ, scale, screenScale, lastViewedDimensionId);
     }
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true, require = 0)
-    private void raid_den_plus$mark(double mouseX, double mouseY, int button, CallbackInfoReturnable<Boolean> cir) {
+    private void raid_den_plus$toggleDen(double mouseX, double mouseY, int button, CallbackInfoReturnable<Boolean> info) {
         if (button == InputConstants.MOUSE_BUTTON_LEFT
-                && XaeroWorldMapDens.click(mouseX, mouseY, cameraX, cameraZ, scale, screenScale, lastViewedDimensionId)) {
-            cir.setReturnValue(true);
+                && XaeroWorldMapDens.toggleDenAt(mouseX, mouseY, cameraX, cameraZ, scale, screenScale, lastViewedDimensionId)) {
+            info.setReturnValue(true);
         }
     }
 }

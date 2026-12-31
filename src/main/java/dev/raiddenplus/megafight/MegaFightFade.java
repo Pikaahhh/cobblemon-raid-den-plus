@@ -3,6 +3,7 @@ package dev.raiddenplus.megafight;
 import com.cobblemon.mod.common.client.render.models.blockbench.PosableState;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.mojang.blaze3d.platform.NativeImage;
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.RenderStages;
 import dev.raiddenplus.compat.RaidRender;
@@ -16,354 +17,374 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Vector3f;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
-/** Fades a Pokémon that's still in the way in a Mega fight once the camera has done what it can. */
+// Fading each pixel doesn't work with a shader pack on so this uses a texture with holes in it
 public final class MegaFightFade {
-    private static final int[] STEPS = {0, 2, 4, 5, 6, 8, 10, 12, 14};
-    private static final int BOSS = 10;
-    private static final int BOSS_ACTS = 5;
-    private static final int BOSS_ACTS_CLOSE = 8;
-    private static final int PARTNER = 8;
-    private static final int INSIDE = 12;
-    private static final int ALL = 16;
-    private static final long PASSES = 200;
-    private static final long LAST = 200;
-    private static final float BOSS_BACK_MS = 250;
-    private static final double CLOSE = 3;
-    private static final double GONE_FROM = 0.28;
-    private static final double GONE_STAY = 0.16;
-    private static final double THIN_FROM = 0.14;
-    private static final double RUSHES = 0.35;
-    private static final double AHEAD = 0.5;
-    private static final int[] ORDER = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-    private static final double HOLE = 1 / 200.0;
-    private static final double LENS = 1.4;
-    private static final int LARGEST = 1024;
-    private static final double PLAYER_FROM = 0.5;
-    private static final double PLAYER_STAY = 0.3;
-    private static final double LEANS = 0.2;
-    private static final double BOSS_FROM = 0.4;
-    private static final double BOSS_STAY = 0.25;
-    private static final long PLAYER_WAIT = 150;
-    private static final long BOSS_WAIT = 900;
-    private static final float FADE_MS = 400;
-    private static final float BACK_MS = 700;
-    private static final float HIDDEN_MS = 120;
-    private static final long LOOK_MS = 80;
-    private static final double[] PLAYER_UP = {0.2, 0.6, 1.0, 1.4, 1.75};
-    private static final double[] PLAYER_ACROSS = {-0.25, 0, 0.25};
-    private static final double[] BOSS_UP = {0.1, 0.3, 0.5, 0.7, 0.9};
-    private static final double[] BOSS_ACROSS = {-0.8, -0.4, 0, 0.4, 0.8};
+    // Pokemon fade out by getting more holes. This is how many pixels out of 16 are holes at each step
+    private static final int[] HOLE_STEPS = {0, 2, 4, 5, 6, 8, 10, 12, 14};
+    private static final int[] HOLE_ORDER = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+    private static final int BOSS_HOLES = 10;
+    private static final int BOSS_ATTACK_HOLES = 5;
+    private static final int BOSS_CLOSE_ATTACK_HOLES = 8;
 
-    private static final class Fade {
-        float out;
-        int most;
-        boolean player, boss, whole;
-        boolean gone, close;
-        long playerSince = -1;
-        long bossSince = -1;
-        double hides, fills;
+    private static final int PARTNER_HOLES = 8;
+    private static final int INSIDE_HOLES = 12;
+    private static final int ALL_HOLES = 16;
+    private static final int MIN_HOLES = 4;
+    private static final int MAX_TEXTURE_SIZE = 1024;
+
+    private static final double HIDE_COVER = 0.28;
+    private static final double STAY_HIDDEN_COVER = 0.16;
+    private static final double THIN_COVER = 0.14;
+    private static final double PLAYER_HIDDEN_SHARE = 0.5;
+    private static final double PLAYER_STAY_SHARE = 0.3;
+    private static final double BEHIND_PLAYER_EXTRA = 0.2;
+    private static final double BOSS_HIDDEN_SHARE = 0.4;
+    private static final double BOSS_STAY_SHARE = 0.25;
+    private static final double CLOSE_BLOCKS = 3;
+    private static final double RUSH_TICKS_AHEAD = 0.5;
+
+    private static final long BOSS_RUSH_HIDE_MS = 200;
+    private static final long BOSS_STAY_THIN_MS = 200;
+    private static final long PLAYER_WAIT_MS = 150;
+    private static final long BOSS_WAIT_MS = 900;
+    private static final long CHECK_INTERVAL_MS = 80;
+
+    private static final float FADE_OUT_MS = 400;
+    private static final float FADE_IN_MS = 700;
+    private static final float BOSS_FADE_IN_MS = 250;
+    private static final float FAST_FADE_OUT_MS = 120;
+
+    private static final double[] PLAYER_CHECK_HEIGHTS = {0.2, 0.6, 1.0, 1.4, 1.75};
+    private static final double[] PLAYER_CHECK_SIDES = {-0.25, 0, 0.25};
+    private static final double[] BOSS_CHECK_HEIGHTS = {0.1, 0.3, 0.5, 0.7, 0.9};
+    private static final double[] BOSS_CHECK_SIDES = {-0.8, -0.4, 0, 0.4, 0.8};
+
+    private static final class FadeState {
+        float holes;
+        int maxHoles;
+        int cellsAcross;
+        boolean hidesPlayer;
+        boolean hidesBoss;
+        boolean hidesWholePlayer;
+        boolean isGone;
+        boolean isClose;
+        long hidesPlayerSince;
+        long hidesBossSince;
         long goneSince = -1;
-        long last;
-        int cells;
+        long lastThinnedAt;
+        double playerHiddenAmount;
+        double viewCover;
+
+        boolean isInTheWay(long now) {
+            if (isClose) return true;
+            if (hidesPlayer && (hidesWholePlayer || now - hidesPlayerSince >= PLAYER_WAIT_MS)) return true;
+            return hidesBoss && now - hidesBossSince >= BOSS_WAIT_MS;
+        }
     }
 
-    private static final Map<Integer, Fade> FADES = new HashMap<>();
+    private static final Map<Integer, FadeState> FADES = new HashMap<>();
+    private static final Set<Integer> NEARBY = new HashSet<>();
+    private static final Map<String, RenderType> RENDER_TYPES = new HashMap<>();
     private static final Map<String, ResourceLocation> TEXTURES = new HashMap<>();
-    private static long last, looked;
+    private static long lastFrame;
+    private static long lastCheck;
+    private static double cameraDistance = 5;
 
-    private MegaFightFade() {
+    private MegaFightFade() {}
+
+    private static boolean usesShader() {
+        return RaidRender.getMegaFadeShader() != null && !ShaderPacks.isPackOn();
     }
 
-    private static final Set<Integer> NEAR = new HashSet<>();
-    private static final Map<String, RenderType> TYPES = new HashMap<>();
-    private static double away = 5;
-    private static final double THINS = 4.5;
-    private static final double ENDS = 1.8;
-    private static final double THINS_SHARE = 0.92;
-    private static final double ENDS_SHARE = 0.42;
+    private static double getThinDistance() { return Math.min(4.5, cameraDistance * 0.92); }
 
-    private static boolean fine() {
-        return RaidRender.megaFade() != null && !ShaderPacks.on();
-    }
-
-    public static @Nullable RenderType drawn(int entity, ResourceLocation texture, RenderType own, boolean glows) {
-        if (NEAR.isEmpty() || !NEAR.contains(entity) || !fine()) return null;
-        boolean cull = !own.toString().contains("no_cull");
-        return TYPES.computeIfAbsent(entity + "/" + cull + glows + texture, key -> RaidRender.megaFade(texture, cull, () -> {
-            ShaderInstance shader = RaidRender.megaFade();
+    public static @Nullable RenderType getRenderType(int entityId, ResourceLocation texture, RenderType original, boolean isGlowing) {
+        if (!NEARBY.contains(entityId) || !usesShader()) return null;
+        boolean hasCulling = !original.toString().contains("no_cull");
+        return RENDER_TYPES.computeIfAbsent(entityId + "/" + hasCulling + isGlowing + texture,
+                key -> RaidRender.createMegaFadeType(texture, hasCulling, () -> {
+            ShaderInstance shader = RaidRender.getMegaFadeShader();
             if (shader == null) return;
-            Fade fade = FADES.get(entity);
-            double from = Math.min(THINS, away * THINS_SHARE);
-            shader.safeGetUniform("Fade")
-                    .set(fade == null ? 0 : fade.out, (float) away, (float) from, (float) Math.min(ENDS, away * ENDS_SHARE));
+            FadeState fade = FADES.get(entityId);
+            shader.safeGetUniform("Fade").set(fade == null ? 0 : fade.holes, (float) cameraDistance, (float) getThinDistance(),
+                    (float) Math.min(1.8, cameraDistance * 0.42));
             shader.safeGetUniform("Dot")
                     .set((float) Math.max(1, Math.round(Minecraft.getInstance().getMainRenderTarget().height / 1300.0)));
-            shader.safeGetUniform("Glows").set(glows ? 1 : 0);
+            shader.safeGetUniform("Glows").set(isGlowing ? 1 : 0);
         }));
     }
 
-    static float[] edge(int entity) {
-        if (!NEAR.contains(entity)) return new float[]{0.3f, 1, 1};
-        Fade fade = FADES.get(entity);
-        float from = (float) Math.min(THINS, away * THINS_SHARE);
-        return new float[]{from, from + EDGE, fade == null ? 1 : fade.gone ? 0 : Mth.clamp(1 - fade.out / STEPS[2], 0, 1)};
+    static float[] getFadeEdge(int entityId) {
+        if (!NEARBY.contains(entityId)) return new float[]{0.3f, 1, 1};
+        FadeState fade = FADES.get(entityId);
+        float thinDistance = (float) getThinDistance();
+        float visibleAmount;
+        if (fade == null) visibleAmount = 1;
+        else if (fade.isGone) visibleAmount = 0;
+        else visibleAmount = Mth.clamp(1 - fade.holes / MIN_HOLES, 0, 1);
+        return new float[]{thinDistance, thinDistance + 3, visibleAmount};
     }
 
-    private static final float EDGE = 3;
+    public static boolean isGone(int entityId) {
+        FadeState fade = FADES.get(entityId);
+        return fade != null && fade.isGone;
+    }
 
     static void register() {
-        RenderStages.start(ctx -> frame(Minecraft.getInstance(), ctx.getCamera(), ctx.getPartialTick().getGameTimeDeltaPartialTick(true)));
-        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> Minecraft.getInstance().execute(() -> {
+        RenderStages.onRenderStart(event -> update(Minecraft.getInstance(), event.getCamera(),
+                event.getPartialTick().getGameTimeDeltaPartialTick(true)));
+        LeftWorld.onLeave(() -> {
             FADES.clear();
-            NEAR.clear();
-            TYPES.clear();
-            for (ResourceLocation made : TEXTURES.values()) {
-                Minecraft.getInstance().getTextureManager().release(made);
-            }
+            NEARBY.clear();
+            RENDER_TYPES.clear();
+            TEXTURES.values().forEach(Minecraft.getInstance().getTextureManager()::release);
             TEXTURES.clear();
-        }));
+        });
     }
 
-    private static void frame(Minecraft mc, Camera view, float partial) {
-        Vec3 camera = view.getPosition();
+    private static void update(Minecraft mc, Camera camera, float partial) {
         long now = Util.getMillis();
-        float elapsed = Math.min(100, now - last);
-        last = now;
-        PokemonEntity boss = MegaFightCamera.on() ? MegaFightClient.boss() : null;
-        NEAR.clear();
+        float elapsed = Math.min(100, now - lastFrame);
+        lastFrame = now;
+        PokemonEntity boss = MegaFightCamera.isActive() ? MegaFightClient.getBoss() : null;
+        NEARBY.clear();
         if (boss == null || mc.player == null || mc.level == null) {
             FADES.clear();
-            TYPES.clear();
+            RENDER_TYPES.clear();
             return;
         }
-        away = Math.max(1, mc.player.getPosition(partial).add(0, 1, 0).distanceTo(camera));
-        boolean looks = now - looked >= LOOK_MS;
-        if (looks) looked = now;
-        for (PokemonEntity e : PartnerSizesClient.near(mc)) {
-            if (e != boss && !PartnerPlace.size(e).large()) continue;
-            NEAR.add(e.getId());
-            close(e, view, partial, e == boss ? mc.player.getPosition(partial) : null, now);
-            if (looks) look(mc, e, boss, camera, partial, now);
+
+        Vec3 player = mc.player.getPosition(partial);
+        cameraDistance = Math.max(1, player.add(0, 1, 0).distanceTo(camera.getPosition()));
+        boolean shouldCheck = now - lastCheck >= CHECK_INTERVAL_MS;
+        if (shouldCheck) lastCheck = now;
+        for (PokemonEntity entity : PartnerSizesClient.getNearbyPokemon(mc)) {
+            if (entity != boss && !PartnerPlace.getSize(entity).isLarge()) continue;
+            NEARBY.add(entity.getId());
+            if (!usesShader()) checkViewCover(entity, camera, partial, entity == boss ? player : null, now);
+            else if (FADES.get(entity.getId()) instanceof FadeState fade) fade.isGone = fade.isClose = false;
+            if (shouldCheck) checkInTheWay(entity, boss, player, camera.getPosition(), partial, now);
         }
-        for (Iterator<Map.Entry<Integer, Fade>> it = FADES.entrySet().iterator(); it.hasNext();) {
-            Map.Entry<Integer, Fade> each = it.next();
-            Fade fade = each.getValue();
-            if (each.getKey() == boss.getId()) {
-                thin(boss, fade, elapsed, now);
-                if (!fade.player && !fade.gone && fade.fills <= 0 && fade.out <= 0) it.remove();
-                continue;
+
+        FADES.entrySet().removeIf(entry -> {
+            FadeState fade = entry.getValue();
+            if (entry.getKey() == boss.getId()) {
+                updateBoss(boss, fade, elapsed, now);
+                return !fade.hidesPlayer && !fade.isGone && fade.viewCover <= 0 && fade.holes <= 0;
             }
-            boolean on = fade.close || fade.player && (fade.whole || now - fade.playerSince >= PLAYER_WAIT)
-                    || fade.boss && now - fade.bossSince >= BOSS_WAIT;
-            int most = fade.close ? INSIDE : fade.most;
-            if (fade.gone) {
-                fade.out = ALL;
+            boolean isInTheWay = fade.isInTheWay(now);
+            int maxHoles = fade.isClose ? INSIDE_HOLES : fade.maxHoles;
+            if (fade.isGone) fade.holes = ALL_HOLES;
+            else if (isInTheWay && fade.holes <= maxHoles) {
+                fade.holes = Math.min(maxHoles, fade.holes + elapsed * 16
+                        / (fade.hidesWholePlayer || fade.isClose ? FAST_FADE_OUT_MS : FADE_OUT_MS));
             } else {
-                fade.out = on && fade.out <= most
-                        ? Math.min(most, fade.out + elapsed * 16 / (fade.whole || fade.close ? HIDDEN_MS : FADE_MS))
-                        : Math.max(on ? most : 0, fade.out - elapsed * 16 / BACK_MS);
+                fade.holes = Math.max(isInTheWay ? maxHoles : 0, fade.holes - elapsed * 16 / FADE_IN_MS);
             }
-            if (mc.level.getEntity(each.getKey()) == null || !fade.player && !fade.boss && !fade.gone && !fade.close && fade.out <= 0)
-                it.remove();
+            return mc.level.getEntity(entry.getKey()) == null
+                    || !fade.hidesPlayer && !fade.hidesBoss && !fade.isGone && !fade.isClose && fade.holes <= 0;
+        });
+    }
+
+    private static void updateBoss(PokemonEntity boss, FadeState fade, float elapsed, long now) {
+        if (fade.isGone) return;
+
+        boolean isAttacking = HandFxClient.isUsingMove(boss.getId())
+                || boss.getDelegate() instanceof PosableState state && HeldPoseAnimation.getCurrent(state) != null;
+        double playerHidden = 0;
+        if (fade.hidesPlayer && now - fade.hidesPlayerSince >= PLAYER_WAIT_MS) {
+            playerHidden = Mth.clamp((fade.playerHiddenAmount - 0.2) / 0.6, 0, 1);
+        }
+        double viewCovered = 0;
+        if (!usesShader()) viewCovered = Mth.clamp((fade.viewCover - THIN_COVER) / 0.4, 0, 1);
+        double playerHoles = 0;
+        if (playerHidden > 0) {
+            playerHoles = Math.max(MIN_HOLES, playerHidden * (isAttacking ? BOSS_ATTACK_HOLES : BOSS_HOLES));
+        }
+        double viewHoles = 0;
+        if (viewCovered > 0) {
+            viewHoles = Math.max(MIN_HOLES, viewCovered * (isAttacking ? BOSS_CLOSE_ATTACK_HOLES : BOSS_HOLES));
+        }
+        double wantedHoles = Math.max(playerHoles, viewHoles);
+        if (wantedHoles > 0 && wantedHoles >= fade.holes - 1) fade.lastThinnedAt = now;
+        if (wantedHoles > fade.holes) {
+            fade.holes = (float) Math.min(wantedHoles, fade.holes + elapsed * 16 / (viewCovered > 0 ? FAST_FADE_OUT_MS : FADE_OUT_MS));
+        } else if (now - fade.lastThinnedAt > BOSS_STAY_THIN_MS) {
+            fade.holes = (float) Math.max(wantedHoles, fade.holes - elapsed * 16 / BOSS_FADE_IN_MS);
         }
     }
 
-    private static void thin(PokemonEntity boss, Fade fade, float elapsed, long now) {
-        if (fade.gone) return;
-        boolean acts = HandFxClient.acts(boss.getId()) || boss.getDelegate() instanceof PosableState state && Posing.on(state) != null;
-        double hides = fade.player && now - fade.playerSince >= PLAYER_WAIT ? Mth.clamp((fade.hides - 0.2) / 0.6, 0, 1) : 0;
-        double before = fine() ? 0 : Mth.clamp((fade.fills - THIN_FROM) / 0.4, 0, 1);
-        double wants = Math.max(hides > 0 ? Math.max(4, hides * (acts ? BOSS_ACTS : BOSS)) : 0,
-                before > 0 ? Math.max(4, before * (acts ? BOSS_ACTS_CLOSE : BOSS)) : 0);
-        if (wants > 0 && wants >= fade.out - 1) fade.last = now;
-        if (wants > fade.out) {
-            fade.out = (float) Math.min(wants, fade.out + elapsed * 16 / (before > 0 ? HIDDEN_MS : FADE_MS));
-        } else if (now - fade.last > LAST) {
-            fade.out = (float) Math.max(wants, fade.out - elapsed * 16 / BOSS_BACK_MS);
-        }
-    }
-
-    private static void close(PokemonEntity e, Camera view, float partial, @Nullable Vec3 player, long now) {
-        Vec3 from = view.getPosition().subtract(UserMoves.at(e, partial));
-        PartnerPlace.Size size = PartnerPlace.size(e);
-        double far = Math.max(size.side(), Math.max(size.front(), size.back())) * 1.3 + CLOSE;
-        Fade fade = FADES.get(e.getId());
-        double fills = 0;
-        Vec3 way = new Vec3(e.getX() - e.xo, e.getY() - e.yo, e.getZ() - e.zo);
-        boolean rushes = way.lengthSqr() > RUSHES * RUSHES;
-        if (rushes) far += way.length() * AHEAD;
-        if (Math.hypot(from.x, from.z) < far && from.y > -CLOSE - 1 && from.y < size.high() * 1.3 + CLOSE && !e.isInvisible()) {
-            BodyShape shape = BodyShape.of(e, partial);
-            if (shape != null) {
-                Vector3f look = view.getLookVector();
-                Vector3f up = view.getUpVector();
-                Vector3f left = view.getLeftVector();
-                Vec3 ahead = new Vec3(look);
-                Vec3 right = new Vec3(left).scale(-1);
-                Vec3 over = new Vec3(up);
-                fills = shape.fills(from, ahead, right, over, CLOSE);
-                if (rushes) {
-                    fills = Math.max(fills, shape.fills(from.subtract(way.scale(AHEAD)), ahead, right, over, CLOSE));
-                }
-                if (fade == null && fills >= THIN_FROM) FADES.put(e.getId(), fade = new Fade());
-                if (fade != null && fade.cells == 0) fade.cells = cells(shape, from, e.getBbWidth() / 2);
+    private static void checkViewCover(PokemonEntity entity, Camera camera, float partial, @Nullable Vec3 player, long now) {
+        Vec3 cameraPos = camera.getPosition();
+        Vec3 pos = UserMoves.getDrawnPos(entity, partial);
+        Vec3 cameraOffset = cameraPos.subtract(pos);
+        PartnerPlace.Size size = PartnerPlace.getSize(entity);
+        Vec3 movement = new Vec3(entity.getX() - entity.xo, entity.getY() - entity.yo, entity.getZ() - entity.zo);
+        boolean isRushing = movement.lengthSqr() > 0.35 * 0.35;
+        double checkDistance = Math.max(size.side(), Math.max(size.front(), size.back())) * 1.3 + CLOSE_BLOCKS
+                + (isRushing ? movement.length() * RUSH_TICKS_AHEAD : 0);
+        FadeState fade = FADES.get(entity.getId());
+        double viewCover = 0;
+        boolean isNear = Math.hypot(cameraOffset.x, cameraOffset.z) < checkDistance && cameraOffset.y > -CLOSE_BLOCKS - 1
+                && cameraOffset.y < size.height() * 1.3 + CLOSE_BLOCKS && !entity.isInvisible();
+        BodyShape shape = isNear ? BodyShape.capture(entity, partial) : null;
+        if (shape != null) {
+            Vec3 forward = new Vec3(camera.getLookVector());
+            Vec3 right = new Vec3(camera.getLeftVector()).scale(-1);
+            Vec3 up = new Vec3(camera.getUpVector());
+            viewCover = shape.getViewShare(cameraOffset, forward, right, up, CLOSE_BLOCKS);
+            // A fast one could already be past the camera by the next frame
+            if (isRushing) {
+                viewCover = Math.max(viewCover, shape.getViewShare(cameraOffset.subtract(movement.scale(RUSH_TICKS_AHEAD)), forward, right,
+                        up, CLOSE_BLOCKS));
             }
+            if (fade == null && viewCover >= THIN_COVER) FADES.put(entity.getId(), fade = new FadeState());
+            if (fade != null && fade.cellsAcross == 0) fade.cellsAcross = getCellsAcross(shape, cameraOffset, entity.getBbWidth() / 2);
         }
+
         if (fade == null) return;
-        if (fine()) {
-            fade.fills = fills;
-            fade.gone = fade.close = false;
-            return;
-        }
-        if (player != null) {
-            fade.fills = fills;
-            Vec3 camera = view.getPosition();
-            Vec3 at = UserMoves.at(e, partial);
-            boolean past = at.subtract(camera).horizontalDistance() < player.subtract(camera).horizontalDistance();
-            if (!rushes || !past || fills < GONE_FROM) {
-                if (!rushes) fade.goneSince = -1;
-                if (fade.gone) fade.out = BOSS;
-                fade.gone = false;
-                return;
-            }
+        fade.viewCover = viewCover;
+        if (player == null) {
+            double hideAt = HIDE_COVER;
+            if (isRushing) hideAt = THIN_COVER;
+            else if (fade.isGone) hideAt = STAY_HIDDEN_COVER;
+            fade.isGone = viewCover >= hideAt;
+            fade.isClose = !fade.isGone && viewCover >= THIN_COVER;
+        } else if (isRushing && viewCover >= HIDE_COVER && pos.subtract(cameraPos).horizontalDistance() < player.subtract(cameraPos)
+                .horizontalDistance()) {
             if (fade.goneSince < 0) fade.goneSince = now;
-            fade.gone = now - fade.goneSince < PASSES;
-            if (!fade.gone) fade.out = Math.max(fade.out, BOSS_ACTS_CLOSE);
-            return;
+            fade.isGone = now - fade.goneSince < BOSS_RUSH_HIDE_MS;
+            if (!fade.isGone) fade.holes = Math.max(fade.holes, BOSS_CLOSE_ATTACK_HOLES);
+        } else {
+            if (!isRushing) fade.goneSince = -1;
+            if (fade.isGone) fade.holes = BOSS_HOLES;
+            fade.isGone = false;
         }
-        fade.gone = fills >= (rushes ? THIN_FROM : fade.gone ? GONE_STAY : GONE_FROM);
-        fade.close = !fade.gone && fills >= THIN_FROM;
     }
 
-    private static int cells(BodyShape shape, Vec3 from, double half) {
-        double off = Math.max(1.5, Math.hypot(from.x, from.z) - half);
-        return Mth.smallestEncompassingPowerOfTwo((int) Math.ceil(Mth.clamp(shape.across() / (HOLE * LENS * off) * 0.75, 16, LARGEST)));
-    }
-
-    public static boolean gone(int entity) {
-        Fade fade = FADES.isEmpty() ? null : FADES.get(entity);
-        return fade != null && fade.gone;
-    }
-
-    private static void look(Minecraft mc, PokemonEntity e, PokemonEntity boss, Vec3 camera, float partial, long now) {
-        Vec3 at = UserMoves.at(e, partial);
-        Vec3 from = camera.subtract(at);
-        Vec3 feet = mc.player.getPosition(partial).subtract(at);
-        double half = e.getBbWidth() / 2;
-        boolean inside = Math.hypot(from.x, from.z) < half * 0.9 && from.y > 0 && from.y < e.getBbHeight();
-        Fade fade = FADES.get(e.getId());
+    private static void checkInTheWay(PokemonEntity entity, PokemonEntity boss, Vec3 player, Vec3 camera, float partial, long now) {
+        Vec3 pos = UserMoves.getDrawnPos(entity, partial);
+        Vec3 cameraOffset = camera.subtract(pos);
+        Vec3 playerOffset = player.subtract(pos);
+        double distance = Math.hypot(cameraOffset.x, cameraOffset.z);
+        double halfWidth = entity.getBbWidth() / 2;
+        float yaw = Mth.rotLerp(partial, entity.yBodyRotO, entity.yBodyRot);
+        PartnerPlace.Size size = PartnerPlace.getSize(entity);
+        FadeState fade = FADES.get(entity.getId());
         BodyShape shape = null;
-        boolean player = false;
-        boolean hides = false;
-        boolean whole = false;
-        double share = 0;
-        double tx = feet.x - from.x;
-        double tz = feet.z - from.z;
-        double far = Math.hypot(tx, tz);
-        double more = Math.hypot(from.x, from.z) < far ? 0 : LEANS;
-        float yaw = Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot);
-        PartnerPlace.Size size = PartnerPlace.size(e);
-        PartnerPlace.Size core = e == boss ? size.core() : null;
-        if (far > 0.1 && -(from.x * tx + from.z * tz) / far < far + size.back() + size.front() && Math.abs(from.x * tz - from.z * tx)
-                / Math.max(0.1, far) < Math.max(size.side(), Math.max(size.front(), size.back())) + 0.3) {
-            shape = BodyShape.of(e, partial);
+        double hiddenAmount = 0;
+        double toPlayerX = playerOffset.x - cameraOffset.x, toPlayerZ = playerOffset.z - cameraOffset.z;
+        double playerDistance = Math.hypot(toPlayerX, toPlayerZ);
+        double distanceAhead = -(cameraOffset.x * toPlayerX + cameraOffset.z * toPlayerZ) / playerDistance;
+        double distanceToSide = Math.abs(cameraOffset.x * toPlayerZ - cameraOffset.z * toPlayerX) / playerDistance;
+        double widestSide = Math.max(size.side(), Math.max(size.front(), size.back()));
+        if (playerDistance > 0.1 && distanceAhead < playerDistance + size.back() + size.front() && distanceToSide < widestSide + 0.3) {
+            shape = BodyShape.capture(entity, partial);
             if (shape != null) {
-                int hidden = 0;
-                for (double up : PLAYER_UP) {
-                    for (double across : PLAYER_ACROSS) {
-                        if (shape.between(from, feet.add(-tz / far * across, up, tx / far * across), yaw, core)) hidden++;
-                    }
-                }
-                share = hidden / (double) (PLAYER_UP.length * PLAYER_ACROSS.length);
-                player = hidden >= (more + (fade != null && fade.player ? PLAYER_STAY : PLAYER_FROM)) * PLAYER_UP.length
-                        * PLAYER_ACROSS.length;
-                whole = e != boss && player && hidden == PLAYER_UP.length * PLAYER_ACROSS.length;
+                hiddenAmount = getHiddenAmount(shape, cameraOffset, playerOffset, PLAYER_CHECK_HEIGHTS, 1, PLAYER_CHECK_SIDES, 1, yaw,
+                        entity == boss ? size.withoutLimbs() : null);
             }
         }
-        if (e != boss) {
-            Vec3 foe = boss.getPosition(partial).subtract(at);
-            double bx = foe.x - from.x;
-            double bz = foe.z - from.z;
-            double long2 = Math.max(0.1, Math.hypot(bx, bz));
-            double wide = boss.getBbWidth() / 2;
-            if (PartnerPlace.hides(camera, boss.getPosition(partial), PartnerPlace.size(boss), at, yaw, size) > 0.15) {
-                if (shape == null) shape = BodyShape.of(e, partial);
-                if (shape != null) {
-                    int hidden = 0;
-                    for (double up : BOSS_UP) {
-                        for (double across : BOSS_ACROSS) {
-                            if (shape.between(from,
-                                    foe.add(-bz / long2 * across * wide, up * boss.getBbHeight(), bx / long2 * across * wide), yaw, null))
-                                hidden++;
-                        }
-                    }
-                    hides = hidden >= (fade != null && fade.boss ? BOSS_STAY : BOSS_FROM) * BOSS_UP.length * BOSS_ACROSS.length;
-                }
-            }
+
+        boolean hidesPlayer = shape != null && hiddenAmount >= (distance < playerDistance ? 0 : BEHIND_PLAYER_EXTRA)
+                + (fade != null && fade.hidesPlayer ? PLAYER_STAY_SHARE : PLAYER_HIDDEN_SHARE);
+        boolean hidesBoss = false;
+        Vec3 bossPos = boss.getPosition(partial);
+        if (entity != boss && PartnerPlace.getHiddenAmount(camera, bossPos, PartnerPlace.getSize(boss), pos, yaw, size) > 0.15) {
+            if (shape == null) shape = BodyShape.capture(entity, partial);
+            hidesBoss = shape != null && getHiddenAmount(shape, cameraOffset, bossPos.subtract(pos), BOSS_CHECK_HEIGHTS, boss.getBbHeight(),
+                    BOSS_CHECK_SIDES, boss.getBbWidth() / 2, yaw, null) >= (fade != null && fade.hidesBoss ? BOSS_STAY_SHARE
+                    : BOSS_HIDDEN_SHARE);
         }
+
         if (fade == null) {
-            if (!player && !hides) return;
-            FADES.put(e.getId(), fade = new Fade());
+            if (!hidesPlayer && !hidesBoss) return;
+            FADES.put(entity.getId(), fade = new FadeState());
         }
-        if (player && !fade.player) fade.playerSince = now;
-        if (hides && !fade.boss) fade.bossSince = now;
-        fade.player = player;
-        fade.whole = whole;
-        fade.hides = share;
-        fade.boss = hides;
-        fade.most = inside ? INSIDE : e == boss ? BOSS : PARTNER;
-        if (fade.out <= 0 && shape != null && shape.across() > 0) fade.cells = cells(shape, from, half);
+        if (hidesPlayer && !fade.hidesPlayer) fade.hidesPlayerSince = now;
+        if (hidesBoss && !fade.hidesBoss) fade.hidesBossSince = now;
+        fade.hidesPlayer = hidesPlayer;
+        fade.hidesWholePlayer = entity != boss && hidesPlayer && hiddenAmount >= 1;
+        fade.playerHiddenAmount = hiddenAmount;
+        fade.hidesBoss = hidesBoss;
+        if (distance < halfWidth * 0.9 && cameraOffset.y > 0 && cameraOffset.y < entity.getBbHeight()) {
+            fade.maxHoles = INSIDE_HOLES;
+        } else if (entity == boss) {
+            fade.maxHoles = BOSS_HOLES;
+        } else {
+            fade.maxHoles = PARTNER_HOLES;
+        }
+
+        if (fade.holes <= 0 && shape != null && shape.getTextureWidth() > 0) {
+            fade.cellsAcross = getCellsAcross(shape, cameraOffset, halfWidth);
+        }
     }
 
-    public static @Nullable ResourceLocation texture(int entity, ResourceLocation own, boolean white) {
-        Fade fade = FADES.isEmpty() ? null : FADES.get(entity);
-        if (fade == null || fade.cells == 0 || fine()) return null;
-        int step = 0;
-        for (int each : STEPS) {
-            if (each <= fade.out + 0.01f) step = each;
-        }
-        if (step == 0) return null;
-        int holes = step;
-        return TEXTURES.computeIfAbsent(own + "/" + step + "/" + fade.cells + white, key -> copy(own, holes, fade.cells, white));
-    }
-
-    private static ResourceLocation copy(ResourceLocation own, int holes, int cells, boolean white) {
-        Minecraft mc = Minecraft.getInstance();
-        try (InputStream in = mc.getResourceManager().open(own); NativeImage image = NativeImage.read(in)) {
-            int w = image.getWidth();
-            int h = image.getHeight();
-            int n = 1;
-            while (w * n < cells && Math.max(w, h) * n * 2 <= LARGEST) {
-                n *= 2;
+    private static double getHiddenAmount(BodyShape shape, Vec3 cameraOffset, Vec3 targetOffset, double[] heights, double height,
+            double[] sides, double halfWidth, float yaw, PartnerPlace.@Nullable Size core) {
+        double toTargetX = targetOffset.x - cameraOffset.x;
+        double toTargetZ = targetOffset.z - cameraOffset.z;
+        double distance = Math.max(0.1, Math.hypot(toTargetX, toTargetZ));
+        int hiddenSpots = 0;
+        for (double heightShare : heights) {
+            for (double side : sides) {
+                Vec3 spot = targetOffset.add(-toTargetZ / distance * side * halfWidth, heightShare * height,
+                        toTargetX / distance * side * halfWidth);
+                if (shape.isBetween(cameraOffset, spot, yaw, core)) hiddenSpots++;
             }
-            int hole = Math.max(1, w * n / cells);
-            NativeImage made = new NativeImage(w * n, h * n, false);
-            for (int y = 0; y < h * n; y++) {
-                for (int x = 0; x < w * n; x++) {
-                    int c = image.getPixelRGBA(x / n, y / n);
-                    made.setPixelRGBA(x, y, ORDER[(y / hole & 3) * 4 + (x / hole & 3)] < holes ? 0 : white ? c | 0xFFFFFF : c);
+        }
+        return hiddenSpots / (double) (heights.length * sides.length);
+    }
+
+    // Keeps the holes about the same size on the screen for all of them
+    private static int getCellsAcross(BodyShape shape, Vec3 cameraOffset, double halfWidth) {
+        double distance = Math.max(1.5, Math.hypot(cameraOffset.x, cameraOffset.z) - halfWidth);
+        double cells = shape.getTextureWidth() / (1 / 200.0 * 1.4 * distance) * 0.75;
+        return Mth.smallestEncompassingPowerOfTwo((int) Math.ceil(Mth.clamp(cells, 16, MAX_TEXTURE_SIZE)));
+    }
+
+    public static @Nullable ResourceLocation getHoledTexture(int entityId, ResourceLocation original, boolean isWhite) {
+        FadeState fade = FADES.get(entityId);
+        if (fade == null || fade.cellsAcross == 0 || usesShader()) return null;
+        int holes = 0;
+        for (int step : HOLE_STEPS) if (step <= fade.holes + 0.01f) holes = step;
+        if (holes == 0) return null;
+        int finalHoles = holes;
+        return TEXTURES.computeIfAbsent(original + "/" + holes + "/" + fade.cellsAcross + isWhite,
+                key -> createHoledTexture(original, finalHoles, fade.cellsAcross, isWhite));
+    }
+
+    private static ResourceLocation createHoledTexture(ResourceLocation original, int holes, int cells, boolean isWhite) {
+        Minecraft mc = Minecraft.getInstance();
+        try (InputStream input = mc.getResourceManager().open(original); NativeImage image = NativeImage.read(input)) {
+            ZeraoraTexture.fillHole(original, image);
+            int width = image.getWidth(), height = image.getHeight();
+            int scale = 1;
+            while (width * scale < cells && Math.max(width, height) * scale * 2 <= MAX_TEXTURE_SIZE) scale *= 2;
+            int holeSize = Math.max(1, width * scale / cells);
+            NativeImage holed = new NativeImage(width * scale, height * scale, false);
+            for (int y = 0; y < height * scale; y++) {
+                for (int x = 0; x < width * scale; x++) {
+                    int colour = image.getPixelRGBA(x / scale, y / scale);
+                    int pixel = colour;
+                    if (HOLE_ORDER[(y / holeSize & 3) * 4 + (x / holeSize & 3)] < holes) pixel = 0;
+                    else if (isWhite) pixel = colour | 0xFFFFFF;
+                    holed.setPixelRGBA(x, y, pixel);
                 }
             }
-            ResourceLocation id = RaidDenPlus
-                    .id("mega_fade/" + holes + "_" + cells + (white ? "w/" : "/") + own.getNamespace() + "/" + own.getPath());
-            mc.getTextureManager().register(id, new DynamicTexture(made));
+            String name = holes + "_" + cells + (isWhite ? "w/" : "/") + original.getNamespace() + "/" + original.getPath();
+            ResourceLocation id = RaidDenPlus.id("mega_fade/" + name);
+            mc.getTextureManager().register(id, new DynamicTexture(holed));
             return id;
         } catch (IOException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't make a faded copy of {}: {}", own, e.toString());
-            return own;
+            RaidDenPlus.LOGGER.warn("Couldn't make a faded copy of {}: {}", original, e.toString());
+            return original;
         }
     }
 }

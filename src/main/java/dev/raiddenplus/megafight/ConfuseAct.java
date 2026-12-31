@@ -1,72 +1,63 @@
 package dev.raiddenplus.megafight;
 
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
-/** Mega Eelektross's Confuse Ray, beside its attacks: ghostly lights drift after a trainer or their Pokémon, one for each trainer. */
 final class ConfuseAct extends MindAct {
-    static final int GATHERS = 1;
+    static final int GATHER = 1;
     static final int MUDDLED = 2;
     static final int TURNED = 3;
-    static final int WINDS = 24;
-    static final int LASTS = 190;
-    static final int FADES = 24;
-    static final double SPEED = 0.2;
-    static final double BENDS = 2.4;
-    static final double WIDE = 0.75;
-    static final double HIGH = 1.1;
-    private static final double TRAINER = 0.6;
-    static final int CONFUSED = 240;
-    static final double WRONG = 0.4;
-    static final double TURNS = 0.35;
 
-    private final MindDrifts lights;
+    static final int WIND_UP_TICKS = 24;
+    static final int LIGHT_TICKS = 190;
+    static final int FADE_TICKS = 24;
+    static final int CONFUSED_TICKS = 240;
+
+    static final double SPEED = 0.2;
+    static final double TURN_DEGREES_PER_TICK = 2.4;
+    static final double RADIUS = 0.75;
+    static final double HEIGHT = 1.1;
+    static final double WRONG_MOVE_CHANCE = 0.4;
+    static final double TURN_ON_TRAINER_CHANCE = 0.35;
+    private static final double TRAINER_CHANCE = 0.6;
 
     ConfuseAct(MegaFight fight, ZaMoves.Move move) {
         super(fight, move, MoveAction.Placement.FLYING);
-        lights = new MindDrifts(this, WIDE, HIGH, true, this::confuses);
-        charges(move);
-        fight.pose(boss, "confuseray", MegaFightAnims.STATUS);
-        begins(GATHERS, boss.entity.position(), Vec3.ZERO, 0, WINDS, 0, 0);
+        drifts = new MindDrifts(this, RADIUS, HEIGHT, true, this::confuse);
+        playChargeSound(move);
+        fight.packets.sendPose(boss, "confuseray", MegaFightAnims.STATUS);
+        beginPhase(GATHER, bossPos(), 0, WIND_UP_TICKS);
     }
 
-    private boolean confuses(Fighter f, Combatant pokemon) {
+    private boolean confuse(Fighter fighter, @Nullable Combatant pokemon) {
         if (pokemon == null) {
-            f.ails.muddle(fight.tick, CONFUSED, WRONG);
-            on(MUDDLED, fight.player(f).getId(), fight.standing(f), CONFUSED);
+            fighter.ailments.confuse(fight.tick, CONFUSED_TICKS, WRONG_MOVE_CHANCE);
+            sendPhaseOn(MUDDLED, fight.getPlayer(fighter).getId(), fight.trainers.getTrainerPos(fighter), CONFUSED_TICKS);
         } else {
-            pokemon.confusedUntil = fight.tick + CONFUSED;
-            pokemon.confused = TURNS;
-            on(TURNED, pokemon.entity.getId(), pokemon.entity.position(), CONFUSED);
+            if (!fight.traits.blocksEffect(pokemon, "confusion", null)) pokemon.confusedUntil = fight.tick + CONFUSED_TICKS;
+            fight.traits.cureStatus(pokemon, "confusion");
+            pokemon.confusedTurnChance = TURN_ON_TRAINER_CHANCE;
+            sendPhaseOn(TURNED, pokemon.entity.getId(), pokemon.entity.position(), CONFUSED_TICKS);
         }
-        sound(pokemon == null ? fight.standing(f) : pokemon.centre(), MegaFightSounds.impact(move, true), 1, 1);
+        playSound(pokemon == null ? fight.trainers.getTrainerPos(fighter) : pokemon.centre(), MegaFightSounds.getImpactSound(move, true));
         return true;
     }
 
     @Override
     boolean step() {
-        age++;
-        if (age < WINDS) return false;
-        if (age == WINDS) {
-            says(move);
-            releases(move, boss.centre());
-            Vec3 from = boss.entity.position();
-            for (Fighter f : fight.fighters.values()) {
-                Vec3 p = fight.standing(f);
-                if (p == null) continue;
-                boolean pokemon = f.active() != null && fight.random.nextDouble() >= TRAINER;
-                Vec3 way = towards(from, pokemon ? f.active().entity.position() : p);
-                lights.send(from.add(way.scale(boss.halfWidth() + 0.4)), way, SPEED, BENDS, LASTS, FADES, f, pokemon);
+        if (phaseTicks < WIND_UP_TICKS) return false;
+        if (phaseTicks == WIND_UP_TICKS) {
+            logMove(move);
+            playReleaseSound(move);
+            for (Fighter fighter : fight.fighters.values()) {
+                if (!(fight.trainers.getTrainerPos(fighter) instanceof Vec3 trainerPos)) continue;
+                boolean targetsPokemon = fighter.activePartner() != null && fight.random.nextDouble() >= TRAINER_CHANCE;
+                Vec3 direction = getDirectionTo(bossPos(), targetsPokemon ? fighter.activePartner().entity.position() : trainerPos);
+                drifts.launch(bossPos().add(direction.scale(boss.halfWidth() + 0.4)), direction, SPEED, TURN_DEGREES_PER_TICK, LIGHT_TICKS,
+                        FADE_TICKS, fighter, targetsPokemon);
             }
         }
-        lights.tick();
-        if (!lights.none()) return false;
-        drop();
-        return true;
-    }
-
-    @Override
-    void drop() {
-        lights.clear();
-        super.drop();
+        drifts.tick();
+        return drifts.isEmpty() && finish();
     }
 }

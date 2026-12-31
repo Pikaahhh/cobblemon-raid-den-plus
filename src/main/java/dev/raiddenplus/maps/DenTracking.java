@@ -1,5 +1,6 @@
 package dev.raiddenplus.maps;
 
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.RaidDenPlus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
@@ -7,84 +8,70 @@ import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import org.jetbrains.annotations.Nullable;
 
-import java.io.IOException;
-import java.io.Reader;
-import java.io.Writer;
+import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
 
-/** Which raid den the player tracks, like Z-A's tracked quest. */
 public final class DenTracking {
     private static final Path FILE = FMLPaths.CONFIGDIR.get().resolve("raid_den_plus_objective_tracking.properties");
     private static final String PREFIX = "tracked|";
-    private static final Properties saved = new Properties();
-    private static boolean loaded;
-    private static String place;
-
-    private DenTracking() {
-    }
+    private static @Nullable Properties trackedDens;
+    private static @Nullable String worldKey;
 
     public static void register() {
-        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingIn.class, event -> place = place(Minecraft.getInstance()));
-        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> place = null);
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingIn.class,
+                event -> worldKey = createWorldKey(Minecraft.getInstance()));
+        LeftWorld.onLeave(() -> worldKey = null);
     }
 
-    private static String place(Minecraft minecraft) {
-        return PREFIX + placeId(minecraft);
-    }
-
-    private static String placeId(Minecraft minecraft) {
-        String who = String.valueOf(minecraft.getUser().getProfileId());
+    private static String createWorldKey(Minecraft minecraft) {
+        String playerKey = PREFIX + minecraft.getUser().getProfileId();
         if (minecraft.getSingleplayerServer() != null) {
             Path folder = minecraft.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName();
-            return who + "|world:" + (folder == null ? "?" : folder.toString());
+            return playerKey + "|world:" + (folder == null ? "?" : folder);
         }
         ServerData server = minecraft.getCurrentServer();
-        return who + "|server:" + (server == null ? "?" : server.ip);
+        return playerKey + "|server:" + (server == null ? "?" : server.ip);
     }
 
-    public static boolean tracked(String den) {
-        String key = place;
-        return key != null && den != null && !den.isEmpty() && den.equals(load().getProperty(key));
+    public static boolean isTracked(@Nullable String denKey) {
+        return denKey != null && !denKey.isEmpty() && denKey.equals(getTrackedDen());
     }
 
-    public static String now() {
-        String key = place;
-        return key == null ? null : load().getProperty(key);
+    public static @Nullable String getTrackedDen() {
+        if (worldKey == null) return null;
+        return load().getProperty(worldKey);
     }
 
-    public static boolean toggle(String den) {
-        String key = place;
-        if (key == null || den == null || den.isEmpty()) return false;
-        Properties all = load();
-        boolean now = !tracked(den);
-        if (now) {
-            all.setProperty(key, den);
-        } else {
-            all.remove(key);
-        }
-        all.stringPropertyNames().stream().filter(name -> !name.startsWith(PREFIX)).forEach(all::remove);
-        try (Writer out = Files.newBufferedWriter(FILE)) {
-            all.store(out, "Raid Den Plus: the den each player tracks, per world (world:<save folder>) or server (server:<address>)");
+    public static boolean toggle(@Nullable String denKey) {
+        if (worldKey == null || denKey == null || denKey.isEmpty()) return false;
+        Properties properties = load();
+        boolean isTracked = !denKey.equals(properties.getProperty(worldKey));
+        if (isTracked) properties.setProperty(worldKey, denKey);
+        else properties.remove(worldKey);
+        properties.keySet().removeIf(name -> !name.toString().startsWith(PREFIX));
+        try (Writer writer = Files.newBufferedWriter(FILE)) {
+            properties.store(writer,
+                    "Raid Den Plus: the den each player tracks, per world (world:<save folder>) or server (server:<address>)");
         } catch (IOException e) {
             RaidDenPlus.LOGGER.warn("Couldn't save objective tracking to {}", FILE, e);
         }
-        return now;
+        return isTracked;
     }
 
     private static Properties load() {
-        if (!loaded) {
-            loaded = true;
-            if (Files.exists(FILE)) {
-                try (Reader in = Files.newBufferedReader(FILE)) {
-                    saved.load(in);
-                } catch (IOException | IllegalArgumentException e) {
-                    RaidDenPlus.LOGGER.warn("Couldn't read objective tracking from {}; nothing is tracked", FILE, e);
-                }
+        if (trackedDens != null) return trackedDens;
+        trackedDens = new Properties();
+        if (Files.exists(FILE)) {
+            try (Reader reader = Files.newBufferedReader(FILE)) {
+                trackedDens.load(reader);
+            } catch (IOException | IllegalArgumentException e) {
+                RaidDenPlus.LOGGER.warn("Couldn't read objective tracking from {}; nothing is tracked", FILE, e);
             }
         }
-        return saved;
+        return trackedDens;
     }
 }

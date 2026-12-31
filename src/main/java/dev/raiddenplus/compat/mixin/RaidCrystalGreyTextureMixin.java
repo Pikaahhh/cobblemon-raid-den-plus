@@ -9,11 +9,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** A crystal this player has beaten gets Raid Dens' own inactive texture. */
 @Mixin(value = RaidCrystalBlockModel.class, remap = false)
 public abstract class RaidCrystalGreyTextureMixin {
     @Inject(method = "getTextureResource(Lcom/necro/raid/dens/common/blocks/entity/RaidCrystalBlockEntity;)Lnet/minecraft/resources/ResourceLocation;", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$svGreyTexture(RaidCrystalBlockEntity crystal, CallbackInfoReturnable<ResourceLocation> cir) {
-        if (SvRaidHudClient.grey(crystal)) cir.setReturnValue(SvRaidHudClient.INACTIVE_CRYSTAL);
+    private void raid_den_plus$useGreyTexture(RaidCrystalBlockEntity crystal, CallbackInfoReturnable<ResourceLocation> info) {
+        if (SvRaidHudClient.isGrey(crystal)) info.setReturnValue(SvRaidHudClient.INACTIVE_CRYSTAL);
     }
 }

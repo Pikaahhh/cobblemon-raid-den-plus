@@ -102,6 +102,7 @@ vec3 streaks(vec3 way, float f) {
 float net(vec3 way, float f) {
     vec3 d = skyPixel(way, SKY_PIXELS * 2.0);
     float up = asin(clamp(d.y, -1.0, 1.0));
+    if (up <= 0.02) return 0.0;
     float round = atan(d.z, d.x);
     vec2 p = up > 0.75 ? d.xz / d.y * 17.0 : vec2(round * 108.0 / (2.0 * PI) * 0.86, up * 17.0);
     vec2 s = vec2(1.0, 1.7320508);
@@ -109,8 +110,9 @@ float net(vec3 way, float f) {
     vec2 b = mod(p - s * 0.5, s) - s * 0.5;
     vec2 h = abs(dot(a, a) < dot(b, b) ? a : b);
     float edge = max(h.x, dot(h, vec2(0.5, 0.8660254)));
+    if (edge < 0.41) return 0.0;
     float patches = smoothed(CLOUD, vec2(round / (2.0 * PI) * 3.0, up * 0.9) + vec2(0.0006, 0.0004) * f).r;
-    return step(0.41, edge) * steps(smoothstep(0.42, 0.72, patches), 4.0) * smoothstep(0.02, 0.2, up);
+    return steps(smoothstep(0.42, 0.72, patches), 4.0) * smoothstep(0.02, 0.2, up);
 }
 
 vec3 open(vec3 way, float f) {
@@ -128,6 +130,7 @@ vec3 open(vec3 way, float f) {
     if (Place.y > 1.5) {
         const vec3 MOON = vec3(-0.0126, 0.4981, 0.8670);
         vec3 e = skyPixel(way, SKY_PIXELS * 2.0);
+        if (dot(e, MOON) < 0.9897) return c; // Its ring never reaches further than this
         float off = degrees(acos(clamp(dot(e, MOON), -1.0, 1.0)));
         vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), MOON));
         vec3 over = cross(MOON, side);

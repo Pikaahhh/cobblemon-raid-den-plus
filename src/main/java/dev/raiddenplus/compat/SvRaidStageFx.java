@@ -9,6 +9,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FastColor;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.jetbrains.annotations.Nullable;
@@ -16,1120 +17,856 @@ import org.joml.Vector3f;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.function.DoubleBinaryOperator;
+import java.util.*;
+import java.util.function.Consumer;
+import java.util.function.DoubleFunction;
 
-/** The Tera raid intro's effects. */
+import static dev.raiddenplus.compat.SvRaidFxRenderer.ease;
+
 public final class SvRaidStageFx {
-    public record Scene(double frame, Vec3 eye, Vec3 boss, double bossH, double bossW, int tera, List<Pop> pops, double lens, double open) {
-    }
+    public record Scene(double frame, Vec3 eyePos, Vec3 bossPos, double bossHeight, double bossWidth, int teraColour, List<BallPop> pops,
+            double fieldOfView, double openingFrame) {}
+    public record BallPop(Vec3 centre, double size, double cutFrame, int rgb) {}
 
-    public record Pop(Vec3 centre, double size, double cut, int rgb) {
-    }
+    private static final int MAX_CELLS = 72;
+    private static final int SCREEN_ROWS = 120;
+    static final int WHITE = 0xFFFFFF;
+    static final double WORLD_TEXEL = 1 / 16.0;
+    private static final double WARP_TEXEL = 1 / 112.0;
+    private static final double WARP_DEPTH = 6;
+    private static final double WARP_DEPTH_SLOPE = 0.45;
+    private static final double WARP_HEIGHT_SLOPE = 0.12;
+    private static final double REVEAL_TEXELS = 80;
 
-    private SvRaidStageFx() {
-    }
+    private static final int[] WARP_TINTS = {0xFFFFFF, 0xC8F4F0, 0xD8C8FF, 0xFFE6B8, 0xB8E0FF, 0xFFC8E8, 0xE8FFE0, 0xFFFFFF, 0xC0B0F0,
+            0xFFF0C8};
+    private static final int[] STAR_COLOURS = {0xFFF2A0, 0x9CF0FF, 0xFFB0E8, 0xFFFFFF, 0xFFE070};
+    private static final int[] BURST_COLOURS = {0x48C8D8, 0x8C7CE0, 0xE888C0, 0xF0A050, 0xE8D070, 0x70D0A0, 0x60B0F0, 0xF07898};
+    private static final int[] SPARK_COLOURS = {0xFFFFFF, 0xFFFFFF, 0xFFE0A0, 0xA0F0FF, 0xFFB0E0};
+    private static final int[] SHARD_COLOURS = {0xC8B8FF, 0x9CE8FF, 0xFFFFFF};
 
-    private static final Blend ADD = Blend.ADDITIVE;
-    private static final Blend BLEND = Blend.TRANSLUCENT;
-    private static final Map<String, RenderType> TYPES = new HashMap<>();
-    private static boolean introFailed, cheerFailed, signalFailed;
+    private static final Set<String> FAILED_EFFECTS = new HashSet<>();
+    private static final Map<String, Optional<PixelTexture>> TEXTURES = new HashMap<>();
+    private static final Map<String, Squares> SQUARES = new HashMap<>();
+    private static final Squares ADDITIVE_SQUARES = getSquares("add_white");
+    private static final Squares BLENDED_SQUARES = getSquares("blend_white");
+    private static final int[] TEXTURE_COLUMNS = new int[161];
+    private static final int[] ROW_COLOURS = new int[161];
+    private static final double[][] LIGHT_BUFFERS = new double[2][0];
+    private static int[] imageBuffer = {};
 
-    private static RenderType type(String texture, boolean add) {
-        return TYPES.computeIfAbsent((add ? "add_" : "blend_") + texture, k -> RaidRender.texColor("sv_raid_stage_" + k,
-                RaidDenPlus.id("textures/sv_raid_fx/" + texture + ".png"), add ? ADD : BLEND, false));
-    }
+    // Anything queued last frame has been drawn by now
+    static void newFrame() { for (Squares squares : SQUARES.values()) squares.size = 0; }
 
     public static RenderType glowType(ResourceLocation texture) {
-        return TYPES.computeIfAbsent("glow " + texture, k -> RaidRender.texColor("sv_raid_stage_glow", texture, ADD, false));
+        return RaidRender.getTexColorType("sv_raid_stage_glow", texture, Blend.ADDITIVE, false);
     }
 
-    private static final class Batch {
-        final Vec3 cam;
-        final Vector3f right, up, fwd;
-        final Map<String, List<float[]>> quads = new LinkedHashMap<>();
+    static void draw(RenderLevelStageEvent event, double fieldOfView, int order, String failMessage, Consumer<Batch> effect) {
+        if (FAILED_EFFECTS.contains(failMessage)) return;
+        try {
+            Batch batch = new Batch(event, fieldOfView);
+            effect.accept(batch);
+            batch.submit(order);
+        } catch (RuntimeException e) {
+            FAILED_EFFECTS.add(failMessage);
+            RaidDenPlus.LOGGER.warn(failMessage, e);
+        }
+    }
 
-        Batch(Vec3 cam, Vector3f fwd, Vector3f up) {
-            this.cam = cam;
-            this.fwd = new Vector3f(fwd).normalize();
-            this.right = new Vector3f(this.fwd).cross(up).normalize();
-            this.up = new Vector3f(this.right).cross(this.fwd).normalize();
+    private static final class Squares {
+        final RenderType type;
+        // All the squares waiting to be drawn. Each one is 13 numbers, four corners and then which way up the texture goes
+        float[] corners = new float[13 * 256];
+        int[] colours = new int[256];
+        int size;
+        int batchStart = -1;
+
+        Squares(String name) {
+            boolean isAdditive = name.startsWith("add_");
+            int prefixLength = 6;
+            RaidRender.Blend blend = Blend.TRANSLUCENT;
+            if (isAdditive) {
+                prefixLength = 4;
+                blend = Blend.ADDITIVE;
+            }
+            type = RaidRender.getTexColorType("sv_raid_stage_" + name,
+                    RaidDenPlus.id("textures/sv_raid_fx/" + name.substring(prefixLength) + ".png"), blend, false);
         }
 
-        List<float[]> list(String texture, boolean add) {
-            return quads.computeIfAbsent((add ? "+" : "~") + texture, k -> new ArrayList<>());
+        void writeTo(VertexConsumer consumer, int start, int end, boolean untinted) {
+            boolean inMaxDen = !untinted && SvRaidDensClient.isMax();
+            int lastColour = 0, tintedColour = 0;
+            for (int i = start; i < end; i++) {
+                if (inMaxDen && colours[i] != lastColour) tintedColour = MaxDenRenderer.tintPink(colours[i]);
+                lastColour = colours[i];
+                int colour = inMaxDen ? tintedColour : lastColour;
+                int corner = i * 13;
+                float v = corners[corner + 12];
+                consumer.addVertex(corners[corner], corners[corner + 1], corners[corner + 2]).setUv(0, v).setColor(colour);
+                consumer.addVertex(corners[corner + 3], corners[corner + 4], corners[corner + 5]).setUv(0, 1 - v).setColor(colour);
+                consumer.addVertex(corners[corner + 6], corners[corner + 7], corners[corner + 8]).setUv(1, 1 - v).setColor(colour);
+                consumer.addVertex(corners[corner + 9], corners[corner + 10], corners[corner + 11]).setUv(1, v).setColor(colour);
+            }
+        }
+    }
+
+    static final class Batch {
+        final Vec3 cameraPos;
+        final Vec3 right, up;
+        final Vec3 forward;
+        final double tanHalfView;
+        final double realAspect;
+        final double aspect;
+        final List<Squares> usedSquares = new ArrayList<>();
+        double texelSize = WORLD_TEXEL;
+        boolean untinted;
+        private double dotSize = -1;
+        private Vec3 dotLow;
+        private Vec3 dotHigh;
+
+        Batch(RenderLevelStageEvent event, double fieldOfView) {
+            Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+            var window = Minecraft.getInstance().getWindow();
+            Vector3f look = new Vector3f(camera.getLookVector()).normalize();
+            Vector3f side = new Vector3f(look).cross(camera.getUpVector()).normalize();
+            cameraPos = event.getCamera().getPosition();
+            forward = new Vec3(look);
+            right = new Vec3(side);
+            up = new Vec3(new Vector3f(side).cross(look).normalize());
+            tanHalfView = Math.tan(Math.toRadians(fieldOfView) / 2);
+            realAspect = (double) window.getWidth() / Math.max(1, window.getHeight());
+            aspect = Math.max(1.0, realAspect);
+            for (Squares squares : SQUARES.values()) squares.batchStart = -1;
         }
 
-        void quad(String texture, boolean add, Vec3 a, Vec3 b, Vec3 c, Vec3 d, float u0, float v0, float u1, float v1, int argb) {
-            if ((argb >>> 24) == 0 || add && (argb & 0xFFFFFF) == 0) return;
-            list(texture, add).add(new float[]{(float) (a.x - cam.x), (float) (a.y - cam.y), (float) (a.z - cam.z), u0, v0,
-                    (float) (b.x - cam.x), (float) (b.y - cam.y), (float) (b.z - cam.z), u0, v1, (float) (c.x - cam.x),
-                    (float) (c.y - cam.y), (float) (c.z - cam.z), u1, v1, (float) (d.x - cam.x), (float) (d.y - cam.y),
-                    (float) (d.z - cam.z), u1, v0, Float.intBitsToFloat(argb)});
+        private int addSquare(Squares squares, int v, int argb) {
+            if (squares.batchStart < 0) {
+                squares.batchStart = squares.size;
+                usedSquares.add(squares);
+            }
+            if (squares.size == squares.colours.length) {
+                squares.colours = Arrays.copyOf(squares.colours, squares.size * 2);
+                squares.corners = Arrays.copyOf(squares.corners, squares.corners.length * 2);
+            }
+            squares.colours[squares.size] = argb;
+            squares.corners[squares.size * 13 + 12] = v;
+            return squares.size++ * 13;
         }
 
-        int screenRows = 0;
-        boolean plain;
-        double tan = Math.tan(Math.toRadians(35) / 2);
-        double worldTexel = WORLD_TEXEL;
-
-        double texel(Vec3 at) {
-            if (screenRows <= 0) return worldTexel;
-            double depth = Math.max(0.05, at.subtract(cam).dot(vec(fwd)));
-            return 2 * depth * tan / screenRows;
+        void drawQuad(boolean isAdditive, Vec3 a, Vec3 b, Vec3 c, Vec3 d, int argb) {
+            if ((argb >>> 24) == 0 || isAdditive && (argb & WHITE) == 0) return;
+            Squares squares = isAdditive ? ADDITIVE_SQUARES : BLENDED_SQUARES;
+            int index = addSquare(squares, 0, argb);
+            for (Vec3 corner : new Vec3[]{a, b, c, d}) {
+                squares.corners[index++] = (float) (corner.x - cameraPos.x);
+                squares.corners[index++] = (float) (corner.y - cameraPos.y);
+                squares.corners[index++] = (float) (corner.z - cameraPos.z);
+            }
         }
 
-        void dot(boolean add, Vec3 p, double s, int argb) {
-            Vec3 rx = vec(right).scale(s * 0.5);
-            Vec3 uy = vec(up).scale(s * 0.5);
-            quad("white", add, p.subtract(rx).subtract(uy), p.subtract(rx).add(uy), p.add(rx).add(uy), p.add(rx).subtract(uy), 0, 0, 1, 1,
-                    argb);
-        }
-
-        void sprite(String texture, boolean add, Vec3 c, double hw, double hh, double roll, float u0, float v0, float u1, float v1,
+        void drawStrip(Squares squares, double x, double y, double z, Vec3 axis, double start, double end, Vec3 low, Vec3 high, int v,
                 int argb) {
-            Tex tx = tex(texture);
-            double cs = Math.cos(roll);
-            double sn = Math.sin(roll);
-            Vec3 ax = vec(right).scale(cs).add(vec(up).scale(sn));
-            Vec3 ay = vec(up).scale(cs).subtract(vec(right).scale(sn));
-            if (tx == null) {
-                Vec3 rx = ax.scale(hw);
-                Vec3 uy = ay.scale(hh);
-                quad(texture, add, c.subtract(rx).subtract(uy), c.subtract(rx).add(uy), c.add(rx).add(uy), c.add(rx).subtract(uy), u0, v0,
-                        u1, v1, argb);
+            if ((argb >>> 24) == 0 || squares != BLENDED_SQUARES && (argb & WHITE) == 0) return;
+
+            int index = addSquare(squares, v, argb);
+            float[] corners = squares.corners;
+            double ax = x + axis.x * start, ay = y + axis.y * start, az = z + axis.z * start;
+            double bx = x + axis.x * end, by = y + axis.y * end, bz = z + axis.z * end;
+            corners[index] = (float) (ax + low.x - cameraPos.x);
+            corners[index + 1] = (float) (ay + low.y - cameraPos.y);
+            corners[index + 2] = (float) (az + low.z - cameraPos.z);
+            corners[index + 3] = (float) (ax + high.x - cameraPos.x);
+            corners[index + 4] = (float) (ay + high.y - cameraPos.y);
+            corners[index + 5] = (float) (az + high.z - cameraPos.z);
+            corners[index + 6] = (float) (bx + high.x - cameraPos.x);
+            corners[index + 7] = (float) (by + high.y - cameraPos.y);
+            corners[index + 8] = (float) (bz + high.z - cameraPos.z);
+            corners[index + 9] = (float) (bx + low.x - cameraPos.x);
+            corners[index + 10] = (float) (by + low.y - cameraPos.y);
+            corners[index + 11] = (float) (bz + low.z - cameraPos.z);
+        }
+
+        Vec3 directionAt(double angle) { return right.scale(Math.cos(angle)).add(up.scale(Math.sin(angle))); }
+
+        double getTexelSize(Vec3 pos) {
+            if (texelSize > 0) return texelSize;
+            return 2 * Math.max(0.05, pos.subtract(cameraPos).dot(forward)) * tanHalfView / SCREEN_ROWS;
+        }
+
+        void drawDot(Vec3 pos, int argb) { drawDot(pos, texelSize, argb); }
+
+        void drawDot(Vec3 pos, double size, int argb) {
+            if (size != dotSize) {
+                dotSize = size;
+                dotLow = up.scale(-(size * 0.5));
+                dotHigh = up.scale(size * 0.5);
+            }
+            drawStrip(ADDITIVE_SQUARES, pos.x, pos.y, pos.z, right, -(size * 0.5), size * 0.5, dotLow, dotHigh, 0, argb);
+        }
+
+        void drawSprite(String texture, Vec3 centre, double radius, double roll, int argb) {
+            PixelTexture image = getTexture(texture);
+            Vec3 across = right.scale(Math.cos(roll)).add(up.scale(Math.sin(roll)));
+            Vec3 upward = up.scale(Math.cos(roll)).subtract(right.scale(Math.sin(roll)));
+            if (image == null) {
+                drawStrip(getSquares("add_" + texture), centre.x, centre.y, centre.z, across, -radius, radius, upward.scale(-radius),
+                        upward.scale(radius), 0, argb);
                 return;
             }
-            double size = Math.max(texel(c), 2 * Math.max(hw, hh) / MAX_CELLS);
-            int nx = Math.max(1, (int) Math.round(2 * hw / size));
-            int ny = Math.max(1, (int) Math.round(2 * hh / size));
-            double cw = size;
-            double ch = size;
-            double x0 = -nx * cw * 0.5;
-            double y0 = ny * ch * 0.5;
-            for (int j = 0; j < ny; j++) {
-                float v = (float) (v0 + (j + 0.5) / ny * (v1 - v0));
-                int run = 0;
-                int runFrom = 0;
-                for (int i = 0; i <= nx; i++) {
-                    int col = 0;
-                    if (i < nx) col = shade(tx.at(u0 + (i + 0.5) / nx * (u1 - u0), v), argb, add);
-                    if (i == nx || col != run) {
-                        if (run != 0) {
-                            double xa = x0 + runFrom * cw;
-                            double xb = x0 + i * cw;
-                            double ya = y0 - j * ch;
-                            double yb = y0 - (j + 1) * ch;
-                            quad("white", add, c.add(ax.scale(xa)).add(ay.scale(yb)), c.add(ax.scale(xa)).add(ay.scale(ya)),
-                                    c.add(ax.scale(xb)).add(ay.scale(ya)), c.add(ax.scale(xb)).add(ay.scale(yb)), 0, 0, 1, 1, run);
-                        }
-                        run = col;
-                        runFrom = i;
-                    }
+
+            double cellSize = Math.max(getTexelSize(centre), 2 * radius / MAX_CELLS);
+            int cells = Math.max(1, (int) Math.round(2 * radius / cellSize));
+            double x0 = -cells * cellSize * 0.5, y0 = cells * cellSize * 0.5;
+            image.pickColumns(cells, 0, 1);
+            for (int j = 0; j < cells; j++) {
+                image.tintRow(cells, (float) ((j + 0.5) / cells), argb);
+                Vec3 high = upward.scale(y0 - j * cellSize);
+                Vec3 low = upward.scale(y0 - (j + 1) * cellSize);
+                for (int i = 0, runEnd; i < cells; i = runEnd) {
+                    runEnd = findRunEnd(ROW_COLOURS, i, cells);
+                    drawStrip(ADDITIVE_SQUARES, centre.x, centre.y, centre.z, across, x0 + i * cellSize, x0 + runEnd * cellSize, low, high,
+                            0, ROW_COLOURS[i]);
                 }
             }
         }
 
-        void ribbon(String texture, boolean add, Vec3 a, Vec3 e, double hw, float u0, float u1, int argb) {
-            Tex tx = tex(texture);
-            Vec3 along = e.subtract(a);
-            double len = along.length();
-            if (len < 1e-6) return;
-            Vec3 dir = along.scale(1 / len);
-            Vec3 mid = a.add(e).scale(0.5);
-            Vec3 side = dir.cross(mid.subtract(cam));
-            side = side.lengthSqr() < 1e-12 ? vec(up) : side.normalize();
-            double size = Math.max(texel(mid), Math.max(len, 2 * hw) / 160);
-            int n = Math.max(1, (int) Math.round(len / size));
-            int m = Math.max(1, (int) Math.round(2 * hw / size));
-            double sa = len / n;
-            double sc = 2 * hw / m;
-            for (int j = 0; j < m; j++) {
-                float v = (float) ((j + 0.5) / m);
-                Vec3 lo = a.add(side.scale(-hw + j * sc));
-                Vec3 hi = a.add(side.scale(-hw + (j + 1) * sc));
-                int run = 0;
-                int runFrom = 0;
-                for (int i = 0; i <= n; i++) {
-                    int col = 0;
-                    if (i < n) col = tx == null ? argb : shade(tx.at(u0 + (i + 0.5) / n * (u1 - u0), v), argb, add);
-                    if (i == n || col != run) {
-                        if (run != 0) {
-                            Vec3 xa = dir.scale(runFrom * sa);
-                            Vec3 xb = dir.scale(i * sa);
-                            quad("white", add, lo.add(xa), hi.add(xa), hi.add(xb), lo.add(xb), 0, 0, 1, 1, run);
-                        }
-                        run = col;
-                        runFrom = i;
-                    }
+        void drawRibbon(String texture, Vec3 start, Vec3 end, double halfWidth, int argb) {
+            PixelTexture image = getTexture(texture);
+            double length = end.subtract(start).length();
+            if (length < 1e-6) return;
+
+            Vec3 direction = end.subtract(start).scale(1 / length);
+            Vec3 middle = start.add(end).scale(0.5);
+            Vec3 side = getSide(direction, middle);
+            double cellSize = Math.max(getTexelSize(middle), Math.max(length, 2 * halfWidth) / 160);
+            int columns = Math.max(1, (int) Math.round(length / cellSize));
+            int rows = Math.max(1, (int) Math.round(2 * halfWidth / cellSize));
+            if (image != null) image.pickColumns(columns, 0.25, 0.5);
+            for (int j = 0; j < rows; j++) {
+                if (image != null) image.tintRow(columns, (float) ((j + 0.5) / rows), argb);
+                Vec3 low = start.add(side.scale(-halfWidth + j * (2 * halfWidth / rows)));
+                Vec3 high = start.add(side.scale(-halfWidth + (j + 1) * (2 * halfWidth / rows)));
+                for (int i = 0, runEnd; i < columns; i = runEnd) {
+                    runEnd = image == null ? columns : findRunEnd(ROW_COLOURS, i, columns);
+                    drawStrip(ADDITIVE_SQUARES, 0, 0, 0, direction, i * (length / columns), runEnd * (length / columns), low, high, 0,
+                            image == null ? argb : ROW_COLOURS[i]);
                 }
             }
         }
 
-        void sprite(String texture, boolean add, Vec3 c, double r, double roll, int argb) {
-            sprite(texture, add, c, r, r, roll, 0, 0, 1, 1, argb);
-        }
-
-        void streak(String texture, boolean add, Vec3 a, Vec3 b, double w, int argb) {
-            Tex tx = tex(texture);
-            double s = texel(a.add(b).scale(0.5));
-            double len = b.subtract(a).length();
-            int n = Math.max(1, (int) Math.round(len / s));
-            int m = Math.max(1, (int) Math.round(w / s));
-            Vec3 along = b.subtract(a);
-            Vec3 side = along.cross(a.add(b).scale(0.5).subtract(cam));
-            side = side.lengthSqr() < 1e-12 ? vec(up) : side.normalize();
-            for (int i = 0; i < n; i++) {
-                double f = (i + 0.5) / n;
-                int col = tx == null ? argb : shade(tx.at(0.5, f), argb, add);
-                if (col == 0) continue;
-                Vec3 p = a.add(along.scale(f));
-                for (int k = 0; k < m; k++) {
-                    dot(add, p.add(side.scale((k - (m - 1) * 0.5) * s)), s, col);
+        void drawStreak(String texture, Vec3 start, Vec3 end, double width, int argb) {
+            PixelTexture image = getTexture(texture);
+            Vec3 along = end.subtract(start);
+            Vec3 middle = start.add(end).scale(0.5);
+            Vec3 side = getSide(along, middle);
+            double cellSize = getTexelSize(middle);
+            int steps = Math.max(1, (int) Math.round(along.length() / cellSize));
+            int cellsAcross = Math.max(1, (int) Math.round(width / cellSize));
+            for (int i = 0; i < steps; i++) {
+                double progress = (i + 0.5) / steps;
+                int colour = image == null ? argb : shade(image.getColour(0.5, progress), argb);
+                if (colour == 0) continue;
+                Vec3 pos = start.add(along.scale(progress));
+                for (int k = 0; k < cellsAcross; k++) {
+                    drawDot(pos.add(side.scale((k - (cellsAcross - 1) * 0.5) * cellSize)), cellSize, colour);
                 }
             }
         }
 
-        void submit(RenderLevelStageEvent context, int order) {
-            for (Map.Entry<String, List<float[]>> e : quads.entrySet()) {
-                boolean add = e.getKey().charAt(0) == '+';
-                List<float[]> list = e.getValue();
-                RaidRender.submit(order++, type(e.getKey().substring(1), add), out -> {
-                    for (float[] q : list) {
-                        put(out, q, plain);
-                    }
-                });
-            }
+        private Vec3 getSide(Vec3 along, Vec3 pos) {
+            Vec3 side = along.cross(pos.subtract(cameraPos));
+            return side.lengthSqr() < 1e-12 ? up : side.normalize();
         }
 
-        private static void put(VertexConsumer out, float[] q, boolean plain) {
-            int c = Float.floatToRawIntBits(q[20]);
-            if (!plain && SvRaidDensClient.max()) c = MaxDenRenderer.tint(c);
-            for (int k = 0; k < 20; k += 5) {
-                out.addVertex(q[k], q[k + 1], q[k + 2]).setUv(q[k + 3], q[k + 4]).setColor(c);
-            }
-        }
-    }
-
-    static final double WORLD_TEXEL = 1 / 16.0;
-    static final int MAX_CELLS = 72;
-    static final int SCREEN_ROWS = 120;
-
-    private record Tex(int w, int h, int[] px) {
-        int at(double u, double v) {
-            int x = Math.floorMod((int) Math.floor(u * w), w);
-            int y = Math.floorMod((int) Math.floor(v * h), h);
-            return px[y * w + x];
-        }
-    }
-
-    private static final Map<String, Tex> TEX = new HashMap<>();
-    private static final Set<String> MISSING = new HashSet<>();
-
-    private static @Nullable Tex tex(String name) {
-        if (name.equals("white") || MISSING.contains(name)) return null;
-        Tex t = TEX.get(name);
-        if (t != null) return t;
-        try (InputStream in = Minecraft.getInstance().getResourceManager().open(RaidDenPlus.id("textures/sv_raid_fx/" + name + ".png"));
-                NativeImage image = NativeImage.read(in)) {
-            int[] px = new int[image.getWidth() * image.getHeight()];
-            for (int y = 0; y < image.getHeight(); y++) {
-                for (int x = 0; x < image.getWidth(); x++) {
-                    int abgr = image.getPixelRGBA(x, y);
-                    px[y * image.getWidth() + x] = abgr & 0xFF00FF00 | (abgr >> 16 & 0xFF) | (abgr & 0xFF) << 16;
-                }
-            }
-            t = new Tex(image.getWidth(), image.getHeight(), px);
-            TEX.put(name, t);
-            return t;
-        } catch (IOException e) {
-            MISSING.add(name);
-            RaidDenPlus.LOGGER.warn("Couldn't read raid effect texture {}: {}", name, e.toString());
-            return null;
-        }
-    }
-
-    private static int shade(int texel, int tint, boolean add) {
-        int tr = tint >> 16 & 255;
-        int tg = tint >> 8 & 255;
-        int tb = tint & 255;
-        int r = (texel >> 16 & 255) * tr / 255;
-        int g = (texel >> 8 & 255) * tg / 255;
-        int b = (texel & 255) * tb / 255;
-        if (add) {
-            if (Math.max(r, Math.max(g, b)) < 12) return 0;
-            return 0xFF000000 | step(r) << 16 | step(g) << 8 | step(b);
-        }
-        int a = (texel >>> 24) * (tint >>> 24) / 255;
-        if (a < 12) return 0;
-        return step(a) << 24 | step(r) << 16 | step(g) << 8 | step(b);
-    }
-
-    private static int step(int v) {
-        return Math.min(255, Math.round(v / 17f) * 17);
-    }
-
-    private static void layer(Batch b, boolean add, double d, double tan, double aspect, int cols, int rows, int[] img) {
-        for (int y = 0; y < rows; y++) {
-            int run = 0;
-            int from = 0;
-            for (int x = 0; x <= cols; x++) {
-                int col = x < cols ? img[y * cols + x] : 0;
-                if (x == cols || col != run) {
-                    if (run != 0) {
-                        double xa = -1 + 2.0 * from / cols;
-                        double xb = -1 + 2.0 * x / cols;
-                        double ya = 1 - 2.0 * y / rows;
-                        double yb = 1 - 2.0 * (y + 1) / rows;
-                        screenQuad(b, "white", add, d, tan, aspect, xa, yb, xb, ya, 0, 0, 1, 1, run);
-                    }
-                    run = col;
-                    from = x;
-                }
-            }
-        }
-    }
-
-    private static Vec3 vec(Vector3f v) {
-        return new Vec3(v.x(), v.y(), v.z());
-    }
-
-    static double rnd(int i, int k) {
-        long h = (i * 0x9E3779B97F4A7C15L) ^ (k * 0xC2B2AE3D27D4EB4FL) ^ 0x165667B19E3779F9L;
-        h ^= h >>> 31;
-        h *= 0xBF58476D1CE4E5B9L;
-        h ^= h >>> 29;
-        return (h >>> 11) * 0x1.0p-53;
-    }
-
-    private static int argb(int rgb, double bright) {
-        double s = Math.max(0, Math.min(1, bright));
-        int r = (int) Math.round((rgb >> 16 & 255) * s);
-        int g = (int) Math.round((rgb >> 8 & 255) * s);
-        int b = (int) Math.round((rgb & 255) * s);
-        return 0xFF000000 | r << 16 | g << 8 | b;
-    }
-
-    private static int alpha(int rgb, double a) {
-        return (int) Math.round(255 * Math.max(0, Math.min(1, a))) << 24 | rgb & 0xFFFFFF;
-    }
-
-    private static double clamp01(double v) {
-        return Math.max(0, Math.min(1, v));
-    }
-
-    private static double smooth(double u) {
-        u = clamp01(u);
-        return u * u * (3 - 2 * u);
-    }
-
-    static void submit(RenderLevelStageEvent context, Scene s) {
-        if (introFailed || s == null) return;
-        try {
-            Minecraft mc = Minecraft.getInstance();
-            Camera camera = mc.gameRenderer.getMainCamera();
-            Batch b = new Batch(context.getCamera().getPosition(), new Vector3f(camera.getLookVector()),
-                    new Vector3f(camera.getUpVector()));
-            double fr = s.frame();
-            double tan = Math.tan(Math.toRadians(Math.max(1, s.lens())) / 2);
-            b.tan = tan;
-            if (s.open() >= 0) {
-                opening(b, s, s.open(), tan);
-            } else if (fr >= 0) {
-                b.screenRows = SCREEN_ROWS;
-                if (fr < SvRaidIntroClient.FACE) eyeWarp(b, s, fr, tan);
-                if (fr >= 132 && fr < 336) reveal(b, s, fr, tan);
-                if (fr >= 331 && fr < 352) flash(b, fr, tan);
-                if (fr >= 332 && fr < 404) shards(b, s, fr, tan);
-                if (fr >= 792 && fr < 852) speedLines(b, fr, tan, 792, 9, 840, 852);
-                b.screenRows = 0;
-                if (fr >= 341 && fr < 402) crown(b, s, fr, 1 - smooth((fr - 380) / 22));
-            }
-            b.submit(context, 40);
-        } catch (RuntimeException e) {
-            introFailed = true;
-            RaidDenPlus.LOGGER.warn("Raid intro effects failed to draw and are turned off", e);
-        }
-    }
-
-    private static void opening(Batch b, Scene s, double o, double tan) {
-        b.plain = true;
-        b.screenRows = SCREEN_ROWS;
-        if (o >= MaxRaidOpening.ZOOM && o < MaxRaidOpening.ZOOM_END) {
-            speedLines(b, o, tan, MaxRaidOpening.ZOOM, 4, MaxRaidOpening.ZOOM_END - 6, MaxRaidOpening.ZOOM_END);
-        }
-        if (o >= MaxRaidOpening.SHOUT && o < MaxRaidOpening.SHOUT_END) shout(b, s, o - MaxRaidOpening.SHOUT, tan);
-    }
-
-    private static void shout(Batch b, Scene s, double t, double tan) {
-        Vec3 fwd = vec(b.fwd);
-        Vec3 right = vec(b.right);
-        Vec3 up = vec(b.up);
-        Vec3 mouth = s.boss().add(0, s.bossH() * 0.72, 0);
-        Vec3 to = mouth.subtract(b.cam);
-        double depth = to.dot(fwd);
-        double aspect = aspect();
-        if (depth < 2) return;
-        double sx = to.dot(right) / (depth * tan);
-        double sy = to.dot(up) / (depth * tan);
-        double d = Math.max(1, depth - s.bossW() * 0.5);
-        int rows = SCREEN_ROWS;
-        int cols = (int) Math.round(rows * aspect);
-        int[] img = new int[cols * rows];
-        for (int k = 0; k < 2; k++) {
-            double u = (t - 6 * k) / 24;
-            if (u <= 0 || u >= 1) continue;
-            double radius = 0.1 + 2.2 * (1 - (1 - u) * (1 - u));
-            double thick = 0.05 + 0.08 * u;
-            int edge = alpha(0xFFFFFF, step((int) (255 * (1 - u) * (k == 0 ? 0.75 : 0.5))) / 255.0);
-            int body = alpha(0xFFFFFF, step((int) (255 * (1 - u) * (k == 0 ? 0.4 : 0.25))) / 255.0);
+        void drawLayer(boolean isAdditive, double depth, int columns, int rows, int[] pixels) {
+            Vec3 middle = cameraPos.add(forward.scale(depth));
             for (int y = 0; y < rows; y++) {
-                double dy = 1 - 2 * (y + 0.5) / rows - sy;
-                for (int x = 0; x < cols; x++) {
-                    double dx = (2 * (x + 0.5) / cols - 1) * aspect - sx;
-                    double in = radius - Math.sqrt(dx * dx + dy * dy);
-                    if (in < 0 || in > thick) continue;
-                    double keep = rnd((int) ((Math.atan2(dy, dx) / (2 * Math.PI) + 0.5) * 44), 201 + k);
-                    if (keep < 0.22 || in > thick * (0.35 + 0.65 * keep)) continue;
-                    img[y * cols + x] = in < thick * 0.3 ? edge : body;
+                Vec3 high = up.scale((1 - 2.0 * y / rows) * depth * tanHalfView);
+                Vec3 low = up.scale((1 - 2.0 * (y + 1) / rows) * depth * tanHalfView);
+                for (int x = y * columns, rowEnd = x + columns, runEnd; x < rowEnd; x = runEnd) {
+                    runEnd = findRunEnd(pixels, x, rowEnd);
+                    if (pixels[x] == 0) continue;
+                    double leftEdge = -1 + 2.0 * (x - y * columns) / columns;
+                    double rightEdge = -1 + 2.0 * (runEnd - y * columns) / columns;
+                    drawStrip(isAdditive ? ADDITIVE_SQUARES : BLENDED_SQUARES, middle.x, middle.y, middle.z, right,
+                            leftEdge * depth * tanHalfView * aspect, rightEdge * depth * tanHalfView * aspect, low, high, 1, pixels[x]);
                 }
             }
         }
-        layer(b, false, d, tan, aspect, cols, rows, img);
-        double h = s.bossH();
+
+        void submit(int order) {
+            for (Squares squares : usedSquares) {
+                int start = squares.batchStart, end = squares.size;
+                boolean untinted = this.untinted;
+                RaidRender.submit(order++, squares.type, consumer -> squares.writeTo(consumer, start, end, untinted));
+            }
+        }
+    }
+
+    private static Squares getSquares(String name) { return SQUARES.computeIfAbsent(name, Squares::new); }
+
+    private static int findRunEnd(int[] colours, int start, int end) {
+        int runEnd = start + 1;
+        while (runEnd < end && colours[runEnd] == colours[start]) runEnd++;
+        return runEnd;
+    }
+
+    private static int[] getBlankImage(int size) {
+        if (imageBuffer.length < size) imageBuffer = new int[size];
+        else Arrays.fill(imageBuffer, 0, size, 0);
+        return imageBuffer;
+    }
+
+    private record PixelTexture(int width, int height, int[] pixels) {
+        int getColour(double u, double v) {
+            return pixels[getRowStart(v) + Math.floorMod((int) Math.floor(u * width), width)];
+        }
+
+        int getRowStart(double v) { return Math.floorMod((int) Math.floor(v * height), height) * width; }
+
+        void pickColumns(int count, double start, double span) {
+            for (int i = 0; i < count; i++) {
+                TEXTURE_COLUMNS[i] = Math.floorMod((int) Math.floor((start + (i + 0.5) / count * span) * width), width);
+            }
+        }
+
+        void tintRow(int count, double v, int argb) {
+            int rowStart = getRowStart(v);
+            int lastTexel = 0;
+            int colour = 0;
+            for (int i = 0; i < count; i++) {
+                int texel = pixels[rowStart + TEXTURE_COLUMNS[i]];
+                if (texel != lastTexel) colour = shade(texel, argb);
+                lastTexel = texel;
+                ROW_COLOURS[i] = colour;
+            }
+        }
+    }
+
+    private static @Nullable PixelTexture getTexture(String name) {
+        if (name.equals("white")) return null;
+        return TEXTURES.computeIfAbsent(name, SvRaidStageFx::readTexture).orElse(null);
+    }
+
+    private static Optional<PixelTexture> readTexture(String name) {
+        try (InputStream input = Minecraft.getInstance().getResourceManager().open(RaidDenPlus.id("textures/sv_raid_fx/" + name + ".png"));
+                NativeImage image = NativeImage.read(input)) {
+            int[] pixels = Arrays.stream(image.getPixelsRGBA()).map(FastColor.ABGR32::fromArgb32).toArray();
+            return Optional.of(new PixelTexture(image.getWidth(), image.getHeight(), pixels));
+        } catch (IOException e) {
+            RaidDenPlus.LOGGER.warn("Couldn't read raid effect texture {}: {}", name, e.toString());
+            return Optional.empty();
+        }
+    }
+
+    private static int shade(int texel, int tint) {
+        int colour = 0xFF;
+        int brightest = 0;
+        for (int shift = 16; shift >= 0; shift -= 8) {
+            int channel = (texel >> shift & 255) * (tint >> shift & 255) / 255;
+            brightest = Math.max(brightest, channel);
+            colour = colour << 8 | roundShade(channel);
+        }
+        return brightest < 12 ? 0 : colour;
+    }
+
+    private static int roundShade(int value) { return Math.min(255, Math.round(value / 17f) * 17); }
+
+    static double random(int index, int salt) {
+        long hash = (index * 0x9E3779B97F4A7C15L) ^ (salt * 0xC2B2AE3D27D4EB4FL) ^ 0x165667B19E3779F9L;
+        hash ^= hash >>> 31;
+        hash *= 0xBF58476D1CE4E5B9L;
+        hash ^= hash >>> 29;
+        return (hash >>> 11) * 0x1.0p-53;
+    }
+
+    static int argb(int rgb, double bright) { return 0xFF000000 | mix(0, rgb, bright); }
+
+    private static int withAlpha(int rgb, double opacity) {
+        return (int) Math.round(255 * clamp01(opacity)) << 24 | rgb;
+    }
+
+    static double clamp01(double value) { return Math.clamp(value, 0, 1); }
+
+    static double fadeIn(double frame, double start, double length) {
+        return clamp01((frame - start) / length);
+    }
+
+    private static int mix(int a, int b, double amount) {
+        amount = clamp01(amount);
+        int mixed = 0;
+        for (int shift = 16; shift >= 0; shift -= 8) {
+            mixed = mixed << 8 | (int) Math.round((a >> shift & 255) * (1 - amount) + (b >> shift & 255) * amount);
+        }
+        return mixed;
+    }
+
+    static void drawIntro(RenderLevelStageEvent event, Scene scene) {
+        if (scene == null) return;
+
+        draw(event, Math.max(1, scene.fieldOfView()), 40, "Raid intro effects failed to draw and are turned off", batch -> {
+            double frame = scene.frame();
+            double openingFrame = scene.openingFrame();
+            batch.texelSize = 0;
+            if (openingFrame >= 0) {
+                batch.untinted = true;
+                if (openingFrame >= MaxRaidOpening.ZOOM_START && openingFrame < MaxRaidOpening.ZOOM_END) {
+                    drawSpeedLines(batch, openingFrame, MaxRaidOpening.ZOOM_START, 4, MaxRaidOpening.ZOOM_END - 6, MaxRaidOpening.ZOOM_END);
+                }
+                if (openingFrame >= MaxRaidOpening.SHOUT_START && openingFrame < MaxRaidOpening.SHOUT_END) {
+                    drawShout(batch, scene, openingFrame - MaxRaidOpening.SHOUT_START);
+                }
+            } else if (frame >= 0) {
+                if (frame < SvRaidIntroClient.BOSS_REVEAL_FRAME) drawEyeWarp(batch, scene, frame);
+                if (frame >= 132 && frame < 336) drawReveal(batch, scene, frame);
+                batch.texelSize = 0;
+                if (frame >= 331 && frame < 352) drawFlash(batch, frame);
+                if (frame >= 332 && frame < 404) drawShards(batch, scene, frame);
+                if (frame >= 792 && frame < 852) drawSpeedLines(batch, frame, 792, 9, 840, 852);
+                batch.texelSize = WORLD_TEXEL;
+                if (frame >= 341 && frame < 402) drawCrown(batch, scene, frame, 1 - ease((frame - 380) / 22));
+            }
+        });
+    }
+
+    private static void drawShout(Batch batch, Scene scene, double frame) {
+        Vec3 mouth = scene.bossPos().add(0, scene.bossHeight() * 0.72, 0);
+        Vec3 toMouth = mouth.subtract(batch.cameraPos);
+        double depth = toMouth.dot(batch.forward);
+        if (depth < 2) return;
+
+        double mouthX = toMouth.dot(batch.right) / (depth * batch.tanHalfView);
+        double mouthY = toMouth.dot(batch.up) / (depth * batch.tanHalfView);
+        int rows = SCREEN_ROWS;
+        int columns = (int) Math.round(rows * batch.aspect);
+        int[] pixels = getBlankImage(columns * rows);
+        for (int ring = 0; ring < 2; ring++) {
+            double growth = (frame - 6 * ring) / 24;
+            if (growth <= 0 || growth >= 1) continue;
+            double radius = 0.1 + 2.2 * (1 - (1 - growth) * (1 - growth));
+            double thickness = 0.05 + 0.08 * growth;
+            int edgeColour = withAlpha(WHITE, roundShade((int) (255 * (1 - growth) * (ring == 0 ? 0.75 : 0.5))) / 255.0);
+            int bodyColour = withAlpha(WHITE, roundShade((int) (255 * (1 - growth) * (ring == 0 ? 0.4 : 0.25))) / 255.0);
+            for (int y = 0; y < rows; y++) {
+                double dy = 1 - 2 * (y + 0.5) / rows - mouthY;
+                for (int x = 0; x < columns; x++) {
+                    double dx = (2 * (x + 0.5) / columns - 1) * batch.aspect - mouthX;
+                    double distanceInside = radius - Math.sqrt(dx * dx + dy * dy);
+                    if (distanceInside < 0 || distanceInside > thickness) continue;
+                    double noise = random((int) ((Math.atan2(dy, dx) / (2 * Math.PI) + 0.5) * 44), 201 + ring);
+                    if (noise < 0.22 || distanceInside > thickness * (0.35 + 0.65 * noise)) continue;
+                    pixels[y * columns + x] = distanceInside < thickness * 0.3 ? edgeColour : bodyColour;
+                }
+            }
+        }
+
+        batch.drawLayer(false, Math.max(1, depth - scene.bossWidth() * 0.5), columns, rows, pixels);
+        double bossHeight = scene.bossHeight();
         for (int i = 0; i < 44; i++) {
-            double q = (t - 8 * rnd(i, 211)) / 24;
-            if (q <= 0 || q >= 1) continue;
-            double a = rnd(i, 212) * Math.PI * 2;
-            double r1 = h * (0.25 + 1.1 * q);
-            double r0 = Math.max(h * 0.2, r1 - h * (0.12 + 0.3 * q));
-            Vec3 dir = right.scale(Math.cos(a)).add(up.scale(Math.sin(a)));
-            Vec3 tail = mouth.add(dir.scale(r0)).subtract(to.scale(0.1 + 0.62 * q));
-            Vec3 head = mouth.add(dir.scale(r1)).subtract(to.scale(0.1 + 0.72 * q));
-            b.streak("white", true, tail, head, 0, argb(0xFFFFFF, 0.85 * Math.sin(Math.PI * q)));
+            double progress = (frame - 8 * random(i, 211)) / 24;
+            if (progress <= 0 || progress >= 1) continue;
+            Vec3 direction = batch.directionAt(random(i, 212) * Math.PI * 2);
+            double headRadius = bossHeight * (0.25 + 1.1 * progress);
+            double tailRadius = Math.max(bossHeight * 0.2, headRadius - bossHeight * (0.12 + 0.3 * progress));
+            Vec3 tail = mouth.add(direction.scale(tailRadius)).subtract(toMouth.scale(0.1 + 0.62 * progress));
+            Vec3 head = mouth.add(direction.scale(headRadius)).subtract(toMouth.scale(0.1 + 0.72 * progress));
+            batch.drawStreak("white", tail, head, 0, argb(WHITE, 0.85 * Math.sin(Math.PI * progress)));
         }
     }
 
-    private static Vec3 onScreen(Batch b, double d, double tan, double aspect, double x, double y) {
-        return b.cam.add(vec(b.fwd).scale(d)).add(vec(b.right).scale(x * d * tan * aspect)).add(vec(b.up).scale(y * d * tan));
-    }
+    private static void drawEyeWarp(Batch batch, Scene scene, double frame) {
+        double seconds = frame / 60.0;
+        double faceDepth = scene.eyePos().subtract(batch.cameraPos).dot(batch.forward);
+        if (faceDepth < 0.3) return;
 
-    private static void screenQuad(Batch b, String texture, boolean add, double d, double tan, double aspect, double x0, double y0,
-            double x1, double y1, float u0, float v0, float u1, float v1, int argb) {
-        b.quad(texture, add, onScreen(b, d, tan, aspect, x0, y0), onScreen(b, d, tan, aspect, x0, y1), onScreen(b, d, tan, aspect, x1, y1),
-                onScreen(b, d, tan, aspect, x1, y0), u0, v1, u1, v0, argb);
-    }
+        batch.texelSize = WARP_TEXEL;
+        double nearDepth = faceDepth + 0.45;
+        double backDepth = faceDepth + WARP_DEPTH;
+        var level = Minecraft.getInstance().level;
+        for (double depth = faceDepth + 0.3; level != null && depth < backDepth; depth += 0.2) {
+            BlockPos pos = BlockPos.containing(batch.cameraPos.add(batch.forward.scale(depth)));
+            if (level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()) continue;
+            backDepth = Math.max(nearDepth + 0.6, depth - 0.3);
+            break;
+        }
 
-    private static double frIn(double fr, double start, double len) {
-        return clamp01((fr - start) / len);
-    }
+        Vec3 topOffset = batch.up.scale(backDepth * batch.tanHalfView * 1.3);
+        Vec3 rightEdge = batch.cameraPos.add(batch.forward.scale(backDepth))
+                .add(batch.right.scale(backDepth * batch.tanHalfView * 1.3 * batch.aspect * 1.3));
+        Vec3 leftEdge = batch.cameraPos.add(batch.forward.scale(backDepth))
+                .add(batch.right.scale(-(backDepth * batch.tanHalfView * 1.3 * batch.aspect * 1.3)));
+        batch.drawQuad(false, leftEdge, leftEdge.add(topOffset), rightEdge.add(topOffset), rightEdge, 0xFF4A4468);
+        batch.drawQuad(false, leftEdge.subtract(topOffset), leftEdge, rightEdge, rightEdge.subtract(topOffset), 0xFF3A3352);
+        double span = backDepth - nearDepth;
+        double bandLight = 1 - 0.55 * ease((frame - 100) / 40);
+        for (int i = 0; i < 30; i++) {
+            double depth = nearDepth + 0.3 + (span - 0.3) * random(i, 1);
+            double halfHeight = depth * batch.tanHalfView, halfWidth = halfHeight * batch.aspect;
+            double length = halfWidth * (1.4 + 1.2 * random(i, 2));
+            double x = getPassingX(halfWidth * 1.4, length, seconds * halfWidth * (0.55 + 0.5 * random(i, 4)), random(i, 5));
+            double y = (random(i, 6) * 2.4 - 1.2) * halfHeight + Math.sin(seconds * (0.5 + random(i, 7)) + i) * halfHeight * 0.03;
+            batch.drawRibbon("band", getFlowingPos(batch, nearDepth, depth, x, y), getFlowingPos(batch, nearDepth, depth, x + length, y),
+                    halfHeight * (0.06 + 0.14 * random(i, 3)),
+                    argb(WARP_TINTS[i % WARP_TINTS.length], bandLight * (0.55 + 0.35 * random(i, 8))));
+        }
 
-    private static double aspect() {
-        Minecraft mc = Minecraft.getInstance();
-        return Math.max(1.0, (double) mc.getWindow().getWidth() / Math.max(1, mc.getWindow().getHeight()));
-    }
-
-    private static void eyeWarp(Batch b, Scene s, double fr, double tan) {
-        double t = fr / 60.0;
-        Vec3 fwd = vec(b.fwd);
-        Vec3 right = vec(b.right);
-        Vec3 up = vec(b.up);
-        double face = s.eye().subtract(b.cam).dot(fwd);
-        if (face < 0.3) return;
-        double aspect = aspect();
-        int rows0 = b.screenRows;
-        double texel0 = b.worldTexel;
-        b.screenRows = 0;
-        b.worldTexel = WARP_TEXEL;
-        double near = face + 0.45;
-        double back = face + WARP_DEPTH;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level != null) {
-            for (double d = face + 0.3; d < back; d += 0.2) {
-                BlockPos bp = BlockPos.containing(b.cam.add(fwd.scale(d)));
-                if (!mc.level.getBlockState(bp).getCollisionShape(mc.level, bp).isEmpty()) {
-                    back = Math.max(near + 0.6, d - 0.3);
-                    break;
-                }
+        double nearBandLight = fadeIn(frame, 30, 20) * (1 - ease((frame - 105) / 12));
+        if (nearBandLight > 0) {
+            for (int i = 0; i < 3; i++) {
+                double depth = Math.max(0.2, faceDepth * (0.45 + 0.15 * i));
+                double halfHeight = depth * batch.tanHalfView, halfWidth = halfHeight * batch.aspect;
+                double length = halfWidth * 1.6;
+                double x = getPassingX(halfWidth, length, seconds * halfWidth * (0.9 + 0.3 * i), random(i, 21));
+                double y = (random(i, 22) - 0.5) * halfHeight * 1.4;
+                batch.drawRibbon("band", getWarpPos(batch, depth, x, y), getWarpPos(batch, depth, x + length, y),
+                        halfHeight * (0.12 + 0.1 * random(i, 23)), argb(WARP_TINTS[(i * 3) % WARP_TINTS.length], nearBandLight * 0.22));
             }
         }
-        double bh = back * tan * 1.3;
-        double bw = bh * aspect * 1.3;
-        Vec3 bc = b.cam.add(fwd.scale(back));
-        b.quad("white", false, bc.add(right.scale(-bw)), bc.add(right.scale(-bw)).add(up.scale(bh)),
-                bc.add(right.scale(bw)).add(up.scale(bh)), bc.add(right.scale(bw)), 0, 0, 1, 1, 0xFF4A4468);
-        b.quad("white", false, bc.add(right.scale(-bw)).add(up.scale(-bh)), bc.add(right.scale(-bw)), bc.add(right.scale(bw)),
-                bc.add(right.scale(bw)).add(up.scale(-bh)), 0, 0, 1, 1, 0xFF3A3352);
-        double span = back - near;
-        DoubleBinaryOperator depthAt = (d, x) -> Math.max(near, d + FLOW_IN * x);
-        double bands = 1 - 0.55 * smooth((fr - 100) / 40);
-        int[] tints = {0xFFFFFF, 0xC8F4F0, 0xD8C8FF, 0xFFE6B8, 0xB8E0FF, 0xFFC8E8, 0xE8FFE0, 0xFFFFFF, 0xC0B0F0, 0xFFF0C8};
-        for (int i = 0; i < 30; i++) {
-            double d = near + 0.3 + (span - 0.3) * rnd(i, 1);
-            double fh = d * tan;
-            double fw = fh * aspect;
-            double len = fw * (1.4 + 1.2 * rnd(i, 2));
-            double hw = fh * (0.06 + 0.14 * rnd(i, 3));
-            double x0 = fw * 1.4;
-            double run = x0 * 2 + len;
-            double go = (t * fw * (0.55 + 0.5 * rnd(i, 4)) + rnd(i, 5) * run) % run;
-            double xh = x0 - go;
-            double xt = xh + len;
-            double y = (rnd(i, 6) * 2.4 - 1.2) * fh + Math.sin(t * (0.5 + rnd(i, 7)) + i) * fh * 0.03;
-            b.ribbon("band", true, warpAt(b, depthAt.applyAsDouble(d, xh), xh, y), warpAt(b, depthAt.applyAsDouble(d, xt), xt, y), hw,
-                    0.25f, 0.75f, argb(tints[i % tints.length], bands * (0.55 + 0.35 * rnd(i, 8))));
-        }
-        double over = frIn(fr, 30, 20) * (1 - smooth((fr - 105) / 12));
-        for (int i = 0; i < 3 && over > 0; i++) {
-            double d = Math.max(0.2, face * (0.45 + 0.15 * i));
-            double fh = d * tan;
-            double fw = fh * aspect;
-            double len = fw * 1.6;
-            double run = fw * 2 + len;
-            double go = (t * fw * (0.9 + 0.3 * i) + rnd(i, 21) * run) % run;
-            double xh = fw - go;
-            double y = (rnd(i, 22) - 0.5) * fh * 1.4;
-            b.ribbon("band", true, warpAt(b, d, xh, y), warpAt(b, d, xh + len, y), fh * (0.12 + 0.1 * rnd(i, 23)), 0.25f, 0.75f,
-                    argb(tints[(i * 3) % tints.length], over * 0.22));
-        }
-        double show = 1 - smooth((fr - 146) / 6);
-        int[] starCols = {0xFFF2A0, 0x9CF0FF, 0xFFB0E8, 0xFFFFFF, 0xFFE070};
+
+        double starLight = 1 - ease((frame - 146) / 6);
         for (int i = 0; i < 140; i++) {
-            double d = near + 0.2 + (span - 0.2) * rnd(i, 11);
-            double fh = d * tan;
-            double fw = fh * aspect;
-            double speed = fw * (0.8 + 1.2 * rnd(i, 12));
-            double len = speed * (0.05 + 0.06 * rnd(i, 15));
-            double x0 = fw * 1.4;
-            double run = x0 * 2 + len;
-            double go = (t * speed + rnd(i, 13) * run) % run;
-            double xh = x0 - go;
-            double xt = xh + len;
-            double y = (rnd(i, 14) * 2.3 - 1.15) * fh;
-            double tw = show * (0.45 + 0.3 * Math.sin(t * 9 + i * 1.7));
-            b.streak("white", true, warpAt(b, depthAt.applyAsDouble(d, xt), xt, y), warpAt(b, depthAt.applyAsDouble(d, xh), xh, y),
-                    WARP_TEXEL, argb(starCols[i % starCols.length], tw));
+            double depth = nearDepth + 0.2 + (span - 0.2) * random(i, 11);
+            double halfHeight = depth * batch.tanHalfView, halfWidth = halfHeight * batch.aspect;
+            double speed = halfWidth * (0.8 + 1.2 * random(i, 12));
+            double length = speed * (0.05 + 0.06 * random(i, 15));
+            double x = getPassingX(halfWidth * 1.4, length, seconds * speed, random(i, 13));
+            double y = (random(i, 14) * 2.3 - 1.15) * halfHeight;
+            double twinkle = starLight * (0.45 + 0.3 * Math.sin(seconds * 9 + i * 1.7));
+            batch.drawStreak("white", getFlowingPos(batch, nearDepth, depth, x + length, y), getFlowingPos(batch, nearDepth, depth, x, y),
+                    WARP_TEXEL, argb(STAR_COLOURS[i % STAR_COLOURS.length], twinkle));
         }
+
         for (int i = 0; i < 160; i++) {
-            double d = near + 0.3 + (span - 0.3) * (0.3 + 0.7 * rnd(i, 31));
-            double fh = d * tan;
-            double fw = fh * aspect;
-            double x0 = fw * 1.4;
-            double run = x0 * 2;
-            double go = (t * fw * (0.25 + 0.3 * rnd(i, 32)) + rnd(i, 33) * run) % run;
-            double x = x0 - go;
-            double tw = show * (0.25 + 0.25 * Math.sin(t * 7 + i * 2.3));
-            b.dot(true, warpAt(b, depthAt.applyAsDouble(d, x), x, (rnd(i, 34) * 2.3 - 1.15) * fh), WARP_TEXEL,
-                    argb(starCols[(i + 2) % starCols.length], tw));
+            double depth = nearDepth + 0.3 + (span - 0.3) * (0.3 + 0.7 * random(i, 31));
+            double halfHeight = depth * batch.tanHalfView, halfWidth = halfHeight * batch.aspect;
+            double x = getPassingX(halfWidth * 1.4, 0, seconds * halfWidth * (0.25 + 0.3 * random(i, 32)), random(i, 33));
+            double twinkle = starLight * (0.25 + 0.25 * Math.sin(seconds * 7 + i * 2.3));
+            batch.drawDot(getFlowingPos(batch, nearDepth, depth, x, (random(i, 34) * 2.3 - 1.15) * halfHeight),
+                    argb(STAR_COLOURS[(i + 2) % STAR_COLOURS.length], twinkle));
         }
+
         for (int i = 0; i < 5; i++) {
-            double d = near + span * (0.75 + 0.25 * rnd(i, 41));
-            double fh = d * tan;
-            double fw = fh * aspect;
-            double x0 = fw * 1.6;
-            double run = x0 * 2;
-            double go = (t * fw * 0.15 + rnd(i, 42) * run) % run;
-            double x = x0 - go;
-            b.sprite("glow", true, warpAt(b, depthAt.applyAsDouble(d, x), x, (rnd(i, 43) - 0.5) * fh * 1.6), fh * (0.35 + 0.3 * rnd(i, 44)),
-                    0, argb(tints[(i * 2 + 1) % tints.length], bands * 0.3));
+            double depth = nearDepth + span * (0.75 + 0.25 * random(i, 41));
+            double halfHeight = depth * batch.tanHalfView, halfWidth = halfHeight * batch.aspect;
+            double x = getPassingX(halfWidth * 1.6, 0, seconds * halfWidth * 0.15, random(i, 42));
+            batch.drawSprite("glow", getFlowingPos(batch, nearDepth, depth, x, (random(i, 43) - 0.5) * halfHeight * 1.6),
+                    halfHeight * (0.35 + 0.3 * random(i, 44)), 0, argb(WARP_TINTS[(i * 2 + 1) % WARP_TINTS.length], bandLight * 0.3));
         }
-        b.screenRows = rows0;
-        b.worldTexel = texel0;
     }
 
-    private static Vec3 warpAt(Batch b, double d, double x, double y) {
-        return b.cam.add(vec(b.fwd).scale(d)).add(vec(b.right).scale(x)).add(vec(b.up).scale(y + FLOW_DOWN * x));
+    private static double getPassingX(double edge, double length, double moved, double offset) {
+        double fullWidth = edge * 2 + length;
+        return edge - (moved + offset * fullWidth) % fullWidth;
     }
 
-    static final double WARP_TEXEL = 1 / 112.0;
-    static final double WARP_DEPTH = 6;
-    static final double FLOW_IN = 0.45;
-    static final double FLOW_DOWN = 0.12;
+    private static Vec3 getFlowingPos(Batch batch, double nearDepth, double depth, double x, double y) {
+        return getWarpPos(batch, Math.max(nearDepth, depth + WARP_DEPTH_SLOPE * x), x, y);
+    }
 
-    private static void reveal(Batch b, Scene s, double fr, double tan) {
-        double t = (fr - 132) / 60.0;
-        double h = s.bossH();
-        double w = Math.max(0.6, s.bossW());
-        Vec3 mid = s.boss().add(0, h * 0.5, 0);
-        Vec3 view = mid.subtract(b.cam);
-        double dist = view.length();
-        if (dist < 1e-3) return;
-        Vec3 v = view.scale(1 / dist);
-        Vec3 right = vec(b.right);
-        Vec3 up = vec(b.up);
-        double fade = frIn(fr, 132, 8) * (1 - smooth((fr - 326) / 8));
-        int rows0 = b.screenRows;
-        double texel0 = b.worldTexel;
-        b.screenRows = 0;
-        b.worldTexel = h / REVEAL_TEXELS;
-        if (fr >= SvRaidIntroClient.FACE - 1 && fr < 333) {
-            double back = Math.max(w, h) * 0.5;
-            double turn = t * 0.06;
+    private static Vec3 getWarpPos(Batch batch, double depth, double x, double y) {
+        return batch.cameraPos.add(batch.forward.scale(depth)).add(batch.right.scale(x)).add(batch.up.scale(y + WARP_HEIGHT_SLOPE * x));
+    }
+
+    private static void drawReveal(Batch batch, Scene scene, double frame) {
+        double seconds = (frame - 132) / 60.0;
+        double bossHeight = scene.bossHeight(), bossWidth = Math.max(0.6, scene.bossWidth());
+        Vec3 bossCentre = scene.bossPos().add(0, bossHeight * 0.5, 0);
+        Vec3 toBoss = bossCentre.subtract(batch.cameraPos);
+        double distance = toBoss.length();
+        if (distance < 1e-3) return;
+        Vec3 viewDirection = toBoss.scale(1 / distance);
+        double fade = fadeIn(frame, 132, 8) * (1 - ease((frame - 326) / 8));
+        batch.texelSize = bossHeight / REVEAL_TEXELS;
+        if (frame >= SvRaidIntroClient.BOSS_REVEAL_FRAME - 1 && frame < 333) {
+            double backDepth = Math.max(bossWidth, bossHeight) * 0.5;
+            double turn = seconds * 0.06;
             for (int k = 0; k < 64; k++) {
-                double a = rnd(k, 141) * Math.PI * 2 + turn * (0.6 + 0.8 * rnd(k, 142));
-                Vec3 dir = right.scale(Math.cos(a)).add(up.scale(Math.sin(a)));
-                double z = back + h * 1.2 * rnd(k, 143);
-                double swing = 0.15 + 0.45 * rnd(k, 144);
-                double rin = h * (0.25 + 0.2 * rnd(k, 145));
-                double rout = h * (2.2 + 1.8 * rnd(k, 146));
-                double w0 = h * (0.012 + 0.03 * rnd(k, 147));
-                double pulse = 0.75 + 0.25 * Math.sin(t * (1.2 + 2 * rnd(k, 148)) + k);
-                int rgb = BURST[k % BURST.length];
-                for (int seg = 0; seg < 3; seg++) {
-                    double ra = rin + (rout - rin) * seg / 3.0;
-                    double rb = rin + (rout - rin) * (seg + 1) / 3.0;
-                    Vec3 pa = mid.add(v.scale(z - ra * swing)).add(dir.scale(ra));
-                    Vec3 pb = mid.add(v.scale(z - rb * swing)).add(dir.scale(rb));
-                    int col = mix(rgb, 0xFFFFFF, 0.55 - 0.25 * seg);
-                    b.ribbon("white", true, pa, pb, w0 * (1 + 1.4 * seg), 0, 1, argb(col, fade * pulse * (0.42 - 0.08 * seg)));
+                Vec3 direction = batch.directionAt(random(k, 141) * Math.PI * 2 + turn * (0.6 + 0.8 * random(k, 142)));
+                double depth = backDepth + bossHeight * 1.2 * random(k, 143);
+                double swing = 0.15 + 0.45 * random(k, 144);
+                double innerRadius = bossHeight * (0.25 + 0.2 * random(k, 145));
+                double outerRadius = bossHeight * (2.2 + 1.8 * random(k, 146));
+                double width = bossHeight * (0.012 + 0.03 * random(k, 147));
+                double pulse = 0.75 + 0.25 * Math.sin(seconds * (1.2 + 2 * random(k, 148)) + k);
+                DoubleFunction<Vec3> pointAt = radius -> bossCentre.add(viewDirection.scale(depth - radius * swing))
+                        .add(direction.scale(radius));
+                for (int segment = 0; segment < 3; segment++) {
+                    int colour = mix(BURST_COLOURS[k % BURST_COLOURS.length], WHITE, 0.55 - 0.25 * segment);
+                    batch.drawRibbon("white", pointAt.apply(innerRadius + (outerRadius - innerRadius) * segment / 3.0),
+                            pointAt.apply(innerRadius + (outerRadius - innerRadius) * (segment + 1) / 3.0), width * (1 + 1.4 * segment),
+                            argb(colour, fade * pulse * (0.42 - 0.08 * segment)));
                 }
             }
             for (int k = 0; k < 110; k++) {
-                double a = rnd(k, 151) * Math.PI * 2 + turn;
-                Vec3 dir = right.scale(Math.cos(a)).add(up.scale(Math.sin(a)));
-                double z = back + h * rnd(k, 152);
-                double swing = 0.2 + 0.4 * rnd(k, 153);
-                double q = (t * (0.5 + 0.6 * rnd(k, 154)) + rnd(k, 155)) % 1.0;
-                double r1 = h * (0.3 + 3.2 * q);
-                double r0 = Math.max(h * 0.25, r1 - h * (0.25 + 0.5 * q));
-                Vec3 pa = mid.add(v.scale(z - r0 * swing)).add(dir.scale(r0));
-                Vec3 pb = mid.add(v.scale(z - r1 * swing)).add(dir.scale(r1));
-                int col = mix(BURST[(k * 3) % BURST.length], 0xFFFFFF, 0.3 + 0.4 * rnd(k, 156));
-                b.streak("white", true, pa, pb, b.worldTexel, argb(col, fade * Math.sin(Math.PI * q) * 0.7));
+                Vec3 direction = batch.directionAt(random(k, 151) * Math.PI * 2 + turn);
+                double depth = backDepth + bossHeight * random(k, 152);
+                double swing = 0.2 + 0.4 * random(k, 153);
+                double progress = (seconds * (0.5 + 0.6 * random(k, 154)) + random(k, 155)) % 1.0;
+                double headRadius = bossHeight * (0.3 + 3.2 * progress);
+                double tailRadius = Math.max(bossHeight * 0.25, headRadius - bossHeight * (0.25 + 0.5 * progress));
+                DoubleFunction<Vec3> pointAt = radius -> bossCentre.add(viewDirection.scale(depth - radius * swing))
+                        .add(direction.scale(radius));
+                int colour = mix(BURST_COLOURS[(k * 3) % BURST_COLOURS.length], WHITE, 0.3 + 0.4 * random(k, 156));
+                batch.drawStreak("white", pointAt.apply(tailRadius), pointAt.apply(headRadius), batch.texelSize,
+                        argb(colour, fade * Math.sin(Math.PI * progress) * 0.7));
             }
-            Vec3 core = mid.add(v.scale(back * 0.6));
-            b.sprite("glow", true, core, h * 0.95, 0, argb(0xFFFFFF, fade * 0.55));
-            b.sprite("glow", true, core, h * 0.55, 0, argb(0xFFFFFF, fade * 0.6));
+            Vec3 core = bossCentre.add(viewDirection.scale(backDepth * 0.6));
+            batch.drawSprite("glow", core, bossHeight * 0.95, 0, argb(WHITE, fade * 0.55));
+            batch.drawSprite("glow", core, bossHeight * 0.55, 0, argb(WHITE, fade * 0.6));
         }
-        double far = (dist + w * 0.6) * tan * 2.6;
-        int[] tints = {0xFFFFFF, 0xFFFFFF, 0xFFE0A0, 0xA0F0FF, 0xFFB0E0};
+
+        double farRadius = (distance + bossWidth * 0.6) * batch.tanHalfView * 2.6;
         for (int i = 0; i < 90; i++) {
-            double rate = 0.7 + 0.8 * rnd(i, 21);
-            double q = (t * rate + rnd(i, 22)) % 1.0;
-            double a = rnd(i, 23) * Math.PI * 2;
-            Vec3 dir = right.scale(Math.cos(a)).add(up.scale(Math.sin(a)));
-            double r = h * 0.3 + q * far * 0.9;
-            Vec3 at = mid.add(dir.scale(r)).subtract(v.scale(q * dist * 0.55));
-            double len = (0.2 + 0.8 * q) * h * (0.5 + rnd(i, 24));
-            double bright = fade * Math.sin(Math.PI * q) * 0.8;
-            if (i % 5 == 4) {
-                b.sprite("sparkle", true, at, h * (0.04 + 0.06 * rnd(i, 25)), 0, argb(tints[i % tints.length], bright));
-            } else {
-                b.streak("white", true, at.subtract(dir.scale(len)), at, 0, argb(tints[i % tints.length], bright));
-            }
+            double progress = (seconds * (0.7 + 0.8 * random(i, 21)) + random(i, 22)) % 1.0;
+            Vec3 direction = batch.directionAt(random(i, 23) * Math.PI * 2);
+            Vec3 pos = bossCentre.add(direction.scale(bossHeight * 0.3 + progress * farRadius * 0.9))
+                    .subtract(viewDirection.scale(progress * distance * 0.55));
+            double length = (0.2 + 0.8 * progress) * bossHeight * (0.5 + random(i, 24));
+            int colour = argb(SPARK_COLOURS[i % SPARK_COLOURS.length], fade * Math.sin(Math.PI * progress) * 0.8);
+            if (i % 5 == 4) batch.drawSprite("sparkle", pos, bossHeight * (0.04 + 0.06 * random(i, 25)), 0, colour);
+            else batch.drawStreak("white", pos.subtract(direction.scale(length)), pos, 0, colour);
         }
-        b.screenRows = rows0;
-        b.worldTexel = texel0;
     }
 
-    static final double REVEAL_TEXELS = 80;
-
-    private static final int[] BURST = {0x48C8D8, 0x8C7CE0, 0xE888C0, 0xF0A050, 0xE8D070, 0x70D0A0, 0x60B0F0, 0xF07898};
-
-    private static int mix(int a, int b, double u) {
-        u = clamp01(u);
-        int r = (int) Math.round((a >> 16 & 255) * (1 - u) + (b >> 16 & 255) * u);
-        int g = (int) Math.round((a >> 8 & 255) * (1 - u) + (b >> 8 & 255) * u);
-        int bl = (int) Math.round((a & 255) * (1 - u) + (b & 255) * u);
-        return r << 16 | g << 8 | bl;
+    private static void drawFlash(Batch batch, double frame) {
+        double opacity = frame < 332 ? frame - 331 : 1 - ease((frame - 336) / 14);
+        double halfHeight = 0.25 * batch.tanHalfView * 1.6;
+        Vec3 centre = batch.cameraPos.add(batch.forward.scale(0.25));
+        double halfWidth = halfHeight * Math.max(2.2, batch.aspect);
+        batch.drawStrip(BLENDED_SQUARES, centre.x, centre.y, centre.z, batch.right, -halfWidth, halfWidth, batch.up.scale(-halfHeight),
+                batch.up.scale(halfHeight), 0, withAlpha(WHITE, opacity));
     }
 
-    private static void flash(Batch b, double fr, double tan) {
-        double a = fr < 332 ? fr - 331 : fr < 336 ? 1 : 1 - smooth((fr - 336) / 14);
-        double d = 0.25;
-        Vec3 c = b.cam.add(vec(b.fwd).scale(d));
-        double hh = d * tan * 1.6;
-        double hw = hh * 2.2;
-        b.sprite("white", false, c, hw, hh, 0, 0, 0, 1, 1, alpha(0xFFFFFF, a));
-    }
-
-    private static void shards(Batch b, Scene s, double fr, double tan) {
-        double t = (fr - 332) / 60.0;
-        Vec3 right = vec(b.right);
-        Vec3 up = vec(b.up);
-        Vec3 fwd = vec(b.fwd);
-        Vec3 origin = b.cam.add(fwd.scale(2.9));
-        double fade = 1 - smooth((fr - 384) / 20);
+    private static void drawShards(Batch batch, Scene scene, double frame) {
+        double seconds = (frame - 332) / 60.0;
+        Vec3 origin = batch.cameraPos.add(batch.forward.scale(2.9));
+        double fade = 1 - ease((frame - 384) / 20);
         for (int i = 0; i < 46; i++) {
-            double a = rnd(i, 31) * Math.PI * 2;
-            double out = 1.4 + 3.6 * rnd(i, 32);
-            double toward = 0.4 + 2.2 * rnd(i, 33);
-            double start = rnd(i, 34) * 0.35;
-            Vec3 dir = right.scale(Math.cos(a)).add(up.scale(Math.sin(a) * 0.75));
-            Vec3 centre = origin.add(dir.scale(start + out * t)).subtract(fwd.scale(toward * t));
-            double depth = centre.subtract(b.cam).dot(fwd);
-            if (depth < 0.12) continue;
-            double size = 0.05 + 0.12 * rnd(i, 35);
-            double spin = (3 + 6 * rnd(i, 36)) * t + rnd(i, 37) * 6.28;
-            Vec3 axis = new Vec3(rnd(i, 38) - 0.5, rnd(i, 39) - 0.5, rnd(i, 40) - 0.5).normalize();
-            Vec3 ex = rotate(right, axis, spin);
-            Vec3 ey = rotate(up, axis, spin);
-            Vec3[] p = new Vec3[5];
+            double angle = random(i, 31) * Math.PI * 2;
+            double outwardSpeed = 1.4 + 3.6 * random(i, 32);
+            double forwardSpeed = 0.4 + 2.2 * random(i, 33);
+            Vec3 direction = batch.right.scale(Math.cos(angle)).add(batch.up.scale(Math.sin(angle) * 0.75));
+            Vec3 centre = origin.add(direction.scale(random(i, 34) * 0.35 + outwardSpeed * seconds))
+                    .subtract(batch.forward.scale(forwardSpeed * seconds));
+            if (centre.subtract(batch.cameraPos).dot(batch.forward) < 0.12) continue;
+            double size = 0.05 + 0.12 * random(i, 35);
+            double spin = (3 + 6 * random(i, 36)) * seconds + random(i, 37) * 6.28;
+            Vec3 axis = new Vec3(random(i, 38) - 0.5, random(i, 39) - 0.5, random(i, 40) - 0.5).normalize();
+            Vec3 shardRight = rotate(batch.right, axis, spin);
+            Vec3 shardUp = rotate(batch.up, axis, spin);
+            Vec3[] corners = new Vec3[5];
             for (int k = 0; k < 5; k++) {
-                double ang = k * Math.PI * 2 / 5 + rnd(i, 41 + k) * 0.9;
-                double rad = size * (0.45 + 0.55 * rnd(i, 47 + k)) * (k % 2 == 0 ? 1.3 : 0.7);
-                p[k] = centre.add(ex.scale(Math.cos(ang) * rad * 0.55)).add(ey.scale(Math.sin(ang) * rad * 2.0));
+                double cornerAngle = k * Math.PI * 2 / 5 + random(i, 41 + k) * 0.9;
+                double cornerRadius = size * (0.45 + 0.55 * random(i, 47 + k)) * (k % 2 == 0 ? 1.3 : 0.7);
+                corners[k] = centre.add(shardRight.scale(Math.cos(cornerAngle) * cornerRadius * 0.55))
+                        .add(shardUp.scale(Math.sin(cornerAngle) * cornerRadius * 2.0));
             }
             double light = fade * (0.6 + 0.4 * Math.abs(Math.sin(spin)));
-            int col = alpha(i % 3 == 0 ? 0xC8B8FF : i % 3 == 1 ? 0x9CE8FF : 0xFFFFFF, 0.55 * fade);
-            int rim = argb(0xFFFFFF, light);
             for (int k = 1; k < 4; k++) {
-                b.quad("white", false, p[0], p[k], p[k + 1], p[k + 1], 0, 0, 1, 1, col);
-                b.quad("white", true, p[0], p[k], p[k + 1], p[k + 1], 0, 0, 1, 1, argb(0xFFFFFF, light * 0.25));
+                batch.drawQuad(false, corners[0], corners[k], corners[k + 1], corners[k + 1], withAlpha(SHARD_COLOURS[i % 3], 0.55 * fade));
+                batch.drawQuad(true, corners[0], corners[k], corners[k + 1], corners[k + 1], argb(WHITE, light * 0.25));
             }
         }
-        double after = frIn(fr, 340, 6) * (1 - smooth((fr - 390) / 14));
+
+        double dustLight = fadeIn(frame, 340, 6) * (1 - ease((frame - 390) / 14));
         for (int i = 0; i < 4; i++) {
-            Vec3 at = b.cam.add(fwd.scale(3 + 3 * rnd(i, 61)))
-                    .add(right.scale((rnd(i, 62) * 2 - 1) * 2.6))
-                    .add(up.scale((rnd(i, 63) * 2 - 1) * 1.5));
-            b.sprite("bokeh", true, at, 0.14 + 0.16 * rnd(i, 64), 0, argb(i == 0 ? mix(s.tera(), 0xFFFFFF, 0.5) : 0xFFFFFF, after * 0.3));
+            Vec3 pos = getFloatingPos(batch, 3 + 3 * random(i, 61), (random(i, 62) * 2 - 1) * 2.6, (random(i, 63) * 2 - 1) * 1.5);
+            batch.drawSprite("bokeh", pos, 0.14 + 0.16 * random(i, 64), 0,
+                    argb(i == 0 ? mix(scene.teraColour(), WHITE, 0.5) : WHITE, dustLight * 0.3));
         }
+
         for (int i = 0; i < 34; i++) {
-            Vec3 at = b.cam.add(fwd.scale(2 + 7 * rnd(i, 71)))
-                    .add(right.scale((rnd(i, 72) * 2 - 1) * 3.5))
-                    .add(up.scale((rnd(i, 73) * 2 - 1) * 2));
-            double tw = Math.max(0, Math.sin(t * (6 + 6 * rnd(i, 74)) + i));
-            b.sprite("sparkle", true, at, 0.08 + 0.16 * rnd(i, 75), 0, argb(i % 3 == 0 ? s.tera() : 0xFFFFFF, after * tw));
+            Vec3 pos = getFloatingPos(batch, 2 + 7 * random(i, 71), (random(i, 72) * 2 - 1) * 3.5, (random(i, 73) * 2 - 1) * 2);
+            double twinkle = Math.max(0, Math.sin(seconds * (6 + 6 * random(i, 74)) + i));
+            batch.drawSprite("sparkle", pos, 0.08 + 0.16 * random(i, 75), 0,
+                    argb(i % 3 == 0 ? scene.teraColour() : WHITE, dustLight * twinkle));
         }
     }
 
-    private static Vec3 rotate(Vec3 v, Vec3 axis, double angle) {
-        double c = Math.cos(angle);
-        double sn = Math.sin(angle);
-        return v.scale(c).add(axis.cross(v).scale(sn)).add(axis.scale(axis.dot(v) * (1 - c)));
+    private static Vec3 getFloatingPos(Batch batch, double depth, double x, double y) {
+        return batch.cameraPos.add(batch.forward.scale(depth)).add(batch.right.scale(x)).add(batch.up.scale(y));
     }
 
-    private static void crown(Batch b, Scene s, double fr, double strength) {
-        double h = s.bossH();
-        Vec3 crown = s.boss().add(0, h * 0.95, 0);
-        double t = fr / 60.0;
-        double breathe = 0.9 + 0.1 * Math.sin(t * 3.1);
-        b.sprite("glow", true, crown, h * 0.2 * breathe, 0, argb(s.tera(), 0.4 * strength));
-        b.sprite("glow", true, crown, h * 0.08, 0, argb(0xFFFFFF, 0.6 * strength));
-        b.sprite("flare", true, crown, h * 0.3 * breathe, Math.sin(t * 0.7) * 0.15, argb(0xFFFFFF, 0.6 * strength));
+    private static Vec3 rotate(Vec3 vector, Vec3 axis, double angle) {
+        double cos = Math.cos(angle);
+        return vector.scale(cos).add(axis.cross(vector).scale(Math.sin(angle))).add(axis.scale(axis.dot(vector) * (1 - cos)));
+    }
+
+    private static void drawCrown(Batch batch, Scene scene, double frame, double strength) {
+        double bossHeight = scene.bossHeight();
+        Vec3 crownPos = scene.bossPos().add(0, bossHeight * 0.95, 0);
+        double seconds = frame / 60.0;
+        double breathe = 0.9 + 0.1 * Math.sin(seconds * 3.1);
+        batch.drawSprite("glow", crownPos, bossHeight * 0.2 * breathe, 0, argb(scene.teraColour(), 0.4 * strength));
+        batch.drawSprite("glow", crownPos, bossHeight * 0.08, 0, argb(WHITE, 0.6 * strength));
+        batch.drawSprite("flare", crownPos, bossHeight * 0.3 * breathe, Math.sin(seconds * 0.7) * 0.15, argb(WHITE, 0.6 * strength));
         for (int i = 0; i < 10; i++) {
-            double a = rnd(i, 81) * Math.PI * 2;
-            double r = s.bossW() * (0.35 + 0.5 * rnd(i, 82));
-            Vec3 at = s.boss().add(Math.cos(a) * r, h * (0.1 + 1.0 * rnd(i, 83)), Math.sin(a) * r);
-            double tw = Math.max(0, Math.sin(t * (2.5 + 3 * rnd(i, 84)) + i * 2.1));
-            b.sprite("sparkle", true, at, h * (0.05 + 0.05 * rnd(i, 85)), 0, argb(i % 2 == 0 ? s.tera() : 0xFFFFFF, tw * strength));
+            double angle = random(i, 81) * Math.PI * 2;
+            double radius = scene.bossWidth() * (0.35 + 0.5 * random(i, 82));
+            Vec3 pos = scene.bossPos().add(Math.cos(angle) * radius, bossHeight * (0.1 + random(i, 83)), Math.sin(angle) * radius);
+            double twinkle = Math.max(0, Math.sin(seconds * (2.5 + 3 * random(i, 84)) + i * 2.1));
+            batch.drawSprite("sparkle", pos, bossHeight * (0.05 + 0.05 * random(i, 85)), 0,
+                    argb(i % 2 == 0 ? scene.teraColour() : WHITE, twinkle * strength));
         }
     }
 
-    private static final int CHEER_ROWS = 108;
-    private static final double CHEER_BEHIND = 0.6;
-    private static final double CHEER_BEFORE = 0.8;
-    private static final int[] CHEER_BACK = {0xE02A30, 0x2060F0, 0x12B08A};
-    private static final int[] CHEER_RING = {0xFF4848, 0x4878FF, 0x40F09A};
-    private static final int[] CHEER_PALE = {0xFFDAD4, 0xD4E4FF, 0xC8FFDC};
-    private static final int[] CHEER_RAINBOW = {0x8040E0, 0x3868FF, 0x30D0F0, 0x48F070, 0xE8E838, 0xFF8028, 0xFF3838};
-    private static final double[] CHEER_GROW = {0, 0, 0.16, 0.39, 0.33, 0.69, 0.64, 0.9, 1, 1};
-    private static final double[] CHEER_GROW_BACK = {0, 0.33, 0.17, 0.63, 0.39, 0.84, 0.69, 0.95, 1, 1};
+    private static void drawSpeedLines(Batch batch, double frame, double start, double fadeInFrames, double fadeOutStart, double end) {
+        double fade = fadeIn(frame, start, fadeInFrames) * (1 - ease((frame - fadeOutStart) / (end - fadeOutStart)));
+        int seed = (int) (frame / 2) * 64;
+        double depth = 2.6;
+        Vec3 centre = batch.cameraPos.add(batch.forward.scale(depth));
+        double halfH = depth * batch.tanHalfView;
+        double halfWidth = halfH * batch.realAspect;
+        double halfDiagonal = Math.hypot(halfH, halfWidth);
+        for (int i = seed; i < seed + 48; i++) {
+            double angle = random(i, 111) * Math.PI * 2;
+            Vec3 direction = batch.directionAt(angle);
+            double edgeDistance = Math.min(Math.abs(halfWidth / Math.max(1e-4, Math.abs(Math.cos(angle)))),
+                    Math.abs(halfH / Math.max(1e-4, Math.abs(Math.sin(angle)))));
+            batch.drawStreak("speed", centre.add(direction.scale(Math.min(halfDiagonal * 1.1, edgeDistance * 1.08))),
+                    centre.add(direction.scale(edgeDistance * (0.55 + 0.35 * random(i, 112)))), halfH * (0.006 + 0.01 * random(i, 113)),
+                    argb(WHITE, fade * (0.5 + 0.5 * random(i, 114))));
+        }
+    }
 
-    private static final class Light {
-        final int cols, rows;
-        final double ppb, cx, cy;
-        final double[] px;
+    static final class CheerLight {
+        static final int STEPS = 512;
+        static final double[] GLOW_LEVELS = new double[STEPS + 1];
+        final int columns;
+        final int rows;
+        final double pixelsPerBlock;
+        final double centreX, centreY;
+        final double[] pixels;
 
-        Light(int cols, int rows, double ppb, double cx, double cy) {
-            this.cols = cols;
+        CheerLight(int buffer, int columns, int rows, double pixelsPerBlock, double centreX, double centreY) {
+            this.columns = columns;
             this.rows = rows;
-            this.ppb = ppb;
-            this.cx = cx;
-            this.cy = cy;
-            this.px = new double[cols * rows * 3];
+            this.pixelsPerBlock = pixelsPerBlock;
+            this.centreX = centreX;
+            this.centreY = centreY;
+            if (LIGHT_BUFFERS[buffer].length < columns * rows * 3) LIGHT_BUFFERS[buffer] = new double[columns * rows * 3];
+            else Arrays.fill(LIGHT_BUFFERS[buffer], 0, columns * rows * 3, 0);
+            pixels = LIGHT_BUFFERS[buffer];
         }
 
-        void add(int x, int y, int rgb, double k) {
-            if (x < 0 || y < 0 || x >= cols || y >= rows || k <= 0) return;
-            int i = (y * cols + x) * 3;
-            px[i] += (rgb >> 16 & 255) / 255.0 * k;
-            px[i + 1] += (rgb >> 8 & 255) / 255.0 * k;
-            px[i + 2] += (rgb & 255) / 255.0 * k;
+        void addPixel(int x, int y, int rgb, double strength) {
+            if (x < 0 || y < 0 || x >= columns || y >= rows || strength <= 0) return;
+            int index = (y * columns + x) * 3;
+            pixels[index] += (rgb >> 16 & 255) / 255.0 * strength;
+            pixels[index + 1] += (rgb >> 8 & 255) / 255.0 * strength;
+            pixels[index + 2] += (rgb & 255) / 255.0 * strength;
         }
 
-        void glow(double r, int rgb, double k) {
-            if (k <= 0.01) return;
-            for (int y = 0; y < rows; y++) {
-                for (int x = 0; x < cols; x++) {
-                    double d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy) / (r * ppb);
-                    if (d < 1) add(x, y, rgb, Math.round(Math.min(0.8, Math.pow(1 - d, 1.25) * k * 1.3) * 16) / 16.0);
+        void addDot(double x, double y, int rgb, double strength) {
+            addPixel((int) Math.floor(centreX + x * pixelsPerBlock), (int) Math.floor(centreY - y * pixelsPerBlock), rgb, strength);
+        }
+
+        double getDistance(int x, int y) { return Math.hypot(x + 0.5 - centreX, y + 0.5 - centreY); }
+
+        double getDistanceSquared(int x, int y) {
+            return (x + 0.5 - centreX) * (x + 0.5 - centreX) + (y + 0.5 - centreY) * (y + 0.5 - centreY);
+        }
+
+        int getFirstPixel(double centre, double radius) {
+            return Math.max(0, (int) (centre - radius * pixelsPerBlock) - 1);
+        }
+
+        int getLastPixel(double centre, double radius, int limit) {
+            return Math.min(limit, (int) (centre + radius * pixelsPerBlock) + 2);
+        }
+
+        void addGlow(double radius, int rgb, double strength) {
+            if (strength <= 0.01) return;
+            // Paints a round glow in 16 shades. Most pixels are clearly one shade, only the ones in between need the exact maths
+            for (int i = 0; i <= STEPS; i++) GLOW_LEVELS[i] = getGlow(Math.sqrt(i / (double) STEPS), strength);
+            double scale = STEPS / (radius * pixelsPerBlock * (radius * pixelsPerBlock));
+            for (int y = getFirstPixel(centreY, radius); y < getLastPixel(centreY, radius, rows); y++) {
+                for (int x = getFirstPixel(centreX, radius); x < getLastPixel(centreX, radius, columns); x++) {
+                    int i = (int) (getDistanceSquared(x, y) * scale);
+                    if (i >= STEPS) continue;
+                    boolean needsExact = i == 0 || i + 2 > STEPS || GLOW_LEVELS[i - 1] != GLOW_LEVELS[i + 2];
+                    addPixel(x, y, rgb, needsExact ? getGlow(getDistance(x, y) / (radius * pixelsPerBlock), strength) : GLOW_LEVELS[i]);
                 }
             }
         }
 
-        void ring(double r, double core, double soft, int pale, int rgb, double k) {
-            if (k <= 0.01) return;
-            for (int y = 0; y < rows; y++) {
-                for (int x = 0; x < cols; x++) {
-                    double d = Math.abs(Math.hypot(x + 0.5 - cx, y + 0.5 - cy) / ppb - r) - core;
-                    if (d >= soft) continue;
-                    if (d < 0) {
-                        add(x, y, 0xFFFFFF, k);
-                    } else {
-                        double f = 1 - d / soft;
-                        add(x, y, rgb, Math.round(f * k * 8) / 8.0);
-                        if (f > 0.75) add(x, y, pale, k * 0.3);
-                    }
+        private static double getGlow(double distance, double strength) {
+            if (distance < 1) return Math.round(Math.min(0.8, Math.pow(1 - distance, 1.25) * strength * 1.3) * 16) / 16.0;
+            return 0;
+        }
+
+        void addRing(double radius, double core, double soft, int pale, int rgb, double strength) {
+            if (strength <= 0.01) return;
+            double outerRadius = radius + core + soft;
+            double innerPixels = Math.max(0, (radius - core - soft) * pixelsPerBlock - 1);
+            for (int y = getFirstPixel(centreY, outerRadius); y < getLastPixel(centreY, outerRadius, rows); y++) {
+                for (int x = getFirstPixel(centreX, outerRadius); x < getLastPixel(centreX, outerRadius, columns); x++) {
+                    if (getDistanceSquared(x, y) < innerPixels * innerPixels) continue;
+                    double distance = Math.abs(getDistance(x, y) / pixelsPerBlock - radius) - core;
+                    if (distance >= soft) continue;
+                    double falloff = 1 - distance / soft;
+                    if (distance < 0) addPixel(x, y, WHITE, strength);
+                    else addPixel(x, y, rgb, Math.round(falloff * strength * 8) / 8.0);
+                    if (distance >= 0 && falloff > 0.75) addPixel(x, y, pale, strength * 0.3);
                 }
             }
         }
 
-        void ray(double a, double r0, double r1, double thick, double k, int... colours) {
-            if (k <= 0.02 || r1 <= r0) return;
-            double c = Math.cos(a);
-            double sn = -Math.sin(a);
-            double len = (r1 - r0) * ppb;
-            boolean flat = Math.abs(c) >= Math.abs(sn);
-            int n = Math.max(1, (int) Math.round(len * Math.max(Math.abs(c), Math.abs(sn))));
-            for (int i = 0; i <= n; i++) {
-                double u = (i + 0.5) / (n + 1);
-                double r = r0 * ppb + len * u;
-                double taper = u < 0.35 ? u / 0.35 : (1 - u) / 0.65;
-                int x = (int) Math.floor(cx + c * r);
-                int y = (int) Math.floor(cy + sn * r);
-                int w = Math.max(1, (int) Math.round(thick * taper));
-                int rgb = colours[Math.min(colours.length - 1, (int) (u * colours.length))];
-                for (int j = 0; j < w; j++) {
-                    add(flat ? x : x + j - w / 2, flat ? y + j - w / 2 : y, rgb, k * (0.45 + 0.55 * taper));
+        void addRay(double angle, double innerRadius, double outerRadius, double thickness, double strength, int... colours) {
+            if (strength <= 0.02 || outerRadius <= innerRadius) return;
+
+            double cos = Math.cos(angle), sin = -Math.sin(angle);
+            double length = (outerRadius - innerRadius) * pixelsPerBlock;
+            boolean isFlat = Math.abs(cos) >= Math.abs(sin);
+            int steps = Math.max(1, (int) Math.round(length * Math.max(Math.abs(cos), Math.abs(sin))));
+            for (int i = 0; i <= steps; i++) {
+                double progress = (i + 0.5) / (steps + 1);
+                double radius = innerRadius * pixelsPerBlock + length * progress;
+                double taper = progress < 0.35 ? progress / 0.35 : (1 - progress) / 0.65;
+                int x = (int) Math.floor(centreX + cos * radius);
+                int y = (int) Math.floor(centreY + sin * radius);
+                int width = Math.max(1, (int) Math.round(thickness * taper));
+                int rgb = colours[Math.min(colours.length - 1, (int) (progress * colours.length))];
+                for (int j = -(width / 2); j < width - width / 2; j++) {
+                    int pixelX = isFlat ? x : x + j;
+                    int pixelY = isFlat ? y + j : y;
+                    addPixel(pixelX, pixelY, rgb, strength * (0.45 + 0.55 * taper));
                 }
             }
         }
 
-        void star(double bx, double by, int n, int rgb, double k) {
-            if (k <= 0.05) return;
-            int x = (int) Math.floor(cx + bx * ppb);
-            int y = (int) Math.floor(cy - by * ppb);
-            add(x, y, 0xFFFFFF, k);
-            for (int i = 1; i <= n; i++) {
-                double f = k * (1 - (i - 1.0) / n);
-                for (int s = -1; s <= 1; s += 2) {
-                    add(x + s * i, y, rgb, f);
-                    add(x, y + s * i, rgb, f);
+        void addStar(double starX, double starY, int size, int rgb, double strength) {
+            if (strength <= 0.05) return;
+            int x = (int) Math.floor(centreX + starX * pixelsPerBlock);
+            int y = (int) Math.floor(centreY - starY * pixelsPerBlock);
+            addPixel(x, y, WHITE, strength);
+            for (int i = 1; i <= size; i++) {
+                double fade = strength * (1 - (i - 1.0) / size);
+                for (int offset = -i; offset <= i; offset += 2 * i) {
+                    addPixel(x + offset, y, rgb, fade);
+                    addPixel(x, y + offset, rgb, fade);
                 }
             }
-            if (n >= 3) {
-                for (int s = 0; s < 4; s++) {
-                    add(x + (s & 1) * 2 - 1, y + (s & 2) - 1, rgb, k * 0.6);
+            if (size >= 3) {
+                for (int corner = 0; corner < 4; corner++) {
+                    addPixel(x + (corner & 1) * 2 - 1, y + (corner & 2) - 1, rgb, strength * 0.6);
                 }
             }
         }
 
-        int[] image() {
-            int[] out = new int[cols * rows];
-            for (int i = 0; i < out.length; i++) {
-                int r = step((int) Math.round(Math.min(1, px[i * 3]) * 255));
-                int g = step((int) Math.round(Math.min(1, px[i * 3 + 1]) * 255));
-                int b = step((int) Math.round(Math.min(1, px[i * 3 + 2]) * 255));
-                if ((r | g | b) != 0) out[i] = 0xFF000000 | r << 16 | g << 8 | b;
+        int[] toImage() {
+            int[] image = getBlankImage(columns * rows);
+            for (int i = 0; i < columns * rows; i++) {
+                if (pixels[i * 3] + pixels[i * 3 + 1] + pixels[i * 3 + 2] == 0) continue;
+                int colour = toShade(pixels[i * 3]) << 16 | toShade(pixels[i * 3 + 1]) << 8 | toShade(pixels[i * 3 + 2]);
+                if (colour != 0) image[i] = 0xFF000000 | colour;
             }
-            return out;
+            return image;
         }
-    }
 
-    private static double along(double t, double[] keys) {
-        for (int i = 2; i < keys.length; i += 2) {
-            if (t <= keys[i]) return keys[i - 1] + (keys[i + 1] - keys[i - 1]) * clamp01((t - keys[i - 2]) / (keys[i] - keys[i - 2]));
-        }
-        return keys[keys.length - 1];
-    }
-
-    static void cheer(RenderLevelStageEvent context, Vec3 feet, double fr, int kind, double lens) {
-        if (cheerFailed || fr < 60 || fr > 160) return;
-        try {
-            Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
-            Batch b = new Batch(context.getCamera().getPosition(), new Vector3f(camera.getLookVector()),
-                    new Vector3f(camera.getUpVector()));
-            Vec3 chest = feet.add(0, 1.3, 0).subtract(b.cam);
-            double depth = chest.dot(vec(b.fwd));
-            double tan = Math.tan(Math.toRadians(lens) / 2);
-            double aspect = aspect();
-            if (depth < 0.6) return;
-            int rows = CHEER_ROWS;
-            int cols = (int) Math.round(rows * aspect);
-            double ppb = rows / (2 * depth * tan);
-            double cx = cols / 2.0 + chest.dot(vec(b.right)) * ppb;
-            double cy = rows / 2.0 - chest.dot(vec(b.up)) * ppb;
-            Light back = new Light(cols, rows, ppb, cx, cy);
-            Light front = new Light(cols, rows, ppb, cx, cy);
-            cheerBurst(back, front, fr - 60, kind, 0);
-            cheerBurst(back, front, fr - 76, kind, 1);
-            cheerRing(back, front, fr - 114, kind);
-            layer(b, true, depth + CHEER_BEHIND, tan, aspect, cols, rows, back.image());
-            layer(b, true, Math.max(0.3, depth - CHEER_BEFORE), tan, aspect, cols, rows, front.image());
-            b.submit(context, 40);
-        } catch (RuntimeException e) {
-            cheerFailed = true;
-            RaidDenPlus.LOGGER.warn("Raid cheer effect failed to draw and is turned off", e);
-        }
-    }
-
-    private static void cheerBurst(Light back, Light front, double q, int kind, int seed) {
-        if (q < 0 || q > 30) return;
-        double t = q / 30;
-        double grow = along(t, CHEER_GROW);
-        back.glow(1.58 * along(t, CHEER_GROW_BACK), CHEER_BACK[kind], Math.min(1, q / 3) * (1 - t * t) * 1.2);
-        cheerRays(front, 1.45 * grow, along(t, new double[]{0, 0, 0.12, 1, 0.6, 1, 0.8, 0.35, 1, 0}), kind, seed);
-        double dash = 0.8 * Math.min(1, q / 2) * (1 - smooth((t - 0.6) / 0.4));
-        double r = 0.9 * grow;
-        for (int i = 0; i < 10; i++) {
-            double a = (i + 0.2 + 0.6 * rnd(i, 400 + seed)) / 10 * Math.PI * 2;
-            double at = r * (0.92 + 0.16 * rnd(i, 402 + seed));
-            for (int j = -2; j <= 2; j++) {
-                double out = (0.03 + 0.05 * rnd(i * 5 + j, 404 + seed)) * (0.4 + 0.6 * grow);
-                double aj = a + j * 0.055;
-                if (j != 0) front.ray(aj, at - out, at + out, 1, dash, CHEER_PALE[kind]);
-            }
-            for (int j = -8; j <= 8; j++) {
-                double aj = a + j * 0.019;
-                front.add((int) Math.floor(front.cx + Math.cos(aj) * at * front.ppb),
-                        (int) Math.floor(front.cy - Math.sin(aj) * at * front.ppb), CHEER_RING[kind], dash);
-            }
-        }
-    }
-
-    private static void cheerRays(Light l, double r, double k, int kind, int seed) {
-        for (int i = 0; i < 56; i++) {
-            if (rnd(i / 2, 418 + seed) < 0.2) continue;
-            double a = (i + 1.8 * rnd(i, 410 + seed)) / 56 * Math.PI * 2;
-            double in = r * (0.4 + 0.3 * rnd(i, 412 + seed));
-            double out = r * (0.62 + 0.38 * Math.pow(rnd(i, 414 + seed), 0.7));
-            if (i % 2 == 0) {
-                l.ray(a, in, out, 2.4, k * (0.55 + 0.45 * rnd(i, 416 + seed)), CHEER_RAINBOW);
-            } else {
-                l.ray(a, in, out, 2, k * (0.5 + 0.5 * rnd(i, 416 + seed)), CHEER_RING[kind], CHEER_PALE[kind], CHEER_PALE[kind],
-                        CHEER_RING[kind]);
-            }
-        }
-    }
-
-    private static void cheerRing(Light back, Light front, double q, int kind) {
-        if (q < 0 || q > 46) return;
-        int ring = CHEER_RING[kind];
-        int pale = CHEER_PALE[kind];
-        if (q < 40) {
-            double t = q / 40;
-            back.glow(2.44 * along(t, CHEER_GROW_BACK), CHEER_BACK[kind], Math.min(1, q / 3) * (1 - t * t * t) * 1.15);
-            cheerRays(front, 1.81 * along(t, CHEER_GROW), 0.35 * frIn(q, 8, 4) * (1 - smooth((t - 0.55) / 0.35)), kind, 2);
-        }
-        double go = q < 35 ? along(q / 35, CHEER_GROW) : 1;
-        double r = 1.3 * go;
-        double hot = frIn(q, 0.5, 1.5) * (1 - smooth((q - 11) / 10));
-        front.ring(r, along(q, new double[]{0, 0.015, 4, 0.03, 7, 0.06, 11, 0.08, 16, 0.05, 20, 0.01}), 0.05 + 0.14 * clamp01(q / 8), pale,
-                ring, hot);
-        double line = frIn(q, 8, 5) * (1 - smooth((q - 30) / 6));
-        if (line > 0.02) {
-            int n = (int) Math.ceil(Math.PI * 2 * r * front.ppb * 1.5);
-            int last = -1;
-            for (int i = 0; i < n; i++) {
-                double a = i * Math.PI * 2 / n;
-                if (rnd((int) (a * 8), 420) < (q - 25) / 10) continue;
-                int x = (int) Math.floor(front.cx + Math.cos(a) * r * front.ppb);
-                int y = (int) Math.floor(front.cy - Math.sin(a) * r * front.ppb);
-                int cell = y * 4096 + x;
-                if (cell != last) front.add(x, y, pale, line * 0.75);
-                last = cell;
-            }
-        }
-        if (q < 22) {
-            double k = frIn(q, 2.5, 1.5) * (1 - smooth((q - 12) / 9));
-            for (int i = 0; i < 26; i++) {
-                double a = (i % 8 + 0.25 + 0.4 * rnd(i % 8, 430)) / 8 * Math.PI * 2 + (rnd(i, 432) - 0.5) * 0.3;
-                double from = r * (0.88 + 0.3 * rnd(i, 434));
-                front.ray(a, from, from + (0.16 + 0.42 * rnd(i, 436)) * Math.min(1, q / 7), 3, k, pale, 0xFFFFFF, pale, ring);
-            }
-            for (int i = 0; i < 2; i++) {
-                front.ray(i == 0 ? Math.PI + 0.3 : -0.25, 0.5 + 0.03 * q, 0.95 + 0.04 * q, 4, k, ring, pale, pale, ring);
-            }
-        }
-        for (int i = 0; i < 24; i++) {
-            double from = 1 + 7 * rnd(i, 440);
-            double life = 14 + 24 * rnd(i, 441);
-            double u = (q - from) / life;
-            if (u < 0 || u > 1) continue;
-            double a = rnd(i, 442) * Math.PI * 2;
-            double d = (0.45 + 0.85 * rnd(i, 443)) * (0.75 + 0.35 * (1 - Math.pow(1 - u, 2)));
-            double tw = Math.sin(u * Math.PI) * (0.65 + 0.35 * Math.sin(q * 0.9 + i * 2.1));
-            front.star(Math.cos(a) * d * 1.25, Math.sin(a) * d, 2 + (int) (4 * rnd(i, 444) * Math.sin(u * Math.PI) + 0.5),
-                    i % 3 == 0 ? ring : 0xFFFFFF, tw);
-        }
-        for (int i = 0; i < 130; i++) {
-            double from = 5 * rnd(i, 450);
-            double life = 16 + 28 * rnd(i, 451);
-            double u = (q - from) / life;
-            if (u < 0 || u > 1) continue;
-            double a = rnd(i, 452) * Math.PI * 2;
-            double d = (0.15 + 1.35 * Math.sqrt(rnd(i, 453))) * (0.45 + 0.55 * (1 - Math.pow(1 - u, 2)));
-            front.add((int) Math.floor(front.cx + Math.cos(a) * d * 1.15 * front.ppb),
-                    (int) Math.floor(front.cy - Math.sin(a) * d * front.ppb), i % 4 == 0 ? 0xFFFFC0 : i % 2 == 0 ? pale : ring,
-                    Math.min(1, (1 - u) * 2.2) * (0.5 + 0.5 * rnd(i + 130 * (int) (q / 3), 454)));
-        }
-        if (q > 6 && q < 24) {
-            for (int i = 0; i < 80; i++) {
-                double a = (0.5 * (i % 4) + 0.35 + (rnd(i, 460) - 0.5) * 0.34) * Math.PI;
-                double d = r * (0.95 + 0.28 * rnd(i, 461));
-                front.add((int) Math.floor(front.cx + Math.cos(a) * d * front.ppb),
-                        (int) Math.floor(front.cy - Math.sin(a) * d * front.ppb), pale,
-                        (1 - smooth((q - 14) / 10)) * (0.3 + 0.7 * rnd(i + 80 * (int) (q / 2), 462)));
-            }
-        }
-    }
-
-    private static void speedLines(Batch b, double fr, double tan, double from, double in, double out, double to) {
-        double fade = frIn(fr, from, in) * (1 - smooth((fr - out) / (to - out)));
-        int step = (int) (fr / 2);
-        double d = 2.6;
-        Vec3 c = b.cam.add(vec(b.fwd).scale(d));
-        double halfH = d * tan;
-        double halfW = halfH * 16 / 9.0;
-        double diag = Math.hypot(halfH, halfW);
-        Vec3 right = vec(b.right);
-        Vec3 up = vec(b.up);
-        for (int i = 0; i < 48; i++) {
-            double a = rnd(step * 64 + i, 111) * Math.PI * 2;
-            Vec3 dir = right.scale(Math.cos(a)).add(up.scale(Math.sin(a)));
-            double edge = Math.min(Math.abs(halfW / Math.max(1e-4, Math.abs(Math.cos(a)))),
-                    Math.abs(halfH / Math.max(1e-4, Math.abs(Math.sin(a)))));
-            double inner = edge * (0.55 + 0.35 * rnd(step * 64 + i, 112));
-            Vec3 a0 = c.add(dir.scale(Math.min(diag * 1.1, edge * 1.08)));
-            Vec3 a1 = c.add(dir.scale(inner));
-            b.streak("speed", true, a0, a1, halfH * (0.006 + 0.01 * rnd(step * 64 + i, 113)),
-                    argb(0xFFFFFF, fade * (0.5 + 0.5 * rnd(step * 64 + i, 114))));
-        }
-    }
-
-    static final int SIGNAL_DEEP = 0xC70045;
-    static final int SIGNAL_CRIMSON = 0xFF005E;
-    static final int SIGNAL_PINK = 0xFF3875;
-    static final int SIGNAL_HOT = 0xFF3A10;
-    static final int SIGNAL_WHITE = 0xFFE8F0;
-    static final double SIGNAL_FILL = 2;
-    static final double SIGNAL_CHARGE = 36;
-    static final double SIGNAL_FLASH = 61;
-    static final double SIGNAL_END = 167;
-
-    static void signal(RenderLevelStageEvent context, Vec3 feet, Vec3 hand, float yaw, double scale, double fr) {
-        if (signalFailed || fr < 0 || fr > SIGNAL_END) return;
-        try {
-            Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
-            Batch b = new Batch(context.getCamera().getPosition(), new Vector3f(camera.getLookVector()),
-                    new Vector3f(camera.getUpVector()));
-            b.plain = true;
-            double t = WORLD_TEXEL;
-            double k = Math.max(0.6, scale);
-            signalFill(b, feet, k, fr, t);
-            signalCharge(b, hand, k, fr, t);
-            signalFlash(b, hand, k, fr - SIGNAL_FLASH, t);
-            if (fr >= SIGNAL_FLASH) {
-                double end = 1 - smooth((fr - 145) / 22);
-                double pulse = 0.5 + 0.5 * Math.sin(fr * 0.35);
-                b.sprite("glow", true, hand, (0.09 + 0.025 * pulse) * k, 0, argb(SIGNAL_CRIMSON, 0.85 * end));
-                b.dot(true, hand, t, argb(SIGNAL_PINK, end));
-                for (int i = 0; i < 8; i++) {
-                    double life = 26 + 14 * rnd(i, 520);
-                    double u = ((fr - SIGNAL_FLASH + i * 7) % life) / life;
-                    Vec3 p = hand.add((rnd(i, 521) - 0.5) * 0.22 * k, u * 0.45 * k, (rnd(i, 522) - 0.5) * 0.22 * k);
-                    b.dot(true, p, t, argb(i % 3 == 0 ? SIGNAL_WHITE : SIGNAL_PINK, end * Math.sin(u * Math.PI)));
-                }
-            }
-            b.submit(context, 44);
-        } catch (RuntimeException e) {
-            signalFailed = true;
-            RaidDenPlus.LOGGER.warn("Dynamax energy effect failed to draw and is turned off", e);
-        }
-    }
-
-    private static void signalFill(Batch b, Vec3 feet, double k, double fr, double t) {
-        double on = smooth((fr - SIGNAL_FILL) / 18) * (1 - smooth((fr - 130) / 37));
-        if (on <= 0.01) return;
-        double tall = 2.3 * k;
-        for (int i = 0; i < 26; i++) {
-            double a = (i + 0.6 * rnd(i, 500)) / 26 * Math.PI * 2;
-            double r0 = (0.55 + 0.45 * rnd(i, 501)) * k;
-            double period = 38 + 30 * rnd(i, 502);
-            double u = ((fr - SIGNAL_FILL + period * rnd(i, 503)) % period) / period;
-            double rise = u * tall;
-            for (int j = 0; j < 9; j++) {
-                double h = rise - j * t;
-                if (h < 0) break;
-                double r = r0 * (1 - 0.38 * h / tall);
-                double wob = Math.sin(fr * 0.18 + i * 1.7 + h * 3) * 0.05 * k;
-                Vec3 p = feet.add(Math.cos(a) * r + Math.cos(a + 1.57) * wob, h, Math.sin(a) * r + Math.sin(a + 1.57) * wob);
-                double fade = on * (1 - j / 9.0) * (1 - smooth((h / tall - 0.7) / 0.3));
-                int c = j == 0 ? SIGNAL_PINK : j < 3 ? SIGNAL_CRIMSON : SIGNAL_DEEP;
-                b.dot(true, p, t, argb(c, fade));
-            }
-        }
-    }
-
-    private static void signalCharge(Batch b, Vec3 hand, double k, double fr, double t) {
-        if (fr < SIGNAL_CHARGE || fr > SIGNAL_FLASH + 14) return;
-        double grow = smooth((fr - SIGNAL_CHARGE) / (SIGNAL_FLASH - SIGNAL_CHARGE)) * (1 - smooth((fr - SIGNAL_FLASH) / 6));
-        b.sprite("glow", true, hand, (0.04 + 0.12 * grow) * k, 0, argb(SIGNAL_CRIMSON, 0.9 * grow + 0.1));
-        b.sprite("glow", true, hand, (0.02 + 0.05 * grow) * k, 0, argb(SIGNAL_HOT, 0.8 * grow));
-        for (int i = 0; i < 18; i++) {
-            double start = SIGNAL_CHARGE + 16 * rnd(i, 510);
-            double life = 12 + 9 * rnd(i, 511);
-            double u = (fr - start) / life;
-            if (u < 0 || u > 1.25) continue;
-            double th = rnd(i, 512) * Math.PI * 2;
-            double ph = Math.acos(2 * rnd(i, 513) - 1) * 0.8;
-            double r0 = (0.8 + 0.6 * rnd(i, 514)) * k;
-            double spin = 2.4 + 1.2 * rnd(i, 515);
-            for (int j = 0; j < 10; j++) {
-                double uj = Math.min(1, u) - j * 0.035;
-                if (uj < 0) break;
-                double r = r0 * Math.pow(1 - uj, 1.3);
-                double a = th + spin * uj;
-                Vec3 p = hand.add(Math.cos(a) * Math.sin(ph) * r, Math.cos(ph) * r * 0.8, Math.sin(a) * Math.sin(ph) * r);
-                double fade = (1 - j / 10.0) * Math.min(1, u * 5) * (1 - smooth((u - 1) / 0.25));
-                int c = j == 0 ? SIGNAL_WHITE : j < 3 ? SIGNAL_PINK : SIGNAL_CRIMSON;
-                b.dot(true, p, t, argb(c, fade));
-            }
-        }
-    }
-
-    private static void signalFlash(Batch b, Vec3 hand, double k, double q, double t) {
-        if (q < 0 || q > 40) return;
-        if (q < 10) {
-            double c = 1 - q / 10;
-            b.sprite("glow", true, hand, (0.26 - 0.012 * q) * k, 0, argb(SIGNAL_PINK, c));
-            b.sprite("glow", true, hand, 0.12 * k, 0, argb(SIGNAL_WHITE, c));
-        }
-        if (q < 20) {
-            b.sprite("flare", true, hand, (0.1 + 0.42 * (1 - q / 20)) * k, 0,
-                    argb(q < 6 ? SIGNAL_WHITE : SIGNAL_PINK, 1 - smooth((q - 8) / 12)));
-        }
-        Vec3 right = vec(b.right);
-        Vec3 up = vec(b.up);
-        if (q < 24) {
-            signalRing(b, hand, right, up, (0.08 + 0.55 * (1 - Math.pow(1 - q / 24, 3))) * k, 1, argb(SIGNAL_PINK, 1 - q / 24), t);
-        }
-        if (q >= 2 && q < 32) {
-            signalRing(b, hand, right, up, (0.05 + 0.8 * (1 - Math.pow(1 - (q - 2) / 30, 2))) * k, 2,
-                    argb(SIGNAL_CRIMSON, 0.8 * (1 - (q - 2) / 30)), t);
-        }
-        for (int i = 0; i < 20; i++) {
-            double th = rnd(i, 530) * Math.PI * 2;
-            double ph = Math.acos(2 * rnd(i, 531) - 1);
-            double d = (0.15 + 0.55 * rnd(i, 532)) * (1 - Math.pow(1 - Math.min(1, q / 30), 2)) * k;
-            Vec3 p = hand.add(Math.cos(th) * Math.sin(ph) * d, Math.cos(ph) * d - 0.0004 * q * q, Math.sin(th) * Math.sin(ph) * d);
-            b.dot(true, p, t, argb(i % 2 == 0 ? SIGNAL_WHITE : SIGNAL_PINK, 1 - q / 36));
-        }
-    }
-
-    private static void signalRing(Batch b, Vec3 c, Vec3 right, Vec3 up, double r, int step, int argb, double t) {
-        int n = Math.max(8, (int) Math.ceil(Math.PI * 2 * r / t));
-        for (int i = 0; i < n; i += step) {
-            double a = i * Math.PI * 2 / n;
-            b.dot(true, c.add(right.scale(Math.cos(a) * r)).add(up.scale(Math.sin(a) * r)), t, argb);
+        private static int toShade(double light) {
+            return roundShade((int) Math.round(Math.min(1, light) * 255));
         }
     }
 }

@@ -10,75 +10,61 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
 
-/** The only class that touches Iris, never loaded without it. */
+// Don't load this unless Iris is installed
 final class IrisLink {
-    private static final List<String[]> SCALES = List.of(new String[]{"TAA", "TAAU", "TAAU_RENDER_SCALE"},
-            new String[]{"TAA", "TAA_UPSCALING", "SCALE_FACTOR"});
-    private static @Nullable ShaderPack scaled;
-    private static float scale = 1;
+    private static final String[][] RENDER_SCALE_OPTIONS = {{"TAA", "TAAU", "TAAU_RENDER_SCALE"}, {"TAA", "TAA_UPSCALING", "SCALE_FACTOR"}};
+    private static @Nullable ShaderPack lastPack;
+    private static float lastScale = 1;
 
-    private IrisLink() {
-    }
+    static boolean isPackOn() { return IrisApi.getInstance().isShaderPackInUse(); }
+    static boolean isShadowPass() { return IrisApi.getInstance().isRenderingShadowPass(); }
 
-    static boolean packOn() {
-        return IrisApi.getInstance().isShaderPackInUse();
-    }
-
-    static boolean shadowPass() {
-        return IrisApi.getInstance().isRenderingShadowPass();
-    }
-
-    static float renderScale() {
+    // Packs with TAAU render smaller than the screen and only their own settings say by how much
+    static float getRenderScale() {
         try {
             ShaderPack pack = Iris.getCurrentPack().orElse(null);
-            if (pack == scaled) return scale;
-            scaled = pack;
-            scale = 1;
+            if (pack == lastPack) return lastScale;
+            lastPack = pack;
+            lastScale = 1;
             if (pack == null) return 1;
             OptionSet options = pack.getShaderPackOptions().getOptionSet();
             OptionValues values = pack.getShaderPackOptions().getOptionValues();
-            for (String[] s : SCALES) {
-                if (!on(options, values, s[0]) || !on(options, values, s[1]) || !options.getStringOptions().containsKey(s[2])) continue;
-                float f = Float.parseFloat(values.getStringValueOrDefault(s[2]));
-                if (f > 0.05f && f < 1) scale = f;
+            for (String[] names : RENDER_SCALE_OPTIONS) {
+                if (!isOptionOn(options, values, names[0]) || !isOptionOn(options, values, names[1])
+                        || !options.getStringOptions().containsKey(names[2])) {
+                    continue;
+                }
+                float value = Float.parseFloat(values.getStringValueOrDefault(names[2]));
+                if (value > 0.05f && value < 1) lastScale = value;
             }
         } catch (RuntimeException | LinkageError e) {
-            scale = 1;
+            lastScale = 1;
         }
-        return scale;
+        return lastScale;
     }
 
-    private static boolean on(OptionSet options, OptionValues values, String name) {
+    private static boolean isOptionOn(OptionSet options, OptionValues values, String name) {
         return options.getBooleanOptions().containsKey(name) && values.getBooleanValueOrDefault(name);
     }
 
-    static String use(@Nullable String wanted) throws IOException {
+    static String usePack(@Nullable String wanted) throws IOException {
         if (wanted == null) {
             IrisApi.getInstance().getConfig().setShadersEnabledAndApply(false);
             return "off";
         }
-        String key = plain(wanted);
-        String found = null;
         try (Stream<Path> files = Files.list(Iris.getShaderpacksDirectory())) {
-            for (Path p : (Iterable<Path>) files.sorted()::iterator) {
-                String name = p.getFileName().toString();
-                if (plain(name).contains(key) && Iris.isValidToShowPack(p)) {
-                    found = name;
-                    break;
-                }
-            }
+            Path found = files.sorted().filter(path -> simplifyName(path.getFileName().toString()).contains(simplifyName(wanted))
+                    && Iris.isValidToShowPack(path)).findFirst().orElseThrow(() -> new IOException("no shader pack named like " + wanted));
+            Iris.getIrisConfig().setShaderPackName(found.getFileName().toString());
         }
-        if (found == null) throw new IOException("no shader pack named like " + wanted);
-        Iris.getIrisConfig().setShaderPackName(found);
         IrisApi.getInstance().getConfig().setShadersEnabledAndApply(true);
-        return Iris.getCurrentPackName() + (packOn() ? "" : " (not in use: it failed to load)");
+        return Iris.getCurrentPackName() + (isPackOn() ? "" : " (not in use: it failed to load)");
     }
 
-    private static String plain(String name) {
+    private static String simplifyName(String name) {
         return name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
     }
 }

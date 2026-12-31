@@ -8,16 +8,14 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 import java.util.function.Consumer;
 
-/** The server's test commands, all under /crd dev. */
 public final class DevCommands {
-    private DevCommands() {
-    }
+    private DevCommands() {}
 
-    public static void register(Consumer<LiteralArgumentBuilder<CommandSourceStack>> children) {
-        if (!DevBuild.on()) return;
+    public static void register(Consumer<LiteralArgumentBuilder<CommandSourceStack>> addCommands) {
+        if (!DevBuild.isDevBuild()) return;
         NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, event -> {
             LiteralArgumentBuilder<CommandSourceStack> dev = Commands.literal("dev").requires(source -> source.hasPermission(2));
-            children.accept(dev);
+            addCommands.accept(dev);
             event.getDispatcher().register(Commands.literal("crd").then(dev));
         });
     }

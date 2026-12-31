@@ -2,53 +2,43 @@ package dev.raiddenplus.compat;
 
 import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
+import java.util.*;
 
-/** Collects one frame of the Tera catch's quads and returns them in runs of one texture. */
-final class TeraCatchQuads implements TeraCatchFx.Sink {
-    record Quad(String texture, boolean glow, Vec3 a, Vec3 b, Vec3 c, Vec3 d, float u0, float v0, float u1, float v1, int argb,
-            double far) {
-    }
+final class TeraCatchQuads {
+    record Quad(String texture, boolean isGlow, Vec3 a, Vec3 b, Vec3 c, Vec3 d, float u0, float v0, float u1, float v1, int argb,
+            double distance) {}
 
     interface Layer {
-        void draw(String texture, boolean glow, List<Quad> quads);
+        void draw(String texture, boolean isGlow, List<Quad> quads);
     }
 
-    private final List<Quad> all = new ArrayList<>();
-    private final Vec3 cam;
+    private final List<Quad> opaque = new ArrayList<>();
+    private final List<Quad> seeThrough = new ArrayList<>();
+    private final List<Quad> glowing = new ArrayList<>();
+    private final Vec3 cameraPos;
 
-    TeraCatchQuads(Vec3 cam) {
-        this.cam = cam;
+    TeraCatchQuads(Vec3 cameraPos) { this.cameraPos = cameraPos; }
+
+    void addQuad(String texture, boolean isGlow, Vec3 a, Vec3 b, Vec3 c, Vec3 d, float u0, float v0, float u1, float v1, int argb) {
+        double distance = a.add(b).add(c).add(d).scale(0.25).distanceTo(cameraPos);
+        Quad quad = new Quad(texture, isGlow, a, b, c, d, u0, v0, u1, v1, argb, distance);
+        if (isGlow) glowing.add(quad);
+        else if (argb >>> 24 == 255) opaque.add(quad);
+        else seeThrough.add(quad);
     }
 
-    @Override
-    public void quad(String texture, boolean glow, Vec3 a, Vec3 b, Vec3 c, Vec3 d, float u0, float v0, float u1, float v1, int argb) {
-        all.add(new Quad(texture, glow, a, b, c, d, u0, v0, u1, v1, argb, a.add(b).add(c).add(d).scale(0.25).distanceTo(cam)));
-    }
-
-    void layers(Layer out) {
-        List<Quad> solid = new ArrayList<>();
-        List<Quad> clear = new ArrayList<>();
-        List<Quad> light = new ArrayList<>();
-        for (Quad q : all) {
-            (q.glow ? light : q.argb >>> 24 == 255 ? solid : clear).add(q);
-        }
-        solid.sort(Comparator.comparing(Quad::texture));
-        clear.sort(Comparator.comparingDouble(Quad::far).reversed());
-        light.sort(Comparator.comparing(Quad::texture));
-        runs(solid, out);
-        runs(clear, out);
-        runs(light, out);
-    }
-
-    private static void runs(List<Quad> all, Layer out) {
-        int from = 0;
-        for (int i = 1; i <= all.size(); i++) {
-            if (i < all.size() && all.get(i).texture.equals(all.get(from).texture)) continue;
-            out.draw(all.get(from).texture, all.get(from).glow, all.subList(from, i));
-            from = i;
+    void drawLayers(Layer layer) {
+        opaque.sort(Comparator.comparing(Quad::texture));
+        // See-through ones have to go back to front or they'd hide each other
+        seeThrough.sort(Comparator.comparingDouble(Quad::distance).reversed());
+        glowing.sort(Comparator.comparing(Quad::texture));
+        for (List<Quad> quads : List.of(opaque, seeThrough, glowing)) {
+            int start = 0;
+            for (int i = 1; i <= quads.size(); i++) {
+                if (i < quads.size() && quads.get(i).texture.equals(quads.get(start).texture)) continue;
+                layer.draw(quads.get(start).texture, quads.get(start).isGlow, quads.subList(start, i));
+                start = i;
+            }
         }
     }
 }

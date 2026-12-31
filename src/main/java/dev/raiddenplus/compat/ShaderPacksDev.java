@@ -6,49 +6,45 @@ import dev.raiddenplus.dev.DevClientCommands;
 import net.minecraft.client.GraphicsStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.Locale;
 
-/** Dev builds: /graphics sets Minecraft's graphics mode, and with Iris installed /shaderpack switches packs by part of the file name, or
- * turns them off with "off". */
-final class ShaderPacksDev {
-    private ShaderPacksDev() {
-    }
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
 
+final class ShaderPacksDev {
     static void register() {
         DevClientCommands.register(dispatcher -> {
-            var graphics = Commands.literal("graphics");
-            for (GraphicsStatus to : GraphicsStatus.values()) {
-                graphics.then(Commands.literal(to.name().toLowerCase(Locale.ROOT)).executes(c -> graphics(c.getSource(), to)));
+            var graphics = literal("graphics");
+            for (GraphicsStatus mode : GraphicsStatus.values()) {
+                graphics.then(literal(mode.name().toLowerCase(Locale.ROOT)).executes(context -> setGraphics(context.getSource(), mode)));
             }
             dispatcher.register(graphics);
+            if (!ShaderPacks.IRIS_INSTALLED) return;
+            dispatcher.register(literal("shaderpack")
+                    .then(literal("off").executes(context -> usePack(context.getSource(), null)))
+                    .then(argument("name", StringArgumentType.greedyString())
+                            .executes(context -> usePack(context.getSource(), StringArgumentType.getString(context, "name")))));
         });
-        if (!ShaderPacks.IRIS) return;
-        DevClientCommands.register(dispatcher -> dispatcher.register(Commands.literal("shaderpack")
-                .then(Commands.literal("off").executes(c -> use(c.getSource(), null)))
-                .then(Commands.argument("name", StringArgumentType.greedyString())
-                        .executes(c -> use(c.getSource(), StringArgumentType.getString(c, "name"))))));
     }
 
-    private static int graphics(CommandSourceStack source, GraphicsStatus to) {
+    private static int setGraphics(CommandSourceStack source, GraphicsStatus mode) {
         Minecraft mc = Minecraft.getInstance();
-        mc.options.graphicsMode().set(to);
+        mc.options.graphicsMode().set(mode);
         mc.levelRenderer.allChanged();
         source.sendSystemMessage(Component.literal("Graphics: " + mc.options.graphicsMode().get().name().toLowerCase(Locale.ROOT)));
         return 1;
     }
 
-    private static int use(CommandSourceStack source, @Nullable String name) {
-        long from = System.nanoTime();
+    private static int usePack(CommandSourceStack source, @Nullable String name) {
+        long startedAt = System.nanoTime();
         try {
-            String now = IrisLink.use(name);
-            String line = "Shader pack: " + now + ", " + (System.nanoTime() - from) / 1_000_000 + " ms";
-            RaidDenPlus.LOGGER.info(line);
-            source.sendSystemMessage(Component.literal(line));
+            String message = "Shader pack: " + IrisLink.usePack(name) + ", " + (System.nanoTime() - startedAt) / 1_000_000 + " ms";
+            RaidDenPlus.LOGGER.info(message);
+            source.sendSystemMessage(Component.literal(message));
             return 1;
         } catch (IOException | RuntimeException | LinkageError e) {
             RaidDenPlus.LOGGER.warn("Couldn't switch the shader pack", e);

@@ -16,66 +16,61 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Locale;
 
-/** Decides which star levels are available. */
 public final class SvRaidStars {
-    public static final String GMAX = "gmax_";
+    public static final String GMAX_PREFIX = "gmax_";
     private static volatile @Nullable MinecraftServer server;
-
-    private SvRaidStars() {
-    }
 
     static void init() {
         NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, event -> server = event.getServer());
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> server = null);
     }
 
-    public static boolean offered(int stars) {
-        MinecraftServer at = server;
-        return stars <= 5 || stars == 6 && RaidRules.sixStarRaids(at) || stars == 7 && RaidRules.sevenStarRaids(at) && SvRaidTiers.sevens();
+    private static boolean isAllowed(@Nullable MinecraftServer currentServer, int stars) {
+        return stars <= 5 || stars == 6 && RaidRules.sixStarRaids(currentServer) || stars == 7 && RaidRules.sevenStarRaids(currentServer);
     }
 
-    public static RaidTier again(RandomSource random) {
-        return again(random, 7);
+    public static boolean isOffered(int stars) {
+        return isAllowed(server, stars) && (stars != 7 || SvRaidTiers.hasSevenStarBosses());
     }
 
-    public static RaidTier again(RandomSource random, int most) {
-        RaidTier[] all = RaidTier.values();
-        double[] weights = new double[all.length];
+    public static boolean canOpen(ServerPlayer player, int stars) {
+        return isAllowed(player.getServer(), stars);
+    }
+
+    public static RaidTier rollTier(RandomSource random) { return rollTier(random, 7); }
+
+    public static RaidTier rollTier(RandomSource random, int maxStars) {
+        RaidTier[] tiers = RaidTier.values();
+        double[] weights = new double[tiers.length];
         double total = 0;
-        MinecraftServer at = server;
-        for (int i = 0; at != null && i < all.length; i++) {
-            total += weights[i] = i < most && offered(i + 1) ? all[i].getWeight(at.overworld()) : 0;
+        MinecraftServer currentServer = server;
+        for (int i = 0; currentServer != null && i < Math.min(maxStars, tiers.length); i++) {
+            if (isOffered(i + 1)) total += weights[i] = tiers[i].getWeight(currentServer.overworld());
         }
         double roll = random.nextDouble() * total;
-        for (int i = 0; i < all.length; i++) {
-            if (weights[i] > 0 && (roll -= weights[i]) < 0) return all[i];
+        for (int i = 0; i < tiers.length; i++) {
+            if (weights[i] > 0 && (roll -= weights[i]) < 0) return tiers[i];
         }
-        return all[0];
+        return tiers[0];
     }
 
-    public static boolean keeps(int stars, @Nullable ResourceLocation boss) {
-        return stars != 7 || boss == null || MegaDens.is(boss) || SvRaidTiers.fitsSeven(boss);
+    public static boolean canKeepBoss(int stars, @Nullable ResourceLocation boss) {
+        return stars != 7 || boss == null || MegaDens.isMega(boss) || SvRaidTiers.suitsSevenStars(boss);
     }
 
-    public static boolean open(ServerPlayer player, int stars) {
-        return stars <= 5 || stars == 6 && RaidRules.sixStarRaids(player.getServer())
-                || stars == 7 && RaidRules.sevenStarRaids(player.getServer());
+    public static boolean isStellar(int stars, boolean isMax) { return !isMax && stars == 6; }
+
+    static @Nullable String getCrystalType(int stars, @Nullable ResourceLocation boss) {
+        RaidType type = stars == 7 ? SvRaidTiers.getSevenStarCrystal(boss) : null;
+        if (type == null) return null;
+        return type.name().toLowerCase(Locale.ROOT);
     }
 
-    public static boolean stellarTera(int stars, boolean max) {
-        return !max && stars == 6;
+    public static String getShownTera(String type, int stars, boolean isMax) {
+        return isStellar(stars, isMax) ? MaxRaids.STELLAR : type;
     }
 
-    static @Nullable String crystalType(int stars, @Nullable ResourceLocation boss) {
-        RaidType type = stars == 7 ? SvRaidTiers.sevenCrystal(boss) : null;
-        return type == null ? null : type.name().toLowerCase(Locale.ROOT);
-    }
-
-    public static String shownTera(String type, int stars, boolean max) {
-        return stellarTera(stars, max) ? MaxRaids.STELLAR : type;
-    }
-
-    public static boolean gmax(@Nullable ResourceLocation boss) {
-        return boss != null && boss.getNamespace().equals(RaidDenPlus.NAMESPACE) && boss.getPath().startsWith("t6/" + GMAX);
+    public static boolean isGmax(@Nullable ResourceLocation boss) {
+        return boss != null && boss.getNamespace().equals(RaidDenPlus.NAMESPACE) && boss.getPath().startsWith("t6/" + GMAX_PREFIX);
     }
 }

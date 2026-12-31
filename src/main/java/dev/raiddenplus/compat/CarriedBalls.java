@@ -4,14 +4,12 @@ import com.cobblemon.mod.common.CobblemonItems;
 import com.cobblemon.mod.common.item.PokeBallItem;
 import io.wispforest.accessories.api.AccessoriesCapability;
 import io.wispforest.accessories.api.AccessoriesContainer;
-import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.component.TypedDataComponent;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
@@ -21,168 +19,141 @@ import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** The Poké Balls a player carries for the raid catch. */
 public final class CarriedBalls {
     private static final boolean TRAVELERS_BACKPACK = ModList.get().isLoaded("travelersbackpack");
 
-    private CarriedBalls() {
-    }
-
     private record Slot(Container container, int index) {
-        ItemStack stack() {
-            return container.getItem(index);
-        }
+        ItemStack stack() { return container.getItem(index); }
     }
 
-    private static List<Slot> slots(Player player) {
+    private static List<Slot> getSlots(Player player) {
         List<Slot> slots = new ArrayList<>();
-        Inventory inventory = player.getInventory();
-        for (int i = 0; i < inventory.getContainerSize(); i++) {
-            slots.add(new Slot(inventory, i));
-        }
+        add(slots, player.getInventory());
         AccessoriesCapability accessories = AccessoriesCapability.get(player);
-        if (accessories != null) {
-            for (AccessoriesContainer container : accessories.getContainers().values()) {
-                Container worn = container.getAccessories();
-                for (int i = 0; i < worn.getContainerSize(); i++) {
-                    slots.add(new Slot(worn, i));
-                }
-            }
-        }
+        if (accessories == null) return slots;
+        for (AccessoriesContainer container : accessories.getContainers().values()) add(slots, container.getAccessories());
         return slots;
     }
 
-    private static boolean isBall(ItemStack stack) {
-        return stack.getItem() instanceof PokeBallItem;
+    private static void add(List<Slot> slots, Container container) {
+        for (int i = 0; i < container.getContainerSize(); i++) slots.add(new Slot(container, i));
     }
 
-    private static boolean shulker(ItemStack stack) {
-        return stack.getItem() instanceof BlockItem block && block.getBlock() instanceof ShulkerBoxBlock;
-    }
+    static boolean isBall(ItemStack stack) { return stack.getItem() instanceof PokeBallItem; }
 
-    private static IItemHandler storageIn(Slot slot) {
+    private static @Nullable IItemHandler getStorage(Slot slot) {
         ItemStack stack = slot.stack();
-        if (stack.isEmpty() || isBall(stack) || shulker(stack)) return null;
+        boolean shulker = stack.getItem() instanceof BlockItem block && block.getBlock() instanceof ShulkerBoxBlock;
+        if (stack.isEmpty() || isBall(stack) || shulker) return null;
         return stack.getCapability(Capabilities.ItemHandler.ITEM);
     }
 
-    public static boolean any(Player player) {
-        return find(player) != null;
-    }
+    public static boolean any(Player player) { return find(player) != null; }
 
     public static boolean carriesBackpack(Player player) {
-        if (!TRAVELERS_BACKPACK) return false;
-        for (Slot slot : slots(player)) {
-            if (BuiltInRegistries.ITEM.getKey(slot.stack().getItem()).getNamespace().equals("travelersbackpack")
-                    && slot.stack().getItem() instanceof BlockItem)
-                return true;
-        }
-        return TravelersBackpackBalls.wearing(player);
+        return TRAVELERS_BACKPACK && (getSlots(player).stream().map(slot -> slot.stack().getItem())
+                .anyMatch(item -> item instanceof BlockItem && BuiltInRegistries.ITEM.getKey(item).getNamespace().equals("travelersbackpack"))
+                || TravelersBackpackBalls.isWearingBackpack(player));
     }
 
     public static ItemStack find(Player player) {
-        List<Slot> slots = slots(player);
+        List<Slot> slots = getSlots(player);
+        for (Slot slot : slots) if (isBall(slot.stack())) return slot.stack();
         for (Slot slot : slots) {
-            if (isBall(slot.stack())) return slot.stack();
-        }
-        for (Slot slot : slots) {
-            IItemHandler storage = storageIn(slot);
+            IItemHandler storage = getStorage(slot);
             if (storage != null) {
-                for (int i = 0; i < storage.getSlots(); i++) {
-                    if (isBall(storage.getStackInSlot(i))) return storage.getStackInSlot(i);
-                }
+                for (int i = 0; i < storage.getSlots(); i++) if (isBall(storage.getStackInSlot(i))) return storage.getStackInSlot(i);
                 continue;
             }
-            ItemStack stack = slot.stack();
-            if (stack.isEmpty() || isBall(stack) || stack.getItem() instanceof BlockItem) continue;
-            BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
-            if (bundle != null) {
-                for (ItemStack inner : bundle.items()) {
-                    if (isBall(inner)) return inner;
-                }
-            }
-            for (TypedDataComponent<?> component : stack.getComponents()) {
-                if (!(component.value() instanceof ItemContainerContents contents)) continue;
-                for (ItemStack inner : contents.nonEmptyItems()) {
-                    if (isBall(inner)) return inner;
-                }
+            for (ItemStack inner : getBundle(slot.stack()).items()) if (isBall(inner)) return inner;
+            for (TypedDataComponent<ItemContainerContents> component : getContents(slot.stack())) {
+                for (ItemStack inner : component.value().nonEmptyItems()) if (isBall(inner)) return inner;
             }
         }
-        return TRAVELERS_BACKPACK ? TravelersBackpackBalls.find(player) : null;
+        if (TRAVELERS_BACKPACK) return TravelersBackpackBalls.findBall(player);
+        return null;
     }
 
-    public static ItemStack take(Player player, boolean copy) {
+    static ItemStack take(Player player, boolean copy) {
         ItemStack from = isBall(player.getMainHandItem()) ? player.getMainHandItem() : player.getOffhandItem();
         if (!isBall(from)) {
-            from = ItemStack.EMPTY;
-            for (ItemStack each : player.getInventory().items) {
-                if (!isBall(each) || !from.isEmpty() && each.is(CobblemonItems.MASTER_BALL)) continue;
-                from = each;
-                if (!each.is(CobblemonItems.MASTER_BALL)) break;
-            }
+            List<ItemStack> balls = player.getInventory().items.stream().filter(CarriedBalls::isBall).toList();
+            ItemStack fallback = null;
+            if (!balls.isEmpty()) fallback = balls.getFirst();
+            else if (copy) fallback = find(player);
+            from = balls.stream().filter(ball -> !ball.is(CobblemonItems.MASTER_BALL)).findFirst()
+                    .orElse(fallback);
         }
-        if (from.isEmpty() && copy) from = find(player);
-        if (from == null || from.isEmpty()) return copy ? ItemStack.EMPTY : takeFromStorage(player);
-        return copy ? from.copyWithCount(1) : from.split(1);
+
+        if (copy) {
+            if (from == null) return ItemStack.EMPTY;
+            return from.copyWithCount(1);
+        }
+        if (from == null) return takeFromStorage(player);
+        return from.split(1);
     }
 
     private static ItemStack takeFromStorage(Player player) {
-        for (Slot slot : slots(player)) {
-            IItemHandler storage = storageIn(slot);
+        for (Slot slot : getSlots(player)) {
+            IItemHandler storage = getStorage(slot);
             if (storage != null) {
                 for (int i = 0; i < storage.getSlots(); i++) {
-                    if (!isBall(storage.getStackInSlot(i))) continue;
-                    ItemStack ball = storage.extractItem(i, 1, false);
-                    if (!ball.isEmpty()) {
-                        slot.container().setChanged();
-                        return ball;
-                    }
+                    ItemStack ball = ItemStack.EMPTY;
+                    if (isBall(storage.getStackInSlot(i))) ball = storage.extractItem(i, 1, false);
+                    if (ball.isEmpty()) continue;
+                    slot.container().setChanged();
+                    return ball;
                 }
                 continue;
             }
-            ItemStack taken = takeFromContents(slot.stack());
-            if (!taken.isEmpty()) {
-                slot.container().setChanged();
-                return taken;
-            }
-        }
-        return TRAVELERS_BACKPACK ? TravelersBackpackBalls.take(player) : ItemStack.EMPTY;
-    }
-
-    @SuppressWarnings("unchecked")
-    private static ItemStack takeFromContents(ItemStack stack) {
-        if (stack.isEmpty() || isBall(stack) || stack.getItem() instanceof BlockItem) return ItemStack.EMPTY;
-        BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
-        if (bundle != null) {
-            List<ItemStack> items = new ArrayList<>();
-            bundle.itemsCopy().forEach(items::add);
-            for (int i = 0; i < items.size(); i++) {
-                if (!isBall(items.get(i))) continue;
-                ItemStack ball = items.get(i).split(1);
-                if (items.get(i).isEmpty()) items.remove(i);
-                stack.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(items));
-                return ball;
-            }
-        }
-        for (TypedDataComponent<?> component : stack.getComponents()) {
-            if (!(component.value() instanceof ItemContainerContents contents)) continue;
-            List<ItemStack> items = new ArrayList<>();
-            contents.stream().forEach(item -> items.add(item.copy()));
-            for (ItemStack inner : items) {
+            List<ItemStack> bundled = new ArrayList<>();
+            getBundle(slot.stack()).itemsCopy().forEach(bundled::add);
+            for (ItemStack inner : bundled) {
                 if (!isBall(inner)) continue;
                 ItemStack ball = inner.split(1);
-                stack.set((DataComponentType<ItemContainerContents>) component.type(), ItemContainerContents.fromItems(items));
+                bundled.removeIf(ItemStack::isEmpty);
+                slot.stack().set(DataComponents.BUNDLE_CONTENTS, new BundleContents(bundled));
+                slot.container().setChanged();
                 return ball;
             }
+            for (TypedDataComponent<ItemContainerContents> component : getContents(slot.stack())) {
+                List<ItemStack> items = component.value().stream().map(ItemStack::copy).toList();
+                for (ItemStack inner : items) {
+                    if (!isBall(inner)) continue;
+                    ItemStack ball = inner.split(1);
+                    slot.stack().set(component.type(), ItemContainerContents.fromItems(items));
+                    slot.container().setChanged();
+                    return ball;
+                }
+            }
         }
+        if (TRAVELERS_BACKPACK) return TravelersBackpackBalls.takeBall(player);
         return ItemStack.EMPTY;
     }
 
-    public static int devWearHeld(ServerPlayer player) {
+    private static BundleContents getBundle(ItemStack stack) {
+        boolean closed = isBall(stack) || stack.getItem() instanceof BlockItem;
+        if (closed) return BundleContents.EMPTY;
+        return stack.getOrDefault(DataComponents.BUNDLE_CONTENTS, BundleContents.EMPTY);
+    }
+
+    // Some bags keep their items in a component of their own
+    @SuppressWarnings("unchecked")
+    private static List<TypedDataComponent<ItemContainerContents>> getContents(ItemStack stack) {
+        List<TypedDataComponent<ItemContainerContents>> all = new ArrayList<>();
+        if (isBall(stack) || stack.getItem() instanceof BlockItem) return all;
+        for (TypedDataComponent<?> component : stack.getComponents()) {
+            if (component.value() instanceof ItemContainerContents) all.add((TypedDataComponent<ItemContainerContents>) component);
+        }
+        return all;
+    }
+
+    static int devWearHeld(ServerPlayer player) {
         AccessoriesCapability accessories = AccessoriesCapability.get(player);
         if (accessories == null) return 0;
         for (var entry : accessories.getContainers().entrySet()) {

@@ -10,14 +10,13 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Hands Raid Dens' reward for a raid won in one of our dens to SvRaidWin, along with the reward Pokémon Raid Dens rolled. */
 @Mixin(value = RewardHandler.class, remap = false)
 public abstract class RaidWinRewardMixin {
     @Shadow
     private Pokemon pokemonReward;
 
     @Inject(method = "sendRewardMessage", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$ours(ServerPlayer player, CallbackInfo info) {
-        if (SvRaidWin.claim(player, pokemonReward)) info.cancel();
+    private void raid_den_plus$claimReward(ServerPlayer player, CallbackInfo info) {
+        if (SvRaidWin.claimReward(player, pokemonReward)) info.cancel();
     }
 }

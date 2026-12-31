@@ -1,139 +1,80 @@
 package dev.raiddenplus.megafight;
 
-import com.cobblemon.mod.common.api.snowstorm.BedrockParticleOptions;
-import com.cobblemon.mod.common.client.particle.BedrockParticleOptionsRepository;
 import com.cobblemon.mod.common.client.particle.ParticleStorm;
-import com.cobblemon.mod.common.client.render.SnowstormParticle;
-import dev.raiddenplus.RaidDenPlus;
 import net.minecraft.client.Minecraft;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
-/** The earlier Mega Evolution of a Mega fight: Mega Showdown's whole effect, paced to the fight. */
 final class OldMegaEvolveFx {
-    static final double REVEAL = MegaFightTags.OLD_MEGA_REVEAL_TICKS / 20.0;
-    private static final int START = 0;
-    private static final int STOP = 1;
-    private static final int KILL = 2;
+    private static final double REVEAL_SECONDS = MegaFightTags.OLD_MEGA_REVEAL_TICKS / 20.0;
+    private static final double END_SECONDS = REVEAL_SECONDS + 1.30;
+    private static final double NEVER = 99;
 
-    private record Step(double at, int what, String part) {
+    // Once it stops, any particles it already made stay until they get removed
+    private record Part(String name, double startsAt, double stopsAt, double removedAt) {
+        Part(String name, double startsAt) { this(name, startsAt, NEVER, NEVER); }
     }
 
-    private static final List<Step> SCHEDULE = List.of(new Step(0.00, START, "buildup"), new Step(0.30, START, "sphere1"),
-            new Step(0.30, START, "trail"), new Step(0.35, START, "inward_godrays"), new Step(0.95, START, "sphere2"),
-            new Step(0.95, STOP, "inward_godrays"), new Step(1.00, STOP, "buildup"), new Step(1.00, STOP, "sphere1"),
-            new Step(REVEAL - 0.60, START, "sphere3"), new Step(REVEAL - 0.60, START, "outward_godrays"),
-            new Step(REVEAL - 0.25, START, "bursttrail"), new Step(REVEAL - 0.25, START, "burst2"), new Step(REVEAL - 0.25, STOP, "trail"),
-            new Step(REVEAL - 0.20, STOP, "sphere2"), new Step(REVEAL - 0.15, KILL, "sphere1"), new Step(REVEAL - 0.15, KILL, "trail"),
-            new Step(REVEAL - 0.15, KILL, "buildup"), new Step(REVEAL - 0.10, START, "scythe1"), new Step(REVEAL - 0.10, START, "scythe2"),
-            new Step(REVEAL - 0.10, START, "scythe3"), new Step(REVEAL - 0.10, START, "sparkleburst"),
-            new Step(REVEAL - 0.10, START, "dust"), new Step(REVEAL - 0.10, START, "disc"), new Step(REVEAL - 0.10, START, "disc1"),
-            new Step(REVEAL - 0.10, START, "disc2"), new Step(REVEAL - 0.10, START, "disc3"), new Step(REVEAL - 0.10, START, "disc4"),
-            new Step(REVEAL - 0.10, START, "endtrail"), new Step(REVEAL, KILL, "sphere2"), new Step(REVEAL + 1.30, START, "icon"));
-    private static final double END = REVEAL + 1.30;
+    private static final List<Part> PARTS = List.of(new Part("buildup", 0, 1, REVEAL_SECONDS - 0.15),
+            new Part("sphere1", 0.30, 1, REVEAL_SECONDS - 0.15), new Part("trail", 0.30, REVEAL_SECONDS - 0.25, REVEAL_SECONDS - 0.15),
+            new Part("inward_godrays", 0.35, 0.95, NEVER), new Part("sphere2", 0.95, REVEAL_SECONDS - 0.20, REVEAL_SECONDS),
+            new Part("sphere3", REVEAL_SECONDS - 0.60), new Part("outward_godrays", REVEAL_SECONDS - 0.60),
+            new Part("bursttrail", REVEAL_SECONDS - 0.25), new Part("burst2", REVEAL_SECONDS - 0.25),
+            new Part("scythe1", REVEAL_SECONDS - 0.10), new Part("scythe2", REVEAL_SECONDS - 0.10),
+            new Part("scythe3", REVEAL_SECONDS - 0.10), new Part("sparkleburst", REVEAL_SECONDS - 0.10),
+            new Part("dust", REVEAL_SECONDS - 0.10), new Part("disc", REVEAL_SECONDS - 0.10), new Part("disc1", REVEAL_SECONDS - 0.10),
+            new Part("disc2", REVEAL_SECONDS - 0.10), new Part("disc3", REVEAL_SECONDS - 0.10), new Part("disc4", REVEAL_SECONDS - 0.10),
+            new Part("endtrail", REVEAL_SECONDS - 0.10), new Part("icon", END_SECONDS));
 
-    private static final class Play {
-        final int pokemon;
-        final double start;
-        int next;
-        final Map<String, List<ParticleStorm>> storms = new HashMap<>();
+    private static final class PlayingEffect {
+        final int entityId;
+        final double startedAt = StormShow.getSeconds();
+        final Map<Part, List<ParticleStorm>> storms = new HashMap<>();
+        double previousAge = -1;
 
-        Play(int pokemon, double start) {
-            this.pokemon = pokemon;
-            this.start = start;
+        PlayingEffect(int entityId) { this.entityId = entityId; }
+        void endStorms() { storms.values().forEach(partStorms -> partStorms.forEach(StormShow::endStorm)); }
+        boolean hasJustReached(double seconds, double age) { return previousAge < seconds && age >= seconds; }
+
+        boolean update(double now) {
+            double age = now - startedAt;
+            if (!(Minecraft.getInstance().level.getEntity(entityId) instanceof LivingEntity pokemon) || pokemon.isRemoved()
+                    || age > END_SECONDS + 0.5) {
+                return true;
+            }
+
+            for (Part part : PARTS) {
+                if (hasJustReached(part.startsAt, age)) {
+                    MegaEvolveFx.startEffect(pokemon, part.name, storms.computeIfAbsent(part, k -> new ArrayList<>())::add);
+                }
+            }
+            storms.forEach((part, partStorms) -> {
+                if (hasJustReached(part.stopsAt, age)) partStorms.forEach(storm -> storm.setStopped(true));
+                if (hasJustReached(part.removedAt, age)) partStorms.forEach(StormShow::endStorm);
+            });
+            previousAge = age;
+            return age >= END_SECONDS;
         }
     }
 
-    private static final List<Play> PLAYS = new ArrayList<>();
-    private static boolean warned;
+    private static final List<PlayingEffect> PLAYING = new ArrayList<>();
 
-    private OldMegaEvolveFx() {
-    }
-
-    private static double now() {
-        return MegaFightClock.millis() / 1000.0;
-    }
-
-    static void play(int pokemon) {
-        PLAYS.removeIf(p -> p.pokemon == pokemon);
-        PLAYS.add(new Play(pokemon, now()));
+    static void play(int entityId) {
+        for (PlayingEffect play : PLAYING) if (play.entityId == entityId) play.endStorms();
+        PLAYING.removeIf(play -> play.entityId == entityId);
+        PLAYING.add(new PlayingEffect(entityId));
         tick();
     }
 
     static void clear() {
-        PLAYS.clear();
+        PLAYING.forEach(PlayingEffect::endStorms);
+        PLAYING.clear();
     }
 
     static void tick() {
-        if (PLAYS.isEmpty()) return;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) {
-            clear();
-            return;
-        }
-        double now = now();
-        for (Iterator<Play> it = PLAYS.iterator(); it.hasNext();) {
-            Play p = it.next();
-            Entity e = mc.level.getEntity(p.pokemon);
-            double t = now - p.start;
-            if (!(e instanceof LivingEntity mon) || e.isRemoved() || t > END + 0.5) {
-                it.remove();
-                continue;
-            }
-            while (p.next < SCHEDULE.size() && SCHEDULE.get(p.next).at <= t) {
-                run(mc, p, mon, SCHEDULE.get(p.next++));
-            }
-            if (p.next >= SCHEDULE.size()) it.remove();
-        }
-    }
-
-    private static void run(Minecraft mc, Play p, LivingEntity mon, Step s) {
-        try {
-            switch (s.what) {
-                case START -> {
-                    BedrockParticleOptions effect = BedrockParticleOptionsRepository.INSTANCE.getEffect(MegaEvolveFx.id(s.part));
-                    if (effect == null) {
-                        if (!warned) {
-                            RaidDenPlus.LOGGER.warn(
-                                    "Mega fight: Mega Showdown's particle effect {} isn't loaded, so Mega Evolution shows less",
-                                    MegaEvolveFx.id(s.part));
-                        }
-                        warned = true;
-                        return;
-                    }
-                    List<ParticleStorm> made = ParticleStorm.Companion.createAtEntity(mc.level, effect, mon, List.of("root"));
-                    for (ParticleStorm storm : made) {
-                        storm.spawn();
-                    }
-                    p.storms.computeIfAbsent(s.part, k -> new ArrayList<>()).addAll(made);
-                }
-                case STOP -> {
-                    for (ParticleStorm storm : p.storms.getOrDefault(s.part, List.of())) {
-                        storm.setStopped(true);
-                    }
-                }
-                case KILL -> {
-                    for (ParticleStorm storm : p.storms.getOrDefault(s.part, List.of())) {
-                        storm.setStopped(true);
-                        for (SnowstormParticle particle : List.copyOf(storm.getParticles())) {
-                            particle.remove();
-                        }
-                    }
-                }
-                default -> {
-                }
-            }
-        } catch (RuntimeException | LinkageError e) {
-            if (!warned) {
-                RaidDenPlus.LOGGER.warn("Mega fight: Mega Showdown's Mega Evolution effect couldn't play ({})", s.part, e);
-            }
-            warned = true;
-        }
+        if (Minecraft.getInstance().level == null) clear();
+        double now = StormShow.getSeconds();
+        PLAYING.removeIf(play -> play.update(now));
     }
 }

@@ -9,192 +9,165 @@ import dev.raiddenplus.battle.BattleTransition;
 import net.minecraft.Util;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
-import net.neoforged.neoforge.common.NeoForge;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
-/** The marked raid den's marker in the world, after Pokémon Legends. */
 public final class DenHudMarker {
-    private static final double LIFT = 3;
-    private static final double GONE = 12;
-    private static final double CLEAR = 20;
-    private static final double NEAR = 24;
-    private static final double FAR = 1000;
-    private static final float BIG = 1.25f;
-    private static final float SMALL = 0.85f;
-    private static final int ARROW_OUT = 10;
-    private static final int ARROW_REACH = 13;
-    private static final double LOOK_IN = 8;
-    private static final double LOOK_OUT = 10;
-    private static final float IDLE = 0.5f;
-    private static final float LOOK_FADE = 200;
-    private static final float ARROW_EASE = 70;
-    private static final float TEXT_BELOW = 9.25f;
-    private static final float TEXT_GAP = 2;
-    private static final int EDGE = 4;
-    private static final int HOTBAR = 26;
-    private static final long PULSE_EVERY = 1600;
-    private static final long PULSE_FOR = 1000;
-    private static Vec3 cameraPos;
+    private static final double HIDDEN_DISTANCE = 12;
+    private static final double OPAQUE_DISTANCE = 20;
+    private static final double NEAR_DISTANCE = 24;
+    private static final double FAR_DISTANCE = 1000;
+    private static final float NEAR_SCALE = 1.25f;
+    private static final float FAR_SCALE = 0.85f;
+    private static final float IDLE_ALPHA = 0.5f;
+
+    private static final double LOOK_START_DEGREES = 8;
+    private static final double LOOK_STOP_DEGREES = 10;
+    private static final float LOOK_FADE_MS = 200;
+
+    private static final float ARROW_EASE_MS = 70;
+    private static final long PULSE_INTERVAL_MS = 1600;
+    private static final long PULSE_LENGTH_MS = 1000;
+
+    private static @Nullable Vec3 cameraPos;
     private static final Matrix4f VIEW = new Matrix4f();
     private static final Matrix4f PROJECTION = new Matrix4f();
-    private static float look;
-    private static boolean looking;
-    private static long lastFrame;
+    private static float lookProgress;
+    private static boolean isLookedAt;
+    private static boolean wasOffScreen;
+    private static long lastFrameAt;
     private static double arrowAngle;
-    private static boolean wasOff;
-
-    private DenHudMarker() {
-    }
 
     public static void register() {
-        NeoForge.EVENT_BUS.addListener(RenderGuiEvent.Post.class, event -> {
-            RenderSystem.disableDepthTest();
-            DenHudMarker.render(event.getGuiGraphics(), event.getPartialTick());
-            RenderSystem.enableDepthTest();
-        });
-        RenderStages.end(context -> {
-            cameraPos = context.getCamera().getPosition();
-            VIEW.set(context.getModelViewMatrix());
-            PROJECTION.set(context.getProjectionMatrix());
+        RenderStages.onHudRender(DenHudMarker::render);
+        RenderStages.onRenderEnd(event -> {
+            cameraPos = event.getCamera().getPosition();
+            VIEW.set(event.getModelViewMatrix());
+            PROJECTION.set(event.getProjectionMatrix());
         });
     }
 
-    public static float[] pulse() {
-        long into = Util.getMillis() % PULSE_EVERY;
-        if (into >= PULSE_FOR) return null;
-        float t = into / (float) PULSE_FOR;
-        float eased = 1 - (1 - t) * (1 - t);
-        return new float[]{1 + 0.5f * eased, 0.9f * (1 - t)};
+    static float @Nullable [] getPulse() {
+        long elapsed = Util.getMillis() % PULSE_INTERVAL_MS;
+        if (elapsed >= PULSE_LENGTH_MS) return null;
+        float t = elapsed / (float) PULSE_LENGTH_MS;
+        return new float[]{1 + 0.5f * (1 - (1 - t) * (1 - t)), 0.9f * (1 - t)};
     }
 
-    private static boolean hidden(Minecraft minecraft) {
+    private static boolean shouldHide(Minecraft minecraft, MapDens.Den den) {
         return minecraft.level == null || minecraft.player == null || minecraft.options.hideGui || minecraft.screen != null
-                || !DenMark.in(minecraft.level.dimension()) || BattleTransition.covering() || CobblemonClient.INSTANCE.getBattle() != null;
+                || !den.isIn(minecraft.level.dimension()) || BattleTransition.isCovering() || CobblemonClient.INSTANCE.getBattle() != null;
     }
 
-    private static void render(GuiGraphics graphics, DeltaTracker delta) {
+    private static void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
         Minecraft minecraft = Minecraft.getInstance();
-        MapDens.Den den = DenMark.den();
-        if (den == null || hidden(minecraft)) return;
-        BlockPos pos = den.pos();
-        double x = pos.getX() + 0.5;
-        double y = pos.getY() + LIFT;
-        double z = pos.getZ() + 0.5;
-        Vec3 me = minecraft.player.getPosition(delta.getGameTimeDeltaPartialTick(true));
-        double flat = Math.hypot(x - me.x, z - me.z);
-        float alpha = (float) Math.clamp((flat - GONE) / (CLEAR - GONE), 0, 1);
-        if (alpha < 0.02f) return;
-        Vector4f view = new Vector4f();
-        Vector4f clip = project(minecraft, x, y, z, view);
-        if (clip == null) return;
+        MapDens.Den den = DenMark.getMarkedDen();
+        if (den == null || shouldHide(minecraft, den)) return;
+
+        Vec3 pos = den.pos().getBottomCenter().add(0, 3, 0);
+        Vec3 playerPos = minecraft.player.getPosition(deltaTracker.getGameTimeDeltaPartialTick(true));
+        double horizontalDistance = Math.hypot(pos.x - playerPos.x, pos.z - playerPos.z);
+        float alpha = (float) Math.clamp((horizontalDistance - HIDDEN_DISTANCE) / (OPAQUE_DISTANCE - HIDDEN_DISTANCE), 0, 1);
+        if (alpha < 0.02f || cameraPos == null) return;
+        Vector4f viewPos = VIEW.transform(new Vector4f(pos.subtract(cameraPos).toVector3f(), 1));
+        Vector4f clipPos = PROJECTION.transform(new Vector4f(viewPos));
 
         int guiScale = Math.max(1, (int) minecraft.getWindow().getGuiScale());
-        double t = Math.clamp(Math.log(Math.max(flat, NEAR) / NEAR) / Math.log(FAR / NEAR), 0, 1);
-        int pixels = Math.max(1, Math.round(guiScale * (float) (BIG + (SMALL - BIG) * t)));
-        float texel = pixels / (float) guiScale;
-        Font font = minecraft.font;
-        int width = graphics.guiWidth();
-        int height = graphics.guiHeight();
-        double middleX = width / 2.0;
-        double middleY = height / 2.0;
-        float most = Math.max(1, Math.round(guiScale * BIG)) / (float) guiScale;
-        double side = ARROW_REACH * most + EDGE;
-        double top = side;
-        double bottom = side + HOTBAR;
+        double farProgress = Math.clamp(Math.log(Math.max(horizontalDistance, NEAR_DISTANCE) / NEAR_DISTANCE)
+                / Math.log(FAR_DISTANCE / NEAR_DISTANCE), 0, 1);
+        float iconScale = Math.max(1, Math.round(guiScale * (float) (NEAR_SCALE + (FAR_SCALE - NEAR_SCALE) * farProgress)))
+                / (float) guiScale;
+        int width = graphics.guiWidth(), height = graphics.guiHeight();
+        double middleX = width / 2.0, middleY = height / 2.0;
+        double sideMargin = 13 * (Math.max(1, Math.round(guiScale * NEAR_SCALE)) / (float) guiScale) + 4;
+        double bottomEdge = height - (sideMargin + 26);
 
-        boolean behind = clip.w <= 1.0E-4f;
-        double sx, sy, dx, dy;
-        if (behind) {
-            dx = clip.x;
-            dy = -clip.y - 0.5 * clip.w;
-            if (Math.abs(dx) < 1.0E-3 && Math.abs(dy) < 1.0E-3) dy = 1;
-            sx = middleX;
-            sy = middleY;
+        boolean isBehind = clipPos.w <= 1.0E-4f;
+        double x = (clipPos.x / clipPos.w + 1) / 2 * width;
+        double y = (1 - clipPos.y / clipPos.w) / 2 * height;
+        double dx;
+        double dy;
+        if (isBehind) {
+            dx = clipPos.x;
+            dy = -clipPos.y - 0.5 * clipPos.w;
         } else {
-            sx = (clip.x / clip.w + 1) / 2 * width;
-            sy = (1 - clip.y / clip.w) / 2 * height;
-            dx = sx - middleX;
-            dy = sy - middleY;
+            dx = x - middleX;
+            dy = y - middleY;
         }
-        boolean off = behind || sx < side || sx > width - side || sy < top || sy > height - bottom;
-        if (off) {
-            double reach = Double.MAX_VALUE;
-            if (dx > 0) reach = Math.min(reach, (width - side - middleX) / dx);
-            if (dx < 0) reach = Math.min(reach, (side - middleX) / dx);
-            if (dy > 0) reach = Math.min(reach, (height - bottom - middleY) / dy);
-            if (dy < 0) reach = Math.min(reach, (top - middleY) / dy);
-            if (reach == Double.MAX_VALUE) reach = 0;
-            sx = middleX + dx * reach;
-            sy = middleY + dy * reach;
+
+        if (isBehind && Math.abs(dx) < 1.0E-3 && Math.abs(dy) < 1.0E-3) dy = 1;
+        boolean isOffScreen = isBehind || x < sideMargin || x > width - sideMargin || y < sideMargin || y > bottomEdge;
+        if (isOffScreen) {
+            double edgeScale = Math.min(getEdgeScale(dx, sideMargin - middleX, width - sideMargin - middleX),
+                    getEdgeScale(dy, sideMargin - middleY, bottomEdge - middleY));
+            x = middleX + dx * edgeScale;
+            y = middleY + dy * edgeScale;
         }
-        float px = (float) sx;
-        float py = (float) sy;
-        double away = Math.toDegrees(
-                Math.acos(Math.clamp(-view.z / Math.max(1.0E-6, Math.sqrt(view.x * view.x + view.y * view.y + view.z * view.z)), -1, 1)));
-        looking = !off && away <= (looking ? LOOK_OUT : LOOK_IN);
+
+        double viewLength = Math.sqrt(viewPos.x * viewPos.x + viewPos.y * viewPos.y + viewPos.z * viewPos.z);
+        double degreesAway = Math.toDegrees(Math.acos(Math.clamp(-viewPos.z / Math.max(1.0E-6, viewLength), -1, 1)));
+
+        isLookedAt = !isOffScreen && degreesAway <= (isLookedAt ? LOOK_STOP_DEGREES : LOOK_START_DEGREES);
         long now = Util.getMillis();
-        float elapsed = lastFrame == 0 ? 1000 : Math.min(now - lastFrame, 100);
-        float step = elapsed / LOOK_FADE;
-        lastFrame = now;
-        look = looking ? Math.min(1, look + step) : Math.max(0, look - step);
-        float icon = alpha * (IDLE + (1 - IDLE) * look);
+        float elapsed = 1000;
+        if (lastFrameAt != 0) elapsed = Math.min(now - lastFrameAt, 100);
+        lastFrameAt = now;
+        lookProgress = Math.clamp(lookProgress + (isLookedAt ? elapsed : -elapsed) / LOOK_FADE_MS, 0, 1);
 
-        PoseStack pose = graphics.pose();
-        pose.pushPose();
-        pose.translate(px, py, 0);
-        pose.scale(texel, texel, 1);
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        float[] pulse = pulse();
-        if (pulse != null) {
-            pose.pushPose();
-            pose.scale(pulse[0], pulse[0], 1);
-            pose.translate(-8, -8, 0);
-            graphics.setColor(1f, 1f, 1f, pulse[1] * icon);
-            graphics.blit(DenMark.icon(), 0, 0, 0, 0, 16, 16, 16, 16);
-            pose.popPose();
-        }
-        graphics.setColor(1f, 1f, 1f, icon);
-        graphics.blit(DenMark.icon(), -8, -8, 0, 0, 16, 16, 16, 16);
-        if (off) {
-            double target = Math.atan2(dx, -dy);
-            if (!wasOff) {
-                arrowAngle = target;
-            } else {
-                arrowAngle += Math.IEEEremainder(target - arrowAngle, 2 * Math.PI) * (1 - Math.exp(-elapsed / ARROW_EASE));
-            }
-            pose.pushPose();
-            pose.translate((float) (Math.sin(arrowAngle) * ARROW_OUT), (float) (-Math.cos(arrowAngle) * ARROW_OUT), 0);
-            pose.mulPose(Axis.ZP.rotation((float) arrowAngle));
-            graphics.blit(DenMark.ARROW, -4, -4, 0, 0, 8, 8, 8, 8);
-            pose.popPose();
-        }
+        PoseStack poseStack = graphics.pose();
+        poseStack.pushPose();
+        poseStack.translate((float) x, (float) y, 0);
+        poseStack.scale(iconScale, iconScale, 1);
+        renderIcon(graphics, DenIcons.getMarkedTexture(den), alpha * (IDLE_ALPHA + (1 - IDLE_ALPHA) * lookProgress));
+        if (isOffScreen) renderArrow(graphics, Math.atan2(dx, -dy), elapsed);
         graphics.setColor(1f, 1f, 1f, 1f);
-        wasOff = off;
-        pose.popPose();
+        wasOffScreen = isOffScreen;
+        poseStack.popPose();
 
-        float words = off ? 0 : alpha * look;
-        if (words < 0.03f) return;
-        String distance = Math.round(flat) + "m";
-        pose.pushPose();
-        pose.translate(px - font.width(distance) / 2f, py + TEXT_BELOW * texel + TEXT_GAP, 0);
-        graphics.drawString(font, distance, 0, 0, ((int) (words * 255) << 24) | 0xFFFFFF, true);
-        pose.popPose();
+        float textAlpha = 0;
+        if (!isOffScreen) textAlpha = alpha * lookProgress;
+        if (textAlpha < 0.03f) return;
+        String distanceText = Math.round(horizontalDistance) + "m";
+        poseStack.pushPose();
+        poseStack.translate((float) x - minecraft.font.width(distanceText) / 2f, (float) y + 9.25f * iconScale + 2, 0);
+        graphics.drawString(minecraft.font, distanceText, 0, 0, (int) (textAlpha * 255) << 24 | 0xFFFFFF, true);
+        poseStack.popPose();
     }
 
-    private static Vector4f project(Minecraft minecraft, double x, double y, double z, Vector4f view) {
-        Vec3 camera = cameraPos;
-        if (camera == null) return null;
-        Vector4f clip = new Vector4f((float) (x - camera.x), (float) (y - camera.y), (float) (z - camera.z), 1);
-        VIEW.transform(clip);
-        view.set(clip);
-        PROJECTION.transform(clip);
-        return clip;
+    private static double getEdgeScale(double offset, double minOffset, double maxOffset) {
+        if (offset == 0) return Double.MAX_VALUE;
+        return (offset < 0 ? minOffset : maxOffset) / offset;
+    }
+
+    private static void renderIcon(GuiGraphics graphics, ResourceLocation icon, float strength) {
+        PoseStack poseStack = graphics.pose();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        float[] pulse = getPulse();
+        if (pulse != null) {
+            poseStack.pushPose();
+            poseStack.scale(pulse[0], pulse[0], 1);
+            poseStack.translate(-8, -8, 0);
+            graphics.setColor(1f, 1f, 1f, pulse[1] * strength);
+            graphics.blit(icon, 0, 0, 0, 0, 16, 16, 16, 16);
+            poseStack.popPose();
+        }
+        graphics.setColor(1f, 1f, 1f, strength);
+        graphics.blit(icon, -8, -8, 0, 0, 16, 16, 16, 16);
+    }
+
+    private static void renderArrow(GuiGraphics graphics, double targetAngle, float elapsed) {
+        if (!wasOffScreen) arrowAngle = targetAngle;
+        else arrowAngle += Math.IEEEremainder(targetAngle - arrowAngle, 2 * Math.PI) * (1 - Math.exp(-elapsed / ARROW_EASE_MS));
+        PoseStack poseStack = graphics.pose();
+        poseStack.pushPose();
+        poseStack.translate((float) (Math.sin(arrowAngle) * 10), (float) (-Math.cos(arrowAngle) * 10), 0);
+        poseStack.mulPose(Axis.ZP.rotation((float) arrowAngle));
+        graphics.blit(DenMark.ARROW, -4, -4, 0, 0, 8, 8, 8, 8);
+        poseStack.popPose();
     }
 }

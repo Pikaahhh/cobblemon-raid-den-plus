@@ -1,13 +1,12 @@
 package dev.raiddenplus.megafight;
 
-import com.cobblemon.mod.common.api.moves.MoveTemplate;
-import com.cobblemon.mod.common.api.moves.Moves;
 import com.cobblemon.mod.common.client.keybind.keybinds.HidePartyBinding;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.mojang.blaze3d.platform.InputConstants;
-import com.mojang.blaze3d.systems.RenderSystem;
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.Packets;
 import dev.raiddenplus.PacketsClient;
+import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.RenderStages;
 import dev.raiddenplus.arena.ArenaFx;
 import dev.raiddenplus.battleanim.BattleAnims;
@@ -15,292 +14,262 @@ import dev.raiddenplus.battleanim.gestures.Gestures;
 import dev.raiddenplus.config.RaidsConfig;
 import dev.raiddenplus.dev.DevBuild;
 import net.minecraft.Util;
-import net.minecraft.client.CameraType;
-import net.minecraft.client.KeyMapping;
+import net.minecraft.client.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ReceivingLevelScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.sounds.*;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.ai.attributes.AttributeInstance;
-import net.minecraft.world.entity.ai.attributes.AttributeModifier;
-import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.attributes.*;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.stream.IntStream;
 
-/** The client half of the Mega fight: the controls, the state the server sends, the forced camera and the lock-on. */
 public final class MegaFightClient {
-    private static final double OVERHEAD = 5;
-    private static final double OVERHEAD_NEAR = 4;
-    static final float LOCK_EASE = 140;
-    static final float LOCK_MAX_TURN = 360;
     static final float LOCK_HEIGHT = 0.4f;
-    static final float LOCK_PITCH_DOWN = 6;
-    static final float LOCK_PITCH_MIN = -30;
-    static final float LOCK_PITCH_MAX = 28;
-    static final float BODY_TURN = 0.35f;
-    static final float LOOK_START = 0.75f;
-    static final float LOOK_FADE = 0.8f;
-    static final float RETURN_EASE = 380;
-    static final float RETURN_MAX_TURN = 220;
-    static final float RETURNED_WITHIN = 2;
-    static final long FREE_LOOK_MS = 5000;
-    static final int ROLL_TICKS = MegaFight.ROLL_TICKS;
-    static final int ROLL_COOLDOWN = MegaFight.DODGE_COOLDOWN;
-    static final double ROLL_SPEED = MegaFight.ROLL_BLOCKS / ROLL_TICKS;
+    private static final long PRESS_HOLD_MS = 250;
+    private static final long FREE_LOOK_MS = 5000;
+    private static final int READY_TICKS = 10;
+    private static final int MEGA_STILL_TICKS = 20;
+
     public static final KeyMapping[] MOVE_KEYS = new KeyMapping[4];
-    public static KeyMapping lock, dodge, switching, mega, items, next, previous;
+
+    public static KeyMapping lockOnKey;
+    public static KeyMapping dodgeKey;
+    public static KeyMapping switchKey;
+    public static KeyMapping megaKey;
+    public static KeyMapping itemsKey;
+    public static KeyMapping nextKey;
+    public static KeyMapping previousKey;
     static MegaFightNet.State state = MegaFightNet.State.NONE;
-    static boolean lockOn, locked;
-    private static long lastNear;
-    private static boolean told;
-    private static boolean free, returning;
-    private static long lastLook;
-    private static float lookSum;
-    static int pick = -1;
-    private static double scrolled;
-    private static boolean[] down = new boolean[0];
-    private static long lastFrame;
+    static boolean lockOn;
+    static boolean locked;
+    static boolean devDodge;
+    static int pickedSlot = -1;
+    static int devMove = -1;
+
+    private static final boolean[] WAS_DOWN = new boolean[MegaFightKeys.PREVIOUS_POKEMON + 1];
+
+    private static double scrollAmount;
+    private static long lastMoveAt;
+    private static long lastSwitchAt;
+    private static int lastMoveSlot = -1;
     private static CameraType savedCamera;
     private static boolean savedHideParty;
-    private static Vec3 rollDir = Vec3.ZERO;
-    private static int rollLeft;
-    private static int rollWait;
-    private static long lastSent, lastSwitch;
-    private static int lastSlot = -1;
-    static boolean devDodge;
-    static int devMove = -1;
-    static final int READY_TICKS = 10;
-    static final float BIG_HIT_SHARE = 0.04f;
-    static final float SHAKE_BIG = 0.45f;
-    static final float SHAKE_CRIT = 0.8f;
-    static final float SHAKE_TRAINER = 0.9f;
-    static final float SHAKE_PARTNER = 0.35f;
-    static final float TRAINER_HURT_VOLUME = 0.9f;
-    static final long PRESS_HOLD_MS = 250;
-    private static final float SMALL_HURT_SHARE = 0.08f;
+    private static Vec3 rollDirection = Vec3.ZERO;
+    private static int rollTicksLeft;
+    private static int dodgeCooldown;
+    private static int gustTicksLeft;
+    private static MegaFightNet.Fx gust;
+    private static boolean serverKnowsLockOn;
+    private static boolean isLookingAround;
+    private static boolean isTurningBack;
+    private static long lastNearBossAt;
+    private static long lastLookAt;
+    private static long lastFrameAt;
+    private static float recentLook;
 
-    private MegaFightClient() {
-    }
+    private MegaFightClient() {}
 
-    public static void register(IEventBus modBus) {
+    public static void register() {
         MegaFightFade.register();
-        modBus.addListener(MegaFightClient::keys);
-
-        Packets.onClient(MegaFightNet.State.TYPE, payload -> Minecraft.getInstance().execute(() -> receive(payload)));
-        Packets.onClient(MegaFightNet.Hit.TYPE, payload -> Minecraft.getInstance().execute(() -> hit(payload)));
-        Packets.onClient(MegaFightNet.Log.TYPE, payload -> Minecraft.getInstance().execute(() -> MegaFightHud.log(payload)));
-        Packets.onClient(MegaFightNet.Solids.TYPE, payload -> Minecraft.getInstance().execute(() -> ArenaSolids.seen(payload.boxes())));
-        Packets.onClient(MegaFightNet.Pose.TYPE, payload -> Minecraft.getInstance().execute(() -> MegaPoses.play(payload)));
-        Packets.onClient(MegaFightNet.Cue.TYPE, payload -> Minecraft.getInstance().execute(() -> cue(payload)));
-        Packets.onClient(MegaFightNet.Fx.TYPE, payload -> Minecraft.getInstance().execute(() -> ZaFxClient.handle(payload)));
-        Packets.onClient(MegaFightNet.Raise.TYPE, payload -> Minecraft.getInstance().execute(() -> raise(payload)));
-        if (DevBuild.on()) MegaFightTellClient.register();
+        RaidDenPlus.modBus.addListener(RegisterKeyMappingsEvent.class, MegaFightClient::registerKeys);
+        registerReceiver(MegaFightNet.State.TYPE, MegaFightClient::updateState);
+        registerReceiver(MegaFightNet.Hit.TYPE, MegaFightClient::onHit);
+        registerReceiver(MegaFightNet.Log.TYPE, MegaFightHud::addLogLine);
+        registerReceiver(MegaFightNet.Solids.TYPE, solids -> ArenaSolids.setClientSolids(solids.boxes()));
+        registerReceiver(MegaFightNet.Pose.TYPE, MegaPoses::play);
+        registerReceiver(MegaFightNet.Cue.TYPE, MegaFightClient::handleCue);
+        registerReceiver(MegaFightNet.Fx.TYPE, ZaFxClient::handle);
+        registerReceiver(MegaFightNet.Raise.TYPE, MegaFightClient::playMegaRaise);
+        if (DevBuild.isDevBuild()) TestStepClient.register();
         ZaFxClient.register();
         BattleMovesClient.register();
         MegaEntranceClient.register();
         MegaDefeatClient.register();
         MegaDuelClient.register();
-        MegaFlameWall.register();
+        ArenaCurtain.register();
         MegaFightFog.register();
-        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> Minecraft.getInstance().execute(() -> {
-            MegaFightMusic.left();
+        LeftWorld.onLeave(() -> {
+            MegaFightMusic.onLeave();
             reset();
-        }));
-        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Pre.class, event -> MegaFightClient.tick(Minecraft.getInstance()));
-        NeoForge.EVENT_BUS.addListener(RenderGuiEvent.Post.class, event -> {
-            RenderSystem.disableDepthTest();
-            MegaFightHud.render(event.getGuiGraphics(), event.getPartialTick());
-            RenderSystem.enableDepthTest();
         });
-        RenderStages.end(MegaFightHud::keepCamera);
-        RenderStages.afterEntities(MegaFightFx::render);
+
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Pre.class, event -> tick(Minecraft.getInstance()));
+        RenderStages.onHudRender(MegaFightHud::render);
+        RenderStages.onRenderEnd(MegaFightHud::keepCamera);
+        RenderStages.onAfterEntities(MegaFightFx::render);
         MegaEvolveFx.register();
     }
 
-    private static void keys(RegisterKeyMappingsEvent event) {
-        String category = "key.categories.raid_den_plus.megafight";
-        for (int i = 0; i < 4; i++) {
-            MOVE_KEYS[i] = new KeyMapping("key.raid_den_plus.megafight.move_" + (i + 1), InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_1 + i,
-                    category);
-        }
-        lock = new KeyMapping("key.raid_den_plus.megafight.lock_on", InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_RIGHT, category);
-        dodge = new KeyMapping("key.raid_den_plus.megafight.dodge", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_CONTROL, category);
-        switching = new KeyMapping("key.raid_den_plus.megafight.switch", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, category);
-        mega = new KeyMapping("key.raid_den_plus.megafight.mega_evolve", InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_MIDDLE,
-                category);
-        items = new KeyMapping("key.raid_den_plus.megafight.items", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F, category);
-        next = new KeyMapping("key.raid_den_plus.megafight.next_pokemon", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(),
-                category);
-        previous = new KeyMapping("key.raid_den_plus.megafight.previous_pokemon", InputConstants.Type.KEYSYM,
-                InputConstants.UNKNOWN.getValue(), category);
-        MegaFightKeys.keys = new KeyMapping[]{MOVE_KEYS[0], MOVE_KEYS[1], MOVE_KEYS[2], MOVE_KEYS[3], lock, dodge, switching, mega, items,
-                next, previous};
-        down = new boolean[MegaFightKeys.keys.length];
-        for (KeyMapping key : MegaFightKeys.keys) {
-            event.register(key);
-        }
+    private static void registerKeys(RegisterKeyMappingsEvent event) {
+        for (int i = 0; i < 4; i++) MOVE_KEYS[i] = registerKey("move_" + (i + 1), InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_1 + i);
+        lockOnKey = registerKey("lock_on", InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        dodgeKey = registerKey("dodge", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_CONTROL);
+        switchKey = registerKey("switch", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R);
+        megaKey = registerKey("mega_evolve", InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_MIDDLE);
+        itemsKey = registerKey("items", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F);
+        nextKey = registerKey("next_pokemon", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue());
+        previousKey = registerKey("previous_pokemon", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue());
+        MegaFightKeys.keys = new KeyMapping[]{MOVE_KEYS[0], MOVE_KEYS[1], MOVE_KEYS[2], MOVE_KEYS[3], lockOnKey, dodgeKey, switchKey,
+                megaKey, itemsKey, nextKey, previousKey};
+        for (KeyMapping key : MegaFightKeys.keys) event.register(key);
         KeyMapping.resetMapping();
     }
 
-    static MegaFightNet.State state() {
-        return state;
+    private static KeyMapping registerKey(String name, InputConstants.Type type, int code) {
+        return new KeyMapping("key.raid_den_plus.megafight." + name, type, code, "key.categories.raid_den_plus.megafight");
     }
 
-    public static boolean active() {
-        return state.active();
+    private static <T extends CustomPacketPayload> void registerReceiver(CustomPacketPayload.Type<T> type, Consumer<T> handler) {
+        Packets.setClientHandler(type, payload -> Minecraft.getInstance().execute(() -> handler.accept(payload)));
     }
 
-    private static void receive(MegaFightNet.State payload) {
-        boolean was = state.active();
-        if (was && payload.active() && payload.partner() == state.partner()) {
-            for (int i = 0; i < Math.min(state.moves().size(), payload.moves().size()); i++) {
-                if (state.moves().get(i).cooldown() > 0 && payload.moves().get(i).cooldown() <= 0
-                        && !payload.moves().get(i).move().isEmpty()) {
-                    ui(MegaFightSounds.MOVE_READY, 1f);
-                    break;
-                }
-            }
+    static void send(int action, int arg, float x, float z) {
+        if (PacketsClient.canSend(MegaFightNet.Input.TYPE)) PacketDistributor.sendToServer(new MegaFightNet.Input(action, arg, x, z));
+    }
+
+    static void playUiSound(SoundEvent sound, float pitch) {
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, pitch, 0.6f));
+    }
+
+    static MegaFightNet.State getState() { return state; }
+    public static boolean isActive() { return state.active(); }
+    static boolean isBossBeaten() { return state.active() && state.boss().hp() <= 0; }
+
+    static @Nullable PokemonEntity getBoss() {
+        Minecraft mc = Minecraft.getInstance();
+        if (isActive() && mc.level != null && mc.level.getEntity(state.boss().entity()) instanceof PokemonEntity entity) {
+            return entity;
+        }
+        return null;
+    }
+
+    private static void updateState(MegaFightNet.State payload) {
+        boolean wasActive = state.active();
+        if (wasActive && payload.active() && payload.partner().entity() == state.partner().entity()
+                && hasNewReadyMove(state.moves(), payload.moves())) {
+            playUiSound(MegaFightSounds.MOVE_READY, 1f);
         }
         state = payload;
-        MegaFightClock.pause(payload.active() && payload.paused());
-        if (payload.active() && !was) enter();
-        if (!payload.active() && was) reset();
+        MegaFightClock.setPaused(payload.active() && payload.paused());
+        if (payload.active() && !wasActive) startFight();
+        if (!payload.active() && wasActive) reset();
         if (!payload.active()) return;
-        MegaFightFx.orbs(payload.orbs());
-        MegaFightFx.marks(payload.marks());
-        ZaFxClient.state(payload);
+        MegaFightFx.updateOrbs(payload.orbs());
+        MegaFightFx.updateMarks(payload.marks());
+        ZaFxClient.onState(payload);
     }
 
-    private static final int MEGA_STILL_TICKS = 20;
+    private static boolean hasNewReadyMove(List<MegaFightNet.Slot> oldSlots, List<MegaFightNet.Slot> newSlots) {
+        return IntStream.range(0, Math.min(oldSlots.size(), newSlots.size()))
+                .anyMatch(i -> oldSlots.get(i).cooldown() > 0 && newSlots.get(i).cooldown() <= 0 && !newSlots.get(i).move().isEmpty());
+    }
 
-    private static void raise(MegaFightNet.Raise raise) {
-        LocalPlayer me = Minecraft.getInstance().player;
-        if (me != null && me.getId() == raise.trainer()) {
-            MegaFightCamera.megaStill = MEGA_STILL_TICKS;
-            me.setDeltaMovement(0, me.getDeltaMovement().y, 0);
+    private static void playMegaRaise(MegaFightNet.Raise raise) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player != null && player.getId() == raise.trainer()) {
+            MegaFightCamera.megaLockTicks = MEGA_STILL_TICKS;
+            player.setDeltaMovement(0, player.getDeltaMovement().y, 0);
         }
         if (raise.old()) {
-            if (BattleAnims.oldMegaRaise(raise.trainer(), raise.pokemon(), raise.wrist(), raise.drawn())) {
-                ArenaFx.megaStreaks(raise.trainer(), raise.pokemon(), raise.wrist(), Gestures.of(Gestures.MEGA).release());
+            if (BattleAnims.startOldMegaRaise(raise.trainer(), raise.pokemon(), raise.wrist(), raise.drawn())) {
+                ArenaFx.addMegaStreaks(raise.trainer(), raise.pokemon(), raise.wrist(), Gestures.fromKind(Gestures.MEGA).releaseAt());
             }
-            return;
+        } else if (BattleAnims.startMegaRing(raise.trainer(), raise.pokemon(), raise.wrist(), raise.drawn())) {
+            MegaEvolveFx.addRing(raise.trainer(), raise.pokemon(), raise.wrist(), 0);
         }
-        if (!BattleAnims.megaRing(raise.trainer(), raise.pokemon(), raise.wrist(), raise.drawn())) return;
-        MegaEvolveFx.ring(raise.trainer(), raise.pokemon(), raise.wrist(), 0);
     }
 
-    private static void cue(MegaFightNet.Cue cue) {
-        if (cue.kind() == MegaFightNet.CUE_WON) {
-            MegaFightMusic.won();
-            return;
-        }
+    private static void handleCue(MegaFightNet.Cue cue) {
         Minecraft mc = Minecraft.getInstance();
-        if (cue.kind() == MegaFightNet.CUE_ROLL) {
-            Entity e = mc.level == null ? null : mc.level.getEntity(cue.entity());
-            if (e == null || e == mc.player) return;
-            MegaFightRoll.start(e, cue.x(), cue.z(), cue.ticks());
-            mc.level.playLocalSound(e.getX(), e.getY(), e.getZ(), MegaFightSounds.DODGE, SoundSource.PLAYERS, 0.8f, 1f, false);
-            return;
+        Entity entity = null;
+        if (mc.level != null) entity = mc.level.getEntity(cue.entity());
+        switch (cue.kind()) {
+            case MegaFightNet.CUE_WON -> MegaFightMusic.startWinTheme();
+            case MegaFightNet.CUE_ROLL -> {
+                if (entity != null && entity != mc.player) startRoll(entity, cue.x(), cue.z(), cue.ticks());
+            }
+            case MegaFightNet.CUE_DOWN -> {
+                if (entity == null) return;
+                if (entity == mc.player) rollTicksLeft = 0;
+                MegaFightRoll.fallOver(entity);
+            }
+            case MegaFightNet.CUE_UP -> {
+                if (entity != null) MegaFightRoll.getUp(entity);
+            }
+            case MegaFightNet.CUE_DENIED -> showDenied(cue.entity(), cue.rgb());
+            case MegaFightNet.CUE_ANIM -> MegaFightAnims.handleCue(cue);
+            default -> MegaFightFx.addCue(cue);
         }
-        if (cue.kind() == MegaFightNet.CUE_DOWN) {
-            Entity e = mc.level == null ? null : mc.level.getEntity(cue.entity());
-            if (e == null) return;
-            if (e == mc.player) rollLeft = 0;
-            MegaFightRoll.down(e);
-            return;
-        }
-        if (cue.kind() == MegaFightNet.CUE_UP) {
-            Entity e = mc.level == null ? null : mc.level.getEntity(cue.entity());
-            if (e != null) MegaFightRoll.up(e);
-            return;
-        }
-        if (cue.kind() == MegaFightNet.CUE_DENIED) {
-            deny(cue.entity(), cue.rgb());
-            return;
-        }
-        if (cue.kind() == MegaFightNet.CUE_ANIM) {
-            MegaFightAnims.cue(cue);
-            return;
-        }
-        MegaFightFx.cue(cue);
     }
 
-    private static void hit(MegaFightNet.Hit hit) {
+    private static void startRoll(Entity entity, float x, float z, int ticks) {
+        MegaFightRoll.start(entity, x, z, ticks);
         Minecraft mc = Minecraft.getInstance();
+        if (mc.level != null) {
+            mc.level.playLocalSound(entity.getX(), entity.getY(), entity.getZ(), MegaFightSounds.DODGE, SoundSource.PLAYERS, 0.8f,
+                    1f, false);
+        }
+    }
+
+    private static void onHit(MegaFightNet.Hit hit) {
+        Minecraft mc = Minecraft.getInstance();
+        boolean onMe = mc.player != null && hit.entity() == mc.player.getId();
         if (hit.hitStop() > 0) {
-            boolean mine = hit.attacker() == state.partner() || hit.entity() == state.partner()
-                    || mc.player != null && hit.entity() == mc.player.getId();
-            if (mine || hit.entity() != state.boss()) MegaFightFreeze.freeze(hit.entity(), hit.hitStop());
-            if (mine || hit.attacker() != state.boss()) MegaFightFreeze.freeze(hit.attacker(), hit.hitStop());
+            // Only your own hits freeze the boss for a moment. With more players it'd be frozen half the time
+            boolean isMine = hit.attacker() == state.partner().entity() || hit.entity() == state.partner().entity() || onMe;
+            if (isMine || hit.entity() != state.boss().entity()) HitStop.freeze(hit.entity(), hit.hitStop());
+            if (isMine || hit.attacker() != state.boss().entity()) HitStop.freeze(hit.attacker(), hit.hitStop());
         }
-        boolean big = hit.step() > 0 || hit.critical() || hit.share() >= BIG_HIT_SHARE;
-        if (hit.entity() == state.boss()) {
-            MegaFightFlash.flash(hit.entity(), big);
-            if (big && hit.attacker() == state.partner()) MegaFightCamera.kick(hit.critical() ? SHAKE_CRIT : SHAKE_BIG);
-        } else if (mc.player != null && hit.entity() == mc.player.getId()) {
-            MegaFightHud.trainerHurt();
-            if (hit.share() > SMALL_HURT_SHARE) MegaFightCamera.kick(SHAKE_TRAINER);
-            mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.PLAYER_HURT, 1f, TRAINER_HURT_VOLUME));
-        } else if (hit.entity() == state.partner() && big) {
-            MegaFightCamera.kick(SHAKE_PARTNER);
-        }
+
+        boolean isBigHit = hit.step() > 0 || hit.critical() || hit.share() >= 0.04f;
+        if (hit.entity() == state.boss().entity()) {
+            MegaFightFlash.flash(hit.entity(), isBigHit);
+            if (isBigHit && hit.attacker() == state.partner().entity()) MegaFightCamera.startShake(hit.critical() ? 0.8f : 0.45f);
+        } else if (onMe) {
+            MegaFightHud.onTrainerHurt();
+            if (hit.share() > 0.08f) MegaFightCamera.startShake(0.9f);
+            mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.PLAYER_HURT, 1f, 0.9f));
+        } else if (hit.entity() == state.partner().entity() && isBigHit) MegaFightCamera.startShake(0.35f);
     }
 
-    private static void enter() {
+    private static void startFight() {
         Minecraft mc = Minecraft.getInstance();
-        MegaEntranceClient.fightOn();
+        MegaEntranceClient.onFightStarted();
         savedCamera = mc.options.getCameraType();
         mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
-        MegaFightCamera.on = true;
-        try {
-            savedHideParty = HidePartyBinding.INSTANCE.getShouldHide();
-            HidePartyBinding.INSTANCE.setShouldHide(true);
-        } catch (RuntimeException | LinkageError ignored) {
-        }
-        pick = -1;
-        clearAim();
+        MegaFightCamera.active = true;
+        savedHideParty = setPartyHidden(true);
+        pickedSlot = -1;
+        clearLockOn();
         MegaFightCamera.reset();
         MegaFightMusic.start();
     }
 
-    private static void clearAim() {
-        lockOn = false;
-        locked = false;
-        free = false;
-        returning = false;
-        lastLook = 0;
-        lookSum = 0;
-    }
-
     private static void reset() {
-        boolean was = MegaFightCamera.on;
+        boolean wasActive = MegaFightCamera.active;
         state = MegaFightNet.State.NONE;
-        MegaFightClock.pause(false);
-        clearAim();
-        pick = -1;
-        rollLeft = 0;
-        gustLeft = 0;
-        rollWait = 0;
-        told = false;
-        MegaFightCamera.on = false;
+        MegaFightClock.setPaused(false);
+        clearLockOn();
+        pickedSlot = -1;
+        rollTicksLeft = gustTicksLeft = dodgeCooldown = 0;
+        serverKnowsLockOn = false;
+        MegaFightCamera.active = false;
         MegaFightCamera.reset();
-        MegaFightFreeze.clear();
+        HitStop.clear();
         MegaFightRoll.clear();
         MegaFightAnims.clear();
         MegaFightFlash.clear();
@@ -312,389 +281,360 @@ public final class MegaFightClient {
         OldMegaEvolveFx.clear();
         AreaFx.clear();
         MegaFightLoops.clear();
-        MegaFightMusic.stop();
-        if (!was) return;
-        Minecraft mc = Minecraft.getInstance();
-        if (savedCamera != null) mc.options.setCameraType(savedCamera);
+        MegaFightMusic.stopSoon();
+        if (!wasActive) return;
+        if (savedCamera != null) Minecraft.getInstance().options.setCameraType(savedCamera);
         savedCamera = null;
-        MegaDefeatClient.keepView();
+        MegaDefeatClient.useThirdPerson();
+        setPartyHidden(savedHideParty);
+    }
+
+    private static boolean setPartyHidden(boolean shouldHide) {
         try {
-            HidePartyBinding.INSTANCE.setShouldHide(savedHideParty);
-        } catch (RuntimeException | LinkageError ignored) {
+            boolean wasHidden = HidePartyBinding.INSTANCE.getShouldHide();
+            HidePartyBinding.INSTANCE.setShouldHide(shouldHide);
+            return wasHidden;
+        } catch (RuntimeException | LinkageError e) {
+            return false;
         }
     }
 
+    private static void clearLockOn() {
+        lockOn = locked = isLookingAround = isTurningBack = false;
+        lastLookAt = 0;
+        recentLook = 0;
+    }
+
     private static void tick(Minecraft mc) {
-        MegaFightFreeze.tick();
+        HitStop.tick();
         MegaFightRoll.tick();
-        if (active()) {
-            PartnerSizesClient.tick(mc);
-        } else {
-            PartnerSizesClient.clear();
-        }
-        if (!MegaFightClock.paused()) {
+        if (isActive()) PartnerSizesClient.tick(mc);
+        else PartnerSizesClient.clear();
+        if (!MegaFightClock.isPaused()) {
             MegaFightAnims.tick();
             MegaEvolveFx.tick();
             FormChangeFx.tick();
             OldMegaEvolveFx.tick();
             AreaFx.tick();
         }
+
         MegaFightLoops.tick(mc);
         MegaFightMusic.tick(mc);
-        boolean[] fired = new boolean[MegaFightKeys.keys.length];
-        for (int i = 0; i < fired.length; i++) {
-            fired[i] = pressed(mc, i);
-        }
+        boolean[] pressed = new boolean[WAS_DOWN.length];
+        for (int i = 0; i < MegaFightKeys.keys.length; i++) pressed[i] = wasPressed(mc, i);
         MegaItemUse.tick(mc);
-        if (!active()) return;
-        while (mc.options.keyTogglePerspective.consumeClick()) {
-            ;
-        }
+        if (!isActive()) return;
+        while (mc.options.keyTogglePerspective.consumeClick()) ;
         if (mc.options.getCameraType() != CameraType.THIRD_PERSON_BACK) mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
         LocalPlayer player = mc.player;
         if (player == null) return;
-        roll(player);
-        blow(player);
-        if (rollWait > 0) rollWait--;
-        if (MegaFightCamera.rollLock > 0) MegaFightCamera.rollLock--;
-        if (MegaFightCamera.megaStill > 0) {
-            MegaFightCamera.megaStill--;
+        tickRoll(player);
+        tickGust(player);
+        if (dodgeCooldown > 0) dodgeCooldown--;
+        if (MegaFightCamera.rollLockTicks > 0) MegaFightCamera.rollLockTicks--;
+        if (MegaFightCamera.megaLockTicks > 0) {
+            MegaFightCamera.megaLockTicks--;
             player.setSprinting(false);
         }
-        aim(mc, player, fired[MegaFightKeys.LOCK]);
+
+        updateLockOn(mc, player, pressed[MegaFightKeys.LOCK]);
         if (mc.screen != null) return;
-        boolean sprintTaken = quiet(mc);
-        MegaFightCamera.running = sprintTaken || mc.options.keySprint.isDown();
-        if (MegaFightCamera.running && player.input.hasForwardImpulse() && !player.isShiftKeyDown() && !player.isUsingItem())
+        MegaFightCamera.running = clearSharedKeys(mc) || mc.options.keySprint.isDown();
+        if (MegaFightCamera.running && player.input.hasForwardImpulse() && !player.isShiftKeyDown() && !player.isUsingItem()) {
             player.setSprinting(true);
-        keepPick();
-        if (fired[MegaFightKeys.NEXT]) movePick(1);
-        if (fired[MegaFightKeys.PREVIOUS]) movePick(-1);
-        for (int i = 0; i < 4; i++) {
-            if ((fired[i] || devMove == i) && !state.out()) useMove(mc, i);
         }
+        checkPickedSlot();
+        if (pressed[MegaFightKeys.NEXT_POKEMON]) movePickedSlot(1);
+        if (pressed[MegaFightKeys.PREVIOUS_POKEMON]) movePickedSlot(-1);
+        for (int i = 0; i < 4; i++) if ((pressed[i] || devMove == i) && !state.out()) useMove(mc, i);
         devMove = -1;
-        if (fired[MegaFightKeys.SWITCH] && pick >= 0 && !state.out()) switchKey();
-        if (fired[MegaFightKeys.ITEMS] && !state.out()) {
-            MegaItemUse.inventory(mc);
+        if (pressed[MegaFightKeys.SWITCH] && pickedSlot >= 0 && !state.out()) trySwitch();
+        if (pressed[MegaFightKeys.ITEMS] && !state.out()) {
+            MegaItemUse.openInventory(mc);
             return;
         }
-        if (fired[MegaFightKeys.MEGA] && state.canMega()) {
-            ui(MegaFightSounds.MEGA_BUTTON, 1f);
-            RaidsConfig.reread();
+        if (pressed[MegaFightKeys.MEGA] && state.partner().canMega()) {
+            playUiSound(MegaFightSounds.MEGA_BUTTON, 1f);
+            RaidsConfig.reloadIfChanged();
             send(MegaFightNet.MEGA, RaidsConfig.useOldMegaAnimations() ? MegaFightNet.OLD_MEGA : 0, 0, 0);
         }
-        boolean dodging = fired[MegaFightKeys.DODGE] || devDodge;
+
+        boolean wantsDodge = pressed[MegaFightKeys.DODGE] || devDodge;
         devDodge = false;
-        if (dodging && !state.out() && state.dodge() <= 0 && rollWait <= 0 && MegaFightCamera.megaStill <= 0 && !TrainerAils.held(player)) {
-            Vec3 dir = moveDirection(player);
-            if (dir.lengthSqr() < 1.0E-4) dir = Vec3.directionFromRotation(0, player.getYRot()).scale(-1);
-            rollDir = dir.normalize();
-            rollLeft = ROLL_TICKS;
-            rollWait = ROLL_COOLDOWN;
-            MegaFightCamera.rollLock = ROLL_TICKS;
-            MegaFightRoll.start(player, (float) rollDir.x, (float) rollDir.z, ROLL_TICKS);
-            if (mc.level != null) {
-                mc.level.playLocalSound(player.getX(), player.getY(), player.getZ(), MegaFightSounds.DODGE, SoundSource.PLAYERS, 0.8f, 1f,
-                        false);
-            }
-            send(MegaFightNet.DODGE, 0, (float) rollDir.x, (float) rollDir.z);
+        if (wantsDodge && !state.out() && state.waits().dodge() <= 0 && dodgeCooldown <= 0 && MegaFightCamera.megaLockTicks <= 0
+                && !TrainerStatuses.isHeld(player)) {
+            dodge(player);
         }
     }
 
-    private static void switchKey() {
+    // The game or another mod can take the click before we see it so this checks the key too
+    private static boolean wasPressed(Minecraft mc, int index) {
+        KeyMapping key = MegaFightKeys.keys[index];
+        boolean wasClicked = false;
+        while (key.consumeClick()) wasClicked = true;
+        boolean wasDown = WAS_DOWN[index];
+        WAS_DOWN[index] = isDown(mc, key);
+        return wasClicked && !hasSharedKey(mc, key) || WAS_DOWN[index] && !wasDown && mc.screen == null;
+    }
+
+    // NeoForge clicks every control on a key and keeps doing it while you hold it
+    private static boolean hasSharedKey(Minecraft mc, KeyMapping keyMapping) {
+        return Arrays.stream(mc.options.keyMappings)
+                .anyMatch(other -> !MegaFightKeys.isMegaFightKey(other) && other.getKey().equals(keyMapping.getKey()));
+    }
+
+    private static boolean isDown(Minecraft mc, KeyMapping keyMapping) {
+        InputConstants.Key key = keyMapping.getKey();
+        long window = mc.getWindow().getWindow();
+        return switch (key.getType()) {
+            case MOUSE -> GLFW.glfwGetMouseButton(window, key.getValue()) == GLFW.GLFW_PRESS;
+            case SCANCODE -> keyMapping.isDown();
+            case KEYSYM -> key.getValue() >= 0 && InputConstants.isKeyDown(window, key.getValue());
+        };
+    }
+
+    // Keeps the key that closed the bag from opening it again
+    static void onItemsClosed() { WAS_DOWN[MegaFightKeys.ITEMS] = true; }
+
+    // Stops your fight keys from also changing the hotbar slot and so on. Returns true if sprint is one of them
+    private static boolean clearSharedKeys(Minecraft mc) {
+        for (KeyMapping slot : mc.options.keyHotbarSlots) {
+            while (slot.consumeClick()) ;
+        }
+        boolean sharesSprint = false;
+        for (KeyMapping other : mc.options.keyMappings) {
+            if (MegaFightKeys.isMegaFightKey(other)) continue;
+            for (KeyMapping fightKey : MegaFightKeys.keys) {
+                if (fightKey.isUnbound() || !other.getKey().equals(fightKey.getKey())) continue;
+                while (other.consumeClick()) ;
+                other.setDown(false);
+                if (other == mc.options.keySprint) sharesSprint = true;
+            }
+        }
+        return sharesSprint;
+    }
+
+    private static void trySwitch() {
         long now = Util.getMillis();
-        boolean above = pick < state.party().size() && state.party().get(pick).above() && !state.party().get(pick).fainted();
-        if (above) send(MegaFightNet.SWITCH, pick, 0, 0);
-        if (above || MegaFightHud.switchWait(state) > 0 || (state.ails() & TrainerAils.NO_ORDERS) != 0
-                || now - lastSwitch < PRESS_HOLD_MS) {
-            MegaFightHud.switchDenied();
-            ui(MegaFightSounds.MOVE_DENIED, 1f);
+        boolean isAboveCap = pickedSlot < state.party().size() && state.party().get(pickedSlot).above()
+                && !state.party().get(pickedSlot).fainted();
+        boolean serverExplains = isAboveCap || (state.ails() & TrainerStatuses.TRAPPED) != 0;
+        if (serverExplains) send(MegaFightNet.SWITCH, pickedSlot, 0, 0);
+        if (serverExplains || PartyHud.getSwitchWait(state) > 0 || (state.ails() & TrainerStatuses.NO_ORDERS) != 0
+                || now - lastSwitchAt < PRESS_HOLD_MS) {
+            PartyHud.onSwitchDenied();
+            playUiSound(MegaFightSounds.MOVE_DENIED, 1f);
             return;
         }
-        lastSwitch = now;
-        ui(MegaFightSounds.SWITCH, 1f);
-        send(MegaFightNet.SWITCH, pick, 0, 0);
+        lastSwitchAt = now;
+        playUiSound(MegaFightSounds.SWITCH, 1f);
+        send(MegaFightNet.SWITCH, pickedSlot, 0, 0);
     }
 
-    private static void useMove(Minecraft mc, int i) {
+    private static void useMove(Minecraft mc, int index) {
         long now = Util.getMillis();
-        boolean fresh = now - lastSent >= PRESS_HOLD_MS;
-        if (!fresh && lastSlot == i) return;
+        boolean isNewPress = now - lastMoveAt >= PRESS_HOLD_MS;
+        if (!isNewPress && lastMoveSlot == index) return;
+
         List<MegaFightNet.Slot> slots = state.moves();
-        MegaFightNet.Slot slot = i < slots.size() ? slots.get(i) : null;
-        int why = slots.isEmpty() || state.recalled() ? MegaFightNet.DENIED_NONE
-                : slot == null || slot.move().isEmpty() ? MegaFightNet.DENIED_CANT
-                        : slot.cooldown() > MegaFight.EARLY_PRESS / 20f + 0.1f ? MegaFightNet.DENIED_COOLDOWN : -1;
-        if (why >= 0) {
-            deny(i, why);
-            return;
-        }
-        lastSent = now;
-        lastSlot = i;
-        MegaFightHud.pressed(i);
-        ui(MegaFightSounds.MOVE_SELECT, 1f);
-        Entity partner = mc.level == null || !fresh || state.busy() || !slot.usable() || slot.cooldown() > 0 ? null
-                : mc.level.getEntity(state.partner());
-        if (partner != null) {
-            boolean alone = KeptAnims.alone(slot.move(), partner) > 0;
-            MoveTemplate move = Moves.getByName(slot.move());
-            MegaFightHud.tag(partner.getId(),
-                    move != null ? move.getDisplayName() : Component.translatable("cobblemon.move." + slot.move()), false);
-            Vec3 at = partner.position();
-            if (!alone) {
-                ZaFxClient.handle(new MegaFightNet.Fx(MegaFightNet.FX_CHARGE, 0, Mth.clamp(slot.type(), 0, 17), partner.getId(), -1,
-                        (float) at.x, (float) at.y, (float) at.z, 0, 0, 0, 0, READY_TICKS, 0, 0));
-            }
-        }
-        send(MegaFightNet.MOVE, i, 0, 0);
-    }
-
-    private static void deny(int slot, int why) {
-        MegaFightHud.denied(slot, why);
-        ui(MegaFightSounds.MOVE_DENIED, 1f);
-    }
-
-    static boolean bossBeaten() {
-        return state.active() && state.bossHp() <= 0;
-    }
-
-    static @Nullable PokemonEntity boss() {
-        Minecraft mc = Minecraft.getInstance();
-        return active() && mc.level != null && mc.level.getEntity(state.boss()) instanceof PokemonEntity e ? e : null;
-    }
-
-    private static void aim(Minecraft mc, LocalPlayer player, boolean snap) {
-        if (mc.screen instanceof ReceivingLevelScreen) return;
-        long now = Util.getMillis();
-        if (free && (snap || now - lastLook >= FREE_LOOK_MS)) {
-            free = false;
-            returning = true;
-        }
-        PokemonEntity boss = boss();
-        if (boss == null || state.acting() || MegaFight.near(player, boss)) lastNear = now;
-        boolean want = !free && (!told || now - lastNear <= MegaFight.TARGET_LOSE_TICKS * 50L);
-        if (want != lockOn) {
-            lockOn = want;
-            if (want && told) returning = true;
-            told = true;
-            if (want) ui(MegaFightSounds.LOCK_ON, 1.2f);
-            send(MegaFightNet.LOCK, want ? 1 : 0, 0, 0);
-        }
-        locked = lockOn && mc.level != null && mc.level.getEntity(state.boss()) != null;
-        if (lockOn) player.yBodyRot += Mth.wrapDegrees(player.getYRot() - player.yBodyRot) * BODY_TURN;
-        if ((locked || !bossBeaten()) && boss() instanceof PokemonEntity b)
-            b.yBodyRot = b.yBodyRotO + Mth.wrapDegrees(b.getYRot() - b.yBodyRotO) * BOSS_TURN;
-    }
-
-    private static final float BOSS_TURN = 0.6f;
-
-    static void ui(SoundEvent sound, float pitch) {
-        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, pitch, 0.6f));
-    }
-
-    private static double gustX, gustZ, gustWide, gustPower;
-    private static int gustLeft;
-
-    static void gust(MegaFightNet.Fx fx) {
-        gustX = fx.x();
-        gustZ = fx.z();
-        gustWide = fx.radius();
-        gustPower = fx.dx();
-        gustLeft = fx.ticks();
-    }
-
-    private static void blow(LocalPlayer player) {
-        if (gustLeft <= 0) return;
-        gustLeft--;
-        double dx = player.getX() - gustX;
-        double dz = player.getZ() - gustZ;
-        double far = Math.hypot(dx, dz);
-        if (far >= gustWide || player.isSpectator() || state.out()) return;
-        Vec3 v = player.getDeltaMovement();
-        Vec3 out = far < 0.1 ? player.getLookAngle().multiply(-1, 0, -1).normalize() : new Vec3(dx / far, 0, dz / far);
-        if (gustPower < 0) {
-            if (far > 1) player.setDeltaMovement(v.add(out.scale(gustPower)));
+        MegaFightNet.Slot slot = index < slots.size() ? slots.get(index) : null;
+        if (slots.isEmpty() || state.partner().recalled()) {
+            showDenied(index, MegaFightNet.DENIED_NONE);
+        } else if (slot == null || slot.move().isEmpty()) {
+            showDenied(index, MegaFightNet.DENIED_CANT);
+        } else if (slot.cooldown() > MegaFight.EARLY_PRESS_TICKS / 20f + 0.1f) {
+            showDenied(index, MegaFightNet.DENIED_COOLDOWN);
         } else {
-            player.setDeltaMovement(out.scale(Math.min(gustPower, (gustWide - far) * 0.5 + 0.1)).add(0, v.y, 0));
+            lastMoveAt = now;
+            lastMoveSlot = index;
+            MoveDiamonds.onMovePressed(index);
+            playUiSound(MegaFightSounds.MOVE_SELECT, 1f);
+            if (mc.level != null && isNewPress && !state.partner().busy() && slot.usable() && !(slot.cooldown() > 0)) {
+                showMoveEarly(mc, slot);
+            }
+            send(MegaFightNet.MOVE, index, 0, 0);
         }
     }
 
-    static double pace(LocalPlayer player) {
-        AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
-        AttributeModifier chill = speed == null ? null : speed.getModifier(MegaFight.CHILLED);
-        return chill == null ? 1 : 1 + chill.amount();
+    // The fight feels slow if we wait for the server to answer
+    private static void showMoveEarly(Minecraft mc, MegaFightNet.Slot slot) {
+        Entity partner = mc.level.getEntity(state.partner().entity());
+        if (partner == null) return;
+        boolean hasOwnAnimation = KeptAnims.getOwnStrikeSeconds(slot.move(), partner) > 0;
+        MegaFightHud.showMoveName(partner.getId(), MoveDiamonds.getMoveName(slot.move()), false);
+        if (hasOwnAnimation) return;
+        Vec3 pos = partner.position();
+        ZaFxClient.handle(new MegaFightNet.Fx(MegaFightNet.FX_CHARGE, 0, Mth.clamp(slot.type(), 0, 17), partner.getId(), -1, (float) pos.x,
+                (float) pos.y, (float) pos.z, 0, 0, 0, 0, READY_TICKS, 0, 0));
     }
 
-    private static void roll(LocalPlayer player) {
-        if (rollLeft <= 0) return;
-        double speed = pace(player) * ROLL_SPEED * RollPose.pace(1 - (rollLeft - 0.5) / ROLL_TICKS);
-        rollLeft--;
-        Vec3 v = player.getDeltaMovement();
-        player.setDeltaMovement(rollDir.x * speed, Math.min(v.y, 0.05), rollDir.z * speed);
+    private static void showDenied(int slot, int reason) {
+        MoveDiamonds.onMoveDenied(slot, reason);
+        playUiSound(MegaFightSounds.MOVE_DENIED, 1f);
     }
 
     static boolean scroll(double amount) {
-        scrolled += amount;
-        int steps = (int) scrolled;
-        scrolled -= steps;
-        for (int i = 0; i < Math.abs(steps); i++) {
-            movePick(steps > 0 ? -1 : 1);
-        }
+        scrollAmount += amount;
+        int steps = (int) scrollAmount;
+        scrollAmount -= steps;
+        for (int i = 0; i < Math.abs(steps); i++) movePickedSlot(steps > 0 ? -1 : 1);
         return true;
     }
 
-    private static void movePick(int dir) {
+    private static void movePickedSlot(int direction) {
         List<MegaFightNet.Member> party = state.party();
         if (party.isEmpty()) return;
-        keepPick();
-        int at = Math.max(0, pick);
+        checkPickedSlot();
+        int start = Math.max(0, pickedSlot);
         for (int i = 1; i <= party.size(); i++) {
-            int next = Math.floorMod(at + dir * i, party.size());
+            int next = Math.floorMod(start + direction * i, party.size());
             if (party.get(next).maxHp() > 0) {
-                pick = next;
+                pickedSlot = next;
                 return;
             }
         }
     }
 
-    private static void keepPick() {
+    private static void checkPickedSlot() {
         List<MegaFightNet.Member> party = state.party();
-        if (pick >= 0 && pick < party.size() && party.get(pick).maxHp() > 0) return;
-        pick = -1;
-        for (int i = 0; i < party.size(); i++) {
-            if (party.get(i).current()) pick = i;
-        }
-        for (int i = 0; i < party.size() && pick < 0; i++) {
-            if (party.get(i).maxHp() > 0) pick = i;
-        }
+        if (pickedSlot >= 0 && pickedSlot < party.size() && party.get(pickedSlot).maxHp() > 0) return;
+        pickedSlot = -1;
+        for (int i = 0; i < party.size(); i++) if (party.get(i).current()) pickedSlot = i;
+        for (int i = 0; i < party.size() && pickedSlot < 0; i++) if (party.get(i).maxHp() > 0) pickedSlot = i;
+    }
+
+    private static void dodge(LocalPlayer player) {
+        Vec3 direction = moveDirection(player);
+        if (direction.lengthSqr() < 1.0E-4) direction = Vec3.directionFromRotation(0, player.getYRot()).scale(-1);
+        rollDirection = direction.normalize();
+        rollTicksLeft = MegaFight.ROLL_TICKS;
+        dodgeCooldown = MegaFight.DODGE_COOLDOWN;
+        MegaFightCamera.rollLockTicks = MegaFight.ROLL_TICKS;
+        startRoll(player, (float) rollDirection.x, (float) rollDirection.z, MegaFight.ROLL_TICKS);
+        send(MegaFightNet.DODGE, 0, (float) rollDirection.x, (float) rollDirection.z);
     }
 
     private static Vec3 moveDirection(LocalPlayer player) {
         float forward = player.input.forwardImpulse;
-        float left = player.input.leftImpulse;
-        if (Math.abs(forward) < 1.0E-3 && Math.abs(left) < 1.0E-3) return Vec3.ZERO;
+        float sideways = player.input.leftImpulse;
+        if (Math.abs(forward) < 1.0E-3 && Math.abs(sideways) < 1.0E-3) return Vec3.ZERO;
         float yaw = player.getYRot() * Mth.DEG_TO_RAD;
-        double sin = Mth.sin(yaw);
-        double cos = Mth.cos(yaw);
-        return new Vec3(left * cos - forward * sin, 0, forward * cos + left * sin).normalize();
+        double sin = Mth.sin(yaw), cos = Mth.cos(yaw);
+        return new Vec3(sideways * cos - forward * sin, 0, forward * cos + sideways * sin).normalize();
     }
 
-    private static boolean quiet(Minecraft mc) {
-        for (KeyMapping slot : mc.options.keyHotbarSlots) {
-            while (slot.consumeClick()) {
-                ;
-            }
+    private static void tickRoll(LocalPlayer player) {
+        if (rollTicksLeft <= 0) return;
+        AttributeInstance walkSpeed = player.getAttribute(Attributes.MOVEMENT_SPEED);
+        AttributeModifier chilled = walkSpeed == null ? null : walkSpeed.getModifier(FightTrainers.CHILL_MODIFIER);
+        double speed = (chilled == null ? 1 : 1 + chilled.amount()) * (MegaFight.ROLL_BLOCKS / MegaFight.ROLL_TICKS)
+                * RollPose.getSpeedMultiplier(1 - (rollTicksLeft - 0.5) / MegaFight.ROLL_TICKS);
+        rollTicksLeft--;
+        player.setDeltaMovement(rollDirection.x * speed, Math.min(player.getDeltaMovement().y, 0.05), rollDirection.z * speed);
+    }
+
+    static void startGust(MegaFightNet.Fx effect) {
+        gust = effect;
+        gustTicksLeft = effect.ticks();
+    }
+
+    private static void tickGust(LocalPlayer player) {
+        if (gustTicksLeft <= 0) return;
+
+        gustTicksLeft--;
+        double dx = player.getX() - gust.x(), dz = player.getZ() - gust.z();
+        double distance = Math.hypot(dx, dz);
+        if (distance >= gust.radius() || player.isSpectator() || state.out()) return;
+        Vec3 velocity = player.getDeltaMovement();
+        Vec3 away;
+        if (distance < 0.1) away = player.getLookAngle().multiply(-1, 0, -1).normalize();
+        else away = new Vec3(dx / distance, 0, dz / distance);
+        double power = gust.dx();
+        // If it's below 0 it pulls you in instead
+        if (power < 0) {
+            if (distance > 1) player.setDeltaMovement(velocity.add(away.scale(power)));
+        } else {
+            player.setDeltaMovement(away.scale(Math.min(power, (gust.radius() - distance) * 0.5 + 0.1)).add(0, velocity.y, 0));
         }
-        boolean sprint = false;
-        for (KeyMapping other : mc.options.keyMappings) {
-            if (MegaFightKeys.is(other)) continue;
-            for (KeyMapping mine : MegaFightKeys.keys) {
-                if (mine.isUnbound() || !other.getKey().equals(mine.getKey())) continue;
-                while (other.consumeClick()) {
-                    ;
-                }
-                other.setDown(false);
-                if (other == mc.options.keySprint) sprint = true;
-            }
-        }
-        return sprint;
     }
 
-    private static boolean pressed(Minecraft mc, int i) {
-        KeyMapping key = MegaFightKeys.keys[i];
-        boolean clicked = false;
-        while (key.consumeClick()) {
-            clicked = true;
-        }
-        if (clicked && shared(mc, key)) clicked = false;
-        boolean now = down(mc, key);
-        boolean edge = now && !down[i] && mc.screen == null;
-        down[i] = now;
-        return clicked || edge;
-    }
+    private static void updateLockOn(Minecraft mc, LocalPlayer player, boolean lockPressed) {
+        if (mc.screen instanceof ReceivingLevelScreen) return;
 
-    private static boolean shared(Minecraft mc, KeyMapping mine) {
-        for (KeyMapping other : mc.options.keyMappings) {
-            if (!MegaFightKeys.is(other) && other.getKey().equals(mine.getKey())) return true;
-        }
-        return false;
-    }
-
-    static void itemsClosed() {
-        down[MegaFightKeys.ITEMS] = true;
-    }
-
-    private static boolean down(Minecraft mc, KeyMapping mapping) {
-        InputConstants.Key key = mapping.getKey();
-        long window = mc.getWindow().getWindow();
-        if (key.getType() == InputConstants.Type.MOUSE) return GLFW.glfwGetMouseButton(window, key.getValue()) == GLFW.GLFW_PRESS;
-        if (key.getType() == InputConstants.Type.SCANCODE) return mapping.isDown();
-        return key.getValue() >= 0 && InputConstants.isKeyDown(window, key.getValue());
-    }
-
-    static void send(int action, int arg, float x, float z) {
-        if (PacketsClient.canSend(MegaFightNet.Input.TYPE)) PacketDistributor.sendToServer(new MegaFightNet.Input(action, arg, x, z));
-    }
-
-    static void turnCamera(float lookYaw, float lookPitch) {
         long now = Util.getMillis();
-        float elapsed = lastFrame == 0 ? 16 : Math.min(now - lastFrame, 100);
-        lastFrame = now;
+        if (isLookingAround && (lockPressed || now - lastLookAt >= FREE_LOOK_MS)) {
+            isLookingAround = false;
+            isTurningBack = true;
+        }
+        PokemonEntity boss = getBoss();
+        if (boss == null || state.acting() || FightTrainers.isNearBoss(player, boss)) lastNearBossAt = now;
+        boolean wantsLockOn = !isLookingAround && (!serverKnowsLockOn || now - lastNearBossAt <= MegaFight.TARGET_LOSE_TICKS * 50L);
+        if (wantsLockOn != lockOn) {
+            lockOn = wantsLockOn;
+            if (wantsLockOn && serverKnowsLockOn) isTurningBack = true;
+            serverKnowsLockOn = true;
+            if (wantsLockOn) playUiSound(MegaFightSounds.LOCK_ON, 1.2f);
+            send(MegaFightNet.LOCK, wantsLockOn ? 1 : 0, 0, 0);
+        }
+
+        locked = lockOn && mc.level != null && mc.level.getEntity(state.boss().entity()) != null;
+        if (lockOn) player.yBodyRot += Mth.wrapDegrees(player.getYRot() - player.yBodyRot) * 0.35f;
+        if (boss != null && (locked || !isBossBeaten())) {
+            boss.yBodyRot = boss.yBodyRotO + Mth.wrapDegrees(boss.getYRot() - boss.yBodyRotO) * 0.6f;
+        }
+    }
+
+    static void turnCamera(float mouseYaw, float mousePitch) {
+        long now = Util.getMillis();
+        float elapsed = lastFrameAt == 0 ? 16 : Math.min(now - lastFrameAt, 100);
+        lastFrameAt = now;
         Minecraft mc = Minecraft.getInstance();
-        if (!active() || mc.player == null || mc.level == null || mc.screen != null) {
-            lookSum = 0;
-            return;
-        }
-        float look = Math.abs(lookYaw) + Math.abs(lookPitch);
-        lookSum = lookSum * LOOK_FADE + look;
-        if (free) {
-            if (look > 0) lastLook = now;
-            return;
-        }
-        if (told && !lockOn) {
-            lookSum = 0;
-            return;
-        }
-        if (lookSum > LOOK_START) {
-            free = true;
-            returning = false;
-            lastLook = now;
-            lookSum = 0;
-            return;
-        }
-        if (BossActsClient.still()) return;
-        Entity boss = mc.level.getEntity(state.boss());
-        if (boss == null) return;
         LocalPlayer player = mc.player;
+        if (!isActive() || player == null || mc.level == null || mc.screen != null) {
+            recentLook = 0;
+            return;
+        }
+        float mouseTurn = Math.abs(mouseYaw) + Math.abs(mousePitch);
+        recentLook = recentLook * 0.8f + mouseTurn;
+        if (isLookingAround) {
+            if (mouseTurn > 0) lastLookAt = now;
+            return;
+        }
+        if (serverKnowsLockOn && !lockOn) {
+            recentLook = 0;
+            return;
+        }
+        if (recentLook > 0.75f) {
+            isLookingAround = true;
+            isTurningBack = false;
+            lastLookAt = now;
+            recentLook = 0;
+            return;
+        }
+
+        if (BossActsClient.isCameraStill()) return;
+        Entity boss = mc.level.getEntity(state.boss().entity());
+        if (boss == null) return;
         float partial = mc.getTimer().getGameTimeDeltaPartialTick(true);
-        Vec3 eye = player.getEyePosition(partial);
-        Vec3 at = boss.getPosition(partial);
-        Vec3 aim = at.add(0, boss.getBbHeight() * LOCK_HEIGHT, 0);
-        Vec3 beam = RuinBeamClient.focus();
-        if (beam == null) beam = BossActsClient.focus();
-        if (beam != null) aim = beam;
-        double dx = aim.x - eye.x;
-        double dz = aim.z - eye.z;
-        double dy = aim.y - eye.y;
-        double flat = Math.sqrt(dx * dx + dz * dz);
-        if (flat < (beam != null || dy > OVERHEAD ? OVERHEAD_NEAR : 0.5)) return;
-        float wantYaw = (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90f;
-        float wantPitch = Mth.clamp((float) (-Mth.atan2(dy, flat) * Mth.RAD_TO_DEG) + LOCK_PITCH_DOWN, LOCK_PITCH_MIN, LOCK_PITCH_MAX);
-        float baseYaw = player.getYRot() - lookYaw;
-        float basePitch = player.getXRot() - lookPitch;
-        float yawLeft = Mth.wrapDegrees(wantYaw - baseYaw);
-        float pitchLeft = wantPitch - basePitch;
-        if (returning && Math.abs(yawLeft) < RETURNED_WITHIN && Math.abs(pitchLeft) < RETURNED_WITHIN) returning = false;
-        float k = (float) (1 - Math.exp(-elapsed / (returning ? RETURN_EASE : LOCK_EASE)));
-        float cap = (returning ? RETURN_MAX_TURN : LOCK_MAX_TURN) * elapsed / 1000f;
-        float yaw = baseYaw + Mth.clamp(yawLeft * k, -cap, cap);
-        float pitch = Mth.clamp(basePitch + Mth.clamp(pitchLeft * k, -cap, cap), -90, 90);
-        float turn = yaw - player.getYRot();
-        float tilt = pitch - player.getXRot();
-        player.setYRot(player.getYRot() + turn);
-        player.yRotO += turn;
+        Vec3 focus = RuinBeamClient.getFocus();
+        if (focus == null) focus = BossActsClient.findFocus();
+        Vec3 toBoss = (focus != null ? focus : boss.getPosition(partial).add(0, boss.getBbHeight() * LOCK_HEIGHT, 0))
+                .subtract(player.getEyePosition(partial));
+        double distance = Math.sqrt(toBoss.x * toBoss.x + toBoss.z * toBoss.z);
+        if (distance < (focus != null || toBoss.y > 5 ? 4 : 0.5)) return;
+        float wantYaw = (float) (Mth.atan2(toBoss.z, toBoss.x) * Mth.RAD_TO_DEG) - 90f;
+        float wantPitch = Mth.clamp((float) (-Mth.atan2(toBoss.y, distance) * Mth.RAD_TO_DEG) + 6, -30, 28);
+        float baseYaw = player.getYRot() - mouseYaw, basePitch = player.getXRot() - mousePitch;
+        float yawLeft = Mth.wrapDegrees(wantYaw - baseYaw), pitchLeft = wantPitch - basePitch;
+        if (isTurningBack && Math.abs(yawLeft) < 2 && Math.abs(pitchLeft) < 2) isTurningBack = false;
+        float smoothing = (float) (1 - Math.exp(-elapsed / (isTurningBack ? 380f : 140f)));
+        float maxTurn = (isTurningBack ? 220f : 360f) * elapsed / 1000f;
+        float yawChange = baseYaw + Mth.clamp(yawLeft * smoothing, -maxTurn, maxTurn) - player.getYRot();
+        float pitch = Mth.clamp(basePitch + Mth.clamp(pitchLeft * smoothing, -maxTurn, maxTurn), -90, 90);
+        float pitchChange = pitch - player.getXRot();
+        player.setYRot(player.getYRot() + yawChange);
+        player.yRotO += yawChange;
         player.setXRot(pitch);
-        player.xRotO += tilt;
+        player.xRotO += pitchChange;
     }
 }

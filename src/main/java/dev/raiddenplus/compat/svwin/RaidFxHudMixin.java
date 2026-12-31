@@ -11,35 +11,29 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Hides the HUD the way F1 does while one of the raid's scenes holds the camera, as the game hides its gauges for them. */
 @Mixin(Gui.class)
 public abstract class RaidFxHudMixin {
     @Inject(method = {"renderCameraOverlays", "renderCrosshair", "renderEffects", "renderScoreboardSidebar", "renderOverlayMessage",
             "renderTitle", "renderTabList"}, at = @At("HEAD"), cancellable = true, require = 7)
     private void raid_den_plus$raidFxHidden(GuiGraphics graphics, DeltaTracker delta, CallbackInfo info) {
-        if (SvRaidFxClient.hidesHud()) info.cancel();
+        if (SvRaidFxClient.shouldHideHud()) info.cancel();
     }
 
+    // NeoForge draws every bar separately
     @Inject(method = {"renderHotbar", "maybeRenderJumpMeter", "maybeRenderExperienceBar", "maybeRenderVehicleHealth",
-            "maybeRenderSelectedItemName", "maybeRenderSpectatorTooltip",
-            "renderExperienceLevel"}, at = @At("HEAD"), cancellable = true, require = 7)
-    private void raid_den_plus$raidFxBars(GuiGraphics graphics, DeltaTracker delta, CallbackInfo info) {
-        if (SvRaidFxClient.hidesBars()) info.cancel();
-    }
-
-    @Inject(method = {"renderHealthLevel", "renderArmorLevel", "renderFoodLevel",
-            "renderAirLevel"}, at = @At("HEAD"), cancellable = true, require = 4)
-    private void raid_den_plus$raidFxStatusBars(GuiGraphics graphics, CallbackInfo info) {
-        if (SvRaidFxClient.hidesBars()) info.cancel();
+            "maybeRenderSelectedItemName", "maybeRenderSpectatorTooltip", "renderHealthLevel", "renderArmorLevel",
+            "renderFoodLevel", "renderAirLevel", "renderExperienceLevel"}, at = @At("HEAD"), cancellable = true, require = 11)
+    private void raid_den_plus$raidFxBars(CallbackInfo info) {
+        if (SvRaidFxClient.shouldHideBattleBars()) info.cancel();
     }
 
     @Inject(method = "renderChat", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$raidFxChat(GuiGraphics graphics, DeltaTracker delta, CallbackInfo info) {
-        if (SvRaidFxClient.hidesChat()) info.cancel();
+        if (SvRaidFxClient.shouldHideChat()) info.cancel();
     }
 
     @WrapWithCondition(method = "*", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/BossHealthOverlay;render(Lnet/minecraft/client/gui/GuiGraphics;)V"), require = 1)
     private boolean raid_den_plus$raidFxBossBars(BossHealthOverlay overlay, GuiGraphics graphics) {
-        return !SvRaidFxClient.hidesHud();
+        return !SvRaidFxClient.shouldHideHud();
     }
 }

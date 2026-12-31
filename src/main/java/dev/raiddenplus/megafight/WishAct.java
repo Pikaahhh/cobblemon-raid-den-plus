@@ -1,60 +1,49 @@
 package dev.raiddenplus.megafight;
 
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.phys.Vec3;
 
-/** Mega Audino's Wish, once in a fight. */
 final class WishAct extends MindAct {
-    static final int WISHES = 1;
-    static final int WAITS = 2;
-    static final int FALLS = 3;
-    static final int HEALS = 4;
-    static final int RISES = 30;
-    static final int DOWN = 26;
-    static final int HEALING = 40;
-    static final int SOONEST = 100;
-    static final double LOW = 0.4;
-    static final double GIVES = 0.2;
+    static final int WISH = 1;
+    static final int WAIT = 2;
+    static final int STAR_FALL = 3;
+    static final int HEAL = 4;
+    static final int WISH_TICKS = 30;
+    static final int STAR_FALL_TICKS = 26;
+    static final int HEAL_TICKS = 40;
+    static final int MIN_WAIT_TICKS = 100;
+    static final double LOW_HP_SHARE = 0.4;
+    static final double HEALED_HP_SHARE = 0.2;
 
     WishAct(MegaFight fight, ZaMoves.Move move) {
         super(fight, move, MoveAction.Placement.AROUND_USER);
-        says(move);
-        charges(move);
-        fight.pose(boss, "wish", MegaFightAnims.STATUS);
-        begins(WISHES, boss.entity.position(), Vec3.ZERO, 0, RISES, 0, 0);
+        logMove(move);
+        playChargeSound(move);
+        fight.packets.sendPose(boss, "wish", MegaFightAnims.STATUS);
+        beginPhase(WISH, bossPos(), 0, WISH_TICKS);
     }
 
-    @Override
-    boolean outlasts() {
-        return true;
-    }
+    @Override boolean outlastsStun() { return true; }
 
     @Override
     boolean step() {
-        age++;
         switch (phase) {
-            case WISHES -> {
-                if (age < RISES) return false;
-                releases(move, boss.centre());
-                begins(WAITS, boss.entity.position(), Vec3.ZERO, 0, 1, 0, 0);
+            case WISH -> {
+                if (phaseTicks < WISH_TICKS) return false;
+                playReleaseSound(move);
+                beginPhase(WAIT, bossPos(), 0, 1);
             }
-            case WAITS -> {
-                if (age < SOONEST - RISES || boss.hp > boss.maxHp * LOW || boss.gone) return false;
+            case WAIT -> {
+                if (phaseTicks < MIN_WAIT_TICKS - WISH_TICKS || boss.hp > boss.maxHp * LOW_HP_SHARE || boss.gone) return false;
                 fight.log(boss, Component.translatable("raid_den_plus.megafight.log.wish", boss.pokemon.getDisplayName(false)), null);
-                begins(FALLS, boss.entity.position(), Vec3.ZERO, 0, DOWN, 0, 0);
+                beginPhase(STAR_FALL, bossPos(), 0, STAR_FALL_TICKS);
             }
-            case FALLS -> {
-                if (age < DOWN) return false;
-                sound(boss.centre(), MegaFightSounds.release(move, true), 1, 1.2);
-                begins(HEALS, boss.entity.position(), Vec3.ZERO, 0, HEALING, 0, 0);
+            case STAR_FALL -> {
+                if (phaseTicks < STAR_FALL_TICKS) return false;
+                playSound(boss.centre(), MegaFightSounds.getReleaseSound(move, true), 1, 1.2);
+                beginPhase(HEAL, bossPos(), 0, HEAL_TICKS);
             }
-            default -> {
-                fight.bossHeals(GIVES / HEALING);
-                if (age < HEALING) return false;
-                drop();
-                return true;
-            }
+            default -> fight.damage.healBoss(HEALED_HP_SHARE / HEAL_TICKS);
         }
-        return false;
+        return phase == HEAL && phaseTicks >= HEAL_TICKS && finish();
     }
 }
