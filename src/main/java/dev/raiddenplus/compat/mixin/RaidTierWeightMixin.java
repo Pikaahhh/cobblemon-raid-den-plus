@@ -11,17 +11,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
 
-/** Re-rolls Raid Dens' weighted star pick when it lands on a star that is turned off, or on one with no bosses, which Raid Dens' pick
- * doesn't skip. */
+// Raid Dens can pick stars that are turned off or have no bosses
 @Mixin(value = RaidTier.class, remap = false)
 public abstract class RaidTierWeightMixin {
     @Inject(method = {
             "getWeightedRandom(Lnet/minecraft/util/RandomSource;Ljava/lang/String;Ljava/util/List;)Lcom/necro/raid/dens/common/data/raid/RaidTier;",
             "getWeightedRandom(Lnet/minecraft/class_5819;Ljava/lang/String;Ljava/util/List;)Lcom/necro/raid/dens/common/data/raid/RaidTier;"}, at = @At("RETURN"), cancellable = true)
-    private static void raid_den_plus$offered(RandomSource random, String dimension, List<RaidTier> tiers,
+    private static void raid_den_plus$onlyOfferedStars(RandomSource random, String dimension, List<RaidTier> tiers,
             CallbackInfoReturnable<RaidTier> info) {
-        if (StandardDens.picking()) return;
+        if (StandardDens.isPickingStandard()) return;
         RaidTier tier = info.getReturnValue();
-        if (tier != null && (!SvRaidStars.offered(tier.ordinal() + 1) || !tier.isPresent())) info.setReturnValue(SvRaidStars.again(random));
+        if (tier != null && (!SvRaidStars.isOffered(tier.ordinal() + 1) || !tier.isPresent())) {
+            info.setReturnValue(SvRaidStars.rollTier(random));
+        }
     }
 }

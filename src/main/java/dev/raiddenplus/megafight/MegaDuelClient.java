@@ -3,12 +3,12 @@ package dev.raiddenplus.megafight;
 import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.mojang.blaze3d.systems.RenderSystem;
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.battle.RaidMusic;
 import dev.raiddenplus.compat.SvRaidHudClient;
 import dev.raiddenplus.compat.SvRaidIntroClient;
 import dev.raiddenplus.config.RaidsConfig;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -17,114 +17,111 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
-/** Client side of a Mega raid fought as a regular battle. */
 public final class MegaDuelClient {
-    private static final int LOOK = 40;
-    private static int boss = -1;
-    private static int people;
-    private static int look;
-    private static @Nullable Boolean told;
+    private static final int SETTING_CHECK_TICKS = 40;
 
-    private MegaDuelClient() {
-    }
+    private static final Map<Integer, Size> SIZES = new HashMap<>();
+    private static int bossId = -1;
+    private static int playerCount;
+    private static int ticksSinceCheck;
+    private static @Nullable Boolean sentSetting;
+
+    private MegaDuelClient() {}
 
     static void register() {
         KnockoutFx.register();
-        ClientPlayNetworking.registerGlobalReceiver(MegaDuel.On.TYPE, (payload, context) -> {
-            boss = payload.boss();
-            people = payload.people();
-            bar = null;
-            if (people > 0) return;
+        ClientPlayNetworking.registerGlobalReceiver(MegaDuel.DuelStatePacket.TYPE, (payload, context) -> {
+            bossId = payload.bossId();
+            playerCount = payload.playerCount();
+            bossBar = null;
+            if (playerCount > 0) return;
             SvRaidIntroClient.leave();
-            if (!payload.won()) MegaFightMusic.stop();
+            if (!payload.won()) MegaFightMusic.stopSoon();
         });
-        ClientPlayNetworking.registerGlobalReceiver(MegaDuel.Bar.TYPE, (payload, context) -> bar = payload);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            boss = -1;
-            people = 0;
-            told = null;
+
+        ClientPlayNetworking.registerGlobalReceiver(MegaDuel.BossBarPacket.TYPE, (payload, context) -> bossBar = payload);
+        LeftWorld.onLeave(() -> {
+            bossId = -1;
+            playerCount = 0;
+            sentSetting = null;
         });
         ClientTickEvents.END_CLIENT_TICK.register(MegaDuelClient::tick);
     }
 
     private static void tick(Minecraft mc) {
-        if (mc.getConnection() == null || mc.player == null || told != null && ++look < LOOK) return;
-        look = 0;
-        RaidsConfig.reread();
-        boolean za = RaidsConfig.zaBattleInMegaRaid().on();
-        if (told != null && told == za || !ClientPlayNetworking.canSend(MegaChoice.Wants.TYPE)) return;
-        told = za;
-        ClientPlayNetworking.send(new MegaChoice.Wants(za));
+        if (mc.getConnection() == null || mc.player == null || sentSetting != null && ++ticksSinceCheck < SETTING_CHECK_TICKS) return;
+        ticksSinceCheck = 0;
+        RaidsConfig.reloadIfChanged();
+        boolean wantsZaBattle = RaidsConfig.zaBattleInMegaRaid().isOn();
+        if (sentSetting != null && sentSetting == wantsZaBattle || !ClientPlayNetworking.canSend(MegaChoice.Wants.TYPE)) return;
+        sentSetting = wantsZaBattle;
+        ClientPlayNetworking.send(new MegaChoice.Wants(wantsZaBattle));
     }
 
-    private static MegaDuel.@Nullable Bar bar;
+    private static MegaDuel.@Nullable BossBarPacket bossBar;
 
-    public static boolean barShown() {
-        return on() && bar != null && CobblemonClient.INSTANCE.getBattle() != null;
+    public static boolean isBarShown() {
+        return isActive() && bossBar != null && CobblemonClient.INSTANCE.getBattle() != null;
     }
 
-    static void bar(GuiGraphics graphics, Minecraft mc) {
-        MegaDuel.Bar now = bar;
+    static void renderBar(GuiGraphics graphics, Minecraft mc) {
+        MegaDuel.BossBarPacket bar = bossBar;
         RenderSystem.enableBlend();
-        int bottom = MegaFightHud.bossBar(graphics, mc, now.name(), now.hp(), 0, 0);
+        int bottom = MegaBossBar.drawBossBar(graphics, mc, bar.name(), bar.hp(), 0, 0);
         graphics.setColor(1f, 1f, 1f, 1f);
-        SvRaidHudClient.stages(graphics, now.stages(), now.status(), bottom + 2);
+        SvRaidHudClient.drawStatBoxes(graphics, bar.statStages(), bar.status(), bottom + 2);
         RenderSystem.disableBlend();
     }
 
-    public static boolean on() {
-        return people > 0;
+    public static boolean isActive() { return playerCount > 0; }
+    public static int getPlayerCount() { return playerCount; }
+    static boolean isBoss(Entity entity) { return isActive() && entity.getId() == bossId; }
+
+    public static @Nullable Vec3 getBossPos() {
+        Entity entity = null;
+        if (isActive() && Minecraft.getInstance().level != null) entity = Minecraft.getInstance().level.getEntity(bossId);
+        if (entity == null) return null;
+        return entity.position();
     }
 
-    public static int people() {
-        return people;
-    }
-
-    static boolean isBoss(Entity e) {
-        return on() && e.getId() == boss;
-    }
-
-    public static @Nullable Vec3 spot() {
-        Entity e = on() && Minecraft.getInstance().level != null ? Minecraft.getInstance().level.getEntity(boss) : null;
-        return e == null ? null : e.position();
-    }
-
-    public static double[] drawn(PokemonEntity e) {
-        String look = e.getPokemon().getSpecies().getName() + e.getPokemon().getAspects() + e.getPokemon().getScaleModifier();
-        Size s = SIZES.get(e.getId());
-        if (s == null || !s.look.equals(look)) {
+    public static double[] getDrawnSize(PokemonEntity entity) {
+        List<Object> appearance = List.of(entity.getPokemon().getSpecies().getName(), entity.getPokemon().getAspects(),
+                entity.getPokemon().getScaleModifier());
+        Size size = SIZES.get(entity.getId());
+        if (size == null || !size.appearance.equals(appearance)) {
             if (SIZES.size() > 64) SIZES.clear();
-            SIZES.put(e.getId(),
-                    s = new Size(look, new double[]{Math.max(0.5, SvRaidIntroClient.drawnHeight(e)), Math.max(0.6, e.getBbWidth())}));
+            SIZES.put(entity.getId(), size = new Size(appearance,
+                    new double[]{Math.max(0.5, SvRaidIntroClient.getDrawnHeight(entity)), Math.max(0.6, entity.getBbWidth())}));
         }
-        if (e.tickCount >= s.next) {
-            s.next = e.tickCount + 10;
-            double[] most = MegaEntranceClient.extents(e, e.yBodyRot);
-            if (most != null) {
-                s.size[0] = Math.max(s.size[0], Math.ceil(most[3] * 2) / 2);
-                s.size[1] = Math.max(s.size[1], Math.ceil(Math.max(most[2], 0.7 * Math.max(most[0], most[1])) * 4) / 2);
+
+        if (entity.tickCount >= size.nextMeasureTick) {
+            size.nextMeasureTick = entity.tickCount + 10;
+            double[] extents = MegaEntranceClient.measureExtents(entity, entity.yBodyRot);
+            if (extents != null) {
+                size.heightAndWidth[0] = Math.max(size.heightAndWidth[0], Math.ceil(extents[3] * 2) / 2);
+                size.heightAndWidth[1] = Math.max(size.heightAndWidth[1],
+                        Math.ceil(Math.max(extents[2], 0.7 * Math.max(extents[0], extents[1])) * 4) / 2);
             }
         }
-        return s.size;
+        return size.heightAndWidth;
     }
 
     private static final class Size {
-        final String look;
-        final double[] size;
-        int next;
+        final List<Object> appearance;
+        final double[] heightAndWidth;
+        int nextMeasureTick;
 
-        Size(String look, double[] size) {
-            this.look = look;
-            this.size = size;
+        Size(List<Object> appearance, double[] heightAndWidth) {
+            this.appearance = appearance;
+            this.heightAndWidth = heightAndWidth;
         }
     }
 
-    private static final Map<Integer, Size> SIZES = new HashMap<>();
-
-    public static boolean keepsTheme() {
-        return MegaArena.in(Minecraft.getInstance().level)
-                && (RaidMusic.fightPlays(MegaFightMusic.THEME) || RaidMusic.fightPlays(MegaFightMusic.WIN));
+    public static boolean shouldKeepTheme() {
+        return MegaArena.isInArena(Minecraft.getInstance().level)
+                && (RaidMusic.isFightPlaying(MegaFightMusic.THEME) || RaidMusic.isFightPlaying(MegaFightMusic.WIN_THEME));
     }
 }

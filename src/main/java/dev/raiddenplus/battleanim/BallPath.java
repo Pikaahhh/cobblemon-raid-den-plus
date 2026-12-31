@@ -1,45 +1,52 @@
 package dev.raiddenplus.battleanim;
 
-/** The path of a send-out's ball after it leaves the trainer's hand. */
-public final class BallPath {
-    public static final double GRAVITY = 9.8;
-    public static final double SIZE = 0.54;
-    public static final double RADIUS = SIZE * 4 / 16.0;
-    static final double HAND_AHEAD = 0.5;
-    static final double THROW_SPEED = 10;
-    static final double LONGEST_THROW = 1.0;
-    static final double OPEN_HEIGHT = 0.5;
-    static final double TUMBLE = 720;
+import net.minecraft.world.phys.Vec3;
 
-    public final double length;
-    private final double[] start;
-    private final double dirX, dirZ, yaw, vAir, vy0, distance;
+final class BallPath {
+    static final double SIZE = 0.54;
+    private static final double GRAVITY = 9.8;
+    private static final double OPEN_HEIGHT = 0.5;
+    private static final double DEGREES_PER_SECOND = 720;
 
-    public static double length(double distance) {
-        return Math.max(BattleMotions.Timing.FLIGHT, Math.min(LONGEST_THROW, Math.max(0, distance - HAND_AHEAD) / THROW_SPEED));
-    }
+    final double flightSeconds;
+    private final Vec3 start;
+    private final double directionX, directionZ;
+    private final double yaw;
+    private final double forwardSpeed;
+    private final double upSpeed;
+    private final double distance;
 
-    private BallPath(double length, double[] start, double[] end) {
-        this.length = length;
-        this.start = start.clone();
-        double dx = end[0] - start[0];
-        double dz = end[2] - start[2];
+    BallPath(Vec3 start, Vec3 end, double seconds) {
+        this.start = start;
+        flightSeconds = Math.max(seconds, 0.1);
+        double dx = end.x - start.x, dz = end.z - start.z;
         distance = Math.sqrt(dx * dx + dz * dz);
-        dirX = distance < 1e-6 ? 0 : dx / distance;
-        dirZ = distance < 1e-6 ? 1 : dz / distance;
-        yaw = Math.toDegrees(Math.atan2(dirX, dirZ));
-        vAir = distance / length;
-        vy0 = (end[1] + OPEN_HEIGHT - start[1] + 0.5 * GRAVITY * length * length) / length;
+        if (distance < 1e-6) {
+            directionX = 0;
+            directionZ = 1;
+        } else {
+            directionX = dx / distance;
+            directionZ = dz / distance;
+        }
+        yaw = Math.toDegrees(Math.atan2(directionX, directionZ));
+        forwardSpeed = distance / flightSeconds;
+        upSpeed = (end.y + OPEN_HEIGHT - start.y + 0.5 * GRAVITY * flightSeconds * flightSeconds) / flightSeconds;
     }
 
-    public static BallPath plan(double[] start, double[] end, double length) {
-        return new BallPath(Math.max(length, 0.1), start, end);
+    static double getFlightSeconds(double distance) {
+        return Math.max(BattleMotions.FLIGHT_SECONDS, Math.min(1, Math.max(0, distance - 0.5) / 10));
     }
 
-    public double[] at(double t) {
-        double u = Math.min(Math.max(0, t), length);
-        double s = Math.min(distance, vAir * u);
-        double y = start[1] + vy0 * u - 0.5 * GRAVITY * u * u;
-        return new double[]{start[0] + dirX * s, y, start[2] + dirZ * s, TUMBLE * u, yaw};
+    // Where a thrown ball is at that time. x, y, z, then how far it has tumbled and its yaw
+    double[] getPosition(double time) {
+        double flown = Math.min(Math.max(0, time), flightSeconds);
+        double travelled = Math.min(distance, forwardSpeed * flown);
+        return new double[]{start.x + directionX * travelled, start.y + upSpeed * flown - 0.5 * GRAVITY * flown * flown,
+                start.z + directionZ * travelled, DEGREES_PER_SECOND * flown, yaw};
+    }
+
+    Vec3 getEnd() {
+        double[] landing = getPosition(flightSeconds);
+        return new Vec3(landing[0], landing[1], landing[2]);
     }
 }

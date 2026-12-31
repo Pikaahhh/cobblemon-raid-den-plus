@@ -3,8 +3,8 @@
 // The faceted crystal look of a Terastallized Pokémon.
 
 uniform float GameTime;
-uniform vec3 Tint;
 uniform vec3 Glow;
+uniform float Clear;
 uniform int Mode;
 uniform int Stellar;
 uniform float TypeMix;
@@ -105,11 +105,7 @@ void main() {
     mark = max(step(0.36, mark), step(1.5, Keep));
 
     vec3 pale = glow * 0.45 + 0.55;
-    vec3 tint = Tint;
-    float most = max(tint.r, max(tint.g, tint.b));
-    float least = min(tint.r, min(tint.g, tint.b));
-    float own = 0.22;
-    if (Stellar == 0) own += 0.28 * (1.0 - clamp((most - least) / 0.5, 0.0, 1.0));
+    float own = 0.22 + 0.28 * Clear;
     if (Mode == 2) own = 0.10;
     own *= (1.0 - 0.6 * mark) * (1.0 - 0.7 * keep);
     vec3 c = base * 0.80 + 0.10 + 0.07 * base / max(max(base.r, max(base.g, base.b)), 0.05);
@@ -121,7 +117,7 @@ void main() {
         c = mix(c, typed, (ball ? BALL_MIX : TypeMix * (1.0 - 0.85 * keep)) * (1.0 - 0.6 * mark));
     }
 
-    float lit = floor(clamp((id * 0.55 + (dot(facetN, normalize(vec3(0.4, 0.85, 0.45))) * 0.5 + 0.5) * 0.55) * 5.0, 0.0, 4.0));
+    float lit = floor(clamp((id * 0.55 + (dot(facetN, normalize(vec3(0.2, 1.0, -0.7))) * 0.5 + 0.5) * 0.55) * 5.0, 0.0, 4.0));
     float shade = lit < 2.0 ? 0.8 + lit * 0.1 : lit < 4.0 ? 0.8 + lit * 0.1 : 1.22;
     if (ball) {
         c *= 1.0 - APART * (lit < 0.5 ? 0.46 : lit < 1.5 ? 0.28 : lit < 2.5 ? 0.10 : 0.0);

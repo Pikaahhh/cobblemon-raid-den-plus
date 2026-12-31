@@ -9,11 +9,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Suppresses Raid Dens' "The raid boss was too strong!" action bar message when the failure follows our own out of time message. */
 @Mixin(ServerPlayer.class)
 public abstract class RaidQuietMixin {
     @Inject(method = "displayClientMessage", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$svQuiet(Component message, boolean overlay, CallbackInfo info) {
-        if (overlay && (SvRaidTimer.quiet() || MegaRaids.quiet())) info.cancel();
+    private void raid_den_plus$hideMessage(Component message, boolean overlay, CallbackInfo info) {
+        if (overlay && (SvRaidTimer.isStoppingQuietly() || MegaRaids.isQuiet())) info.cancel();
     }
 }

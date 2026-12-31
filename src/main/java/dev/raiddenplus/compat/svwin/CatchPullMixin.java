@@ -12,22 +12,20 @@ import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Draws the Pokémon being pulled into the ball in the Max capture scene. */
 @Mixin(EntityRenderDispatcher.class)
 public abstract class CatchPullMixin {
     @WrapOperation(method = "render(Lnet/minecraft/world/entity/Entity;DDDFFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/EntityRenderer;render(Lnet/minecraft/world/entity/Entity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V"))
     @SuppressWarnings("rawtypes")
     private void raid_den_plus$maxCatchPull(EntityRenderer renderer, Entity entity, float yaw, float partial, PoseStack poseStack,
             MultiBufferSource buffer, int light, Operation<Void> original) {
-        double[] pull = entity instanceof LivingEntity living ? MaxCatchClient.pull(living, partial) : null;
+        double[] pull = entity instanceof LivingEntity living ? MaxCatchClient.getPull(living, partial) : null;
         if (pull == null) {
             original.call(renderer, entity, yaw, partial, poseStack, buffer, light);
             return;
         }
-        float s = (float) pull[3];
         poseStack.pushPose();
         poseStack.translate((float) pull[0], (float) pull[1], (float) pull[2]);
-        poseStack.scale(s, s, s);
+        poseStack.scale((float) pull[3], (float) pull[3], (float) pull[3]);
         poseStack.translate((float) -pull[0], (float) -pull[1], (float) -pull[2]);
         try {
             original.call(renderer, entity, yaw, partial, poseStack, buffer, light);

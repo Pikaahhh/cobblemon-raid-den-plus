@@ -1,90 +1,74 @@
 package dev.raiddenplus.megafight;
 
 import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
-/** Mega Clefable's Metronome, which uses another boss's act. */
 final class MetronomeAct extends BossAct {
-    static final int WAGS = 1;
-    private static final int WAGGING = 44;
-    static final String MOVE = "metronome";
+    static final int WAG_PHASE = 1;
+    private static final int WAG_TICKS = 44;
+    static final String MOVE_ID = "metronome";
 
-    private @Nullable BossAct other;
-    private static @Nullable String last;
+    private static final Map<MegaFight, String> LAST_MOVES = new WeakHashMap<>(); // Otherwise finished fights would never go away
+    @Nullable BossAct otherAct;
 
     MetronomeAct(MegaFight fight, ZaMoves.Move move) {
         super(fight, move, MoveAction.Placement.AROUND_USER);
-        phase = WAGS;
-        fight.pose(boss, MOVE, MegaFightAnims.STATUS);
-        MegaFightSounds.play(fight.level, boss.centre(), MegaFightSounds.release(move, true), SoundSource.HOSTILE,
-                MegaFightSounds.BOSS_VOLUME, 1f);
-        fight.log(boss,
-                Component.translatable("raid_den_plus.megafight.log.used", boss.pokemon.getDisplayName(false), MegaFight.moveName(move)),
-                move);
-        tell(WAGS, boss.entity.position(), Vec3.ZERO, boss.halfWidth(), WAGGING, 0, 0);
+        fight.packets.sendPose(boss, MOVE_ID, MegaFightAnims.STATUS);
+        playReleaseSound(move);
+        logMove(move);
+        beginPhase(WAG_PHASE, bossPos(), boss.halfWidth(), WAG_TICKS);
     }
 
     @Override
     boolean tick() {
-        if (other != null) {
-            if (!other.tick()) return false;
-            other = null;
+        if (otherAct != null) {
+            if (!otherAct.tick()) return false;
+            otherAct = null;
             return true;
         }
-        age++;
-        Fighter near = fight.pickFocus();
-        boss.stand(near == null ? null : fight.standing(near), 0.05, fight.tick);
-        if (age < WAGGING) return false;
-        phase = 0;
-        return turnsInto();
+        phaseTicks++;
+        faceFocus(0.05);
+        if (phaseTicks < WAG_TICKS) return false;
+        phase = OFF;
+        return startOtherAct();
     }
 
-    private boolean turnsInto() {
-        Map<String, List<BossActs.Entry>> all = BossActs.others(MOVE);
-        if (all.size() > 1 && last != null) all.remove(last);
-        if (all.isEmpty()) return true;
-        last = List.copyOf(all.keySet()).get(fight.random.nextInt(all.size()));
-        BossActs.Entry e = all.get(last).get(fight.random.nextInt(all.get(last).size()));
-        ZaMoves.Move which = BossActs.move(e);
-        fight.log(boss, Component.translatable("raid_den_plus.megafight.log.metronome", MegaFight.moveName(which)), null);
-        BossAct made = e.make().make(fight, which);
-        if (e.when() == BossActs.When.BESIDE) {
-            fight.leaves(made);
+    private boolean startOtherAct() {
+        Map<String, List<BossActs.Entry>> entriesByMove = BossActs.getActsExcept(MOVE_ID);
+        if (entriesByMove.size() > 1 && LAST_MOVES.containsKey(fight)) entriesByMove.remove(LAST_MOVES.get(fight));
+        if (entriesByMove.isEmpty()) return true;
+        String pickedMove = List.copyOf(entriesByMove.keySet()).get(fight.random.nextInt(entriesByMove.size()));
+        LAST_MOVES.put(fight, pickedMove);
+        BossActs.Entry entry = entriesByMove.get(pickedMove).get(fight.random.nextInt(entriesByMove.get(pickedMove).size()));
+        ZaMoves.Move bossMove = BossActs.getMove(entry);
+        fight.log(boss, Component.translatable("raid_den_plus.megafight.log.metronome", FightMoves.getMoveName(bossMove)), null);
+        BossAct newAct = entry.maker().create(fight, bossMove);
+        if (entry.when() == BossActs.When.BESIDE) {
+            fight.sideActs.add(newAct);
             return true;
         }
-        other = made;
+        otherAct = newAct;
         return false;
     }
 
-    @Override
-    boolean away() {
-        return other != null && other.away();
+    @Override boolean isAway() { return otherAct != null && otherAct.isAway(); }
+    @Override boolean isImmovable() { return otherAct != null && otherAct.isImmovable(); }
+    @Override double changeDamageTaken(Shot hit, Combatant by, double damage) {
+        if (otherAct == null) return damage;
+        return otherAct.changeDamageTaken(hit, by, damage);
+    }
+
+    @Override List<MegaFightNet.Mark> getMarks() {
+        if (otherAct == null) return List.of();
+        return otherAct.getMarks();
     }
 
     @Override
-    double taken(Shot hit, Combatant by, double damage) {
-        return other == null ? damage : other.taken(hit, by, damage);
-    }
-
-    @Override
-    boolean unmoved() {
-        return other != null && other.unmoved();
-    }
-
-    @Override
-    List<MegaFightNet.Mark> marks() {
-        return other == null ? List.of() : other.marks();
-    }
-
-    @Override
-    void drop() {
-        phase = 0;
-        if (other != null) other.drop();
-        other = null;
+    void cleanUp() {
+        phase = OFF;
+        if (otherAct != null) otherAct.cleanUp();
+        otherAct = null;
     }
 }

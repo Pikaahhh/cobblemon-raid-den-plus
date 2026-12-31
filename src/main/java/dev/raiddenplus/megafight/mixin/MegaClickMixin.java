@@ -11,11 +11,12 @@ import net.minecraft.world.phys.AABB;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Lets the server accept clicks on a Mega that hangs in the air. */
 @Mixin(ServerGamePacketListenerImpl.class)
 public abstract class MegaClickMixin {
     @WrapOperation(method = "handleInteract", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerPlayer;canInteractWithEntity(Lnet/minecraft/world/phys/AABB;D)Z"))
-    private boolean raid_den_plus$body(ServerPlayer player, AABB box, double more, Operation<Boolean> original, @Local Entity entity) {
-        return original.call(player, box, more) || MegaBody.near(entity, player.getEyePosition(), player.entityInteractionRange() + more);
+    private boolean raid_den_plus$reachBody(ServerPlayer player, AABB box, double extraReach, Operation<Boolean> original,
+            @Local Entity entity) {
+        return original.call(player, box, extraReach)
+                || MegaBody.isWithin(entity, player.getEyePosition(), player.entityInteractionRange() + extraReach);
     }
 }

@@ -5,10 +5,11 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.item.ItemStack;
 
-/** One kind of item and how many of it, used for the raids' reward rows. */
 public final class RewardItem {
-    public static final StreamCodec<RegistryFriendlyByteBuf, RewardItem> STREAM_CODEC = StreamCodec.composite(ItemStack.STREAM_CODEC,
-            entry -> entry.stack, ByteBufCodecs.VAR_INT, entry -> entry.count, RewardItem::new);
+    public static final StreamCodec<RegistryFriendlyByteBuf, RewardItem> STREAM_CODEC = StreamCodec.composite(
+            ItemStack.STREAM_CODEC, entry -> entry.stack,
+            ByteBufCodecs.VAR_INT, entry -> entry.count,
+            RewardItem::new);
 
     public final ItemStack stack;
     public int count;
@@ -18,7 +19,5 @@ public final class RewardItem {
         this.count = count;
     }
 
-    public boolean is(ItemStack other) {
-        return ItemStack.isSameItemSameComponents(stack, other);
-    }
+    public boolean isSameItem(ItemStack other) { return ItemStack.isSameItemSameComponents(stack, other); }
 }

@@ -2,59 +2,42 @@ package dev.raiddenplus.look;
 
 import dev.raiddenplus.RaidDenPlus;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** One field of view for every cutscene. */
 public final class CutsceneFov {
-    public static final double MIN = 5;
-    public static final double MAX = 110;
+    public static final double MIN_FOV = 5;
+    public static final double MAX_FOV = 110;
     public static final double OFF = Double.NaN;
-    public static final int ORDER_OTHER = 1000;
+    public static final int BASE_ORDER = 1000;
 
     @FunctionalInterface
     public interface Lens {
-        double fov(double game);
+        double getFov(double gameFov);
     }
 
-    private record Entry(String name, int order, Lens lens) {
-    }
+    private record Entry(String name, int order, Lens lens) {}
 
-    private static final List<Entry> LENSES = new ArrayList<>();
-    private static volatile List<Entry> snapshot = List.of();
-    private static final Set<String> FAILED = ConcurrentHashMap.newKeySet();
-
-    private CutsceneFov() {
-    }
+    private static volatile List<Entry> lenses = List.of();
+    private static final Set<String> FAILED_LENSES = ConcurrentHashMap.newKeySet();
 
     public static synchronized void register(String name, int order, Lens lens) {
-        LENSES.removeIf(e -> e.name.equals(name));
-        LENSES.add(new Entry(name, order, lens));
-        LENSES.sort((a, b) -> Integer.compare(a.order, b.order));
-        snapshot = List.copyOf(LENSES);
+        List<Entry> updated = new ArrayList<>(lenses);
+        updated.removeIf(entry -> entry.name.equals(name));
+        updated.add(new Entry(name, order, lens));
+        updated.sort(Comparator.comparingInt(Entry::order));
+        lenses = updated;
     }
 
-    public static double apply(double game) {
-        for (Entry e : snapshot) {
-            double fov;
+    public static double apply(double gameFov) {
+        for (Entry entry : lenses) {
             try {
-                fov = e.lens.fov(game);
-            } catch (RuntimeException ex) {
-                if (FAILED.add(e.name)) RaidDenPlus.LOGGER.warn("Cutscene lens {} failed, treating it as off", e.name, ex);
-                continue;
+                double fov = entry.lens.getFov(gameFov);
+                if (fov > 0) return Math.clamp(fov, MIN_FOV, MAX_FOV);
+            } catch (RuntimeException e) {
+                if (FAILED_LENSES.add(entry.name)) RaidDenPlus.LOGGER.warn("Cutscene lens {} failed, treating it as off", entry.name, e);
             }
-            if (on(fov)) return clamp(fov);
         }
-        return game;
-    }
-
-    private static boolean on(double fov) {
-        return !Double.isNaN(fov) && fov > 0;
-    }
-
-    private static double clamp(double fov) {
-        return Math.max(MIN, Math.min(MAX, fov));
+        return gameFov;
     }
 }

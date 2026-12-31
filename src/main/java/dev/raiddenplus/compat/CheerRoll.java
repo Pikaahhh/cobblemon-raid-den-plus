@@ -2,11 +2,8 @@ package dev.raiddenplus.compat;
 
 import java.util.Locale;
 
-/** What a knocked out raider's cheer does in a Max raid, with Sword and Shield's odds. */
+// Same odds as Sword and Shield
 record CheerRoll(Kind kind, Stat stat) {
-    static final int NOTHING = 20;
-    static final int EACH = 16;
-
     enum Kind {
         NOTHING, HEAL, STATUS, STAT, REFLECT, LIGHTSCREEN
     }
@@ -24,24 +21,21 @@ record CheerRoll(Kind kind, Stat stat) {
         }
     }
 
-    static CheerRoll of(int percent, int stat) {
-        Kind kind = percent < NOTHING ? Kind.NOTHING : Kind.values()[1 + (percent - NOTHING) / EACH];
-        return new CheerRoll(kind, Stat.values()[stat]);
+    static CheerRoll fromRolls(int percent, int stat) {
+        return new CheerRoll(Kind.values()[percent < 20 ? 0 : 1 + (percent - 20) / 16], Stat.values()[stat]);
     }
 
-    String asked() {
-        return switch (kind) {
-            case NOTHING -> "";
-            case STAT -> "stat:" + stat.id + ":" + stat.stages;
-            default -> kind.name().toLowerCase(Locale.ROOT);
-        };
+    String getShowdownCheer() {
+        if (kind == Kind.NOTHING) return "";
+        if (kind == Kind.STAT) return "stat:" + stat.id + ":" + stat.stages;
+        return getKindName();
     }
 
-    String effect() {
-        return switch (kind) {
-            case NOTHING -> "feeble";
-            case STAT -> "stat_" + stat.id;
-            default -> kind.name().toLowerCase(Locale.ROOT);
-        };
+    String getEffectName() {
+        if (kind == Kind.NOTHING) return "feeble";
+        if (kind == Kind.STAT) return "stat_" + stat.id;
+        return getKindName();
     }
+
+    private String getKindName() { return kind.name().toLowerCase(Locale.ROOT); }
 }

@@ -17,30 +17,29 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Draws a Pokémon where its move takes it in a battle. */
 @Mixin(EntityRenderDispatcher.class)
 public abstract class UserMovesMixin {
     @Inject(method = "shouldRender(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/culling/Frustum;DDD)Z", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$offItsSpot(Entity entity, Frustum frustum, double x, double y, double z,
-            CallbackInfoReturnable<Boolean> cir) {
-        if (MegaFightFade.gone(entity.getId())) {
-            cir.setReturnValue(false);
+    private void raid_den_plus$checkVisibility(Entity entity, Frustum frustum, double x, double y, double z,
+            CallbackInfoReturnable<Boolean> info) {
+        if (MegaFightFade.isGone(entity.getId())) {
+            info.setReturnValue(false);
             return;
         }
-        Boolean seen = UserMovesDraw.seen(entity);
-        if (seen != null) cir.setReturnValue(seen);
+        Boolean isVisible = UserMovesDraw.getVisibility(entity);
+        if (isVisible != null) info.setReturnValue(isVisible);
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     @WrapOperation(method = "render(Lnet/minecraft/world/entity/Entity;DDDFFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/EntityRenderer;render(Lnet/minecraft/world/entity/Entity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V"))
-    private void raid_den_plus$alongItsWay(EntityRenderer renderer, Entity entity, float yaw, float partial, PoseStack pose,
+    private void raid_den_plus$applyMovePose(EntityRenderer renderer, Entity entity, float yaw, float partial, PoseStack pose,
             MultiBufferSource buffer, int light, Operation<Void> original) {
-        if (!UserMovesDraw.moved(entity)) {
+        if (!UserMovesDraw.isMoved(entity)) {
             original.call(renderer, entity, yaw, partial, pose, buffer, light);
             return;
         }
         pose.pushPose();
-        UserMovesDraw.move(entity, pose);
+        UserMovesDraw.applyPose(entity, pose);
         try {
             original.call(renderer, entity, yaw, partial, pose, buffer, light);
         } finally {
@@ -49,21 +48,21 @@ public abstract class UserMovesMixin {
     }
 
     @WrapOperation(method = "render(Lnet/minecraft/world/entity/Entity;DDDFFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;renderShadow(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/world/entity/Entity;FFLnet/minecraft/world/level/LevelReader;F)V"))
-    private void raid_den_plus$underIt(PoseStack pose, MultiBufferSource buffer, Entity entity, float strength, float partial,
+    private void raid_den_plus$moveShadow(PoseStack pose, MultiBufferSource buffer, Entity entity, float strength, float partial,
             LevelReader level, float size, Operation<Void> original) {
-        if (!UserMovesDraw.moved(entity)) {
-            float shown = Math.min(1, BodyActs.size(entity));
-            if (shown > 0.03f) original.call(pose, buffer, entity, strength, partial, level, size * shown);
+        if (!UserMovesDraw.isMoved(entity)) {
+            float shadowScale = Math.min(1, BodyActs.getShadowSize(entity));
+            if (shadowScale > 0.03f) original.call(pose, buffer, entity, strength, partial, level, size * shadowScale);
             return;
         }
-        float left = strength * UserMovesDraw.shadow(entity);
-        if (left <= 0) return;
+        float shadowStrength = strength * UserMovesDraw.getShadowStrength(entity);
+        if (shadowStrength <= 0) return;
         pose.pushPose();
-        UserMovesDraw.under(entity, pose);
+        UserMovesDraw.moveShadow(entity, pose);
         try {
-            original.call(pose, buffer, entity, left, partial, level, size);
+            original.call(pose, buffer, entity, shadowStrength, partial, level, size);
         } finally {
-            UserMovesDraw.done();
+            UserMovesDraw.resetShadow();
             pose.popPose();
         }
     }

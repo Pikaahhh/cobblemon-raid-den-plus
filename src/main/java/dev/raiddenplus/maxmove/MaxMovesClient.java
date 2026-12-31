@@ -5,16 +5,19 @@ import com.cobblemon.mod.common.entity.PosableEntity;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.mojang.brigadier.arguments.BoolArgumentType;
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.RaidDenPlus;
-import dev.raiddenplus.compat.MaxDenSpot;
-import dev.raiddenplus.compat.MegaDenSpot;
-import dev.raiddenplus.compat.RaidRender;
+import dev.raiddenplus.compat.*;
 import dev.raiddenplus.config.RaidsConfig;
+import dev.raiddenplus.dev.DevBuild;
 import dev.raiddenplus.dev.DevClientCommands;
 import dev.raiddenplus.look.CutsceneFov;
+import dev.raiddenplus.maxmove.MaxMoveFx.Body;
+import dev.raiddenplus.maxmove.MaxMoveFx.Cue;
+import dev.raiddenplus.maxmove.MaxMoveFx.Move;
+import dev.raiddenplus.maxmove.MaxMoveFx.Scene;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
@@ -27,511 +30,347 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.*;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Set;
+import java.util.*;
 
-/** Client side of the Max Move effects. */
 public final class MaxMovesClient {
-    public record View(Vec3 position, float yaw, float pitch, double fov) {
-    }
+    public record View(Vec3 position, float yaw, float pitch, double fov) {}
 
-    static final class Run {
-        final MaxMoves.Play play;
-        final MaxMoveFx.Move move;
-        final boolean old;
+    static final class RunningMove {
+        final MaxMoves.PlayPacket play;
+        final Move move;
+        final boolean isOld;
         final double length;
-        final long start = System.nanoTime();
-        final long seed;
-        final String who;
-        int beat, cue, hurt;
-        boolean attacked;
-        int keptOut = -1;
-        int fitted = -1;
-        MaxMoveFx.Body lastUser;
-        MaxMoveFx.Body[] lastTargets;
-        float lastYaw;
+        private final long startedAt = System.nanoTime();
+        private int nextCue;
+        private int nextHurt;
+        private boolean hasAttacked;
+        private @Nullable Body userBody;
+        private final Body[] targetBodies;
+        private float userYaw;
 
-        Run(MaxMoves.Play play, MaxMoveFx.Move move, boolean old, double length, String who) {
+        RunningMove(MaxMoves.PlayPacket play, Move move, boolean isOld, double length) {
             this.play = play;
             this.move = move;
-            this.old = old;
+            this.isOld = isOld;
             this.length = length;
-            this.who = who;
-            this.seed = play.token() * 7919L + play.user();
+            targetBodies = new Body[play.targetIds().length];
         }
 
-        double t() {
-            return (System.nanoTime() - start) / 1e9;
-        }
+        double getTime() { return (System.nanoTime() - startedAt) / 1e9; }
+        boolean isFilming() { return play.withCamera() && getTime() <= length; }
     }
 
-    static final double HEARD = 64;
-    static final double NEAR = 48;
-    static final List<Run> RUNS = new ArrayList<>();
-    private static final Set<String> UNKNOWN = new HashSet<>();
+    // Cobblemon sends its own attack and hurt animations as well and the hurt one can come after the move
+    private record SkippedAnimation(boolean isTarget, String moveId, long skipUntil, long moveEndsAt) {}
+
+    static final List<RunningMove> RUNS = new ArrayList<>();
+    private static final Map<Integer, SkippedAnimation> SKIPPED_ANIMATIONS = new HashMap<>();
+    private static final Set<String> ATTACK_ANIMATIONS = Set.of("physical", "special", "status");
+    private static final Set<String> HURT_ANIMATIONS = Set.of("recoil", "air_recoil", "hurt");
+    private static final Set<String> UNKNOWN_SOUNDS = new HashSet<>();
+    private static final double HEARING_RANGE = 64;
+    private static final double NEARBY_RANGE = 48;
+
     private static boolean warnedAnimation;
-    private static @Nullable CameraType before;
-    private static @Nullable View last;
+    private static @Nullable CameraType cameraBefore;
+    private static @Nullable View currentView;
+    private static @Nullable Boolean lastToldOld;
+    private static @Nullable MaxMoveStyle.WaitPacket longerWait;
+    private static int ticksSinceRead;
 
     public static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(MaxMoves.Play.TYPE,
+        ClientPlayNetworking.registerGlobalReceiver(MaxMoves.PlayPacket.TYPE,
                 (payload, context) -> context.client().execute(() -> start(payload)));
-        ClientPlayNetworking.registerGlobalReceiver(MaxMoveStyle.Wait.TYPE,
-                (payload, context) -> context.client().execute(() -> wait = payload));
+        ClientPlayNetworking.registerGlobalReceiver(MaxMoveStyle.WaitPacket.TYPE,
+                (payload, context) -> context.client().execute(() -> longerWait = payload));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            style();
-            tick();
+            if (client.getConnection() != null) tellStyle();
+            for (RunningMove run : List.copyOf(RUNS)) tick(run);
         });
+
         RaidRender.init();
-        RaidRender.collect(false, MaxMoveRenderer::submit);
-        DevClientCommands.register((dispatcher, context) -> dispatcher.register(ClientCommandManager.literal("oldmaxmoves")
-                .then(ClientCommandManager.argument("on", BoolArgumentType.bool()).executes(c -> {
-                    RaidsConfig.useOldMaxMoveAnimations(BoolArgumentType.getBool(c, "on"));
-                    c.getSource()
-                            .sendFeedback(Component.literal("[oldmaxmoves] " + (RaidsConfig.useOldMaxMoveAnimations() ? "old" : "current")
-                                    + " animations from the next Max Move"));
+        RaidRender.addCollector(false, MaxMoveRenderer::submit);
+        if (DevBuild.isDevBuild()) DevClientCommands.register((dispatcher, context) -> dispatcher.register(ClientCommandManager.literal("oldmaxmoves")
+                .then(ClientCommandManager.argument("on", BoolArgumentType.bool()).executes(command -> {
+                    RaidsConfig.useOldMaxMoveAnimations(BoolArgumentType.getBool(command, "on"));
+                    command.getSource().sendFeedback(Component.literal("[oldmaxmoves] "
+                            + (RaidsConfig.useOldMaxMoveAnimations() ? "old" : "current")
+                            + " animations from the next Max Move"));
                     return 1;
                 }))));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+
+        LeftWorld.onLeave(() -> {
             RUNS.clear();
-            HELD.clear();
+            SKIPPED_ANIMATIONS.clear();
             MaxMoveReach.clear();
             MaxDenSpot.clear();
             MegaDenSpot.clear();
-            told = null;
-            wait = null;
-            release("disconnected");
+            lastToldOld = null;
+            longerWait = null;
+            restoreCamera();
         });
-        CutsceneFov.register("max move", CutsceneFov.ORDER_OTHER - 6, game -> last == null ? CutsceneFov.OFF : last.fov);
+        CutsceneFov.register("max move", CutsceneFov.BASE_ORDER - 6, game -> currentView == null ? CutsceneFov.OFF : currentView.fov);
     }
 
-    private static @Nullable Boolean told;
-    private static @Nullable MaxMoveStyle.Wait wait;
-    private static int sinceRead;
-
-    private static void style() {
-        if (Minecraft.getInstance().getConnection() == null) return;
-        if (++sinceRead >= 40) {
-            sinceRead = 0;
-            RaidsConfig.reread();
+    // The setting's off by default so the server only needs to know when it's on or changes
+    private static void tellStyle() {
+        if (++ticksSinceRead >= 40) {
+            ticksSinceRead = 0;
+            RaidsConfig.reloadIfChanged();
         }
-        boolean old = RaidsConfig.useOldMaxMoveAnimations();
-        if (told != null && told == old || !ClientPlayNetworking.canSend(MaxMoveStyle.Told.TYPE)) return;
-        if (told != null || old) ClientPlayNetworking.send(new MaxMoveStyle.Told(old));
-        told = old;
+        boolean usesOld = RaidsConfig.useOldMaxMoveAnimations();
+        if (lastToldOld != null && lastToldOld == usesOld || !ClientPlayNetworking.canSend(MaxMoveStyle.StylePacket.TYPE)) return;
+        if (lastToldOld != null || usesOld) ClientPlayNetworking.send(new MaxMoveStyle.StylePacket(usesOld));
+        lastToldOld = usesOld;
     }
 
-    private static void start(MaxMoves.Play play) {
+    private static @Nullable Entity getEntity(int id) {
         Minecraft mc = Minecraft.getInstance();
-        boolean old = RaidsConfig.useOldMaxMoveAnimations();
-        MaxMoveFx.Move m = MaxMoveStyle.of(play.move(), old);
-        if (mc.level == null || m == null) return;
-        Entity user = mc.level.getEntity(play.user());
-        if (user == null) {
-            RaidDenPlus.LOGGER.debug("{}: user not loaded on this client, not shown", m.name);
-            return;
-        }
-        RUNS.removeIf(r -> {
-            boolean same = r.play.user() == play.user();
-            if (same) {
-                RaidDenPlus.LOGGER.debug("{}: stopped at {} s for the next one", r.move.name, f(r.t()));
-                unwatch(r);
-            }
-            return same;
-        });
-        double length = wait != null && wait.token() == play.token() ? Math.max(m.length, Math.min(m.length + 3, wait.seconds()))
-                : m.length;
-        Run r = new Run(play, m, old, length, user.getName().getString());
-        RUNS.add(r);
-        if (play.battle()) {
-            HELD.removeIf(h -> h.entity == play.user() || h.until < System.nanoTime());
-            HELD.add(new Held(play.user(), false, m, System.nanoTime() + Math.round((length + USER_HELD) * 1e9), 0));
-            if (play.hit()) {
-                for (int id : play.targets()) {
-                    HELD.removeIf(h -> h.entity == id);
-                    HELD.add(new Held(id, true, m, System.nanoTime() + Math.round((length + TARGET_HELD) * 1e9),
-                            System.nanoTime() + Math.round((length + 0.1) * 1e9)));
+        if (mc.level == null) return null;
+        return mc.level.getEntity(id);
+    }
+
+    private static void start(MaxMoves.PlayPacket play) {
+        boolean usesOld = RaidsConfig.useOldMaxMoveAnimations();
+        Move move = MaxMoveList.findMove(play.move(), usesOld);
+        Entity user = getEntity(play.userId());
+        if (move == null || user == null) return;
+
+        for (RunningMove run : List.copyOf(RUNS)) if (run.play.userId() == play.userId()) stop(run);
+        boolean hasLongerWait = longerWait != null && longerWait.token() == play.token();
+        double length;
+        if (hasLongerWait) length = Math.max(move.length, Math.min(move.length + 3, longerWait.seconds()));
+        else length = move.length;
+        RunningMove run = new RunningMove(play, move, usesOld, length);
+        RUNS.add(run);
+        if (play.inBattle()) {
+            SKIPPED_ANIMATIONS.values().removeIf(held -> held.skipUntil < System.nanoTime());
+            SKIPPED_ANIMATIONS.put(play.userId(), new SkippedAnimation(false, move.id, getNanoTimeIn(length + 0.5), 0));
+            if (play.landed()) {
+                for (int id : play.targetIds()) {
+                    SKIPPED_ANIMATIONS.put(id, new SkippedAnimation(true, move.id, getNanoTimeIn(length + 3), getNanoTimeIn(length + 0.1)));
                 }
             }
         }
-        MaxMoveFx.Scene s = scene(r, 1f);
-        MaxMoveReach.watch(user, s.fwd[0], s.fwd[2], s.user.h(), s.user.w() * 0.5);
-        for (int id : play.targets()) {
-            Entity e = mc.level.getEntity(id);
-            if (e == null || id == play.user()) continue;
-            MaxMoveFx.Body b = body(e, 1f);
-            double dx = s.user.x() - b.x();
-            double dz = s.user.z() - b.z();
-            if (dx * dx + dz * dz < 0.25) {
-                dx = -s.fwd[0];
-                dz = -s.fwd[2];
-            }
-            MaxMoveReach.watch(e, dx, dz, b.h(), b.w() * 0.5);
-        }
-        RaidDenPlus.LOGGER.debug("{} by {} on {} target(s) started ({}{}{}; user {} tall, target {} tall and {} away; ku {}, kt {}; {} s)",
-                m.name, r.who, play.targets().length, play.hit() ? "landed" : "missed or failed", play.camera() ? ", with camera" : "",
-                old ? ", old animation" : "", f(s.user.h()), f(s.target().h()), f(s.dist), f(s.ku()), f(s.kt()), f(length));
-    }
 
-    private static void tick() {
-        if (RUNS.isEmpty()) return;
-        for (Run r : new ArrayList<>(RUNS)) {
-            double t = r.t();
-            MaxMoveFx.Beat[] beats = r.move.beats();
-            while (r.beat < beats.length && beats[r.beat].at() <= t) {
-                MaxMoveFx.Beat b = beats[r.beat++];
-                RaidDenPlus.LOGGER.debug("{}: {} at {} s (due {} s)", r.move.name, b.name(), f(t), f(b.at()));
+        Scene scene = createScene(run, 1, false);
+        MaxMoveReach.startMeasuring(user, scene.forward[0], scene.forward[2], scene.user.height());
+        for (int id : play.targetIds()) {
+            Entity entity = getEntity(id);
+            if (entity == null || id == play.userId()) continue;
+            Body body = createBody(entity, 1, false);
+            double dx = scene.user.x() - body.x(), dz = scene.user.z() - body.z();
+            boolean isTooClose = dx * dx + dz * dz < 0.25;
+            double awayX = dx;
+            double awayZ = dz;
+            if (isTooClose) {
+                awayX = -scene.forward[0];
+                awayZ = -scene.forward[2];
             }
-            if (!r.attacked && t >= r.move.launch()) {
-                r.attacked = true;
-                attack(r, t);
-            }
-            double[] hurts = r.move.hurts();
-            while (r.hurt < hurts.length && hurts[r.hurt] <= t) {
-                r.hurt++;
-                if (r.play.hit()) hurt(r, t);
-            }
-            MaxMoveFx.Cue[] cues = r.move.cues();
-            while (r.cue < cues.length && cues[r.cue].at() <= t) {
-                MaxMoveFx.Cue c = cues[r.cue++];
-                if (c.when() == MaxMoveFx.Cue.HIT && !r.play.hit() || c.when() == MaxMoveFx.Cue.MISS && r.play.hit()) continue;
-                sound(r, c, t);
-            }
-            if (t > r.length + 0.05) {
-                RUNS.remove(r);
-                unwatch(r);
-                RaidDenPlus.LOGGER.debug("{} by {} done at {} s", r.move.name, r.who, f(t));
-            }
+            MaxMoveReach.startMeasuring(entity, awayX, awayZ, body.height());
         }
     }
 
-    private static final Set<String> ATTACKS = Set.of("physical", "special", "status");
-    private static final Set<String> HURTS = Set.of("recoil", "air_recoil", "hurt");
-    private static final String[] HURT = {"recoil", "hurt"};
-    static final double USER_HELD = 0.5;
-    static final double TARGET_HELD = 3.0;
-
-    private static final class Held {
-        final int entity;
-        final boolean target;
-        final MaxMoveFx.Move move;
-        final long until, during;
-        boolean after;
-
-        Held(int entity, boolean target, MaxMoveFx.Move move, long until, long during) {
-            this.entity = entity;
-            this.target = target;
-            this.move = move;
-            this.until = until;
-            this.during = during;
-        }
+    private static long getNanoTimeIn(double seconds) {
+        return System.nanoTime() + Math.round(seconds * 1e9);
     }
 
-    private static final List<Held> HELD = new ArrayList<>();
+    private static void stop(RunningMove run) {
+        RUNS.remove(run);
+        MaxMoveReach.forget(run.play.userId());
+        for (int id : run.play.targetIds()) MaxMoveReach.forget(id);
+    }
 
-    public static boolean swallow(int entity, Set<String> names) {
-        if (HELD.isEmpty() || names == null) return false;
+    private static void tick(RunningMove run) {
+        double t = run.getTime();
+        double[] hurts = run.move.flinchTimes;
+        Cue[] cues = run.move.cues;
+        if (!run.hasAttacked && t >= run.move.attackStart) {
+            run.hasAttacked = true;
+            String anim = run.play.animation();
+            if (anim.equals("status")) playAnimation(run.play.userId(), anim);
+            else playAnimation(run.play.userId(), anim, anim.equals("special") ? "physical" : "special");
+        }
+
+        for (; run.nextHurt < hurts.length && hurts[run.nextHurt] <= t; run.nextHurt++) {
+            if (run.play.landed()) for (int id : run.play.targetIds()) playAnimation(id, "recoil", "hurt");
+        }
+        for (; run.nextCue < cues.length && cues[run.nextCue].seconds() <= t; run.nextCue++) {
+            Cue cue = cues[run.nextCue];
+            if (cue.condition() == Cue.ALWAYS || cue.condition() == (run.play.landed() ? Cue.HIT : Cue.MISS)) playSound(run, cue.sound());
+        }
+        if (t > run.length + 0.05) stop(run);
+    }
+
+    public static boolean skipAnimation(int entityId, Set<String> animations) {
+        SkippedAnimation held = SKIPPED_ANIMATIONS.get(entityId);
         long now = System.nanoTime();
-        for (Held h : HELD) {
-            if (h.entity != entity || now > h.until) continue;
-            if (!h.target) {
-                for (String n : names) {
-                    if (ATTACKS.contains(n) || n.equals(h.move.id)) {
-                        RaidDenPlus.LOGGER.debug("{}: dropped Cobblemon's attack animation {}", h.move.name, names);
-                        return true;
-                    }
-                }
-                continue;
-            }
-            boolean hurt = false;
-            for (String n : names) {
-                hurt |= HURTS.contains(n);
-            }
-            if (!hurt) continue;
-            if (now > h.during) {
-                if (h.after) continue;
-                h.after = true;
-            }
-            RaidDenPlus.LOGGER.debug("{}: dropped Cobblemon's hurt animation {}", h.move.name, names);
-            return true;
+        if (held == null || animations == null || now > held.skipUntil) return false;
+        if (!held.isTarget) {
+            return animations.stream().anyMatch(animation -> ATTACK_ANIMATIONS.contains(animation) || animation.equals(held.moveId));
         }
-        return false;
+        if (animations.stream().noneMatch(HURT_ANIMATIONS::contains)) return false;
+        if (now > held.moveEndsAt) SKIPPED_ANIMATIONS.remove(entityId);
+        return true;
     }
 
-    private static void attack(Run r, double t) {
-        String anim = r.play.anim();
-        String[] names = anim.equals("status") ? new String[]{"status"}
-                : new String[]{anim, anim.equals("special") ? "physical" : "special"};
-        Entity e = Minecraft.getInstance().level == null ? null : Minecraft.getInstance().level.getEntity(r.play.user());
-        String played = animate(e, names);
-        if (played != null) {
-            RaidDenPlus.LOGGER.debug("{}: {} attack animation {} at {} s", r.move.name, r.who, played, f(t));
-        } else {
-            RaidDenPlus.LOGGER.debug("{}: {} has no attack animation ({}); none played", r.move.name, r.who, String.join(", ", names));
-        }
-    }
-
-    private static void hurt(Run r, double t) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) return;
-        for (int id : r.play.targets()) {
-            Entity e = mc.level.getEntity(id);
-            if (e == null) continue;
-            String played = animate(e, HURT);
-            if (played != null) {
-                RaidDenPlus.LOGGER.debug("{}: {} hurt animation {} at {} s", r.move.name, e.getName().getString(), played, f(t));
-            } else if (r.hurt == 1) {
-                RaidDenPlus.LOGGER.debug("{}: {} has no hurt animation (recoil, hurt); none played", r.move.name, e.getName().getString());
-            }
-        }
-    }
-
-    static @Nullable String animate(@Nullable Entity e, String... names) {
-        if (!(e instanceof PosableEntity posable) || !(posable.getDelegate() instanceof PosableState state)
-                || state.getCurrentModel() == null)
-            return null;
+    private static void playAnimation(int entityId, String... names) {
+        if (!(getEntity(entityId) instanceof PosableEntity posable) || !(posable.getDelegate() instanceof PosableState state)
+                || state.getCurrentModel() == null) return;
         for (String name : names) {
             try {
                 if (state.getCurrentModel().getAnimation(state, name, state.getRuntime()) != null) {
                     state.addFirstAnimation(Set.of(name));
-                    return name;
+                    return;
                 }
-            } catch (RuntimeException ex) {
-                if (!warnedAnimation) RaidDenPlus.LOGGER.warn("Couldn't play animation {} for a Max Move", name, ex);
+            } catch (RuntimeException e) {
+                if (!warnedAnimation) RaidDenPlus.LOGGER.warn("Couldn't play animation {} for a Max Move", name, e);
                 warnedAnimation = true;
             }
         }
-        return null;
     }
 
-    private static void sound(Run r, MaxMoveFx.Cue c, double t) {
+    private static void playSound(RunningMove run, String name) {
         Minecraft mc = Minecraft.getInstance();
-        ResourceLocation key = RaidDenPlus.id("max_move." + c.sound());
+        ResourceLocation key = RaidDenPlus.id("max_move." + name);
         if (mc.getSoundManager().getSoundEvent(key) == null) {
-            if (UNKNOWN.add(c.sound())) RaidDenPlus.LOGGER.warn("Max Move sound max_move.{} isn't registered", c.sound());
+            if (UNKNOWN_SOUNDS.add(name)) RaidDenPlus.LOGGER.warn("Max Move sound max_move.{} isn't registered", name);
             return;
         }
-        if (r.play.camera()) {
-            mc.getSoundManager()
-                    .play(new SimpleSoundInstance(key, SoundSource.PLAYERS, 1f, 1f, RandomSource.create(), false, 0,
-                            SoundInstance.Attenuation.NONE, 0, 0, 0, true));
-        } else {
-            MaxMoveFx.Body u = r.lastUser;
-            if (u == null || mc.player == null) return;
-            double d = mc.player.position().distanceTo(new Vec3(u.x(), u.y() + u.h() / 2, u.z()));
-            float volume = (float) Math.max(0, 1 - d / HEARD);
+        float volume = 1;
+        if (!run.play.withCamera()) {
+            if (run.userBody == null || mc.player == null) return;
+            double distance = mc.player.position().distanceTo(toVec3(run.userBody.atHeight(0.5)));
+            volume = (float) Math.max(0, 1 - distance / HEARING_RANGE);
             if (volume <= 0.02f) return;
-            mc.getSoundManager()
-                    .play(new SimpleSoundInstance(key, SoundSource.PLAYERS, volume, 1f, RandomSource.create(), false, 0,
-                            SoundInstance.Attenuation.NONE, 0, 0, 0, true));
         }
-        RaidDenPlus.LOGGER.debug("{}: sound max_move.{} at {} s (due {} s)", r.move.name, c.sound(), f(t), f(c.at()));
+        mc.getSoundManager().play(new SimpleSoundInstance(key, SoundSource.PLAYERS, volume, 1, RandomSource.create(), false, 0,
+                SoundInstance.Attenuation.NONE, 0, 0, 0, true));
     }
 
-    static MaxMoveFx.Scene scene(Run r, float partial) {
-        return scene(r, partial, false);
+    static Scene createScene(RunningMove run, float partial, boolean withOthers) {
+        MaxMoves.PlayPacket play = run.play;
+        Entity userEntity = getEntity(play.userId());
+        if (userEntity != null && !userEntity.isRemoved()) {
+            run.userBody = createBody(userEntity, partial, true);
+            run.userYaw = userEntity instanceof LivingEntity living ? living.yBodyRot : userEntity.getYRot();
+        }
+
+        for (int i = 0; i < run.targetBodies.length; i++) {
+            Entity entity = getEntity(play.targetIds()[i]);
+            if (entity != null && !entity.isRemoved()) run.targetBodies[i] = createBody(entity, partial, false);
+        }
+        Body aimSpot = new Body(play.x(), play.y(), play.z(), 1.5, 1.0);
+        Body user = run.userBody == null ? aimSpot : run.userBody;
+        Body[] targets;
+        if (run.targetBodies.length == 0 && !run.move.id.equals("maxguard")) targets = new Body[]{aimSpot};
+        else targets = Arrays.stream(run.targetBodies).filter(Objects::nonNull).toArray(Body[]::new);
+        return new Scene(run.move.id, user, targets, withOthers ? getNearbyBodies(run, user, targets, partial) : new Body[0], play.landed(),
+                play.token() * 7919L + play.userId(), run.userYaw);
     }
 
-    static MaxMoveFx.Scene scene(Run r, float partial, boolean withOthers) {
+    private static Body[] getNearbyBodies(RunningMove run, Body user, Body[] targets, float partial) {
+        Set<Integer> involvedIds = new HashSet<>(Set.of(run.play.userId()));
+        for (int id : run.play.targetIds()) involvedIds.add(id);
+        AABB box = getBoxAround(user);
+        if (targets.length > 0) box = box.minmax(getBoxAround(targets[0]));
+        return Minecraft.getInstance().level.getEntitiesOfClass(PokemonEntity.class, box).stream()
+                .filter(entity -> !involvedIds.contains(entity.getId()) && !entity.isRemoved() && !entity.isInvisible())
+                .map(entity -> createBody(entity, partial, false)).toArray(Body[]::new);
+    }
+
+    private static AABB getBoxAround(Body body) {
+        return new AABB(toVec3(body.feet()), toVec3(body.atHeight(1))).inflate(NEARBY_RANGE);
+    }
+
+    private static Body createBody(Entity entity, float partial, boolean useModelSize) {
+        Vec3 pos = entity.getPosition(partial);
+        double height = Math.max(0.3, entity.getBbHeight()), width = Math.max(0.3, entity.getBbWidth());
+        if (entity instanceof PokemonEntity pokemonEntity) {
+            Pokemon pokemon = pokemonEntity.getPokemon();
+            double scale = pokemon.getForm().getBaseScale() * pokemon.getScaleModifier();
+            height = Math.max(height, pokemon.getForm().getHitbox().height() * scale);
+            width = Math.max(width, pokemon.getForm().getHitbox().width() * scale);
+        }
+        double[] middle = {pos.x, pos.z};
+        if (useModelSize) {
+            double modelHeight = MaxMoveReach.getTop(entity.getId());
+            if (modelHeight > 0.3) height = modelHeight;
+            middle = MaxMoveReach.getMiddle(entity.getId(), pos.x, pos.z);
+        }
+        return new Body(middle[0], pos.y, middle[1], height, width, MaxMoveReach.getReach(entity.getId(), height));
+    }
+
+    public static boolean isFilming(int userId) {
+        return RUNS.stream().anyMatch(run -> run.play.userId() == userId && run.isFilming());
+    }
+
+    public static boolean isCameraOn() { return currentView != null; }
+    private static Vec3 toVec3(double[] xyz) { return new Vec3(xyz[0], xyz[1], xyz[2]); }
+
+    public static @Nullable View updateView(float partial) {
         Minecraft mc = Minecraft.getInstance();
-        Entity u = mc.level == null ? null : mc.level.getEntity(r.play.user());
-        if (u != null && !u.isRemoved()) {
-            r.lastUser = body(u, partial, true);
-            r.lastYaw = u instanceof LivingEntity l ? l.yBodyRot : u.getYRot();
-        }
-        List<MaxMoveFx.Body> ts = new ArrayList<>();
-        for (int i = 0; i < r.play.targets().length; i++) {
-            Entity e = mc.level == null ? null : mc.level.getEntity(r.play.targets()[i]);
-            if (e != null && !e.isRemoved()) {
-                ts.add(body(e, partial));
-            } else if (r.lastTargets != null && i < r.lastTargets.length && r.lastTargets[i] != null) {
-                ts.add(r.lastTargets[i]);
-            }
-        }
-        if (ts.isEmpty() && !r.move.id.equals("maxguard") && r.play.targets().length == 0)
-            ts.add(new MaxMoveFx.Body(r.play.x(), r.play.y(), r.play.z(), 1.5, 1.0));
-        MaxMoveFx.Body[] targets = ts.toArray(new MaxMoveFx.Body[0]);
-        if (targets.length > 0) r.lastTargets = targets;
-        MaxMoveFx.Body user = r.lastUser != null ? r.lastUser : new MaxMoveFx.Body(r.play.x(), r.play.y(), r.play.z(), 1.5, 1.0);
-        return new MaxMoveFx.Scene(r.move.id, user, targets, withOthers ? others(r, user, partial) : new MaxMoveFx.Body[0], r.play.hit(),
-                r.seed, r.lastYaw);
-    }
-
-    private static MaxMoveFx.Body[] others(Run r, MaxMoveFx.Body user, float partial) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) return new MaxMoveFx.Body[0];
-        Set<Integer> skip = new HashSet<>();
-        skip.add(r.play.user());
-        for (int id : r.play.targets()) {
-            skip.add(id);
-        }
-        AABB box = new AABB(user.x(), user.y(), user.z(), user.x(), user.y() + user.h(), user.z()).inflate(NEAR);
-        if (r.lastTargets != null && r.lastTargets.length > 0) {
-            MaxMoveFx.Body t = r.lastTargets[0];
-            box = box.minmax(new AABB(t.x(), t.y(), t.z(), t.x(), t.y() + t.h(), t.z()).inflate(NEAR));
-        }
-        List<MaxMoveFx.Body> out = new ArrayList<>();
-        for (PokemonEntity e : mc.level.getEntitiesOfClass(PokemonEntity.class, box)) {
-            if (skip.contains(e.getId()) || e.isRemoved() || e.isInvisible()) continue;
-            out.add(body(e, partial));
-        }
-        return out.toArray(new MaxMoveFx.Body[0]);
-    }
-
-    private static MaxMoveFx.Body body(Entity e, float partial) {
-        return body(e, partial, false);
-    }
-
-    private static MaxMoveFx.Body body(Entity e, float partial, boolean drawn) {
-        Vec3 p = e.getPosition(partial);
-        double h = Math.max(0.3, e.getBbHeight());
-        double w = Math.max(0.3, e.getBbWidth());
-        if (e instanceof PokemonEntity mon) {
-            Pokemon pokemon = mon.getPokemon();
-            double k = pokemon.getForm().getBaseScale() * pokemon.getScaleModifier();
-            h = Math.max(h, pokemon.getForm().getHitbox().height() * k);
-            w = Math.max(w, pokemon.getForm().getHitbox().width() * k);
-        }
-        double[] at = {p.x, p.z};
-        if (drawn) {
-            double top = MaxMoveReach.top(e.getId());
-            if (top > 0.3) h = top;
-            at = MaxMoveReach.middle(e.getId(), p.x, p.z);
-        }
-        return new MaxMoveFx.Body(at[0], p.y, at[1], h, w, MaxMoveReach.of(e.getId(), h));
-    }
-
-    private static void unwatch(Run r) {
-        MaxMoveReach.forget(r.play.user());
-        for (int id : r.play.targets()) {
-            MaxMoveReach.forget(id);
-        }
-    }
-
-    private static @Nullable Run cameraRun() {
-        for (int i = RUNS.size() - 1; i >= 0; i--) {
-            Run r = RUNS.get(i);
-            if (r.play.camera() && r.t() <= r.length) return r;
-        }
-        return null;
-    }
-
-    public static boolean filming(int user) {
-        for (Run r : RUNS) {
-            if (r.play.camera() && r.play.user() == user && r.t() <= r.length) return true;
-        }
-        return false;
-    }
-
-    public static boolean cameraOn() {
-        return last != null;
-    }
-
-    public static @Nullable View view(float partial) {
-        Run r = cameraRun();
-        Minecraft mc = Minecraft.getInstance();
-        if (r == null || mc.level == null || mc.player == null) {
-            release(r == null ? "the move is over" : "no level");
+        RunningMove run = null;
+        for (RunningMove other : RUNS) if (other.isFilming()) run = other;
+        if (run == null || mc.level == null || mc.player == null) {
+            restoreCamera();
             return null;
         }
-        View v;
+
         try {
-            MaxMoveFx.Scene s = scene(r, partial, true);
-            double t = r.t();
-            MaxMoveCam.View raw = MaxMoveCam.raw(r.move.shots(), s, t);
-            if (raw == null) {
-                release("no shot");
-                return null;
-            }
-            MaxMoveCam.aspect = Math.max(1.0, (double) mc.getWindow().getWidth() / Math.max(1, mc.getWindow().getHeight()));
-            MaxMoveCam.View fit = MaxMoveCam.fitGiant(r.move.shots(), s, t, raw);
-            MaxMoveCam.View c = MaxMoveCam.clear(fit, s);
-            Vec3 look = new Vec3(c.look()[0], c.look()[1], c.look()[2]);
-            Vec3 eye = new Vec3(c.eye()[0], c.eye()[1], c.eye()[2]);
-            Vec3 free = clearOfBlocks(mc, s, look, eye);
-            int shot = Arrays.asList(r.move.shots()).indexOf(MaxMoveCam.at(r.move.shots(), t));
-            if (fit != raw && r.fitted != shot) {
-                r.fitted = shot;
-                RaidDenPlus.LOGGER.debug("{}: shot {} pulled back {} blocks to keep its giant whole", r.move.name, shot + 1,
-                        f(MaxMoveFx.len(MaxMoveFx.sub(fit.eye(), raw.eye()))));
-            }
-            if (c != fit && r.keptOut != shot) {
-                r.keptOut = shot;
-                MaxMoveFx.Body in = MaxMoveCam.inside(fit.eye(), s);
-                RaidDenPlus.LOGGER.debug("{}: shot {} moved out of a Pokémon {} tall ({} blocks of room) by {} blocks", r.move.name,
-                        shot + 1, in == null ? "?" : f(in.h()), in == null ? "?" : f(MaxMoveCam.room(in)),
-                        f(MaxMoveFx.len(MaxMoveFx.sub(c.eye(), fit.eye()))));
-            }
-            eye = free;
-            Vec3 d = look.subtract(eye);
-            double flat = Math.sqrt(d.x * d.x + d.z * d.z);
-            float yaw = (float) Math.toDegrees(Math.atan2(-d.x, d.z));
-            float pitch = (float) -Math.toDegrees(Math.atan2(d.y, Math.max(1e-6, flat)));
-            v = new View(eye, yaw, pitch, c.fov());
+            MaxMoveCam.aspectRatio = Math.max(1.0, (double) mc.getWindow().getWidth() / Math.max(1, mc.getWindow().getHeight()));
+            Scene scene = createScene(run, partial, true);
+            MaxMoveCam.View view = MaxMoveCam.getView(run.move.shots, scene, run.getTime());
+            Vec3 target = toVec3(view.lookAt());
+            Vec3 eye = getClearEye(mc, scene, target, toVec3(view.eye()));
+            Vec3 direction = target.subtract(eye);
+            float yaw = (float) Math.toDegrees(Math.atan2(-direction.x, direction.z));
+            float pitch = (float) -Math.toDegrees(Math.atan2(direction.y,
+                    Math.max(1e-6, Math.sqrt(direction.x * direction.x + direction.z * direction.z))));
+            currentView = new View(eye, yaw, pitch, view.fov());
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.error("Max Move camera failed and was stopped", e);
-            RUNS.remove(r);
-            release("failed");
+            RUNS.remove(run);
+            restoreCamera();
             return null;
         }
-        if (before == null) {
-            before = mc.options.getCameraType();
-            if (before != CameraType.FIRST_PERSON) mc.options.setCameraType(CameraType.FIRST_PERSON);
-            RaidDenPlus.LOGGER.debug("{}: camera on", r.move.name);
+
+        if (cameraBefore == null) {
+            cameraBefore = mc.options.getCameraType();
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
         }
-        last = v;
-        return v;
+        return currentView;
     }
 
-    private static final double[] LIFTS = {0.5, 1.0, 2.0};
-
-    private static Vec3 clearOfBlocks(Minecraft mc, MaxMoveFx.Scene s, Vec3 look, Vec3 eye) {
-        Vec3 stop = blocked(mc, look, eye);
-        if (stop == null) return eye;
-        for (double lift : LIFTS) {
-            double[] up = MaxMoveCam.clearEye(new double[]{eye.x, eye.y + lift, eye.z}, new double[]{look.x, look.y, look.z}, s, true);
-            Vec3 at = new Vec3(up[0], up[1], up[2]);
-            if (blocked(mc, look, at) == null) return at;
+    private static Vec3 getClearEye(Minecraft mc, Scene scene, Vec3 target, Vec3 eye) {
+        Vec3 blockPos = findBlockBetween(mc, target, eye);
+        if (blockPos == null) return eye;
+        double[] targetXyz = {target.x, target.y, target.z};
+        // Going over the top looks better than going closer
+        for (double extraHeight : new double[]{0.5, 1.0, 2.0}) {
+            Vec3 pos = toVec3(MaxMoveCam.moveOutOfBodies(new double[]{eye.x, eye.y + extraHeight, eye.z}, targetXyz, scene, true));
+            if (findBlockBetween(mc, target, pos) == null) return pos;
         }
-        Vec3 in = stop.add(look.subtract(eye).normalize().scale(0.35));
-        double[] kept = MaxMoveCam.clearEye(new double[]{in.x, in.y, in.z}, new double[]{look.x, look.y, look.z}, s, false);
-        return new Vec3(kept[0], kept[1], kept[2]);
+        Vec3 closerPos = blockPos.add(target.subtract(eye).normalize().scale(0.35));
+        return toVec3(MaxMoveCam.moveOutOfBodies(new double[]{closerPos.x, closerPos.y, closerPos.z}, targetXyz, scene, false));
     }
 
-    private static @Nullable Vec3 blocked(Minecraft mc, Vec3 look, Vec3 eye) {
-        Vec3 way = eye.subtract(look);
-        double len = way.length();
-        if (len < 0.6) return null;
-        Vec3 from = look.add(way.scale(0.5 / len));
-        BlockHitResult hit = mc.level.clip(new ClipContext(from, eye, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
-        if (hit.getType() == HitResult.Type.MISS) return null;
-        if (hit.getLocation().distanceToSqr(from) < 0.0025) return null;
+    private static @Nullable Vec3 findBlockBetween(Minecraft mc, Vec3 target, Vec3 eye) {
+        Vec3 direction = eye.subtract(target);
+        double distance = direction.length();
+        if (distance < 0.6) return null;
+        Vec3 start = target.add(direction.scale(0.5 / distance));
+        BlockHitResult hit = mc.level.clip(new ClipContext(start, eye, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
+        if (hit.getType() == HitResult.Type.MISS || hit.getLocation().distanceToSqr(start) < 0.0025) return null;
         return hit.getLocation();
     }
 
-    private static void release(String why) {
-        if (before == null) {
-            last = null;
-            return;
-        }
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.options.getCameraType() != before) mc.options.setCameraType(before);
-        before = null;
-        last = null;
-        RaidDenPlus.LOGGER.debug("Max Move camera off ({})", why);
-    }
-
-    static String f(double v) {
-        return String.format(Locale.ROOT, "%.2f", v);
+    private static void restoreCamera() {
+        if (cameraBefore != null) Minecraft.getInstance().options.setCameraType(cameraBefore);
+        cameraBefore = null;
+        currentView = null;
     }
 }

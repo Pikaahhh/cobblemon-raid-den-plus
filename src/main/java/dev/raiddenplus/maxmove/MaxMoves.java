@@ -1,32 +1,24 @@
 package dev.raiddenplus.maxmove;
 
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
-import com.cobblemon.mod.common.api.moves.Move;
-import com.cobblemon.mod.common.api.moves.MoveTemplate;
-import com.cobblemon.mod.common.api.moves.Moves;
+import com.cobblemon.mod.common.api.moves.*;
 import com.cobblemon.mod.common.battles.dispatch.BattleDispatch;
 import com.cobblemon.mod.common.battles.dispatch.UntilDispatch;
-import com.cobblemon.mod.common.battles.interpreter.instructions.DamageInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.FailInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.MissInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.MoveInstruction;
+import com.cobblemon.mod.common.battles.interpreter.instructions.*;
 import com.cobblemon.mod.common.battles.pokemon.BattlePokemon;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.RaidCam;
 import dev.raiddenplus.dev.DevBuild;
 import dev.raiddenplus.dev.DevCommands;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.*;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -37,342 +29,246 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
-/** Server side of the Max Move effects. */
 public final class MaxMoves {
-    public record Play(int token, String move, int user, int[] targets, double x, double y, double z, boolean hit, boolean camera,
-            String anim, boolean battle) implements CustomPacketPayload {
-        public static final Type<Play> TYPE = new Type<>(RaidDenPlus.id("max_move"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Play> CODEC = StreamCodec.of((buf, p) -> {
-            buf.writeVarInt(p.token);
-            buf.writeUtf(p.move);
-            buf.writeVarInt(p.user);
-            buf.writeVarInt(p.targets.length);
-            for (int id : p.targets) {
-                buf.writeVarInt(id);
-            }
-            buf.writeDouble(p.x);
-            buf.writeDouble(p.y);
-            buf.writeDouble(p.z);
-            buf.writeBoolean(p.hit);
-            buf.writeBoolean(p.camera);
-            buf.writeUtf(p.anim);
-            buf.writeBoolean(p.battle);
-        }, buf -> {
-            int token = buf.readVarInt();
-            String move = buf.readUtf();
-            int user = buf.readVarInt();
-            int[] targets = new int[Math.min(8, buf.readVarInt())];
-            for (int i = 0; i < targets.length; i++) {
-                targets[i] = buf.readVarInt();
-            }
-            return new Play(token, move, user, targets, buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readBoolean(),
-                    buf.readBoolean(), buf.readUtf(), buf.readBoolean());
-        });
+    public record PlayPacket(int token, String move, int userId, int[] targetIds, double x, double y, double z, boolean landed,
+            boolean withCamera, String animation, boolean inBattle) implements CustomPacketPayload {
+        public static final Type<PlayPacket> TYPE = new Type<>(RaidDenPlus.id("max_move"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PlayPacket> CODEC = StreamCodec.ofMember(PlayPacket::write,
+                PlayPacket::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
+        private PlayPacket(RegistryFriendlyByteBuf buf) {
+            this(buf.readVarInt(), buf.readUtf(), buf.readVarInt(), buf.readVarIntArray(8), buf.readDouble(), buf.readDouble(),
+                    buf.readDouble(), buf.readBoolean(), buf.readBoolean(), buf.readUtf(), buf.readBoolean());
         }
-    }
 
-    static final double SLACK = 0.2;
-    static final double GAP = 1.5;
-    private static int tokens;
-    private static final List<Queued> QUEUE = new ArrayList<>();
-
-    private record Queued(UUID player, String move, long at, boolean boss) {
-    }
-
-    static final double BOSS_REACH = 64;
-
-    public static void register() {
-        PayloadTypeRegistry.playS2C().register(Play.TYPE, Play.CODEC);
-        MaxMoveStyle.register();
-        if (!DevBuild.on()) return;
-        DevCommands.register(dev -> dev.then(Commands.literal("maxmove")
-                .then(Commands.argument("move", StringArgumentType.word())
-                        .suggests((c, b) -> SharedSuggestionProvider.suggest(suggestions(), b))
-                        .executes(c -> dev(c, null, false))
-                        .then(Commands.literal("boss").executes(c -> dev(c, null, true)))
-                        .then(Commands.argument("target", EntityArgument.entity())
-                                .executes(c -> dev(c, EntityArgument.getEntity(c, "target"), false))))));
-        ServerTickEvents.END_SERVER_TICK.register(server -> {
-            if (QUEUE.isEmpty()) return;
-            long now = System.nanoTime();
-            for (Queued q : new ArrayList<>(QUEUE)) {
-                if (now < q.at) continue;
-                QUEUE.remove(q);
-                ServerPlayer p = server.getPlayerList().getPlayer(q.player);
-                if (p != null) devPlay(p, q.move, null, null, q.boss);
-            }
-        });
-    }
-
-    private static List<String> suggestions() {
-        List<String> out = new ArrayList<>();
-        for (String id : MaxMoveList.ids()) {
-            out.add(id.substring(3));
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeVarInt(token);
+            buf.writeUtf(move);
+            buf.writeVarInt(userId);
+            buf.writeVarIntArray(targetIds);
+            buf.writeDouble(x);
+            buf.writeDouble(y);
+            buf.writeDouble(z);
+            buf.writeBoolean(landed);
+            buf.writeBoolean(withCamera);
+            buf.writeUtf(animation);
+            buf.writeBoolean(inBattle);
         }
-        out.add("all");
-        return out;
+
+        @Override public Type<PlayPacket> type() { return TYPE; }
     }
 
-    public static void used(MoveInstruction move, PokemonBattle battle, @Nullable BattlePokemon target) {
-        try {
-            String id = move.getEffect().getId().toLowerCase(Locale.ROOT);
-            MaxMoveFx.Move own = MaxMoveList.of(id);
-            String typed = own == null ? gmaxFallback(id) : null;
-            MaxMoveFx.Move m = own != null ? own : typed == null ? null : MaxMoveList.of(typed);
-            if (m == null) return;
-            if (own == null) {
-                RaidDenPlus.LOGGER.debug("{}: shown as {} (its type's Max Move)", id, m.name);
-                id = typed;
-            }
-            BattlePokemon user = move.getUserPokemon();
-            PokemonEntity at = user == null ? null : user.getEntity();
-            if (at == null) {
-                RaidDenPlus.LOGGER.debug("{}: the user has no entity, so nothing is shown or held", m.name);
-                return;
-            }
-            List<Integer> ids = new ArrayList<>();
-            for (String pnx : move.getSpreadTargets()) {
-                for (var slot : battle.getActivePokemon()) {
-                    if (pnx.equals(slot.getPNX()) && slot.getBattlePokemon() != null && slot.getBattlePokemon().getEntity() != null) {
-                        int e = slot.getBattlePokemon().getEntity().getId();
-                        if (e != at.getId() && !ids.contains(e)) ids.add(e);
-                    }
-                }
-            }
-            if (ids.isEmpty() && target != null && target != user && target.getEntity() != null) ids.add(target.getEntity().getId());
-            boolean hit = landed(move);
-            int token = ++tokens;
-            Vec3 spot = at.position().add(at.getLookAngle().multiply(1, 0, 1).normalize().scale(8));
-            int[] targets = ids.stream().mapToInt(Integer::intValue).toArray();
-            String anim = category(id, user.getEffectedPokemon());
-            Set<ServerPlayer> cam = watchers(at, battle);
-            Set<ServerPlayer> watching = new LinkedHashSet<>(cam);
-            watching.addAll(RaidCam.raiders(battle, at));
-            double seconds = MaxMoveStyle.seconds(m, watching);
-            RaidCam.maxWatchers(battle, at, id, cam);
-            MaxMoveStyle.wait(m, token, seconds, cam);
-            int sent = send(at, cam, new Play(token, id, at.getId(), targets, spot.x, spot.y, spot.z, hit, true, anim, true));
-            long start = System.nanoTime();
-            double hold = seconds + SLACK;
-            battle.dispatchToFront((BattleDispatch) b -> new UntilDispatch(() -> {
-                boolean done = (System.nanoTime() - start) / 1e9 >= hold;
-                if (done) {
-                    RaidDenPlus.LOGGER.debug("{} by {}: the battle goes on after {} s", m.name, user.getName().getString(),
-                            String.format(Locale.ROOT, "%.2f", (System.nanoTime() - start) / 1e9));
-                }
-                return done;
-            }));
-            RaidDenPlus.LOGGER.debug("{} by {} on {} target(s){}: sent to {}, battle held {} s, attack animation {}", m.name,
-                    user.getName().getString(), targets.length, hit ? "" : " (missed or failed)", sent,
-                    String.format(Locale.ROOT, "%.2f", hold), anim);
-        } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't play a Max Move effect", e);
-        }
-    }
+    private record QueuedMove(UUID playerId, String move, long startsAt, boolean onBoss) {}
 
-    private static final Map<String, String> GMAX = Map.ofEntries(Map.entry("venusaur", "gmaxvinelash"),
-            Map.entry("charizard", "gmaxwildfire"), Map.entry("blastoise", "gmaxcannonade"), Map.entry("butterfree", "gmaxbefuddle"),
-            Map.entry("pikachu", "gmaxvoltcrash"), Map.entry("meowth", "gmaxgoldrush"), Map.entry("machamp", "gmaxchistrike"),
-            Map.entry("gengar", "gmaxterror"), Map.entry("kingler", "gmaxfoamburst"), Map.entry("lapras", "gmaxresonance"),
-            Map.entry("eevee", "gmaxcuddle"), Map.entry("snorlax", "gmaxreplenish"), Map.entry("garbodor", "gmaxmalodor"),
-            Map.entry("melmetal", "gmaxmeltdown"), Map.entry("copperajah", "gmaxsteelsurge"), Map.entry("duraludon", "gmaxdepletion"),
-            Map.entry("corviknight", "gmaxwindrage"), Map.entry("orbeetle", "gmaxgravitas"), Map.entry("toxtricity", "gmaxstunshock"),
-            Map.entry("centiskorch", "gmaxcentiferno"), Map.entry("hatterene", "gmaxsmite"), Map.entry("grimmsnarl", "gmaxsnooze"),
-            Map.entry("alcremie", "gmaxfinale"), Map.entry("drednaw", "gmaxstonesurge"), Map.entry("coalossal", "gmaxvolcalith"),
-            Map.entry("flapple", "gmaxtartness"), Map.entry("appletun", "gmaxsweetness"), Map.entry("sandaconda", "gmaxsandblast"),
-            Map.entry("inteleon", "gmaxhydrosnipe"), Map.entry("cinderace", "gmaxfireball"), Map.entry("rillaboom", "gmaxdrumsolo"));
-
-    public static @Nullable String ofType(@Nullable Pokemon user, String type) {
-        String gmax = user != null && user.getGmaxFactor() ? GMAX.get(user.getSpecies().getResourceIdentifier().getPath()) : null;
-        if (gmax != null) {
-            MoveTemplate template = Moves.getByName(gmax);
-            if (template != null && template.getElementalType().getName().equalsIgnoreCase(type)) return gmax;
-        }
-        return ofType(type);
-    }
-
-    static @Nullable String gmaxFallback(String id) {
-        if (!id.startsWith("gmax")) return null;
-        MoveTemplate template = Moves.getByName(id);
-        return template == null ? null : ofType(template.getElementalType().getName());
-    }
-
-    public static @Nullable String ofType(String type) {
-        for (Map.Entry<String, String> e : TYPES.entrySet()) {
-            if (e.getValue().equalsIgnoreCase(type)) return e.getKey();
-        }
-        return null;
-    }
-
-    private static final Map<String, String> TYPES = Map.ofEntries(Map.entry("maxflare", "fire"), Map.entry("maxgeyser", "water"),
+    private static final Map<String, String> MAX_MOVE_TYPES = Map.ofEntries(Map.entry("maxflare", "fire"), Map.entry("maxgeyser", "water"),
             Map.entry("maxlightning", "electric"), Map.entry("maxovergrowth", "grass"), Map.entry("maxhailstorm", "ice"),
             Map.entry("maxknuckle", "fighting"), Map.entry("maxooze", "poison"), Map.entry("maxquake", "ground"),
             Map.entry("maxairstream", "flying"), Map.entry("maxmindstorm", "psychic"), Map.entry("maxflutterby", "bug"),
             Map.entry("maxrockfall", "rock"), Map.entry("maxphantasm", "ghost"), Map.entry("maxwyrmwind", "dragon"),
             Map.entry("maxdarkness", "dark"), Map.entry("maxsteelspike", "steel"), Map.entry("maxstarfall", "fairy"),
             Map.entry("maxstrike", "normal"));
+    private static final int BOSS_SEARCH_RANGE = 64;
+    private static final List<QueuedMove> DEV_QUEUE = new ArrayList<>();
+    private static int lastToken;
 
-    static String category(String id, @Nullable Pokemon pokemon) {
-        if (id.equals("maxguard")) return "status";
-        String type = TYPES.get(id);
-        int physical = 0;
-        int special = 0;
-        if (pokemon != null && type != null) {
-            for (Move move : pokemon.getMoveSet().getMoves()) {
-                if (!type.equalsIgnoreCase(move.getTemplate().getElementalType().getName())) continue;
-                String c = move.getTemplate().getDamageCategory().getName().toLowerCase(Locale.ROOT);
-                if (c.equals("physical")) {
-                    physical++;
-                } else if (c.equals("special")) {
-                    special++;
+    public static void register() {
+        Packets.registerToClient(PlayPacket.TYPE, PlayPacket.CODEC);
+        MaxMoveStyle.register();
+        if (!DevBuild.isDevBuild()) return;
+
+        DevCommands.register(dev -> dev.then(Commands.literal("maxmove")
+                .then(Commands.argument("move", StringArgumentType.word())
+                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(getSuggestions(), builder))
+                        .executes(context -> runCommand(context, null, false))
+                        .then(Commands.literal("boss").executes(context -> runCommand(context, null, true)))
+                        .then(Commands.argument("target", EntityArgument.entity())
+                                .executes(context -> runCommand(context, EntityArgument.getEntity(context, "target"), false))))));
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            long now = System.nanoTime();
+            for (QueuedMove queued : List.copyOf(DEV_QUEUE)) {
+                if (now < queued.startsAt) continue;
+                DEV_QUEUE.remove(queued);
+                ServerPlayer player = server.getPlayerList().getPlayer(queued.playerId);
+                if (player != null) playForDev(player, MaxMoveList.findMove(queued.move), null, null, queued.onBoss);
+            }
+        });
+    }
+
+    public static void onMoveUsed(MoveInstruction move, PokemonBattle battle, @Nullable BattlePokemon target) {
+        try {
+            String id = move.getEffect().getId().toLowerCase(Locale.ROOT);
+            if (MaxMoveList.findMove(id) == null) id = getPlainMaxMove(id);
+            MaxMoveFx.Move effect = MaxMoveList.findMove(id);
+            BattlePokemon user = move.getUserPokemon();
+            PokemonEntity userEntity = user == null ? null : user.getEntity();
+            if (effect == null || userEntity == null) return;
+            Set<Integer> targets = new LinkedHashSet<>();
+            for (String targetPnx : move.getSpreadTargets()) {
+                for (var slot : battle.getActivePokemon()) {
+                    BattlePokemon battlePokemon = slot.getBattlePokemon();
+                    PokemonEntity targetEntity;
+                    if (battlePokemon == null || !targetPnx.equals(slot.getPNX())) targetEntity = null;
+                    else targetEntity = battlePokemon.getEntity();
+                    if (targetEntity != null && targetEntity != userEntity) targets.add(targetEntity.getId());
                 }
             }
-        }
-        if (physical != special) return physical > special ? "physical" : "special";
-        return pokemon == null || pokemon.getAttack() >= pokemon.getSpecialAttack() ? "physical" : "special";
-    }
-
-    private static boolean landed(MoveInstruction move) {
-        boolean missed = false;
-        boolean hurt = false;
-        for (Object i : move.getInstructionSet().findInstructionsCausedBy(move)) {
-            if (i instanceof FailInstruction) return false;
-            if (i instanceof MissInstruction) missed = true;
-            if (i instanceof DamageInstruction) hurt = true;
-        }
-        return hurt || !missed;
-    }
-
-    private static Set<ServerPlayer> watchers(Entity user, PokemonBattle battle) {
-        Set<ServerPlayer> cam = new LinkedHashSet<>(battle.getPlayers());
-        if (user.level().getServer() != null) {
-            for (UUID u : battle.getSpectators()) {
-                ServerPlayer p = user.level().getServer().getPlayerList().getPlayer(u);
-                if (p != null) cam.add(p);
+            if (targets.isEmpty() && target != null && target != user && target.getEntity() != null) {
+                targets.add(target.getEntity().getId());
             }
+            Vec3 aimPos = userEntity.position().add(userEntity.getLookAngle().multiply(1, 0, 1).normalize().scale(8));
+            PlayPacket play = new PlayPacket(++lastToken, id, userEntity.getId(), targets.stream().mapToInt(i -> i).toArray(), aimPos.x,
+                    aimPos.y, aimPos.z, hasLanded(move), true, getAttackAnimation(id, user.getEffectedPokemon()), true);
+            Set<ServerPlayer> cameraPlayers = getWatchers(userEntity, battle);
+            Set<ServerPlayer> allWatchers = new LinkedHashSet<>(cameraPlayers);
+            allWatchers.addAll(RaidCam.getBattleWatchers(battle, userEntity));
+            double seconds = MaxMoveStyle.getLongestLength(effect, allWatchers);
+            RaidCam.addMaxMoveWatchers(battle, userEntity, id, cameraPlayers);
+            MaxMoveStyle.sendWait(effect, play.token, seconds, cameraPlayers);
+            send(userEntity, cameraPlayers, play);
+            long startedAt = System.nanoTime();
+            battle.dispatchToFront((BattleDispatch) dispatched ->
+                    new UntilDispatch(() -> (System.nanoTime() - startedAt) / 1e9 >= seconds + 0.2));
+        } catch (RuntimeException e) {
+            RaidDenPlus.LOGGER.warn("Couldn't play a Max Move effect", e);
         }
-        return cam;
     }
 
-    private static int send(Entity user, Set<ServerPlayer> cam, Play play) {
-        int sent = 0;
-        for (ServerPlayer p : cam) {
-            if (!ServerPlayNetworking.canSend(p, Play.TYPE)) continue;
-            ServerPlayNetworking.send(p, play);
-            sent++;
-        }
-        Play onlook = new Play(play.token, play.move, play.user, play.targets, play.x, play.y, play.z, play.hit, false, play.anim,
-                play.battle);
-        for (ServerPlayer p : PlayerLookup.tracking(user)) {
-            if (cam.contains(p) || !ServerPlayNetworking.canSend(p, Play.TYPE)) continue;
-            ServerPlayNetworking.send(p, onlook);
-            sent++;
-        }
-        return sent;
+    // G-Max Moves don't have their own effects yet and use the Max Move of their type
+    private static @Nullable String getPlainMaxMove(String id) {
+        MoveTemplate gmax = null;
+        if (id.startsWith("gmax")) gmax = Moves.getByName(id);
+        if (gmax == null) return null;
+        String type = gmax.getElementalType().getName();
+        return MAX_MOVE_TYPES.keySet().stream().filter(maxMove -> MAX_MOVE_TYPES.get(maxMove).equalsIgnoreCase(type)).findFirst()
+                .orElse(null);
     }
 
-    private static int dev(CommandContext<CommandSourceStack> ctx, @Nullable Entity target, boolean boss) throws CommandSyntaxException {
-        ServerPlayer player = ctx.getSource().getPlayerOrException();
-        String move = StringArgumentType.getString(ctx, "move").toLowerCase(Locale.ROOT);
+    private static String getAttackAnimation(String id, @Nullable Pokemon pokemon) {
+        if (id.equals("maxguard")) return "status";
+        if (pokemon == null) return "physical";
+        int physical = 0, special = 0;
+        for (Move move : pokemon.getMoveSet().getMoves()) {
+            if (!move.getTemplate().getElementalType().getName().equalsIgnoreCase(MAX_MOVE_TYPES.get(id))) continue;
+            String category = move.getTemplate().getDamageCategory().getName();
+            if (category.equalsIgnoreCase("physical")) physical++;
+            if (category.equalsIgnoreCase("special")) special++;
+        }
+        if (physical != special) {
+            return physical > special ? "physical" : "special";
+        }
+        if (pokemon.getAttack() >= pokemon.getSpecialAttack()) return "physical";
+        return "special";
+    }
+
+    private static boolean hasLanded(MoveInstruction move) {
+        boolean missed = false, dealtDamage = false;
+        for (Object instruction : move.getInstructionSet().findInstructionsCausedBy(move)) {
+            if (instruction instanceof FailInstruction) return false;
+            missed |= instruction instanceof MissInstruction;
+            dealtDamage |= instruction instanceof DamageInstruction;
+        }
+        return dealtDamage || !missed;
+    }
+
+    private static Set<ServerPlayer> getWatchers(Entity user, PokemonBattle battle) {
+        Set<ServerPlayer> cameraPlayers = new LinkedHashSet<>(battle.getPlayers());
+        if (user.getServer() == null) return cameraPlayers;
+        for (UUID id : battle.getSpectators()) {
+            ServerPlayer player = user.getServer().getPlayerList().getPlayer(id);
+            if (player != null) cameraPlayers.add(player);
+        }
+        return cameraPlayers;
+    }
+
+    private static void send(Entity user, Set<ServerPlayer> cameraPlayers, PlayPacket play) {
+        for (ServerPlayer player : cameraPlayers) Packets.send(player, play);
+        PlayPacket withoutCamera = new PlayPacket(play.token, play.move, play.userId, play.targetIds, play.x, play.y, play.z, play.landed,
+                false, play.animation, play.inBattle);
+        for (ServerPlayer player : PlayerLookup.tracking(user)) if (!cameraPlayers.contains(player)) Packets.send(player, withoutCamera);
+    }
+
+    private static List<String> getSuggestions() {
+        List<String> names = new ArrayList<>();
+        for (String id : MaxMoveList.MOVES.keySet()) names.add(id.substring(3));
+        names.add("all");
+        return names;
+    }
+
+    private static int runCommand(CommandContext<CommandSourceStack> context, @Nullable Entity target,
+            boolean boss) throws CommandSyntaxException {
+        ServerPlayer player = context.getSource().getPlayerOrException();
+        String move = StringArgumentType.getString(context, "move").toLowerCase(Locale.ROOT);
         if (move.equals("all")) {
-            long at = System.nanoTime();
-            for (MaxMoveFx.Move m : MaxMoveList.all()) {
-                QUEUE.add(new Queued(player.getUUID(), m.id, at, boss));
-                at += Math.round((m.length + GAP) * 1e9);
+            long startsAt = System.nanoTime();
+            for (MaxMoveFx.Move effect : MaxMoveList.MOVES.values()) {
+                DEV_QUEUE.add(new QueuedMove(player.getUUID(), effect.id, startsAt, boss));
+                startsAt += Math.round((effect.length + 1.5) * 1e9);
             }
-            ctx.getSource()
-                    .sendSuccess(() -> Component.literal("[maxmove] every Max Move in turn, " + MaxMoveList.ids().size() + " of them"
-                            + (boss ? ", on the biggest Pokémon near" : "")), false);
+            context.getSource().sendSuccess(() -> Component.literal("[maxmove] every Max Move in turn, " + MaxMoveList.MOVES.size()
+                    + " of them"
+                    + (boss ? ", on the biggest Pokémon near" : "")), false);
             return 1;
         }
-        if (!move.startsWith("max")) move = "max" + move;
-        if (MaxMoveList.of(move) == null) {
-            ctx.getSource().sendFailure(Component.literal("[maxmove] moves: " + String.join(", ", suggestions())));
-            return 0;
-        }
-        String said = devPlay(player, move, target, ctx.getSource(), boss);
-        return said == null ? 0 : 1;
+
+        MaxMoveFx.Move effect = MaxMoveList.findMove(move.startsWith("max") ? move : "max" + move);
+        if (effect != null) return playForDev(player, effect, target, context.getSource(), boss);
+        context.getSource().sendFailure(Component.literal("[maxmove] moves: " + String.join(", ", getSuggestions())));
+        return 0;
     }
 
-    private static @Nullable String devPlay(ServerPlayer player, String move, @Nullable Entity target, @Nullable CommandSourceStack source,
+    private static List<PokemonEntity> getPokemonNear(Entity from, double range) {
+        return from.level().getEntitiesOfClass(PokemonEntity.class, from.getBoundingBox().inflate(range));
+    }
+
+    private static @Nullable PokemonEntity findNearest(Entity from, double range, double maxDistance, @Nullable Entity excluded) {
+        return getPokemonNear(from, range).stream()
+                .filter(entity -> entity != excluded && entity.distanceToSqr(from) < maxDistance * maxDistance)
+                .min(Comparator.comparingDouble(entity -> entity.distanceToSqr(from))).orElse(null);
+    }
+
+    private static @Nullable PokemonEntity findBoss(ServerPlayer player) {
+        List<PokemonEntity> nearby = getPokemonNear(player, BOSS_SEARCH_RANGE);
+        double tallest = nearby.stream().mapToDouble(Entity::getBbHeight).max().orElse(0);
+        return nearby.stream().filter(entity -> entity.getBbHeight() >= tallest * 0.8)
+                .max(Comparator.comparing((PokemonEntity entity) -> entity.getOwnerUUID() == null).thenComparing(Entity::getBbHeight))
+                .orElse(null);
+    }
+
+    private static int fail(@Nullable CommandSourceStack source, String text) {
+        if (source != null) source.sendFailure(Component.literal("[maxmove] " + text));
+        return 0;
+    }
+
+    private static int playForDev(ServerPlayer player, MaxMoveFx.Move effect, @Nullable Entity target, @Nullable CommandSourceStack source,
             boolean boss) {
-        MaxMoveFx.Move m = MaxMoveList.of(move);
-        if (boss && m != null && !m.id.equals("maxguard")) {
-            List<PokemonEntity> near = player.level().getEntitiesOfClass(PokemonEntity.class, player.getBoundingBox().inflate(BOSS_REACH));
-            double tallest = 0;
-            for (PokemonEntity e : near) {
-                tallest = Math.max(tallest, e.getBbHeight());
-            }
-            PokemonEntity big = null;
-            for (PokemonEntity e : near) {
-                if (e.getBbHeight() < tallest * 0.8) continue;
-                boolean wild = e.getOwnerUUID() == null;
-                boolean bigWild = big != null && big.getOwnerUUID() == null;
-                if (big == null || wild && !bigWild || wild == bigWild && e.getBbHeight() > big.getBbHeight()) big = e;
-            }
-            if (big == null) {
-                if (source != null) {
-                    source.sendFailure(Component.literal("[maxmove] no Pokémon within " + (int) BOSS_REACH + " blocks to aim at"));
-                }
-                return null;
-            }
-            target = big;
+        boolean isGuard = effect.id.equals("maxguard");
+        if (boss && !isGuard) {
+            target = findBoss(player);
+            if (target == null) return fail(source, "no Pokémon within " + BOSS_SEARCH_RANGE + " blocks to aim at");
         }
-        PokemonEntity user = null;
-        double best = Double.MAX_VALUE;
-        for (PokemonEntity e : player.level().getEntitiesOfClass(PokemonEntity.class, player.getBoundingBox().inflate(32))) {
-            if (e == target) continue;
-            double d = e.distanceToSqr(player);
-            if (d < best) {
-                best = d;
-                user = e;
-            }
-        }
-        if (user == null || m == null) {
-            if (source != null) source.sendFailure(Component.literal("[maxmove] no Pokémon within 32 blocks to use it"));
-            return null;
-        }
-        Entity aim = target;
-        String from = target != null ? (boss ? "the biggest Pokémon near" : "the given target") : "";
-        if (aim == null && !m.id.equals("maxguard")) {
-            best = 40 * 40;
-            for (PokemonEntity e : user.level().getEntitiesOfClass(PokemonEntity.class, user.getBoundingBox().inflate(40))) {
-                if (e == user) continue;
-                double d = e.distanceToSqr(user);
-                if (d < best) {
-                    best = d;
-                    aim = e;
-                }
-            }
-            from = aim != null ? "the Pokémon nearest the user" : "nothing near: a spot ahead of the user";
-        }
+
+        PokemonEntity user = findNearest(player, 32, 1e9, target);
+        if (user == null) return fail(source, "no Pokémon within 32 blocks to use it");
+
+        if (target == null) target = findNearest(user, 40, 40, user);
         Vec3 ahead = player.getLookAngle().multiply(1, 0, 1);
         if (ahead.lengthSqr() < 1e-4) ahead = new Vec3(0, 0, 1);
-        Vec3 spot = user.position().add(ahead.normalize().scale(Math.max(8, user.getBbHeight() * 2.5)));
-        int[] targets = aim == null || m.id.equals("maxguard") ? new int[0] : new int[]{aim.getId()};
-        int sent = send(user, Set.of(player), new Play(++tokens, m.id, user.getId(), targets, spot.x, spot.y, spot.z, true, true,
-                category(m.id, user.getPokemon()), false));
-        String what = m.name + " by " + user.getPokemon().getSpecies().getName()
-                + (targets.length > 0 ? " on " + aim.getName().getString() : m.id.equals("maxguard") ? "" : " at a spot ahead");
-        RaidDenPlus.LOGGER.debug("Dev Max Move {} by {}: {} ({}; user {} blocks tall{}), sent to {}", move, player.getName().getString(),
-                what, from, String.format(Locale.ROOT, "%.1f", user.getBbHeight()),
-                aim == null ? ""
-                        : ", target " + String.format(Locale.ROOT, "%.1f", aim.getBbHeight()) + " blocks tall, "
-                                + String.format(Locale.ROOT, "%.1f", aim.distanceTo(user)) + " away",
-                sent);
-        if (source != null) source.sendSuccess(() -> Component.literal("[maxmove] " + what), false);
-        return what;
+        Vec3 aimPos = user.position().add(ahead.normalize().scale(Math.max(8, user.getBbHeight() * 2.5)));
+        int[] targets;
+        if (target == null || isGuard) targets = new int[0];
+        else targets = new int[]{target.getId()};
+        send(user, Set.of(player), new PlayPacket(++lastToken, effect.id, user.getId(), targets, aimPos.x, aimPos.y, aimPos.z, true, true,
+                getAttackAnimation(effect.id, user.getPokemon()), false));
+        String targetText;
+        if (isGuard) targetText = "";
+        else if (target == null) targetText = " at a spot ahead";
+        else targetText = " on " + target.getName().getString();
+        if (source != null) {
+            source.sendSuccess(() -> Component.literal("[maxmove] " + effect.name + " by " + user.getPokemon().getSpecies()
+                    .getName() + targetText), false);
+        }
+        return 1;
     }
 }

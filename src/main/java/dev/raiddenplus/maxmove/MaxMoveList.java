@@ -1,34 +1,27 @@
 package dev.raiddenplus.maxmove;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Set;
+import dev.raiddenplus.maxmove.MaxMoveFx.Move;
 
-/** The Max Moves with their own effects. */
+import java.util.*;
+
 public final class MaxMoveList {
-    private static final Map<String, MaxMoveFx.Move> MOVES = new LinkedHashMap<>();
+    static final Map<String, Move> MOVES = byId(new MoveFlare(), new MoveStrike(), new MoveGuard(), new MoveGeyser(), new MoveLightning(),
+            new MoveKnuckle(), new MoveHailstorm(), new MoveOoze(), new MoveAirstream(), new MoveFlutterby(), new MoveOvergrowth(),
+            new MoveQuake(), new MoveRockfall(), new MoveSteelspike(), new MovePhantasm(), new MoveStarfall(), new MoveWyrmwind(),
+            new MoveMindstorm(), new MoveDarkness());
+    private static final Map<String, Move> OLD_MOVES = byId(new OldFlare(), new OldStrike(), new OldGuard(), new OldGeyser(),
+            new OldLightning(), new OldKnuckle(), new OldHailstorm(), new OldOoze(), new OldAirstream(), new OldFlutterby(),
+            new OldOvergrowth(), new OldQuake(), new OldRockfall(), new OldSteelspike(), new OldPhantasm(), new OldStarfall(),
+            new OldWyrmwind(), new OldMindstorm(), new OldDarkness());
 
-    static {
-        for (MaxMoveFx.Move m : new MaxMoveFx.Move[]{new MoveFlare(), new MoveStrike(), new MoveGuard(), new MoveGeyser(),
-                new MoveLightning(), new MoveKnuckle(), new MoveHailstorm(), new MoveOoze(), new MoveAirstream(), new MoveFlutterby(),
-                new MoveOvergrowth(), new MoveQuake(), new MoveRockfall(), new MoveSteelspike(), new MovePhantasm(), new MoveStarfall(),
-                new MoveWyrmwind(), new MoveMindstorm(), new MoveDarkness()}) {
-            MOVES.put(m.id, m);
-        }
+    private MaxMoveList() {}
+
+    private static Map<String, Move> byId(Move... moves) {
+        Map<String, Move> movesById = new LinkedHashMap<>();
+        for (Move move : moves) movesById.put(move.id, move);
+        return movesById;
     }
 
-    private MaxMoveList() {
-    }
-
-    public static MaxMoveFx.Move of(String id) {
-        return id == null ? null : MOVES.get(id);
-    }
-
-    public static Iterable<MaxMoveFx.Move> all() {
-        return MOVES.values();
-    }
-
-    public static Set<String> ids() {
-        return MOVES.keySet();
-    }
+    public static Move findMove(String id) { return findMove(id, false); }
+    static Move findMove(String id, boolean isOld) { return (isOld ? OLD_MOVES : MOVES).get(id); }
 }

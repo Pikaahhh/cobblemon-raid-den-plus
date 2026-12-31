@@ -14,65 +14,58 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.saveddata.SavedData;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 
-/** What a player gets inside a raid den, saved until they're out of it, as anything on a den's floor is cleared with it. */
-public final class KeptItems extends SavedData {
+// Players would lose anything they get in a den or while they're dead if we didn't save it here
+final class KeptItems extends SavedData {
     private static final Codec<Map<UUID, List<ItemStack>>> CODEC = Codec.unboundedMap(UUIDUtil.STRING_CODEC, ItemStack.CODEC.listOf());
     private static final SavedData.Factory<KeptItems> TYPE = new SavedData.Factory<>(KeptItems::new, KeptItems::load, null);
-    private static final String FILE = "raid_den_plus_kept_items";
 
     private final Map<UUID, List<ItemStack>> kept = new HashMap<>();
 
     static void register() {
-        ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, from, to) -> back(player));
-        ServerPlayerEvents.AFTER_RESPAWN.register((old, player, alive) -> back(player));
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> back(handler.getPlayer()));
+        ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, from, to) -> giveBack(player));
+        ServerPlayerEvents.AFTER_RESPAWN.register((old, player, alive) -> giveBack(player));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> giveBack(handler.getPlayer()));
     }
 
-    private static KeptItems of(ServerPlayer player) {
-        return player.server.overworld().getDataStorage().computeIfAbsent(TYPE, FILE);
+    private static KeptItems get(ServerPlayer player) {
+        return player.server.overworld().getDataStorage().computeIfAbsent(TYPE, "raid_den_plus_kept_items");
     }
 
-    static void reward(ServerPlayer player, ItemStack stack, boolean theirs) {
-        if (!SvRaidReturn.inRaid(player.level())) {
-            hand(player, stack, theirs);
+    private static boolean mustWait(ServerPlayer player) {
+        return player.isDeadOrDying() || SvRaidReturn.isInRaid(player.level());
+    }
+
+    static void reward(ServerPlayer player, ItemStack stack, boolean onlyForThem) {
+        if (!mustWait(player)) {
+            giveOrDrop(player, stack, onlyForThem);
         } else if (!stack.isEmpty()) {
-            KeptItems items = of(player);
-            List<ItemStack> mine = items.kept.computeIfAbsent(player.getUUID(), id -> new ArrayList<>());
-            while (!stack.isEmpty()) {
-                mine.add(stack.split(stack.getMaxStackSize()));
-            }
+            KeptItems items = get(player);
+            items.kept.computeIfAbsent(player.getUUID(), id -> new ArrayList<>()).add(stack);
             items.setDirty();
         }
     }
 
     static void give(ServerPlayer player, ItemStack stack) {
-        if (stack.isEmpty() || player.getInventory().add(stack) || stack.isEmpty()) return;
-        reward(player, stack, true);
+        if (!stack.isEmpty() && !player.getInventory().add(stack)) reward(player, stack, true);
     }
 
-    private static void hand(ServerPlayer player, ItemStack stack, boolean theirs) {
-        if (stack.isEmpty() || player.getInventory().add(stack) || stack.isEmpty()) return;
+    private static void giveOrDrop(ServerPlayer player, ItemStack stack, boolean onlyForThem) {
+        if (stack.isEmpty() || player.getInventory().add(stack)) return;
         ItemEntity dropped = player.drop(stack, false);
-        if (dropped != null && theirs) dropped.setTarget(player.getUUID());
+        // Keeps other players from picking it up
+        if (dropped != null && onlyForThem) dropped.setTarget(player.getUUID());
     }
 
-    private static void back(ServerPlayer player) {
-        if (SvRaidReturn.inRaid(player.level())) return;
-        KeptItems items = of(player);
-        List<ItemStack> mine = items.kept.remove(player.getUUID());
-        if (mine == null) return;
+    private static void giveBack(ServerPlayer player) {
+        if (mustWait(player)) return;
+        KeptItems items = get(player);
+        List<ItemStack> stacks = items.kept.remove(player.getUUID());
+        if (stacks == null) return;
         items.setDirty();
-        for (ItemStack stack : mine) {
-            hand(player, stack.copy(), true);
-        }
+        stacks.forEach(stack -> giveOrDrop(player, stack, true));
         player.containerMenu.broadcastChanges();
-        RaidDenPlus.LOGGER.debug("{} is out of the den and gets what they won: {}", player.getName().getString(), mine);
     }
 
     private static KeptItems load(CompoundTag tag, HolderLookup.Provider lookup) {

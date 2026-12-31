@@ -21,19 +21,17 @@ import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Adds the bright edge of its Tera type to a Terastallized Pokémon's body, wrapping the model draw in LivingEntityRenderer.render for
- * Cobblemon's posable models only. */
 @Mixin(LivingEntityRenderer.class)
 public abstract class TeraRimMixin {
     @WrapOperation(method = "render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/MultiBufferSource;getBuffer(Lnet/minecraft/client/renderer/RenderType;)Lcom/mojang/blaze3d/vertex/VertexConsumer;"))
-    private VertexConsumer raid_den_plus$terapagos(MultiBufferSource source, RenderType type, Operation<VertexConsumer> original,
+    private VertexConsumer raid_den_plus$addTerapagosRim(MultiBufferSource source, RenderType type, Operation<VertexConsumer> original,
             @Local(argsOnly = true) LivingEntity entity) {
-        if (TeraCrown.species(entity, TeraCrown.TERAPAGOS) && !MegaShowdownConfig.legacyTeraEffect && entity instanceof PokemonEntity mon
-                && mon.getDelegate() instanceof PokemonClientDelegate state) {
-            String aspect = TeraCrown.aspect(entity);
+        if (TeraCrown.isSpecies(entity, TeraCrown.TERAPAGOS) && !MegaShowdownConfig.legacyTeraEffect
+                && entity instanceof PokemonEntity pokemon && pokemon.getDelegate() instanceof PokemonClientDelegate delegate) {
+            String aspect = TeraCrown.getTeraAspect(entity);
             if (aspect != null) {
-                type = MSDRenderTypes.pokemonShader(
-                        VaryingModelRepository.INSTANCE.getTexture(mon.getPokemon().getSpecies().getResourceIdentifier(), state), aspect);
+                type = MSDRenderTypes.pokemonShader(VaryingModelRepository.INSTANCE.getTexture(pokemon.getPokemon().getSpecies()
+                        .getResourceIdentifier(), delegate), aspect);
             }
         }
         return original.call(source, type);
@@ -41,8 +39,8 @@ public abstract class TeraRimMixin {
 
     @WrapOperation(method = "render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/model/EntityModel;renderToBuffer(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V"))
     private void raid_den_plus$teraRim(EntityModel<?> model, PoseStack pose, VertexConsumer consumer, int light, int overlay, int color,
-            Operation<Void> original, @Local(argsOnly = true) LivingEntity entity, @Local(argsOnly = true) MultiBufferSource buffer) {
-        original.call(model, pose, model instanceof PosableEntityModel<?> ? TeraRim.wrap(entity, pose, consumer, buffer) : consumer, light,
+            Operation<Void> original, @Local(argsOnly = true) LivingEntity entity) {
+        original.call(model, pose, model instanceof PosableEntityModel<?> ? TeraRim.addRim(entity, pose, consumer, null) : consumer, light,
                 overlay, color);
     }
 }

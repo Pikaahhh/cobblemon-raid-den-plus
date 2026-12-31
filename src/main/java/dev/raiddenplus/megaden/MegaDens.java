@@ -2,6 +2,7 @@ package dev.raiddenplus.megaden;
 
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
 import com.cobblemon.mod.common.pokemon.Species;
+import com.github.yajatkaul.mega_showdown.gimmick.MegaGimmick;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
@@ -10,27 +11,25 @@ import com.necro.raid.dens.common.CobblemonRaidDens;
 import com.necro.raid.dens.common.blocks.ModBlocks;
 import com.necro.raid.dens.common.blocks.block.RaidCrystalBlock;
 import com.necro.raid.dens.common.blocks.entity.RaidCrystalBlockEntity;
-import com.necro.raid.dens.common.data.raid.RaidBoss;
-import com.necro.raid.dens.common.data.raid.RaidCycleMode;
-import com.necro.raid.dens.common.data.raid.RaidTier;
-import com.necro.raid.dens.common.data.raid.RaidType;
+import com.necro.raid.dens.common.data.raid.*;
 import com.necro.raid.dens.common.registry.CustomRaidRegistries;
 import com.necro.raid.dens.common.registry.custom.RaidRegistry;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.MaxRaids;
 import dev.raiddenplus.compat.StandardDens;
+import dev.raiddenplus.dev.DevBuild;
 import dev.raiddenplus.dev.DevCommands;
+import dev.raiddenplus.maps.DenKind;
 import dev.raiddenplus.maps.DenRecords;
 import dev.raiddenplus.maps.MapDens;
 import dev.raiddenplus.megafight.MegaArena;
+import dev.raiddenplus.megafight.MegaForms;
 import dev.raiddenplus.megafight.MegaRaids;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.*;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.ClickEvent;
-import net.minecraft.network.chat.Component;
+import net.minecraft.core.Registry;
+import net.minecraft.network.chat.*;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -44,332 +43,332 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.BitSet;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
-/** Mega Raid Dens: Raid Dens' crystals whose boss's file has raid_feature MEGA. */
+// Mega dens are Raid Dens' own crystals but with a boss that has MEGA as its raid_feature
 public final class MegaDens {
-    public static final String CARD = "mega";
-    static final int ONE_IN = 2;
+    public static final String MAP_CARD = "mega";
+    public static final String STONE_KEY = "raid_den_plus_mega_stone";
+    public static final VoxelShape SHAPE = Shapes.block();
     private static final String FEATURE = "mega";
-    public static final String STONE = "raid_den_plus_mega_stone";
-    public static final VoxelShape SHAPE = Shapes.box(0, 0, 0, 1, 1, 1);
     private static final Pattern FORM = Pattern.compile("mega_evolution=(\\w+)");
-    private static final long POOL_CHECK = 5000;
+    private static final int MEGA_CHANCE_ONE_IN = 2;
+    private static final long POOL_REFRESH_MS = 5000;
     private static final double PLACE_REACH = 6;
 
-    private enum Pick {
-        MEGA, ALL
-    }
+    private enum Pick { MEGA, ALL }
 
-    private static final ThreadLocal<Pick> PICK = new ThreadLocal<>();
-    private static final Map<ResourceLocation, String> SPECIES = new ConcurrentHashMap<>();
-    private static final Set<ResourceLocation> MISSING = ConcurrentHashMap.newKeySet();
-    private static final Map<ResourceLocation, String> FORMS = new ConcurrentHashMap<>();
+    private static final ThreadLocal<Pick> CURRENT_PICK = new ThreadLocal<>();
+    private static final Map<ResourceLocation, String> SPECIES_BY_BOSS = new ConcurrentHashMap<>();
+    private static final Set<ResourceLocation> MISSING_DENS = ConcurrentHashMap.newKeySet();
+    private static final Map<ResourceLocation, String> FORM_BY_BOSS = new ConcurrentHashMap<>();
     private static volatile Set<ResourceLocation> bosses = Set.of();
-    private static volatile BitSet indices = new BitSet();
-    private static volatile BitSet pool = new BitSet();
-    private static volatile long poolAt;
-
-    private MegaDens() {
-    }
+    private static volatile BitSet megaIndices = new BitSet();
+    private static volatile BitSet availableMegas = new BitSet();
+    private static volatile long poolCheckedAt;
+    private static volatile boolean poolHasUnsetMegas;
 
     public static void register() {
         MegaRaids.register();
         OldMegaDens.register();
+        RedDistortions.register();
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             bosses = Set.of();
-            indices = new BitSet();
-            pool = new BitSet();
+            megaIndices = new BitSet();
+            availableMegas = new BitSet();
         });
-        DevCommands.register(dev -> dev.then(Commands.literal("megaden")
-                .then(Commands.literal("nearest").executes(MegaDens::nearest))
+
+        if (DevBuild.isDevBuild()) DevCommands.register(dev -> dev.then(Commands.literal("megaden")
+                .then(Commands.literal("nearest").executes(MegaDens::tellNearestDens))
                 .then(Commands.argument("species", StringArgumentType.word())
-                        .suggests((c, b) -> SharedSuggestionProvider
-                                .suggest(MegaRaids.megaSpecies().stream().map(s -> s.getResourceIdentifier().getPath()).toList(), b))
-                        .executes(c -> place(c, StringArgumentType.getString(c, "species"), 0))
+                        .suggests((context, builder) ->
+                                SharedSuggestionProvider.suggest(MegaRaids.getMegaSpecies().stream()
+                                        .map(species -> species.getResourceIdentifier().getPath()), builder))
+                        .executes(context -> placeDen(context, 0))
                         .then(Commands.argument("stars", IntegerArgumentType.integer(1, 7))
-                                .executes(c -> place(c, StringArgumentType.getString(c, "species"),
-                                        IntegerArgumentType.getInteger(c, "stars")))))));
+                                .executes(context -> placeDen(context, IntegerArgumentType.getInteger(context, "stars")))))));
     }
 
-    public static boolean is(@Nullable ResourceLocation boss) {
+    public static boolean isMega(@Nullable ResourceLocation boss) {
         return boss != null && bosses.contains(boss);
     }
 
-    public static boolean is(@Nullable RaidBoss boss) {
-        return boss != null && is(boss.getId());
+    public static boolean isMega(@Nullable RaidBoss boss) {
+        return boss != null && isMega(boss.getId());
     }
 
-    public static boolean is(@Nullable BlockEntity crystal) {
-        return crystal instanceof RaidCrystalBlockEntity den && is(den.getRaidBossLocation());
+    public static boolean isMega(@Nullable BlockEntity crystal) {
+        return crystal instanceof RaidCrystalBlockEntity den && isMega(den.getRaidBossLocation());
     }
 
     public interface Marked {
-        @Nullable
-        String raid_den_plus$stone();
+        @Nullable String raid_den_plus$stone();
     }
 
-    public static @Nullable String stoneOf(@Nullable ResourceLocation boss) {
-        if (!is(boss)) return null;
-        Species species = species(SPECIES.get(boss));
-        ResourceLocation stone = species == null ? null : MegaRaids.stone(species, FORMS.get(boss));
-        return stone == null ? "" : stone.toString();
+    // Empty if we don't have one for it and null if it's not a Mega
+    public static @Nullable String getStoneOf(@Nullable ResourceLocation boss) {
+        if (!isMega(boss)) return null;
+        Species species = findSpecies(SPECIES_BY_BOSS.get(boss));
+        ResourceLocation stone = null;
+        if (species != null) stone = MegaRaids.findMegaStone(species, FORM_BY_BOSS.get(boss));
+        return MegaStones.serialize(stone);
     }
 
-    public static @Nullable String stone(@Nullable BlockEntity crystal) {
-        return crystal instanceof Marked marked ? marked.raid_den_plus$stone() : null;
+    public static @Nullable String getStone(@Nullable BlockEntity crystal) {
+        if (crystal instanceof Marked marked) return marked.raid_den_plus$stone();
+        return null;
     }
 
-    public static boolean shown(Marked crystal) {
-        return crystal.raid_den_plus$stone() != null || is((BlockEntity) crystal);
+    public static boolean showsStone(Marked crystal) {
+        return crystal.raid_den_plus$stone() != null || isMega((BlockEntity) crystal);
     }
 
-    public static boolean share(DenRecords records, BlockPos pos) {
-        if (MaxRaids.spot(pos) && !Boolean.FALSE.equals(records.room(pos))) return false;
-        long h = pos.getX() * 0xD6E8FEB86659FD93L ^ pos.getZ() * 0xA0761D6478BD642FL ^ pos.getY() * 0xE7037ED1A0B428DBL;
-        h ^= h >>> 31;
-        h *= 0x94D049BB133111EBL;
-        h ^= h >>> 29;
-        return Math.floorMod(h, ONE_IN) == 0;
+    public static boolean canBeMega(DenRecords records, BlockPos den) {
+        if (MaxRaids.canHoldMaxDen(records, den) && !Boolean.FALSE.equals(records.hasRoomForMax(den))) return false;
+        BlockPos pos = records.getFirstSpot(den);
+        long hash = pos.getX() * 0xD6E8FEB86659FD93L ^ pos.getZ() * 0xA0761D6478BD642FL ^ pos.getY() * 0xE7037ED1A0B428DBL;
+        hash ^= hash >>> 31;
+        hash *= 0x94D049BB133111EBL;
+        hash ^= hash >>> 29;
+        return Math.floorMod(hash, MEGA_CHANCE_ONE_IN) == 0;
     }
 
-    public static boolean next(DenRecords records, BlockPos pos, boolean natural) {
-        return !bosses.isEmpty() && share(records, pos) && !records.alwaysMax(pos) && !StandardDens.next(records, pos, natural);
+    public static boolean isMegaNext(DenRecords records, BlockPos pos, boolean natural) {
+        if (bosses.isEmpty()) return false;
+        DenKind keptKind = records.getKeptKind(pos);
+        if (keptKind != null) return keptKind == DenKind.MEGA;
+        return canBeMega(records, pos) && !StandardDens.isStandardNext(records, pos, natural);
     }
 
-    public static RaidType type(@Nullable RaidType own) {
-        return own == null || own == RaidType.NONE || own == RaidType.STELLAR ? RaidType.NORMAL : own;
+    public static RaidType getCrystalType(@Nullable RaidType own) {
+        if (own == null || own == RaidType.NONE || own == RaidType.STELLAR) return RaidType.NORMAL;
+        return own;
     }
 
-    public static @Nullable ResourceLocation den(RaidBoss boss) {
-        List<ResourceLocation> own = own(boss);
+    public static @Nullable ResourceLocation getArena(RaidBoss boss) {
+        List<ResourceLocation> own = getOwnArenas(boss);
         if (!own.isEmpty()) return own.getFirst();
-        Species species = species(SPECIES.get(boss.getId()));
-        return species == null ? null : MegaArena.forBoss(species).den();
+        Species species = findSpecies(SPECIES_BY_BOSS.get(boss.getId()));
+        if (species == null) return null;
+        return MegaArena.forBoss(species).getDen();
     }
 
-    public static List<ResourceLocation> own(RaidBoss boss) {
-        List<ResourceLocation> out = new ArrayList<>();
-        for (String each : boss.getDens()) {
-            if (each.equals("#cobblemonraiddens:default")) continue;
-            ResourceLocation id = ResourceLocation.tryParse(each.startsWith("#") ? each.substring(1) : each);
-            if (id == null) continue;
-            if (each.startsWith("#")) {
-                out.addAll(CustomRaidRegistries.RAID_DEN_REGISTRY.getStructures(id));
-            } else {
-                out.add(id);
-            }
+    public static List<ResourceLocation> getOwnArenas(RaidBoss boss) {
+        List<ResourceLocation> arenas = new ArrayList<>();
+        for (String name : boss.getDens()) {
+            boolean isTag = name.startsWith("#");
+            ResourceLocation id = null;
+            if (!name.equals("#cobblemonraiddens:default")) id = ResourceLocation.tryParse(isTag ? name.substring(1) : name);
+            if (id != null) arenas.addAll(isTag ? CustomRaidRegistries.RAID_DEN_REGISTRY.getStructures(id) : List.of(id));
         }
-        out.removeIf(den -> {
-            boolean gone = CustomRaidRegistries.RAID_DEN_REGISTRY.isNotValidStructure(den);
-            if (gone && MISSING.add(den)) {
-                RaidDenPlus.LOGGER.warn("{}: there's no den {}, or its structure doesn't say where people stand (raid_pois)", boss.getId(),
-                        den);
+
+        arenas.removeIf(den -> {
+            boolean missing = CustomRaidRegistries.RAID_DEN_REGISTRY.isNotValidStructure(den);
+            if (missing && MISSING_DENS.add(den)) {
+                RaidDenPlus.LOGGER.warn("{}: there's no den {}, or its structure doesn't say where people stand (raid_pois)",
+                        boss.getId(), den);
             }
-            return gone;
+            return missing;
         });
-        return out;
+        return arenas;
     }
 
-    private static @Nullable Species species(@Nullable String name) {
+    private static @Nullable Species findSpecies(@Nullable String name) {
         if (name == null) return null;
         ResourceLocation id = ResourceLocation.tryParse(name.toLowerCase(Locale.ROOT));
-        return id == null ? null : name.contains(":") ? PokemonSpecies.getByIdentifier(id) : PokemonSpecies.getByName(id.getPath());
+        if (id == null) return null;
+        if (name.contains(":")) return PokemonSpecies.getByIdentifier(id);
+        return PokemonSpecies.getByName(id.getPath());
     }
 
-    public static void indexed(RaidBoss boss) {
-        if (FEATURE.equalsIgnoreCase(boss.getFeature()) && boss.getReward() != null && boss.getReward().getSpecies() != null) {
-            SPECIES.put(boss.getId(), boss.getReward().getSpecies());
-            Matcher form = FORM.matcher(boss.getBoss() == null ? "" : boss.getBoss().asString(" "));
-            if (form.find()) {
-                FORMS.put(boss.getId(), form.group());
-            } else {
-                FORMS.remove(boss.getId());
-            }
+    public static void onBossRead(RaidBoss boss) {
+        if (!FEATURE.equalsIgnoreCase(boss.getFeature()) || boss.getReward() == null || boss.getReward().getSpecies() == null) return;
+        SPECIES_BY_BOSS.put(boss.getId(), boss.getReward().getSpecies());
+        Matcher form = FORM.matcher(boss.getBoss() == null ? "" : boss.getBoss().asString(" "));
+        if (form.find()) FORM_BY_BOSS.put(boss.getId(), form.group());
+        else FORM_BY_BOSS.remove(boss.getId());
+    }
+
+    static boolean hasBossFile(RaidRegistry loading, Registry<MegaGimmick> megas, Species species, String aspect, String baseForm) {
+        for (Map.Entry<ResourceLocation, String> entry : SPECIES_BY_BOSS.entrySet()) {
+            ResourceLocation id = entry.getKey();
+            RaidBoss boss = loading.getLoading(id);
+            if (boss == null || StandardDens.isLeftAlone(id) || findSpecies(entry.getValue()) != species) continue;
+            String form;
+            if (FORM_BY_BOSS.containsKey(id)) form = FORM_BY_BOSS.get(id);
+            else form = MegaForms.getMegaAspect(species, megas);
+            // form is null for Rayquaza because it has no stone
+            if (!aspect.equals(form != null ? form : "mega_evolution=mega")) continue;
+            // If the file doesn't say which form it is then MegaRaids.createBoss works it out
+            if (baseForm.isEmpty() || List.of(boss.getReward().asString(" ").split(" ")).containsAll(List.of(baseForm.trim().split(" ")))
+                    || baseForm.equals(MegaForms.getBaseForm(species, aspect, megas))) return true;
         }
+        return false;
     }
 
-    public static void registered() {
+    public static void onBossesRegistered() {
         RaidRegistry registry = CustomRaidRegistries.RAID_REGISTRY;
-        List<ResourceLocation> all = registry.getAll();
-        BitSet with = registry.getBitSet(FEATURE);
-        BitSet found = new BitSet();
-        Set<ResourceLocation> ids = new HashSet<>();
-        for (int i = with == null ? -1 : with.nextSetBit(0); i >= 0 && i < all.size(); i = with.nextSetBit(i + 1)) {
-            if (StandardDens.is(all.get(i))) continue;
-            ids.add(all.get(i));
-            found.set(i);
+        List<ResourceLocation> allBosses = registry.getAll();
+        BitSet megas = registry.getBitSet(FEATURE);
+        BitSet indices = new BitSet();
+        Set<ResourceLocation> megaIds = new HashSet<>();
+        for (int i = megas == null ? -1 : megas.nextSetBit(0); i >= 0 && i < allBosses.size(); i = megas.nextSetBit(i + 1)) {
+            if (StandardDens.isStandard(allBosses.get(i))) continue;
+            megaIds.add(allBosses.get(i));
+            indices.set(i);
         }
-        SPECIES.keySet().retainAll(ids);
-        MISSING.clear();
-        bosses = ids;
-        indices = found;
-        poolAt = 0;
-        RaidDenPlus.LOGGER.debug("{} of {} raid bosses are Mega dens'", ids.size(), all.size());
+        SPECIES_BY_BOSS.keySet().retainAll(megaIds);
+        MISSING_DENS.clear();
+        MegaStones.clear();
+        bosses = megaIds;
+        megaIndices = indices;
+        poolCheckedAt = 0;
     }
 
-    private static BitSet pool() {
+    private static BitSet getAvailableMegas() {
         long now = System.currentTimeMillis();
-        if (now - poolAt < POOL_CHECK) return pool;
-        List<ResourceLocation> all = CustomRaidRegistries.RAID_REGISTRY.getAll();
-        BitSet can = new BitSet();
-        BitSet mega = indices;
-        for (int i = mega.nextSetBit(0); i >= 0 && i < all.size(); i = mega.nextSetBit(i + 1)) {
-            Species species = species(SPECIES.get(all.get(i)));
-            if (species != null && species.getImplemented()) can.set(i);
+        boolean unset = UnsetMegas.areEnabled();
+        if (now - poolCheckedAt < POOL_REFRESH_MS && unset == poolHasUnsetMegas) return availableMegas;
+        List<ResourceLocation> allBosses = CustomRaidRegistries.RAID_REGISTRY.getAll();
+        BitSet available = new BitSet();
+        BitSet indices = megaIndices;
+        for (int i = indices.nextSetBit(0); i >= 0 && i < allBosses.size(); i = indices.nextSetBit(i + 1)) {
+            Species species = findSpecies(SPECIES_BY_BOSS.get(allBosses.get(i)));
+            if (species != null && species.getImplemented() && (unset || !UnsetMegas.isUnsetMega(allBosses.get(i)))) available.set(i);
         }
-        pool = can;
-        poolAt = now;
-        return can;
+        availableMegas = available;
+        poolHasUnsetMegas = unset;
+        poolCheckedAt = now;
+        return available;
     }
 
-    public static void generating(Level level, BlockPos pos, RaidCrystalBlockEntity crystal, BlockState state) {
-        PICK.remove();
-        if (!(level instanceof ServerLevel at) || StandardDens.picking()) return;
+    private static RaidCycleMode getCycleMode(BlockState state) {
         RaidCycleMode mode = state.getValue(RaidCrystalBlock.CYCLE_MODE);
-        if (mode == RaidCycleMode.CONFIG) mode = CobblemonRaidDens.CONFIG.cycle_mode;
-        if (mode == RaidCycleMode.BUCKET) {
-            PICK.set(Pick.ALL);
-        } else if (next(DenRecords.get(at), pos, StandardDens.natural(state))) {
-            PICK.set(Pick.MEGA);
-        }
+        return mode == RaidCycleMode.CONFIG ? CobblemonRaidDens.CONFIG.cycle_mode : mode;
     }
 
-    public static boolean instead(DenRecords records, BlockPos pos, RaidCrystalBlockEntity crystal, BlockState state) {
-        RaidCycleMode mode = state.getValue(RaidCrystalBlock.CYCLE_MODE);
-        if (mode == RaidCycleMode.CONFIG) mode = CobblemonRaidDens.CONFIG.cycle_mode;
-        return mode != RaidCycleMode.BUCKET && crystal.canGenerateBoss(state) && next(records, pos, StandardDens.natural(state));
+    public static void beforeBossPick(Level level, BlockPos pos, RaidCrystalBlockEntity crystal, BlockState state) {
+        CURRENT_PICK.remove();
+        if (!(level instanceof ServerLevel serverLevel) || StandardDens.isPickingStandard()) return;
+        if (getCycleMode(state) == RaidCycleMode.BUCKET) CURRENT_PICK.set(Pick.ALL);
+        else if (isMegaNext(DenRecords.get(serverLevel), pos, StandardDens.isNatural(state))) CURRENT_PICK.set(Pick.MEGA);
     }
 
-    public static void wishing(@Nullable BlockEntity crystal) {
-        if (is(crystal)) {
-            PICK.set(Pick.MEGA);
-        } else {
-            PICK.remove();
-        }
+    public static boolean replacesBoss(DenRecords records, BlockPos pos, RaidCrystalBlockEntity crystal, BlockState state) {
+        return getCycleMode(state) != RaidCycleMode.BUCKET && crystal.canGenerateBoss(state)
+                && isMegaNext(records, pos, StandardDens.isNatural(state));
     }
 
-    public static void ahead(DenRecords records, BlockPos pos) {
-        if (next(records, pos, !records.placed(pos))) {
-            PICK.set(Pick.MEGA);
-        } else {
-            PICK.remove();
-        }
+    public static void beforeWishPick(@Nullable BlockEntity crystal) {
+        if (isMega(crystal)) CURRENT_PICK.set(Pick.MEGA);
+        else CURRENT_PICK.remove();
     }
 
-    public static void picked() {
-        PICK.remove();
+    public static void beforePreviewPick(DenRecords records, BlockPos pos) {
+        if (isMegaNext(records, pos, !records.isPlacedByPlayer(pos))) CURRENT_PICK.set(Pick.MEGA);
+        else CURRENT_PICK.remove();
     }
 
-    public static boolean picking() {
-        return PICK.get() != null;
+    public static void afterBossPick() { CURRENT_PICK.remove(); }
+    public static boolean isPicking() { return CURRENT_PICK.get() != null; }
+
+    public static BitSet filterBosses(BitSet matches) {
+        if (megaIndices.isEmpty() || StandardDens.isPickingStandard()) return matches;
+        BitSet megas = (BitSet) matches.clone();
+        BitSet others = (BitSet) matches.clone();
+        megas.and(getAvailableMegas());
+        others.andNot(megaIndices);
+        if (CURRENT_PICK.get() == Pick.ALL) megas.or(others);
+        if (CURRENT_PICK.get() != null && !megas.isEmpty()) return megas;
+        return others;
     }
 
-    public static BitSet filter(BitSet matches) {
-        if (indices.isEmpty() || StandardDens.picking()) return matches;
-        BitSet mega = (BitSet) matches.clone();
-        BitSet rest = (BitSet) matches.clone();
-        mega.and(pool());
-        rest.andNot(indices);
-        if (PICK.get() == Pick.ALL) mega.or(rest);
-        return PICK.get() != null && !mega.isEmpty() ? mega : rest;
+    // Raid Dens saves the odds it worked out under this key and ours need their own
+    public static @Nullable String getOddsKey(@Nullable String key) {
+        if (key == null || CURRENT_PICK.get() == null || StandardDens.isPickingStandard()) return key;
+        return key + "|" + CURRENT_PICK.get() + (UnsetMegas.areEnabled() ? "|unset" : "");
     }
 
-    public static String key(@Nullable String key) {
-        return key == null || PICK.get() == null || StandardDens.picking() ? key : key + "|" + PICK.get();
-    }
-
-    private static int place(CommandContext<CommandSourceStack> c, String name, int stars) throws CommandSyntaxException {
-        ServerPlayer player = c.getSource().getPlayerOrException();
+    private static int placeDen(CommandContext<CommandSourceStack> context, int wantedStars) throws CommandSyntaxException {
+        String name = StringArgumentType.getString(context, "species");
+        ServerPlayer player = context.getSource().getPlayerOrException();
         ServerLevel level = player.serverLevel();
-        Set<Integer> has = new TreeSet<>();
-        for (int i = 1; i <= 7; i++) {
-            if (is(boss(name, i))) has.add(i);
-        }
-        if (stars == 0 && !has.isEmpty()) stars = new ArrayList<>(has).getLast();
-        if (!has.contains(stars)) {
-            c.getSource()
-                    .sendFailure(Component.literal("[megaden] " + name
-                            + (has.isEmpty() ? " has no Mega boss files" : " has Mega boss files for " + has + " stars only")));
+        List<Integer> availableStars = IntStream.rangeClosed(1, 7).filter(stars -> isMega(bossId(name, stars))).boxed().toList();
+        int stars;
+        if (wantedStars == 0 && !availableStars.isEmpty()) stars = availableStars.getLast();
+        else stars = wantedStars;
+        if (!availableStars.contains(stars)) {
+            String reason = " has no Mega boss files";
+            if (!availableStars.isEmpty()) reason = " has Mega boss files for " + availableStars + " stars only";
+            context.getSource().sendFailure(Component.literal("[megaden] " + name + reason));
             return 0;
         }
+
         HitResult hit = player.pick(PLACE_REACH, 1f, false);
-        BlockPos at = hit instanceof BlockHitResult block && hit.getType() == HitResult.Type.BLOCK
-                ? block.getBlockPos().relative(block.getDirection())
-                : player.blockPosition();
-        if (level.getBlockState(at.below()).getBlock() instanceof RaidCrystalBlock) at = at.below();
-        ResourceLocation boss = boss(name, stars);
-        BlockPos pos = at;
-        int tier = stars;
+        BlockPos target;
+        if (hit instanceof BlockHitResult block && hit.getType() == HitResult.Type.BLOCK) {
+            target = block.getBlockPos().relative(block.getDirection());
+        } else {
+            target = player.blockPosition();
+        }
+
+        BlockPos pos;
+        if (level.getBlockState(target.below()).getBlock() instanceof RaidCrystalBlock) pos = target.below();
+        else pos = target;
+        ResourceLocation boss = bossId(name, stars);
         CustomRaidRegistries.RAID_REGISTRY.requestRaidBoss(boss).thenAcceptAsync(found -> {
             if (found.isEmpty()) {
-                c.getSource().sendFailure(Component.literal("[megaden] couldn't read " + boss));
+                context.getSource().sendFailure(Component.literal("[megaden] couldn't read " + boss));
                 return;
             }
             level.removeBlock(pos, false);
-            level.setBlock(pos,
-                    ModBlocks.RAID_CRYSTAL_BLOCK.value()
-                            .defaultBlockState()
-                            .setValue(RaidCrystalBlock.IS_NATURAL, false)
-                            .setValue(RaidCrystalBlock.CAN_RESET, false)
-                            .setValue(RaidCrystalBlock.CYCLE_MODE, RaidCycleMode.NONE)
-                            .setValue(RaidCrystalBlock.ACTIVE, true)
-                            .setValue(RaidCrystalBlock.RAID_TIER, RaidTier.values()[tier - 1])
-                            .setValue(RaidCrystalBlock.RAID_TYPE, type(found.get().getType())),
-                    Block.UPDATE_ALL);
+            level.setBlock(pos, ModBlocks.RAID_CRYSTAL_BLOCK.value().defaultBlockState().setValue(RaidCrystalBlock.IS_NATURAL, false)
+                    .setValue(RaidCrystalBlock.CAN_RESET, false).setValue(RaidCrystalBlock.CYCLE_MODE, RaidCycleMode.NONE)
+                    .setValue(RaidCrystalBlock.ACTIVE, true).setValue(RaidCrystalBlock.RAID_TIER, RaidTier.values()[stars - 1])
+                    .setValue(RaidCrystalBlock.RAID_TYPE, getCrystalType(found.get().getType())), Block.UPDATE_ALL);
             if (!(level.getBlockEntity(pos) instanceof RaidCrystalBlockEntity crystal)) return;
             crystal.setRaidBoss(boss, level.getGameTime());
-            c.getSource()
-                    .sendSuccess(
-                            () -> Component.literal(
-                                    "[megaden] " + tier + " star " + name + " at " + pos.toShortString() + ", arena " + den(found.get())),
-                            false);
+            context.getSource().sendSuccess(() -> Component.literal("[megaden] " + stars + " star " + name + " at " + pos.toShortString()
+                    + ", arena " + getArena(found.get())), false);
         }, level.getServer());
         return 1;
     }
 
-    private static ResourceLocation boss(String species, int stars) {
+    private static ResourceLocation bossId(String species, int stars) {
         return RaidDenPlus.id("mega/t" + stars + "/" + species.toLowerCase(Locale.ROOT));
     }
 
-    private static int nearest(CommandContext<CommandSourceStack> c) {
-        ServerLevel level = c.getSource().getLevel();
+    private static int tellNearestDens(CommandContext<CommandSourceStack> context) {
+        ServerLevel level = context.getSource().getLevel();
         DenRecords records = DenRecords.get(level);
-        BlockPos from = BlockPos.containing(c.getSource().getPosition());
-        BlockPos now = null;
-        BlockPos later = null;
-        for (MapDens.Den den : records.dens()) {
-            BlockPos pos = den.pos();
-            if (records.placed(pos)) continue;
-            if (den.type().equals(CARD)) {
-                if (now == null || pos.distSqr(from) < now.distSqr(from)) now = pos;
-            } else if (next(records, pos, true) && (later == null || pos.distSqr(from) < later.distSqr(from))) {
-                later = pos;
-            }
-        }
-        tell(c, "Nearest natural Mega den", now, "");
-        long due = later == null ? 0 : records.due(later) - level.getGameTime();
-        tell(c, "Nearest that turns Mega at its reset", later, due > 0 ? " in " + due / 20 + " s" : "");
-        return now == null ? 0 : 1;
+        BlockPos current = findNearestDen(context, records, den -> den.type().equals(MAP_CARD));
+        BlockPos upcoming = findNearestDen(context, records, den -> !den.type().equals(MAP_CARD) && isMegaNext(records, den.pos(), true));
+        long ticksLeft = upcoming == null ? 0 : records.getChangesAt(upcoming) - level.getGameTime();
+        sendDenLine(context, "Nearest natural Mega den", current, "");
+        sendDenLine(context, "Nearest that turns Mega at its reset", upcoming, ticksLeft > 0 ? " in " + ticksLeft / 20 + " s" : "");
+        if (current == null) return 0;
+        return 1;
     }
 
-    private static void tell(CommandContext<CommandSourceStack> c, String what, @Nullable BlockPos pos, String when) {
-        Component line = Component
-                .literal("[megaden] " + what + ": "
-                        + (pos == null ? "none known here yet, explore a little" : pos.toShortString() + when + " (click to go)"))
-                .withStyle(style -> pos == null ? style
-                        : style.withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND,
-                                "/tp " + pos.getX() + " " + (pos.getY() + 1) + " " + pos.getZ())));
-        c.getSource().sendSuccess(() -> line, false);
+    private static @Nullable BlockPos findNearestDen(CommandContext<CommandSourceStack> context, DenRecords records,
+            Predicate<MapDens.Den> wanted) {
+        BlockPos from = BlockPos.containing(context.getSource().getPosition());
+        return records.getDens().stream().filter(den -> !records.isPlacedByPlayer(den.pos()) && wanted.test(den)).map(MapDens.Den::pos)
+                .min(Comparator.comparingDouble(from::distSqr)).orElse(null);
+    }
+
+    private static void sendDenLine(CommandContext<CommandSourceStack> context, String label, @Nullable BlockPos pos, String suffix) {
+        MutableComponent line = Component.literal("[megaden] " + label + ": "
+                + (pos == null ? "none known here yet, explore a little" : pos.toShortString() + suffix + " (click to go)"));
+        if (pos != null) {
+            line.withStyle(style -> style.withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND,
+                "/tp " + pos.getX() + " " + (pos.getY() + 1) + " " + pos.getZ())));
+        }
+        context.getSource().sendSuccess(() -> line, false);
     }
 }

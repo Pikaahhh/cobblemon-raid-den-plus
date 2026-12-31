@@ -18,85 +18,65 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashSet;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
-/** Sends a raid's battle sounds to everyone in it. */
 public final class BattleSounds {
-    private static final double AREA = 40;
+    private static final double RAID_RANGE = 40;
 
-    private BattleSounds() {
+    private BattleSounds() {}
+
+    public static boolean playFromEntity(Entity entity, SoundEvent sound, float volume, float pitch) {
+        return playToRaid(entity, sound, entity.getSoundSource(), volume, pitch, entity.isSilent());
     }
 
-    public static boolean fromEntity(Entity entity, SoundEvent sound, float volume, float pitch) {
-        if (!(entity instanceof PokemonEntity pokemon) || !(entity.level() instanceof ServerLevel level)) return false;
-        Set<UUID> audience = audience(pokemon, level);
-        if (audience == null) return false;
-        if (!entity.isSilent()) send(level, entity, audience, sound, entity.getSoundSource(), volume, pitch);
-        return true;
+    public static boolean playAt(Entity entity, SoundEvent sound, SoundSource source, float volume, float pitch) {
+        return playToRaid(entity, sound, source, volume, pitch, false);
     }
 
-    public static boolean at(Entity entity, SoundEvent sound, SoundSource source, float volume, float pitch) {
-        if (!(entity instanceof PokemonEntity pokemon) || !(entity.level() instanceof ServerLevel level)) return false;
-        Set<UUID> audience = audience(pokemon, level);
-        if (audience == null) return false;
-        send(level, entity, audience, sound, source, volume, pitch);
-        return true;
-    }
+    private static boolean playToRaid(Entity entity, SoundEvent sound, SoundSource source, float volume, float pitch, boolean silent) {
+        if (!(entity instanceof PokemonEntity pokemon) || !(entity.level() instanceof ServerLevel level)
+                || !level.dimension().equals(ModDimensions.RAID_DIMENSION) || MegaRaids.isInArena(pokemon)) {
+            return false;
+        }
 
-    private static @Nullable Set<UUID> audience(PokemonEntity pokemon, ServerLevel level) {
-        if (!level.dimension().equals(ModDimensions.RAID_DIMENSION) || MegaRaids.at(pokemon)) return null;
-        RaidInstance raid = raidOf(pokemon, level);
-        if (raid == null) return null;
+        RaidInstance raid = findRaid(pokemon, level);
+        if (raid == null) return false;
+        if (silent) return true;
         Set<UUID> audience = new HashSet<>();
-        for (ServerPlayer player : SvRaidAccess.players(raid)) {
-            audience.add(player.getUUID());
-        }
-        for (PokemonBattle battle : SvRaidAccess.battles(raid)) {
+        for (ServerPlayer player : SvRaidAccess.getPlayers(raid)) audience.add(player.getUUID());
+        for (PokemonBattle battle : SvRaidAccess.getBattles(raid)) {
             audience.addAll(battle.getSpectators());
-            for (UUID each : battle.getPlayerUUIDs()) {
-                audience.add(each);
-            }
+            for (UUID playerId : battle.getPlayerUUIDs()) audience.add(playerId);
         }
-        return audience;
+
+        double range = sound.getRange(volume);
+        ClientboundSoundPacket packet = new ClientboundSoundPacket(BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound), source,
+                entity.getX(), entity.getY(), entity.getZ(), volume, pitch, level.getRandom().nextLong());
+        for (ServerPlayer player : level.players()) {
+            boolean canHear = audience.contains(player.getUUID()) || !(player.distanceToSqr(entity) > range * range);
+            if (canHear && SoloEntities.isSentTo(entity, player)) player.connection.send(packet);
+        }
+        return true;
     }
 
-    private static @Nullable RaidInstance raidOf(PokemonEntity pokemon, ServerLevel level) {
-        UUID battleId = pokemon.getBattleId();
-        PokemonBattle battle = battleId == null ? null : BattleRegistry.getBattle(battleId);
-        if (battle != null) {
-            RaidInstance raid = RaidTurns.raidOf(battle);
-            if (raid != null) return raid;
-        }
-        UUID raidId = ((IRaidAccessor) pokemon).crd_getRaidId();
-        if (raidId != null) {
-            RaidInstance raid = SvRaidAccess.raid(raidId);
-            if (raid != null) return raid;
-        }
+    private static @Nullable RaidInstance findRaid(PokemonEntity pokemon, ServerLevel level) {
+        PokemonBattle battle = null;
+        if (pokemon.getBattleId() != null) battle = BattleRegistry.getBattle(pokemon.getBattleId());
+        RaidInstance raid = battle == null ? null : RaidTurns.getRaid(battle);
+        if (raid != null) return raid;
+        raid = SvRaidAccess.getRaid(((IRaidAccessor) pokemon).crd_getRaidId());
+        if (raid != null) return raid;
         RaidInstance nearest = null;
-        double best = AREA * AREA;
-        for (RaidInstance raid : SvRaidAccess.raids()) {
-            PokemonEntity boss = SvRaidAccess.boss(raid);
-            if (boss == null || boss.level() != level || SvRaidAccess.finished(raid)) continue;
-            double far = boss.distanceToSqr(pokemon);
-            if (far <= best) {
-                nearest = raid;
-                best = far;
+        double nearestDistance = RAID_RANGE * RAID_RANGE;
+        for (RaidInstance otherRaid : SvRaidAccess.getRaids()) {
+            PokemonEntity boss = SvRaidAccess.getBoss(otherRaid);
+            if (boss == null || boss.level() != level || SvRaidAccess.isFinished(otherRaid)) continue;
+            double distance = boss.distanceToSqr(pokemon);
+            if (distance <= nearestDistance) {
+                nearest = otherRaid;
+                nearestDistance = distance;
             }
         }
         return nearest;
-    }
-
-    private static void send(ServerLevel level, Entity from, Set<UUID> audience, SoundEvent sound, SoundSource source, float volume,
-            float pitch) {
-        double range = sound.getRange(volume);
-        ClientboundSoundPacket packet = new ClientboundSoundPacket(BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound), source, from.getX(),
-                from.getY(), from.getZ(), volume, pitch, level.getRandom().nextLong());
-        for (ServerPlayer player : level.players()) {
-            if (!audience.contains(player.getUUID()) && player.distanceToSqr(from) > range * range) continue;
-            if (!SoloEntities.sentTo(from, player)) continue;
-            player.connection.send(packet);
-        }
     }
 }

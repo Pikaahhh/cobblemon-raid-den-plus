@@ -1,141 +1,45 @@
 package dev.raiddenplus.megafight;
 
-import com.cobblemon.mod.common.api.snowstorm.BedrockParticleOptions;
-import com.cobblemon.mod.common.client.particle.BedrockParticleOptionsRepository;
 import com.cobblemon.mod.common.client.particle.ParticleStorm;
-import com.cobblemon.mod.common.client.render.SnowstormParticle;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import dev.raiddenplus.RaidDenPlus;
-import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
-import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
+import java.util.function.Consumer;
 
-/** Plays Cobblemon's evolution effect for a quick change of form in battle. */
 public final class FormChangeFx {
-    private static final double LIT = 0.25;
-    private static final double BURST = 1;
-    private static final double WHOLE = 1.35;
-    private static final double LASTS = 4;
-
-    private record Part(double at, double ends, String name) {
-    }
-
-    private static final List<Part> PARTS = List.of(new Part(0, BURST + 0.05, "obscuring"), new Part(BURST - 0.4, LASTS, "implode"),
-            new Part(BURST, LASTS, "smokeburst"), new Part(BURST, LASTS, "sparkleburst"));
-
-    private static final class Play {
-        final int pokemon;
-        final double start = now();
-        final List<ParticleStorm> storms = new ArrayList<>();
-        final List<Double> ends = new ArrayList<>();
-        int next;
-
-        Play(PokemonEntity mon) {
-            pokemon = mon.getId();
-        }
-
-        double age() {
-            return now() - start;
-        }
-    }
-
-    private static final List<Play> PLAYS = new ArrayList<>();
+    private static final double GLOW_IN_SECONDS = 0.25;
+    private static final double BURST_AT = 1;
+    private static final double GLOW_ENDS_AT = 1.35;
+    private static final double EFFECT_SECONDS = 4;
+    private static final StormShow EFFECT = new StormShow(List.of(new StormShow.Part(0, BURST_AT + 0.05, "obscuring"),
+            new StormShow.Part(BURST_AT - 0.4, EFFECT_SECONDS, "implode"), new StormShow.Part(BURST_AT, EFFECT_SECONDS, "smokeburst"),
+            new StormShow.Part(BURST_AT, EFFECT_SECONDS, "sparkleburst")), EFFECT_SECONDS, 1, FormChangeFx::startPart);
     private static boolean warned;
 
-    private FormChangeFx() {
-    }
+    static void play(PokemonEntity pokemon) { EFFECT.play(pokemon.getId()); }
+    static void clear() { EFFECT.clear(); }
+    static void tick() { EFFECT.tick(); }
 
-    private static double now() {
-        return MegaFightClock.millis() / 1000.0;
-    }
-
-    static void play(PokemonEntity mon) {
-        PLAYS.removeIf(p -> {
-            if (p.pokemon != mon.getId()) return false;
-            p.storms.forEach(FormChangeFx::end);
-            return true;
-        });
-        PLAYS.add(new Play(mon));
-    }
-
-    static void clear() {
-        for (Play p : PLAYS) {
-            p.storms.forEach(FormChangeFx::end);
-        }
-        PLAYS.clear();
-    }
-
-    private static void end(ParticleStorm storm) {
-        storm.setStopped(true);
-        for (SnowstormParticle particle : List.copyOf(storm.getParticles())) {
-            particle.remove();
-        }
-    }
-
-    static void tick() {
-        Minecraft mc = Minecraft.getInstance();
-        for (Iterator<Play> it = PLAYS.iterator(); it.hasNext();) {
-            Play p = it.next();
-            PokemonEntity mon = entity(p);
-            if (mon == null) {
-                p.storms.forEach(FormChangeFx::end);
-                it.remove();
-                continue;
-            }
-            double age = p.age();
-            while (p.next < PARTS.size() && PARTS.get(p.next).at <= age) {
-                spawn(mc, p, mon, PARTS.get(p.next++));
-            }
-            for (int i = p.storms.size() - 1; i >= 0; i--) {
-                if (age < p.ends.get(i)) continue;
-                end(p.storms.remove(i));
-                p.ends.remove(i);
-            }
-            if (age > LASTS) it.remove();
-        }
-    }
-
-    private static @Nullable PokemonEntity entity(Play p) {
-        Minecraft mc = Minecraft.getInstance();
-        return mc.level != null && mc.level.getEntity(p.pokemon) instanceof PokemonEntity mon && !mon.isRemoved() && mon.getHealth() > 0
-                ? mon
-                : null;
-    }
-
-    private static void spawn(Minecraft mc, Play p, PokemonEntity mon, Part part) {
-        ResourceLocation id = ResourceLocation.fromNamespaceAndPath("cobblemon", "evo_" + part.name);
+    private static void startPart(PokemonEntity pokemon, String part, Consumer<ParticleStorm> started) {
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath("cobblemon", "evo_" + part);
         try {
-            BedrockParticleOptions effect = BedrockParticleOptionsRepository.INSTANCE.getEffect(id);
-            if (effect == null) throw new IllegalStateException("it isn't loaded");
-            for (ParticleStorm storm : ParticleStorm.Companion.createAtEntity(mc.level, effect, mon, List.of("middle"))) {
-                storm.spawn();
-                p.storms.add(storm);
-                p.ends.add(part.ends);
-            }
+            if (StormShow.startEffect(pokemon, id, "middle", started)) return;
+            if (!warned) RaidDenPlus.LOGGER.warn("{} isn't loaded, so a change of form shows less", id);
+            warned = true;
         } catch (RuntimeException | LinkageError e) {
             if (!warned) RaidDenPlus.LOGGER.warn("Couldn't play {}, so a change of form shows less", id, e);
             warned = true;
         }
     }
 
-    private static @Nullable Play playing(@Nullable Entity e) {
-        if (e != null) {
-            for (Play p : PLAYS) {
-                if (p.pokemon == e.getId()) return entity(p) == null ? null : p;
-            }
-        }
-        return null;
-    }
-
-    public static float light(Entity e) {
-        Play p = playing(e);
-        if (p == null) return 0;
-        double age = p.age();
-        return (float) (age < BURST ? Math.min(1, age / LIT) : Math.max(0, 1 - (age - BURST) / (WHOLE - BURST)));
+    public static float glowStrength(Entity entity) {
+        StormShow.Play play = EFFECT.getPlay(entity);
+        if (play == null) return 0;
+        double age = play.getAge();
+        return (float) (age < BURST_AT ? Math.min(1, age / GLOW_IN_SECONDS)
+                : Math.max(0, 1 - (age - BURST_AT) / (GLOW_ENDS_AT - BURST_AT)));
     }
 }

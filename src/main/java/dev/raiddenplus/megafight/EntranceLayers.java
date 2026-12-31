@@ -1,45 +1,36 @@
 package dev.raiddenplus.megafight;
 
-import java.util.Arrays;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.CopyOnWriteArraySet;
 
-/** The parts of the entrance that can be turned on and off. */
-public final class EntranceLayers {
-    public static final String LIGHT = "light";
-    public static final String FIT = "fit";
-    public static final String SWELL = "swell";
-    public static final String SPLITS = "splits";
-    public static final String SHAFTS = "shafts";
-    public static final String CLEAR = "clear";
-    public static final String SHAKE = "shake";
-    public static final String GROW = "grow";
-    public static final String SOUND = "sound";
-    public static final List<String> ALL = List.of(FIT, LIGHT, SWELL, SPLITS, SHAFTS, CLEAR, SHAKE, GROW, SOUND);
+final class EntranceLayers {
+    static final String LIGHT = "light";
+    static final String FIT = "fit";
+    static final String SWELL = "swell";
+    static final String SPLITS = "splits";
+    static final String SHAFTS = "shafts";
+    static final String CLEAR = "clear";
+    static final String SHAKE = "shake";
+    static final String GROW = "grow";
+    static final String SOUND = "sound";
+    static final List<String> ALL = List.of(FIT, LIGHT, SWELL, SPLITS, SHAFTS, CLEAR, SHAKE, GROW, SOUND);
 
-    private static final Set<String> WITHOUT = new CopyOnWriteArraySet<>();
+    private static final Set<String> DISABLED = new CopyOnWriteArraySet<>();
 
     static {
-        without(System.getProperty("raid_den_plus.entrance.without", LIGHT));
+        setDisabled(System.getProperty("raid_den_plus.entrance.without", LIGHT));
     }
 
-    private EntranceLayers() {
+    static boolean isEnabled(String layer) { return !DISABLED.contains(layer); }
+
+    static void setDisabled(String names) {
+        List<String> requested = Arrays.asList(names.trim().split("[, ]+"));
+        DISABLED.clear();
+        for (String layer : ALL) if (requested.contains(layer) || requested.contains("all")) DISABLED.add(layer);
     }
 
-    public static boolean on(String layer) {
-        return !WITHOUT.contains(layer);
-    }
-
-    public static void without(String names) {
-        List<String> out = Arrays.asList(names.trim().split("[, ]+"));
-        WITHOUT.clear();
-        for (String l : ALL) {
-            if (out.contains(l) || out.contains("all")) WITHOUT.add(l);
-        }
-    }
-
-    public static String left() {
-        return WITHOUT.isEmpty() ? "nothing" : String.join(", ", WITHOUT);
+    static String describeDisabled() {
+        if (DISABLED.isEmpty()) return "nothing";
+        return String.join(", ", DISABLED);
     }
 }

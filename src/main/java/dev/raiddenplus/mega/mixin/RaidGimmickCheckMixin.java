@@ -9,13 +9,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Applies the raids' gimmick rules after Mega Showdown's GimmickTurnCheck.check, which runs once per battle request and decides the key
- * items that offer each gimmick. */
+// Mega Showdown sets the gimmicks again every turn so they have to come off after that
 @Mixin(value = GimmickTurnCheck.class, remap = false)
 public class RaidGimmickCheckMixin {
     @Inject(method = "check", at = @At("TAIL"), remap = false)
     private static void raid_den_plus$raidGimmicks(ServerPlayer player, CallbackInfo info) {
-        MaxChance.check(player);
-        RaidGimmicks.strip(player);
+        MaxChance.updateBand(player);
+        RaidGimmicks.removeUsedKeyItems(player);
     }
 }

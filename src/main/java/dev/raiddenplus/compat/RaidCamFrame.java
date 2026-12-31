@@ -2,290 +2,189 @@ package dev.raiddenplus.compat;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
-/** Camera maths that keeps whole Pokémon in the picture, whatever their size. */
 public final class RaidCamFrame {
-    public static final double FILL = 0.9;
-    public static final double LENS_MOST = 72;
-    public static final double MOST_UP = 20;
-    public static final double BACK_MOST = 5;
-    public static final double BACK_MOST_BLOCKS = 110;
-    static final double BACK_STEP = 1.06;
+    private static final double SCREEN_FILL = 0.9;
+    private static final double MAX_LENS = 72;
+    private static final double MAX_UP_DEGREES = 20;
+    private static final double MAX_PULL_BACK = 5;
+    private static final double MAX_PULL_BACK_BLOCKS = 110;
+    private static final double PULL_BACK_STEP = 1.06;
 
-    private RaidCamFrame() {
+    public record Vec(double x, double y, double z) {
+        public static final Vec ZERO = new Vec(0, 0, 0);
+        public static final Vec UP = new Vec(0, 1, 0);
+
+        public Vec add(Vec other) { return new Vec(x + other.x, y + other.y, z + other.z); }
+        public Vec add(double ax, double ay, double az) { return new Vec(x + ax, y + ay, z + az); }
+        public Vec subtract(Vec other) { return new Vec(x - other.x, y - other.y, z - other.z); }
+        public Vec scale(double factor) { return new Vec(x * factor, y * factor, z * factor); }
+        public double dot(Vec other) { return x * other.x + y * other.y + z * other.z; }
+
+        public Vec cross(Vec other) {
+            return new Vec(y * other.z - z * other.y, z * other.x - x * other.z, x * other.y - y * other.x);
+        }
+
+        public double length() { return Math.sqrt(x * x + y * y + z * z); }
+        public double lengthSqr() { return x * x + y * y + z * z; }
+        public Vec withY(double newY) { return new Vec(x, newY, z); }
+
+        public Vec lerp(Vec other, double progress) {
+            return new Vec(x + (other.x - x) * progress, y + (other.y - y) * progress, z + (other.z - z) * progress);
+        }
+
+        public Vec normalize() {
+            double length = length();
+            if (length < 1e-9) return ZERO;
+            return scale(1 / length);
+        }
+
+        public Vec flat() {
+            Vec horizontal = new Vec(x, 0, z);
+            if (horizontal.lengthSqr() < 1e-9) return new Vec(0, 0, -1);
+            return horizontal.normalize();
+        }
+
+        public Vec right() { return new Vec(-z, 0, x); }
     }
 
-    public record V(double x, double y, double z) {
-        public static final V ZERO = new V(0, 0, 0);
-        public static final V UP = new V(0, 1, 0);
+    public record Body(Vec feet, double height, double width) {
+        public Vec getPointAt(double heightShare) { return feet.add(0, height * heightShare, 0); }
+    }
 
-        public V add(V o) {
-            return new V(x + o.x, y + o.y, z + o.z);
-        }
+    public record Style(Vec eye, Vec look, Vec pushTo, double pushShare, double lens, List<Body> subjects, Vec pivot) {
+        Vec getEnd(Vec from) { return from.lerp(pushTo, pushShare); }
+        Fit toFit() { return new Fit(eye, getEnd(eye), look, lens, subjects); }
+    }
 
-        public V add(double ax, double ay, double az) {
-            return new V(x + ax, y + ay, z + az);
-        }
-
-        public V sub(V o) {
-            return new V(x - o.x, y - o.y, z - o.z);
-        }
-
-        public V scale(double k) {
-            return new V(x * k, y * k, z * k);
-        }
-
-        public double dot(V o) {
-            return x * o.x + y * o.y + z * o.z;
-        }
-
-        public V cross(V o) {
-            return new V(y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x);
-        }
-
-        public double length() {
-            return Math.sqrt(x * x + y * y + z * z);
-        }
-
-        public double lengthSqr() {
-            return x * x + y * y + z * z;
-        }
-
-        public V normalize() {
-            double l = length();
-            return l < 1e-9 ? ZERO : scale(1 / l);
-        }
-
-        public V lerp(V o, double u) {
-            return new V(x + (o.x - x) * u, y + (o.y - y) * u, z + (o.z - z) * u);
-        }
-
-        public double distanceTo(V o) {
-            return sub(o).length();
-        }
-
-        public V flat() {
-            V h = new V(x, 0, z);
-            return h.lengthSqr() < 1e-9 ? new V(0, 0, -1) : h.normalize();
-        }
-
-        public V withY(double ny) {
-            return new V(x, ny, z);
-        }
-
-        @Override
-        public String toString() {
-            return String.format(Locale.ROOT, "(%.1f %.1f %.1f)", x, y, z);
+    public record Fit(Vec from, Vec to, Vec look, double lens, List<Body> subjects) {
+        boolean showsAll(double aspect) {
+            return fits(from, look, lens, subjects, aspect) && fits(to, look, lens, subjects, aspect);
         }
     }
 
-    public record Body(V feet, double h, double w) {
-        public V at(double share) {
-            return feet.add(0, h * share, 0);
+    private static List<Vec> getEdgePoints(Body body, Vec eye) {
+        List<Vec> points = new ArrayList<>(List.of(body.feet, body.getPointAt(1)));
+        Vec side = body.feet.subtract(eye).flat().right().scale(body.width * 0.5);
+        for (double heightShare : new double[]{0, 0.5, 1}) {
+            points.add(body.getPointAt(heightShare).add(side));
+            points.add(body.getPointAt(heightShare).subtract(side));
         }
-
-        public double x() {
-            return feet.x();
-        }
-
-        public double y() {
-            return feet.y();
-        }
-
-        public double z() {
-            return feet.z();
-        }
-
-        public double size() {
-            return Math.max(h, w);
-        }
+        return points;
     }
 
-    public static List<V> points(Body b, V eye) {
-        List<V> out = new ArrayList<>(8);
-        V side = b.feet().sub(eye).flat();
-        side = new V(-side.z(), 0, side.x()).scale(b.w() * 0.5);
-        out.add(b.feet());
-        out.add(b.at(1));
-        for (double share : new double[]{0, 0.5, 1}) {
-            V p = b.at(share);
-            out.add(p.add(side));
-            out.add(p.sub(side));
-        }
-        return out;
+    private static Vec[] getCameraAxes(Vec eye, Vec look) {
+        Vec forward = look.subtract(eye).normalize();
+        Vec right = forward.cross(Vec.UP);
+        if (right.lengthSqr() < 1e-9) return null;
+        right = right.normalize();
+        return new Vec[]{forward, right, right.cross(forward)};
     }
 
-    static V[] axes(V eye, V look) {
-        V f = look.sub(eye).normalize();
-        V r = f.cross(V.UP);
-        if (r.lengthSqr() < 1e-9) return null;
-        r = r.normalize();
-        return new V[]{f, r, r.cross(f)};
-    }
-
-    public static double need(V eye, V look, List<Body> of, double aspect) {
-        V[] ax = axes(eye, look);
-        if (ax == null) return Double.POSITIVE_INFINITY;
-        double most = 0;
-        for (Body b : of) {
-            for (V p : points(b, eye)) {
-                V to = p.sub(eye);
-                double z = to.dot(ax[0]);
-                if (z < 0.3) return Double.POSITIVE_INFINITY;
-                most = Math.max(most, Math.max(Math.abs(to.dot(ax[2]) / z), Math.abs(to.dot(ax[1]) / z) / aspect));
+    private static double getLensNeeded(Vec eye, Vec look, List<Body> subjects, double aspect) {
+        Vec[] axes = getCameraAxes(eye, look);
+        if (axes == null) return Double.POSITIVE_INFINITY;
+        double widest = 0;
+        for (Body body : subjects) {
+            for (Vec point : getEdgePoints(body, eye)) {
+                Vec toPoint = point.subtract(eye);
+                double depth = toPoint.dot(axes[0]);
+                if (depth < 0.3) return Double.POSITIVE_INFINITY;
+                widest = Math.max(widest, Math.max(Math.abs(toPoint.dot(axes[2]) / depth),
+                        Math.abs(toPoint.dot(axes[1]) / depth) / aspect));
             }
         }
-        return Math.toDegrees(2 * Math.atan(most / FILL));
+        return Math.toDegrees(2 * Math.atan(widest / SCREEN_FILL));
     }
 
-    public static boolean fits(V eye, V look, double lens, List<Body> of, double aspect) {
-        return need(eye, look, of, aspect) <= lens + 1e-6;
+    public static boolean fits(Vec eye, Vec look, double lens, List<Body> subjects, double aspect) {
+        return getLensNeeded(eye, look, subjects, aspect) <= lens + 1e-6;
     }
 
-    public static double[] onScreen(V eye, V look, double lens, double aspect, V p) {
-        V[] ax = axes(eye, look);
-        V to = p.sub(eye);
-        double z = ax == null ? -1 : to.dot(ax[0]);
-        if (z < 1e-3) return new double[]{Double.NaN, Double.NaN};
-        double tv = Math.tan(Math.toRadians(lens) / 2);
-        double th = tv * aspect;
-        return new double[]{0.5 + to.dot(ax[1]) / z / th * 0.5, 0.5 - to.dot(ax[2]) / z / tv * 0.5};
+    public static double[] toScreen(Vec eye, Vec look, double lens, double aspect, Vec point) {
+        Vec[] axes = getCameraAxes(eye, look);
+        Vec toPoint = point.subtract(eye);
+        double depth = axes == null ? -1 : toPoint.dot(axes[0]);
+        if (depth < 1e-3) return new double[]{Double.NaN, Double.NaN};
+        double tanHalfLens = Math.tan(Math.toRadians(lens) / 2);
+        return new double[]{0.5 + toPoint.dot(axes[1]) / depth / (tanHalfLens * aspect) * 0.5,
+                0.5 - toPoint.dot(axes[2]) / depth / tanHalfLens * 0.5};
     }
 
-    public static V centred(V eye, List<Body> of) {
-        V mid = V.ZERO;
-        int n = 0;
-        for (Body b : of) {
-            mid = mid.add(b.at(0.5));
-            n++;
-        }
-        if (n == 0) return eye.add(0, 0, 10);
-        mid = mid.scale(1.0 / n);
-        double far = Math.max(1, mid.distanceTo(eye));
-        V f = mid.sub(eye).normalize();
-        if (f.lengthSqr() < 1e-9) return eye.add(0, 0, 10);
-        double yaw = Math.atan2(f.x(), f.z());
-        double pitch = Math.asin(Math.max(-1, Math.min(1, f.y())));
+    private static Vec getCentredLook(Vec eye, List<Body> subjects) {
+        Vec middle = Vec.ZERO;
+        for (Body body : subjects) middle = middle.add(body.getPointAt(0.5));
+        middle = middle.scale(1.0 / subjects.size());
+        Vec forward = middle.subtract(eye).normalize();
+        if (forward.lengthSqr() < 1e-9) return eye.add(0, 0, 10);
+        double yaw = Math.atan2(forward.x, forward.z), pitch = Math.asin(Math.clamp(forward.y, -1, 1));
         for (int i = 0; i < 6; i++) {
-            V fw = way(yaw, pitch);
-            V[] ax = axes(eye, eye.add(fw));
-            if (ax == null) break;
-            double lx = Double.POSITIVE_INFINITY;
-            double hx = Double.NEGATIVE_INFINITY;
-            double ly = Double.POSITIVE_INFINITY;
-            double hy = Double.NEGATIVE_INFINITY;
-            boolean behind = false;
-            for (Body b : of) {
-                for (V p : points(b, eye)) {
-                    V to = p.sub(eye);
-                    double z = to.dot(ax[0]);
-                    if (z < 0.05) {
-                        behind = true;
-                        continue;
-                    }
-                    double x = to.dot(ax[1]) / z;
-                    double y = to.dot(ax[2]) / z;
-                    lx = Math.min(lx, x);
-                    hx = Math.max(hx, x);
-                    ly = Math.min(ly, y);
-                    hy = Math.max(hy, y);
+            Vec[] axes = getCameraAxes(eye, eye.add(toDirection(yaw, pitch)));
+            if (axes == null) break;
+            double left = Double.POSITIVE_INFINITY, right = Double.NEGATIVE_INFINITY;
+            double low = Double.POSITIVE_INFINITY;
+            double high = Double.NEGATIVE_INFINITY;
+            double nearest = Double.POSITIVE_INFINITY;
+            for (Body body : subjects) {
+                for (Vec point : getEdgePoints(body, eye)) {
+                    Vec toPoint = point.subtract(eye);
+                    double depth = toPoint.dot(axes[0]);
+                    nearest = Math.min(nearest, depth);
+                    left = Math.min(left, toPoint.dot(axes[1]) / depth);
+                    right = Math.max(right, toPoint.dot(axes[1]) / depth);
+                    low = Math.min(low, toPoint.dot(axes[2]) / depth);
+                    high = Math.max(high, toPoint.dot(axes[2]) / depth);
                 }
             }
-            if (behind || lx > hx) break;
-            double dx = Math.atan((lx + hx) / 2);
-            double dy = Math.atan((ly + hy) / 2);
-            yaw -= dx;
-            pitch += dy;
-            pitch = Math.max(-1.45, Math.min(1.45, pitch));
-            if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) break;
+            if (nearest < 0.05) break;
+            double yawChange = Math.atan((left + right) / 2), pitchChange = Math.atan((low + high) / 2);
+            yaw -= yawChange;
+            pitch = Math.clamp(pitch + pitchChange, -1.45, 1.45);
+            if (Math.abs(yawChange) < 1e-4 && Math.abs(pitchChange) < 1e-4) break;
         }
-        return eye.add(way(yaw, pitch).scale(far));
+        return eye.add(toDirection(yaw, pitch).scale(Math.max(1, middle.subtract(eye).length())));
     }
 
-    private static V way(double yaw, double pitch) {
-        return new V(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    private static Vec toDirection(double yaw, double pitch) {
+        return new Vec(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     }
 
-    public static double upAngle(V eye, V look) {
-        V d = look.sub(eye);
-        return Math.toDegrees(Math.atan2(d.y(), Math.hypot(d.x(), d.z())));
-    }
-
-    public record Style(V eye, V look, V pushTo, double push, double lens, List<Body> of, V pivot, String name) {
-        V end(V from) {
-            return from.lerp(pushTo, push);
-        }
-    }
-
-    public record Fit(V from, V to, V look, double lens, List<Body> of, String name, boolean fitted) {
-    }
-
-    public static boolean fitsAsIs(Style s, double aspect) {
-        V to = s.end(s.eye);
-        return fits(s.eye, s.look, s.lens, s.of, aspect) && fits(to, s.look, s.lens, s.of, aspect);
-    }
-
-    private static double needCentred(Style s, V eye, double aspect, V[] lookOut) {
-        V look = centred(eye, s.of);
-        lookOut[0] = look;
-        if (upAngle(eye, look) > MOST_UP) return Double.POSITIVE_INFINITY;
-        return Math.max(need(eye, look, s.of, aspect), need(s.end(eye), look, s.of, aspect));
-    }
-
-    public static List<Fit> fitted(Style s, double aspect) {
-        List<Fit> out = new ArrayList<>(2);
-        V pivot = s.pivot.withY(s.eye.y());
-        V back = s.eye.sub(pivot);
-        double len = back.length();
-        if (len < 1e-6) return out;
-        double most = Math.min(BACK_MOST, Math.max(1, BACK_MOST_BLOCKS / len));
-        V[] look = new V[1];
-        boolean moved = true;
-        for (double k = 1; k <= most + 1e-9; k *= BACK_STEP) {
-            V eye = pivot.add(back.scale(k));
-            if (needCentred(s, eye, aspect, look) <= s.lens) {
-                out.add(new Fit(eye, s.end(eye), look[0], s.lens, s.of,
-                        s.name + (k < 1.001 ? ", looking at their middle" : String.format(Locale.ROOT, ", pulled back x%.2f", k)), true));
-                moved = k >= 1.001;
-                break;
+    private static List<Fit> pullBack(Style style, double aspect) {
+        List<Fit> fits = new ArrayList<>(2);
+        Vec pivot = style.pivot.withY(style.eye.y);
+        Vec offset = style.eye.subtract(pivot);
+        double distance = offset.length();
+        if (distance < 1e-6) return fits;
+        double maxScale = Math.min(MAX_PULL_BACK, Math.max(1, MAX_PULL_BACK_BLOCKS / distance));
+        Fit widened = null;
+        for (double scale = 1; scale <= maxScale + 1e-9 && fits.isEmpty(); scale *= PULL_BACK_STEP) {
+            Vec eye = pivot.add(offset.scale(scale));
+            Vec look = getCentredLook(eye, style.subjects);
+            Vec direction = look.subtract(eye);
+            if (Math.toDegrees(Math.atan2(direction.y, Math.hypot(direction.x, direction.z))) > MAX_UP_DEGREES) continue;
+            double lensNeeded = Math.max(getLensNeeded(eye, look, style.subjects, aspect),
+                    getLensNeeded(style.getEnd(eye), look, style.subjects, aspect));
+            if (lensNeeded <= style.lens) fits.add(new Fit(eye, style.getEnd(eye), look, style.lens, style.subjects));
+            if (lensNeeded <= MAX_LENS && widened == null) {
+                widened = new Fit(eye, style.getEnd(eye), look, Math.max(style.lens, Math.ceil(lensNeeded)), style.subjects);
             }
         }
-        if (moved) {
-            for (double k = 1; k <= most + 1e-9; k *= BACK_STEP) {
-                V eye = pivot.add(back.scale(k));
-                double need = needCentred(s, eye, aspect, look);
-                if (need <= LENS_MOST) {
-                    double lens = Math.max(s.lens, Math.ceil(need));
-                    if (lens > s.lens + 0.5) {
-                        out.add(new Fit(eye, s.end(eye), look[0], lens, s.of, s.name + String.format(Locale.ROOT,
-                                ", lens widened to %.0f%s", lens, k < 1.001 ? "" : String.format(Locale.ROOT, ", pulled back x%.2f", k)),
-                                true));
-                    }
-                    break;
-                }
-            }
-        }
-        return out;
+        if (widened != null && widened.lens > style.lens + 0.5) fits.add(widened);
+        return fits;
     }
 
-    public static List<Fit> expand(List<Style> styles, double aspect) {
-        List<Fit> out = new ArrayList<>();
-        for (Style s : styles) {
-            if (fitsAsIs(s, aspect)) out.add(new Fit(s.eye, s.end(s.eye), s.look, s.lens, s.of, s.name, false));
-        }
-        for (Style s : styles) {
-            if (!fitsAsIs(s, aspect)) out.addAll(fitted(s, aspect));
-        }
-        return out;
+    public static List<Fit> createFits(List<Style> styles, double aspect) {
+        List<Fit> fits = new ArrayList<>();
+        for (Style style : styles) if (style.toFit().showsAll(aspect)) fits.add(style.toFit());
+        for (Style style : styles) if (!style.toFit().showsAll(aspect)) fits.addAll(pullBack(style, aspect));
+        return fits;
     }
 
-    public static Fit refit(Fit f, V from, V to, double aspect) {
-        V look = centred(from, f.of());
-        double need = Math.max(need(from, look, f.of(), aspect), need(to, look, f.of(), aspect));
-        double lens = Math.min(LENS_MOST, Math.max(f.lens(), Double.isFinite(need) ? Math.ceil(need) : LENS_MOST));
-        if (fits(from, f.look(), f.lens(), f.of(), aspect) && fits(to, f.look(), f.lens(), f.of(), aspect))
-            return new Fit(from, to, f.look(), f.lens(), f.of(), f.name(), f.fitted());
-        return new Fit(from, to, look, lens, f.of(), f.name(), true);
+    public static Fit recentre(Fit fit, double aspect) {
+        if (fit.showsAll(aspect)) return fit;
+        Vec look = getCentredLook(fit.from, fit.subjects);
+        double lensNeeded = Math.max(getLensNeeded(fit.from, look, fit.subjects, aspect),
+                getLensNeeded(fit.to, look, fit.subjects, aspect));
+        return new Fit(fit.from, fit.to, look, Math.min(MAX_LENS, Math.max(fit.lens, Math.ceil(lensNeeded))), fit.subjects);
     }
 }

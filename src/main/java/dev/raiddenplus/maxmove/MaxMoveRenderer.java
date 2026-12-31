@@ -2,85 +2,77 @@ package dev.raiddenplus.maxmove;
 
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.RaidRender;
-import dev.raiddenplus.maxmove.old.OldMaxMoves;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** Draws the Max Moves that are playing each frame, through RaidRender after the entities. */
 final class MaxMoveRenderer {
-    private MaxMoveRenderer() {
+    private record Quad(float[] corners, float[] uv, int argb, float distance) {}
+
+    private MaxMoveRenderer() {}
+
+    static void submit(WorldRenderContext context) {
+        submitMoves(context, false);
+        submitMoves(context, true);
     }
 
-    private static RenderType type(boolean add, boolean old) {
-        return RaidRender.texColor((old ? "max_move_old" : "max_move") + (add ? "_add" : "_blend"),
-                RaidDenPlus.id(old ? OldMaxMoves.ATLAS : "textures/max_move/atlas.png"),
-                add ? RaidRender.Blend.LIGHTNING : RaidRender.Blend.TRANSLUCENT, false);
-    }
+    private static void submitMoves(WorldRenderContext context, boolean isOld) {
+        List<MaxMovesClient.RunningMove> runs = MaxMovesClient.RUNS.stream().filter(run -> run.isOld == isOld).toList();
+        if (runs.isEmpty() || Minecraft.getInstance().level == null) return;
 
-    private record Quad(float[] p, float[] uv, int argb, float dist) {
-    }
-
-    static void submit(WorldRenderContext ctx) {
-        submit(ctx, false);
-        submit(ctx, true);
-    }
-
-    private static void submit(WorldRenderContext ctx, boolean old) {
-        if (MaxMovesClient.RUNS.stream().noneMatch(r -> r.old == old)) return;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) return;
-        Camera camera = ctx.camera();
-        Vec3 cam = camera.getPosition();
-        Vector3f fwd = new Vector3f(camera.getLookVector());
-        Vector3f up = new Vector3f(camera.getUpVector());
-        Vector3f right = new Vector3f(fwd).cross(up).normalize();
-        float partial = ctx.tickCounter().getGameTimeDeltaPartialTick(false);
-        List<Quad> blend = new ArrayList<>();
-        List<Quad> add = new ArrayList<>();
-        MaxMoveFx.Sink sink = (p, uv, argb, glow) -> {
-            float[] q = new float[12];
-            float mx = 0;
-            float my = 0;
-            float mz = 0;
-            for (int k = 0; k < 4; k++) {
-                q[k * 3] = (float) (p[k * 3] - cam.x);
-                q[k * 3 + 1] = (float) (p[k * 3 + 1] - cam.y);
-                q[k * 3 + 2] = (float) (p[k * 3 + 2] - cam.z);
-                mx += q[k * 3];
-                my += q[k * 3 + 1];
-                mz += q[k * 3 + 2];
+        Vec3 cameraPos = context.camera().getPosition();
+        Vector3f up = context.camera().getUpVector();
+        Vector3f right = new Vector3f(context.camera().getLookVector()).cross(up).normalize();
+        double[] eye = {cameraPos.x, cameraPos.y, cameraPos.z};
+        List<Quad> solidQuads = new ArrayList<>();
+        List<Quad> glowingQuads = new ArrayList<>();
+        MaxMoveFx.Sink sink = (corners, uv, argb, isGlowing) -> {
+            float[] cameraCorners = new float[12];
+            float[] middle = new float[3];
+            for (int index = 0; index < 12; index++) {
+                cameraCorners[index] = (float) (corners[index] - eye[index % 3]);
+                middle[index % 3] += cameraCorners[index];
             }
-            (glow ? add : blend).add(new Quad(q, uv, argb, mx * mx + my * my + mz * mz));
+            (isGlowing ? glowingQuads : solidQuads).add(new Quad(cameraCorners, uv, argb,
+                    middle[0] * middle[0] + middle[1] * middle[1] + middle[2] * middle[2]));
         };
-        MaxMoveFx.Painter painter = new MaxMoveFx.Painter(old ? OldMaxMoves.sink(sink) : sink, new double[]{cam.x, cam.y, cam.z},
-                new double[]{right.x(), right.y(), right.z()}, new double[]{up.x(), up.y(), up.z()});
-        for (MaxMovesClient.Run r : new ArrayList<>(MaxMovesClient.RUNS)) {
-            if (r.old != old) continue;
+        MaxMoveFx.Painter painter = new MaxMoveFx.Painter(isOld ? OldMaxMoves.createOldAtlasSink(sink) : sink, eye,
+                new double[]{right.x, right.y, right.z}, new double[]{up.x, up.y, up.z});
+        for (MaxMovesClient.RunningMove run : runs) {
             try {
-                r.move.play(MaxMovesClient.scene(r, partial), r.t(), painter);
+                run.move.draw(MaxMovesClient.createScene(run, context.tickCounter().getGameTimeDeltaPartialTick(false), false),
+                        run.getTime(), painter);
             } catch (RuntimeException e) {
-                MaxMovesClient.RUNS.remove(r);
-                RaidDenPlus.LOGGER.error("Max Move effect {} failed and was stopped", r.move.name, e);
+                MaxMovesClient.RUNS.remove(run);
+                RaidDenPlus.LOGGER.error("Max Move effect {} failed and was stopped", run.move.name, e);
             }
         }
-        blend.sort((a, b) -> Float.compare(b.dist, a.dist));
-        draw(ctx, blend, false, old, 30);
-        draw(ctx, add, true, old, 31);
+
+        // Furthest first so the close ones end up on top, light can go in any order
+        solidQuads.sort((a, b) -> Float.compare(b.distance, a.distance));
+        draw(solidQuads, false, isOld);
+        draw(glowingQuads, true, isOld);
     }
 
-    private static void draw(WorldRenderContext ctx, List<Quad> quads, boolean add, boolean old, int order) {
+    private static void draw(List<Quad> quads, boolean isGlowing, boolean isOld) {
         if (quads.isEmpty()) return;
-        RaidRender.submit(order, type(add, old), out -> {
-            for (Quad q : quads) {
-                for (int k = 0; k < 4; k++) {
-                    out.addVertex(q.p[k * 3], q.p[k * 3 + 1], q.p[k * 3 + 2]).setUv(q.uv[k * 2], q.uv[k * 2 + 1]).setColor(q.argb);
+
+        int order = isGlowing ? 31 : 30;
+        String typeName = isOld ? "max_move_old" : "max_move";
+        String blendName = isGlowing ? "_add" : "_blend";
+        String path = isOld ? OldMaxMoves.ATLAS : "textures/max_move/atlas.png";
+        RaidRender.Blend blend = isGlowing ? RaidRender.Blend.LIGHTNING : RaidRender.Blend.TRANSLUCENT;
+        RaidRender.submit(order, RaidRender.getTexColorType(typeName + blendName,
+                RaidDenPlus.id(path),
+                blend, false), out -> {
+            for (Quad quad : quads) {
+                for (int corner = 0; corner < 4; corner++) {
+                    out.addVertex(quad.corners[corner * 3], quad.corners[corner * 3 + 1], quad.corners[corner * 3 + 2])
+                            .setUv(quad.uv[corner * 2], quad.uv[corner * 2 + 1]).setColor(quad.argb);
                 }
             }
         });

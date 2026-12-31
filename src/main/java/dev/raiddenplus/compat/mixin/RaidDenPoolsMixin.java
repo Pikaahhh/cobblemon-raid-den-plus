@@ -8,7 +8,7 @@ import dev.raiddenplus.compat.DenPools;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Puts the den pools back after Raid Dens has emptied their registry. */
+// Raid Dens empties the pools after reading them and this puts them back
 @Mixin(value = RaidTemplateReloadImpl.class, remap = false)
 public abstract class RaidDenPoolsMixin {
     @WrapOperation(method = "preLoad", at = @At(value = "INVOKE", target = "Lcom/necro/raid/dens/common/registry/custom/RaidDenPoolRegistry;clear()V"))

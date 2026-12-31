@@ -11,18 +11,18 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Draws the battle transition after the HUD and the screen so it covers both, then the raid's out of time white. */
 @Mixin(GameRenderer.class)
 public class GuiTransitionMixin {
-    private static final float Z = 700f;
+    private static final float DEPTH = 700f;
 
     @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;getToasts()Lnet/minecraft/client/gui/components/toasts/ToastComponent;"))
-    private void raid_den_plus$transition(DeltaTracker deltaTracker, boolean renderLevel, CallbackInfo info, @Local GuiGraphics graphics) {
+    private void raid_den_plus$drawTransition(DeltaTracker deltaTracker, boolean renderLevel, CallbackInfo info,
+            @Local GuiGraphics graphics) {
         graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, Z);
+        graphics.pose().translate(0, 0, DEPTH);
         try {
             BattleTransition.draw(graphics);
-            SvRaidHudClient.drawFlash(graphics);
+            SvRaidHudClient.drawWhiteScreen(graphics);
         } finally {
             graphics.pose().popPose();
         }

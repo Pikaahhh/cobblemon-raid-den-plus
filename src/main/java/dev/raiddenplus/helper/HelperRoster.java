@@ -10,135 +10,106 @@ import com.cobblemon.mod.common.pokemon.evolution.variants.ItemInteractionEvolut
 import com.cobblemon.mod.common.pokemon.evolution.variants.TradeEvolution;
 import com.cobblemon.mod.common.pokemon.requirements.FriendshipRequirement;
 import com.cobblemon.mod.common.pokemon.requirements.LevelRequirement;
-import dev.raiddenplus.RaidDenPlus;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.RandomSource;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Random;
-import java.util.Set;
+import java.util.*;
 
-/** Who a raid helper trainer is and which Pokémon they may bring. */
 public final class HelperRoster {
-    private static final String NPC_TITLE = "Trainer";
-    private static final List<String> MALE = List.of("Tom", "Ben", "Sam", "Jack", "Liam", "Noah", "Owen", "Ryan", "Luke", "Adam", "Daniel",
-            "Harry", "Josh", "Mark", "Nathan", "Pete", "Callum", "George", "Lewis", "Toby");
-    private static final List<String> FEMALE = List.of("Emma", "Lucy", "Sophie", "Chloe", "Grace", "Amy", "Hannah", "Ella", "Mia", "Rose",
-            "Kate", "Sarah", "Holly", "Jess", "Megan", "Zoe", "Abby", "Olivia", "Laura", "Beth");
-    private static final Set<String> LEGEND = Set.of("legendary", "mythical", "ultra_beast", "restricted", "paradox");
-    private static final String BABY = "baby";
-    private static final int NON_LEVEL_TRADE = 36;
-    private static final int NON_LEVEL_ITEM = 30;
-    private static final int NON_LEVEL_FRIENDSHIP = 20;
-    private static final int NON_LEVEL_OTHER = 25;
-    private static volatile @Nullable List<Species> families;
+    private static final List<String> MALE_NAMES = List.of("Tom", "Ben", "Sam", "Jack", "Liam", "Noah", "Owen", "Ryan", "Luke", "Adam",
+            "Daniel", "Harry", "Josh", "Mark", "Nathan", "Pete", "Callum", "George", "Lewis", "Toby");
+    private static final List<String> FEMALE_NAMES = List.of("Emma", "Lucy", "Sophie", "Chloe", "Grace", "Amy", "Hannah", "Ella", "Mia",
+            "Rose", "Kate", "Sarah", "Holly", "Jess", "Megan", "Zoe", "Abby", "Olivia", "Laura", "Beth");
+    private static final Set<String> LEGENDARY_LABELS = Set.of("legendary", "mythical", "ultra_beast", "restricted", "paradox");
+    private static final int TRADE_LEVEL = 36;
+    private static final int ITEM_LEVEL = 30;
+    private static final int FRIENDSHIP_LEVEL = 20;
+    private static final int DEFAULT_LEVEL = 25;
+    private static volatile @Nullable List<Species> familyBases;
 
-    private HelperRoster() {
-    }
+    private HelperRoster() {}
 
-    public static @Nullable String[] stranger(long seed, Set<String> names) {
+    public static String[] createTrainer(long seed, Set<String> takenNames) {
         RandomSource random = RandomSource.create(seed);
-        boolean girl = random.nextBoolean();
-        List<String> list = girl ? FEMALE : MALE;
-        int at = random.nextInt(list.size());
-        String name = list.get(at);
-        for (int i = 1; i < list.size() && names.contains(name); i++) {
-            name = list.get((at + i) % list.size());
-        }
-        names.add(name);
-        return new String[]{NPC_TITLE + " " + name, HelperNpc.lookText(HelperNpc.trainerLook(seed, girl))};
+        boolean isGirl = random.nextBoolean();
+        List<String> nameList = isGirl ? FEMALE_NAMES : MALE_NAMES;
+        int nameIndex = random.nextInt(nameList.size());
+        String name = nameList.get(nameIndex);
+        for (int i = 1; i < nameList.size() && takenNames.contains(name); i++) name = nameList.get((nameIndex + i) % nameList.size());
+        takenNames.add(name);
+        return new String[]{"Trainer " + name, HelperNpc.lookToText(HelperNpc.pickTrainerLook(seed, isGirl))};
     }
 
-    public static List<Species> familyBases() {
-        List<Species> known = families;
-        if (known != null) return known;
-        Set<Species> out = new LinkedHashSet<>();
-        for (Species species : PokemonSpecies.getImplemented()) {
-            if (species == null || legend(species)) continue;
-            Species base = base(species);
-            if (legend(base) || base.getLabels().contains(BABY) || base.getStandardForm().getLabels().contains(BABY)) continue;
-            out.add(base);
-        }
-        known = List.copyOf(out);
-        families = known;
-        RaidDenPlus.LOGGER.debug("{} family base forms among the implemented species", known.size());
-        return known;
+    public static List<Species> getFamilyBases() {
+        List<Species> bases = familyBases;
+        if (bases != null) return bases;
+        bases = PokemonSpecies.getImplemented().stream().filter(species -> species != null && !isLegendary(species))
+                .map(HelperRoster::getFirstStage).filter(base -> !isLegendary(base) && !isBaby(base, base.getStandardForm()))
+                .distinct().toList();
+        familyBases = bases;
+        return bases;
     }
 
-    public static Species grown(Species base, int level, Random random) {
+    private static Species getFirstStage(Species species) {
+        for (int stage = 0; stage < 4; stage++) {
+            PreEvolution preEvolution = species.getStandardForm().getPreEvolution();
+            if (preEvolution == null || isBaby(preEvolution.getSpecies(), preEvolution.getForm())) break;
+            species = preEvolution.getSpecies();
+        }
+        return species;
+    }
+
+    private static boolean isBaby(Species species, FormData form) {
+        return species.getLabels().contains("baby") || form.getLabels().contains("baby");
+    }
+
+    private static boolean isLegendary(Species species) {
+        return species.getLabels().stream().anyMatch(label -> LEGENDARY_LABELS.contains(label.toLowerCase(Locale.ROOT)));
+    }
+
+    public static Species evolveToLevel(Species base, int level, Random random) {
         Species species = base;
-        FormData form = base.getStandardForm();
-        for (int step = 0; step < 4; step++) {
-            List<Species> next = new ArrayList<>();
+        for (int stage = 0; stage < 4; stage++) {
+            FormData form = species.getStandardForm();
+            List<Species> evolvedSpecies = new ArrayList<>();
             for (Evolution evolution : form.getEvolutions()) {
-                Species to = species(evolution.getResult().getSpecies());
-                if (to == null || to == species || legend(to) || next.contains(to)) continue;
-                int need = needs(form, to);
-                if (need <= 0 || level < need) continue;
-                next.add(to);
+                Species evolved = findSpecies(evolution.getResult().getSpecies());
+                if (evolved == null || evolved == species || isLegendary(evolved) || evolvedSpecies.contains(evolved)) continue;
+                int requiredLevel = getEvolutionLevel(form, evolved);
+                if (requiredLevel > 0 && level >= requiredLevel) evolvedSpecies.add(evolved);
             }
-            if (next.isEmpty()) break;
-            species = next.get(random.nextInt(next.size()));
-            form = species.getStandardForm();
+            if (evolvedSpecies.isEmpty()) break;
+            species = evolvedSpecies.get(random.nextInt(evolvedSpecies.size()));
         }
         return species;
     }
 
-    private static Species base(Species species) {
-        FormData form = species.getStandardForm();
-        for (int step = 0; step < 4; step++) {
-            PreEvolution pre = form.getPreEvolution();
-            if (pre == null || pre.getSpecies().getLabels().contains(BABY) || pre.getForm().getLabels().contains(BABY)) break;
-            species = pre.getSpecies();
-            form = species.getStandardForm();
-        }
-        return species;
+    private static int getEvolutionLevel(FormData from, Species evolved) {
+        ResourceLocation id = evolved.getResourceIdentifier();
+        return from.getEvolutions().stream().filter(evolution -> {
+            String resultName = evolution.getResult().getSpecies();
+            return resultName != null && (resultName.equalsIgnoreCase(id.getPath()) || resultName.equalsIgnoreCase(id.toString()));
+        }).mapToInt(HelperRoster::getRequiredLevel).min().orElse(0);
     }
 
-    private static boolean legend(Species species) {
-        for (String label : species.getLabels()) {
-            if (LEGEND.contains(label.toLowerCase(Locale.ROOT))) return true;
+    private static int getRequiredLevel(Evolution evolution) {
+        int level = 0;
+        boolean needsFriendship = false;
+        for (Requirement requirement : evolution.getRequirements()) {
+            if (requirement instanceof LevelRequirement levelRequirement) level = Math.max(level, levelRequirement.getMinLevel());
+            if (requirement instanceof FriendshipRequirement) needsFriendship = true;
         }
-        return false;
+        if (level > 1) return level;
+        if (evolution instanceof TradeEvolution) return TRADE_LEVEL;
+        if (evolution instanceof ItemInteractionEvolution) return ITEM_LEVEL;
+        return needsFriendship ? FRIENDSHIP_LEVEL : DEFAULT_LEVEL;
     }
 
-    private static int needs(FormData pre, Species species) {
-        int best = Integer.MAX_VALUE;
-        for (Evolution evolution : pre.getEvolutions()) {
-            String result = evolution.getResult().getSpecies();
-            if (result == null || !(result.equalsIgnoreCase(species.getResourceIdentifier().getPath())
-                    || result.equalsIgnoreCase(species.getResourceIdentifier().toString())))
-                continue;
-            int level = 0;
-            boolean friendship = false;
-            for (Requirement requirement : evolution.getRequirements()) {
-                if (requirement instanceof LevelRequirement each) level = Math.max(level, each.getMinLevel());
-                if (requirement instanceof FriendshipRequirement) friendship = true;
-            }
-            if (level <= 1) {
-                if (evolution instanceof TradeEvolution) {
-                    level = NON_LEVEL_TRADE;
-                } else if (evolution instanceof ItemInteractionEvolution) {
-                    level = NON_LEVEL_ITEM;
-                } else if (friendship) {
-                    level = NON_LEVEL_FRIENDSHIP;
-                } else {
-                    level = NON_LEVEL_OTHER;
-                }
-            }
-            best = Math.min(best, level);
-        }
-        return best == Integer.MAX_VALUE ? 0 : best;
-    }
-
-    private static @Nullable Species species(@Nullable String name) {
+    private static @Nullable Species findSpecies(@Nullable String name) {
         if (name == null || name.isBlank()) return null;
-        ResourceLocation id = ResourceLocation
-                .tryParse(name.contains(":") ? name.toLowerCase(Locale.ROOT) : "cobblemon:" + name.toLowerCase(Locale.ROOT));
-        return id == null ? null : PokemonSpecies.getByIdentifier(id);
+        ResourceLocation id = ResourceLocation.tryParse((name.contains(":") ? name : "cobblemon:" + name).toLowerCase(Locale.ROOT));
+        if (id == null) return null;
+        return PokemonSpecies.getByIdentifier(id);
     }
 }

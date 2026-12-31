@@ -7,11 +7,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** A player held for a battle isn't carried by flowing water. */
 @Mixin(Player.class)
 public class BattlePlayerMixin {
     @Inject(method = "isPushedByFluid", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$noCurrent(CallbackInfoReturnable<Boolean> info) {
-        if (BattleHold.locked((Player) (Object) this)) info.setReturnValue(false);
+        if (BattleHold.isLocked((Player) (Object) this)) info.setReturnValue(false);
     }
 }

@@ -1,342 +1,314 @@
 package dev.raiddenplus.maxmove;
 
 import static dev.raiddenplus.maxmove.MaxMoveFx.*;
-import static dev.raiddenplus.maxmove.MoveSheets.*;
+import static dev.raiddenplus.maxmove.MaxMoveKit.drawShock;
+import static dev.raiddenplus.maxmove.MoveShapes.*;
 
-/** Max Quake's effect, timed like Sword and Shield's. */
-final class MoveQuake extends MaxMoveFx.Move {
+class MoveQuake extends Move {
     static final double STAMP = 29 / 60.0;
-    static final double HEAVE = 49 / 60.0;
     static final double WAVE_AT = 59 / 60.0;
     static final double ARRIVES = 151 / 60.0;
     static final double PILLARS = 199 / 60.0;
     static final double BLAST = 211 / 60.0;
-    static final double LAST = 324 / 60.0;
-    private static final double[] BLASTS = {211 / 60.0, 224 / 60.0, 229 / 60.0, 234 / 60.0};
-    private static final int DUST = 0xB09A50;
-    private static final int EARTH = 0xDCC89C;
-    private static final int PALE = 0xF0E4B4;
-    private static final int PINK = 0xFF48B4;
+    static final double SHOCKWAVE = 324 / 60.0;
+    static final double[] BLAST_TIMES = {BLAST, 224 / 60.0, 229 / 60.0, 234 / 60.0};
     private static final int GOLD = 0xFFD474;
-    private static final int WHITE = 0xFFFFFF;
-    private static final double[][] MOUNDS_AT = {{-72, 1.75, 0.95, 0.95}, {-118, 1.9, 1.15, 1.25}, {-160, 1.9, 1.0, 1.05},
+    // The rock piles around the target in Max Quake. Each one is angle, distance, width, height
+    private static final double[][] ROCK_PILES = {{-72, 1.75, 0.95, 0.95}, {-118, 1.9, 1.15, 1.25}, {-160, 1.9, 1.0, 1.05},
             {158, 1.85, 1.2, 1.35}, {112, 2.0, 0.95, 0.9}, {-40, 2.5, 0.6, 0.36}};
-
-    private static final int T = 544 * CELL;
-    private static final int ROCKS = T;
-    private static final int SLABS = T + 128;
-    private static final int BITS = T + 192;
-    private static final int MOUNDS = T + 224;
-    private static final int HILLS = T + 288;
-    private static final int CURTAINS = T + 352;
-    private static final int CLOUDS = T + 480;
-    private static final int BEAMS = T + 544;
-    private static final int FIRES = T + 672;
-    private static final int GROUNDS = T + 736;
-    private static final int DUST_RING = T + 864;
-    private static final int SMALL = T + 992;
+    private static final int ROCKS_Y = 544 * CELL_SIZE;
+    private static final int SLABS_Y = ROCKS_Y + 128;
+    private static final int BITS_Y = ROCKS_Y + 192;
+    private static final int MOUNDS_Y = ROCKS_Y + 224;
+    private static final int HILLS_Y = ROCKS_Y + 288;
+    private static final int CURTAINS_Y = ROCKS_Y + 352;
+    private static final int CLOUDS_Y = ROCKS_Y + 480;
+    private static final int BEAMS_Y = ROCKS_Y + 544;
+    private static final int FIRES_Y = ROCKS_Y + 672;
+    private static final int GROUNDS_Y = ROCKS_Y + 736;
+    private static final int DUST_RING_Y = ROCKS_Y + 864;
+    private static final int SMALL_SPRITES_Y = ROCKS_Y + 992;
 
     MoveQuake() {
-        super("maxquake", "Max Quake", 771, 7.0);
+        this(userShot(0, WAVE_AT + 0.15, createPose(-18, 1.5, 0.35, 0.5, 66), createPose(-14, 1.65, 0.45, 0.5, 68)),
+                userShot(WAVE_AT + 0.15, ARRIVES, createPose(58, 2.1, 0.55, 0.3, 64, 0.35), createPose(52, 2.2, 0.6, 0.3, 64, 0.65)),
+                targetShot(ARRIVES, BLAST, createPose(24, 5.2, 0.9, 0.9, 62), createPose(20, 5.0, 0.7, 0.9, 62)),
+                targetShot(BLAST, SHOCKWAVE, createPose(14, 4.9, 1.2, 1.0, 64), createPose(9, 5.3, 1.6, 0.9, 64)),
+                targetShot(SHOCKWAVE, 7.0, createPose(4, 5.6, 2.1, 0.6, 62), createPose(-3, 6.8, 2.5, 0.5, 64)));
+    }
+
+    MoveQuake(Shot... shots) {
+        super("Max Quake", 7.0, STAMP, flinchAt(PILLARS, SHOCKWAVE), shots, playAlways("quake", 24 / 60.0),
+                playOnHit("quake_shock", 276 / 60.0));
     }
 
     @Override
-    public double launch() {
-        return STAMP;
+    void drawUser(Scene scene, Painter painter, double t) {
+        drawStamp(scene, painter, t);
+        if (t >= WAVE_AT && t < ARRIVES + 0.7) drawWave(scene, painter, scene.getTarget(), t);
     }
 
-    @Override
-    public Beat[] beats() {
-        return new Beat[]{new Beat("the stamp: dust and rock", STAMP), new Beat("the rock wave runs", WAVE_AT),
-                new Beat("it reaches the target", ARRIVES), new Beat("hit: rock bursts up", PILLARS), new Beat("the blasts", BLAST),
-                new Beat("shock: the ground's ring", LAST)};
-    }
-
-    @Override
-    public Cue[] sounds() {
-        return new Cue[]{new Cue("quake", 24 / 60.0, Cue.ALWAYS), new Cue("quake_shock", 276 / 60.0, Cue.HIT)};
-    }
-
-    @Override
-    public MaxMoveCam.Shot[] shots() {
-        return new MaxMoveCam.Shot[]{
-                MaxMoveCam.shot(0, WAVE_AT + 0.15, MaxMoveCam.USER, MaxMoveCam.pose(-18, 1.5, 0.35, 0.5, 66),
-                        MaxMoveCam.pose(-14, 1.65, 0.45, 0.5, 68)),
-                MaxMoveCam.shot(WAVE_AT + 0.15, ARRIVES, MaxMoveCam.USER, MaxMoveCam.pose(58, 2.1, 0.55, 0.3, 64, 0.35),
-                        MaxMoveCam.pose(52, 2.2, 0.6, 0.3, 64, 0.65)),
-                MaxMoveCam.shot(ARRIVES, BLAST, MaxMoveCam.TARGET, MaxMoveCam.pose(24, 5.2, 0.9, 0.9, 62),
-                        MaxMoveCam.pose(20, 5.0, 0.7, 0.9, 62)),
-                MaxMoveCam.shot(BLAST, LAST, MaxMoveCam.TARGET, MaxMoveCam.pose(14, 4.9, 1.2, 1.0, 64),
-                        MaxMoveCam.pose(9, 5.3, 1.6, 0.9, 64)),
-                MaxMoveCam.shot(LAST, 7.0, MaxMoveCam.TARGET, MaxMoveCam.pose(4, 5.6, 2.1, 0.6, 62),
-                        MaxMoveCam.pose(-3, 6.8, 2.5, 0.5, 64))};
-    }
-
-    @Override
-    public void draw(Scene s, double t, Painter p) {
-        stamp(s, p, t);
-        wave(s, p, t);
-        for (Body b : s.targets.length > 0 ? s.targets : new Body[]{s.user}) {
-            target(s, p, b, t);
-        }
-    }
-
-    private static void stamp(Scene s, Painter p, double t) {
-        double since = t - STAMP;
-        double ku = s.ku();
-        double gone = 1 - smooth((t - ARRIVES) / 0.4);
-        if (since < 0 || gone <= 0) return;
-        Body u = s.user;
-        double[] feet = {u.x(), u.y() + 0.03, u.z()};
-        double r = u.half() + ku * 0.25;
-        if (since < 0.16) {
-            p.light(add(feet, new double[]{0, ku * 0.15, 0}), ku * 0.7, GOLD, 0.7 * (1 - since / 0.16));
-        }
-        needles(s, p, feet, r, ku, since, 911);
-        needles(s, p, feet, r, ku, since - 0.16, 915);
-        dust(s, p, feet, r * 0.9, ku * 0.8, since, 1.1, 0, 921);
+    private static void drawStamp(Scene scene, Painter painter, double t) {
+        double sinceStamp = t - STAMP;
+        double userSize = scene.getUserSize();
+        double opacity = 1 - smooth((t - ARRIVES) / 0.4);
+        double radius = scene.user.getHalfWidth() + userSize * 0.25;
+        double sinceSlabs = t - 49 / 60.0;
+        double[] feet = scene.user.feet(0.03);
+        if (sinceStamp < 0 || opacity <= 0) return;
+        painter.drawLight(add(feet, up(userSize * 0.15)), userSize * 0.7, GOLD, 0.7 * (1 - sinceStamp / 0.16));
+        drawNeedles(scene, painter, feet, radius, userSize, sinceStamp, 911);
+        drawNeedles(scene, painter, feet, radius, userSize, sinceStamp - 0.16, 915);
+        drawDust(scene, painter, feet, radius * 0.9, userSize * 0.8, sinceStamp, 1.1, 0, 921);
         for (int i = 0; i < 6; i++) {
-            double az = 2 * Math.PI * (i + 0.5) / 6;
-            double life = 1.7 + 0.3 * hash(s.seed + 925, i);
-            double u0 = (since - 0.05 * (i % 3)) / life;
-            double[] foot = {feet[0] + Math.cos(az) * r * 1.15, feet[1], feet[2] + Math.sin(az) * r * 1.15};
-            if (dot(sub(foot, feet), sub(p.eye, feet)) < 0) {
-                curtain(p, foot, ku * (0.42 + 0.14 * hash(s.seed + 926, i)), ku * (1.1 + 0.5 * hash(s.seed + 927, i)), u0, t, i);
+            double[] foot = add(feet, mul(mul(getDirection(2 * Math.PI * (i + 0.5) / 6, 0), radius), 1.15));
+            if (dot(sub(foot, feet), sub(painter.cameraPos, feet)) < 0) {
+                drawCurtain(painter, foot, userSize * (0.42 + 0.14 * scene.hash(926, i)), userSize * (1.1 + 0.5 * scene.hash(927, i)),
+                        (sinceStamp - 0.05 * (i % 3)) / (1.7 + 0.3 * scene.hash(925, i)), t, i);
             }
         }
-        bits(s, p, feet, r, ku, 26, since, 1.5, 931);
-        double up = t - HEAVE;
-        if (up < 0) return;
-        flat(p, feet, (r + ku * 0.75) * outCubic(up / 0.12), 0.6, 0, GROUNDS + 128, 128, argb(WHITE, quarter(gone)), false);
+
+        drawBits(scene, painter, feet, radius, userSize, 26, sinceStamp, 1.5, 931);
+        if (sinceSlabs < 0) return;
+        drawGroundFrame(painter, feet, (radius + userSize * 0.75) * easeOut(sinceSlabs / 0.12), 0.6, GROUNDS_Y, 2, toQuarters(opacity));
         for (int i = 0; i < 11; i++) {
-            double az = 2 * Math.PI * (i + 0.4 * hash(s.seed + 941, i)) / 11;
-            double half = ku * (0.24 + 0.12 * hash(s.seed + 942, i));
-            double[] way = {Math.cos(az), 0, Math.sin(az)};
-            boolean ahead = dot(way, sub(p.eye, feet)) > 0.75 * len(sub(p.eye, feet));
-            slab(p, add(feet, mul(way, r + ku * (ahead ? 0.42 : 0.22))), half * (ahead ? 0.7 : 1), (up - 0.015 * i) / 0.16, gone, i);
+            double[] direction = getDirection(scene.getSliceAngle(i, 0.4, 941, 11), 0);
+            boolean isAhead = dot(direction, sub(painter.cameraPos, feet)) > 0.75 * lengthOf(sub(painter.cameraPos, feet));
+            double gap = 0.22;
+            double slabSize = 1;
+            if (isAhead) {
+                gap = 0.42;
+                slabSize = 0.7;
+            }
+            drawSlab(painter, add(feet, mul(direction, radius + userSize * gap)), userSize * (0.24 + 0.12 * scene.hash(942, i)) * slabSize,
+                    (sinceSlabs - 0.015 * i) / 0.16, opacity, i);
         }
-        bits(s, p, feet, r, ku, 18, up, 1.4, 945);
+        drawBits(scene, painter, feet, radius, userSize, 18, sinceSlabs, 1.4, 945);
     }
 
-    private static void wave(Scene s, Painter p, double t) {
-        if (t < WAVE_AT || t >= ARRIVES + 0.7) return;
-        Body b = s.target();
-        double ku = s.ku();
-        double kt = s.kt(b);
+    private static void drawWave(Scene scene, Painter painter, Body body, double t) {
         double reach = smooth((t - WAVE_AT) / (ARRIVES - WAVE_AT));
-        double[] from = s.atFront(0, 0.5, 0);
-        double[] to = b.feet();
-        from[1] = s.user.y();
-        double size0 = Math.min(ku * 0.75, s.dist * 0.13);
-        double size1 = Math.min(kt * 0.95, s.dist * 0.16);
-        int n = (int) Math.max(5, Math.min(14, len(sub(to, from)) / (0.5 * (size0 + size1) * 0.8)));
-        for (int i = 0; i < n; i++) {
-            double k = (i + 0.5) / n;
-            double since = (reach - k) / 0.46;
-            if (since <= 0 || since >= 1) continue;
-            double half = lerp(size0, size1, k) * (0.8 + 0.4 * hash(s.seed + 951, i));
-            double up = since < 0.25 ? outCubic(since / 0.25) : 1 - smooth((since - 0.6) / 0.4);
-            double[] at = add(lerp(from, to, k), mul(s.side, (hash(s.seed + 952, i) - 0.5) * half * 1.5));
-            mound(p, at, half, half * 1.15 * up, i % 4, false);
-            double[] back = add(at, mul(norm(flatTo(at, p.eye)), -half * 0.5));
-            curtain(p, back, half * 0.8, half * 2.6, since, t, i);
-            if (i % 2 == 0 && since > 0.08 && since < 0.8) {
-                arch(p, add(back, new double[]{0, half * 0.3, 0}), half * 1.5, half * 2.0 * Math.min(1, up * 1.2), t, i);
+        double startSize = Math.min(scene.getUserSize() * 0.75, scene.distance * 0.13);
+        double endSize = Math.min(scene.getTargetSize(body) * 0.95, scene.distance * 0.16);
+        double[] from = scene.getPosInFront(0, 0.5, 0), to = body.feet();
+        from[1] = scene.user.y();
+        int count = (int) Math.max(5, Math.min(14, lengthOf(sub(to, from)) / (0.5 * (startSize + endSize) * 0.8)));
+        for (int i = 0; i < count; i++) {
+            double progress = (i + 0.5) / count;
+            double age = (reach - progress) / 0.46;
+            double halfSize = lerp(startSize, endSize, progress) * (0.8 + 0.4 * scene.hash(951, i));
+            double rise = age < 0.25 ? easeOut(age / 0.25) : 1 - smooth((age - 0.6) / 0.4);
+            if (age <= 0 || age >= 1) continue;
+            double[] pos = add(lerp(from, to, progress), mul(scene.sideways, (scene.hash(952, i) - 0.5) * halfSize * 1.5));
+            double[] behind = add(pos, mul(getDirectionToEye(painter, pos), -halfSize * 0.5));
+            drawMound(painter, pos, halfSize, halfSize * 1.15 * rise, 64 * (i % 4), MOUNDS_Y, 64);
+            drawCurtain(painter, behind, halfSize * 0.8, halfSize * 2.6, age, t, i);
+            if (i % 2 == 0 && age > 0.08 && age < 0.8) {
+                drawFireArch(painter, add(behind, up(halfSize * 0.3)), halfSize * 1.5, halfSize * 2.0 * Math.min(1, rise * 1.2), t, i);
             }
-            bits(s, p, at, half * 0.5, half * 1.3, 7, since * 1.1, 1.0, 955 + 3 * i);
+            drawBits(scene, painter, pos, halfSize * 0.5, halfSize * 1.3, 7, age * 1.1, 1.0, 955 + 3 * i);
         }
     }
 
-    private static void target(Scene s, Painter p, Body b, double t) {
+    @Override
+    void drawTarget(Scene scene, Painter painter, Body body, double t) {
         if (t < ARRIVES) return;
-        double kt = s.kt(b);
-        double in = t - ARRIVES;
-        double since = t - BLAST;
-        double left = 1 - smooth((t - LAST + 0.1) / 0.25);
-        double[] feet = {b.x(), b.y() + 0.04, b.z()};
-        for (int i = 0; i < MOUNDS_AT.length && left > 0; i++) {
-            double[] m = MOUNDS_AT[i];
-            double az = Math.toRadians(m[0]);
-            double c = Math.cos(az) * kt * m[1];
-            double q = Math.sin(az) * kt * m[1];
-            double late = 0.07 * ((i * 3) % 7);
-            double[] at = {b.x() - s.fwd[0] * c + s.side[0] * q, b.y() + 0.02, b.z() - s.fwd[2] * c + s.side[2] * q};
-            double up = outCubic((in - late) / 0.2);
-            double swell = 1 + 0.22 * outCubic((t - PILLARS) / 0.12) + 0.05 * Math.sin(t * 34 + i) * (t >= PILLARS && t < BLAST ? 1 : 0);
-            if (up <= 0) continue;
-            double worn = 1 - 0.45 * smooth((since - 0.2) / 1.4);
-            mound(p, at, kt * m[2] * swell, kt * m[3] * up * swell * worn * left, i, true);
-            boolean tall = m[3] > 0.8;
-            double[] back = add(at, mul(norm(flatTo(at, p.eye)), -kt * 0.35));
-            if (tall && since < 0.1) {
-                curtain(p, back, kt * m[2] * 0.75, kt * m[3] * 1.9, Math.min(0.85, (in - late) / 0.9), t, i);
-            }
-            if (tall && i % 2 == 1 && since < 0) arch(p, add(back, new double[]{0, kt * 0.35, 0}), kt * 1.15, kt * 1.5 * up, t, i);
-            if (tall) bits(s, p, at, kt * 0.4, kt, 8, in - late, 1.0, 961 + 5 * i);
-            double lit = t - BLASTS[i % 4];
-            if (lit >= 0 && lit < 0.6) {
-                beam(p, add(at, new double[]{0, kt * m[3] * 0.55, 0}), b, kt * (tall ? 1 : 0.7), lit / 0.6, i);
-            }
+
+        double targetSize = scene.getTargetSize(body);
+        double sinceBlast = t - BLAST;
+        double opacity = 1 - smooth((t - SHOCKWAVE + 0.1) / 0.25);
+        double sincePillars = t - PILLARS;
+        double sinceShockwave = t - SHOCKWAVE;
+        double[] feet = body.feet(0.04);
+        if (opacity > 0) {
+            for (int i = 0; i < ROCK_PILES.length; i++) drawPile(scene, painter, body, t, targetSize, opacity, i);
         }
-        double open = t - PILLARS;
-        if (open < 0) return;
-        if (left > 0) {
-            int f = open < 0.1 ? 0 : t < BLAST + 1.1 ? 1 : 2;
-            flat(p, feet, kt * 2.5 * (f == 0 ? 0.8 : 1), 0.4, 128 * (f % 2), GROUNDS + 128 * (f / 2), 128, argb(WHITE, quarter(left)),
-                    false);
-            for (int i = 0; i < 12; i++) {
-                double az = 2 * Math.PI * (i + 0.4 * hash(s.seed + 971, i)) / 12;
-                double[] way = {Math.cos(az), 0, Math.sin(az)};
-                boolean ahead = dot(way, sub(p.eye, feet)) > 0.8 * len(sub(p.eye, feet));
-                slab(p, add(feet, mul(way, kt * (1.05 + 0.2 * hash(s.seed + 972, i)))),
-                        kt * (0.30 + 0.16 * hash(s.seed + 973, i)) * (ahead ? 0.6 : 1), (open - 0.01 * i) / 0.14, left, i);
+        if (sincePillars < 0) return;
+        int frame = 2;
+        if (sincePillars < 0.1) frame = 0;
+        else if (t < BLAST + 1.1) frame = 1;
+        drawGroundFrame(painter, feet, targetSize * 2.5 * (frame == 0 ? 0.8 : 1), 0.4, GROUNDS_Y, frame, toQuarters(opacity));
+        for (int i = 0; i < 12; i++) {
+            double[] direction = getDirection(scene.getSliceAngle(i, 0.4, 971, 12), 0);
+            boolean isAhead = dot(direction, sub(painter.cameraPos, feet)) > 0.8 * lengthOf(sub(painter.cameraPos, feet));
+            drawSlab(painter, add(feet, mul(direction, targetSize * (1.05 + 0.2 * scene.hash(972, i)))),
+                    targetSize * (0.30 + 0.16 * scene.hash(973, i)) * (isAhead ? 0.6 : 1), (sincePillars - 0.01 * i) / 0.14, opacity, i);
+        }
+
+        painter.drawLightOn(body, 0.2, targetSize * 1.2, 0xFF48B4, 1 - sincePillars / 0.25);
+        drawDust(scene, painter, feet, targetSize * 0.9, targetSize * 0.8, sincePillars, 1.0, 0, 975);
+        drawBoulders(scene, painter, body, targetSize, 9, sincePillars, 2.1, 0.75, 981);
+        painter.drawLightOn(body, 0.4, targetSize * 1.4, GOLD, getFlashStrength(sinceBlast, 0.06, 0.35));
+        for (int blast = 0; blast < 4; blast++) {
+            drawBoulders(scene, painter, body, targetSize, blast == 0 ? 10 : 6, t - BLAST_TIMES[blast], 2.3, 1, 985 + 7 * blast);
+            if (blast % 2 == 0) {
+                drawDust(scene, painter, feet, targetSize * (0.6 + 0.2 * blast), targetSize * 0.95, t - BLAST_TIMES[blast], 1.6, 2,
+                        1015 + blast);
             }
         }
-        if (open < 0.25) p.lightOn(b, 0.2, kt * 1.2, PINK, 1 - open / 0.25);
-        dust(s, p, feet, kt * 0.9, kt * 0.8, open, 1.0, 0, 975);
-        rocks(s, p, b, kt, 9, open, 2.1, 0.75, 981);
-        double flash = since < 0.06 ? since / 0.06 : 1 - (since - 0.06) / 0.35;
-        if (flash > 0 && since >= 0) p.lightOn(b, 0.4, kt * 1.4, GOLD, flash);
-        for (int k = 0; k < BLASTS.length; k++) {
-            double go = t - BLASTS[k];
-            rocks(s, p, b, kt, k == 0 ? 10 : 6, go, 2.3, 1, 985 + 7 * k);
-            if (k % 2 == 0) dust(s, p, feet, kt * (0.6 + 0.2 * k), kt * 0.95, go, 1.6, 2, 1015 + k);
-        }
-        bits(s, p, feet, kt * 0.8, kt * 1.3, 30, since, 1.6, 1021);
-        embers(s, p, b, kt, t);
-        if (b == s.target()) shock(s, p, t - LAST, DUST, PALE, 3.8);
-        double run = t - LAST;
-        if (s.hit && run >= 0 && run < 1.4) {
-            double v = run / 1.4;
-            double fade = quarter((1 - v) / 0.25);
-            double r = kt * (1.4 + 3.6 * outCubic(v * 1.3));
-            flat(p, feet, r, 0.3 + 0.1 * v, 128, DUST_RING, 128, argb(WHITE, fade), false);
-            wall(p, feet, r * 0.93, 1.06, kt * 0.85 * Math.min(1, v / 0.12) * (1 - 0.5 * smooth((v - 0.4) / 0.6)), 0.2 * v, 1,
-                    MoveRockfall.ROLLS + 32 * Math.floorMod((int) Math.floor(run * 10), 4), argb(EARTH, fade), false, BOTH);
-            for (int i = 0; i < 20; i++) {
-                double az = 2 * Math.PI * (i + hash(s.seed + 1031, i)) / 20;
-                double half = kt * (0.30 + 0.20 * hash(s.seed + 1032, i)) * (1 - 0.5 * v);
-                double[] at = {b.x() + Math.cos(az) * r * 0.84, b.y() + half * 0.75, b.z() + Math.sin(az) * r * 0.84};
-                card(p, at, half, 0, 64 * (i % 4), CLOUDS, 64, argb(WHITE, fade * near(p, at, half)), false);
-            }
-            bits(s, p, feet, r * 0.8, kt, 24, run, 1.1, 1035);
-        }
-    }
 
-    private static double[] flatTo(double[] from, double[] to) {
-        return new double[]{to[0] - from[0], 0, to[2] - from[2]};
-    }
-
-    private static void slab(Painter p, double[] foot, double half, double u, double left, int i) {
-        if (u <= 0 || left <= 0) return;
-        double over = u < 1 ? 1.15 * outCubic(u) : 1 + 0.15 * Math.max(0, 1 - (u - 1) / 0.6);
-        double[] at = {foot[0], foot[1] + half * (1.35 * over * left - 0.95), foot[2]};
-        card(p, at, half, 0, 64 * (i % 4), SLABS, 64, argb(WHITE, near(p, at, half)), false);
-    }
-
-    private static void mound(Painter p, double[] foot, double half, double h, int i, boolean wide) {
-        if (h <= half * 0.15) return;
-        double a = near(p, foot, half);
-        if (wide) {
-            pillar(p, foot, half, h, 128 * (i % 2), HILLS, 128, 64, argb(WHITE, a), false);
-        } else {
-            pillar(p, foot, half, h, 64 * (i % 4), MOUNDS, 64, 64, argb(WHITE, a), false);
-        }
-    }
-
-    static void curtain(Painter p, double[] foot, double halfW, double h, double u, double t, int i) {
-        if (u <= 0 || u >= 1) return;
-        int f = u > 0.78 ? 3 : Math.floorMod((int) Math.floor(t * 9) + i, 3);
-        double grow = outCubic(u / 0.2) * (1 - 0.35 * smooth((u - 0.78) / 0.22));
-        pillar(p, foot, halfW, h * grow, 64 * f, CURTAINS, 64, 128, argb(WHITE, 0.94 * near(p, foot, halfW)), false);
-    }
-
-    private static void arch(Painter p, double[] foot, double halfW, double h, double t, int i) {
-        pillar(p, foot, halfW, h, 128 * Math.floorMod((int) Math.floor(t * 10) + i, 2), FIRES, 128, 64,
-                argb(WHITE, near(p, foot, halfW * 0.5)), false);
-    }
-
-    private static void beam(Painter p, double[] from, Body b, double k, double u, int i) {
-        double[] out = norm(flatTo(new double[]{b.x(), 0, b.z()}, from));
-        double[] top = add(from, add(mul(out, k * 0.9), new double[]{0, k * 3.4 * outCubic(u * 4), 0}));
-        int f = i == 2 ? 2 : i == 5 ? 3 : Math.floorMod((int) Math.floor(u * 8) + i, 2);
-        ribbon(p, from, top, k * 0.62 * quarter((1 - u) / 0.4), 64 * f, BEAMS, 64, 128,
-                argb(WHITE, 0.94 * Math.min(near(p, from, 0.5), near(p, top, 0.5))), false);
-    }
-
-    private static void needles(Scene s, Painter p, double[] feet, double r, double k, double since, long salt) {
-        if (since < 0 || since >= 0.45) return;
-        for (int i = 0; i < 9; i++) {
-            double az = 2 * Math.PI * (i + hash(s.seed + salt, i)) / 9;
-            double u = since / 0.45;
-            double el = Math.toRadians(50 + 30 * hash(s.seed + salt + 1, i));
-            double[] way = {Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)};
-            double[] from = add(feet, new double[]{way[0] * r, 0, way[2] * r});
-            double far = k * (0.5 + 1.5 * outCubic(u * 1.6));
-            double near = k * 1.6 * inCubic(u);
-            if (far > near) {
-                ribbon(p, add(from, mul(way, near)), add(from, mul(way, far)), k * 0.14 * quarter(1.2 - u), 160, SMALL, 32, 32,
-                        argb(WHITE, near(p, from, 0.3)), false);
+        drawBits(scene, painter, feet, targetSize * 0.8, targetSize * 1.3, 30, sinceBlast, 1.6, 1021);
+        for (int i = 0; i < 34; i++) {
+            double cycles = sinceBlast / 1.2 + scene.hash(1041, i) - 1;
+            double age = fraction(cycles);
+            double[] pos = body.pointAround(scene.randomAngle(1042, i) + age, targetSize * (0.5 + 2.2 * scene.hash(1043, i)),
+                    body.y() + targetSize * (0.1 + 2.6 * age * (0.4 + 0.6 * scene.hash(1044, i))));
+            if (cycles >= 0 && t - age * 1.2 <= SHOCKWAVE - 0.5) {
+                drawSolidCard(painter, pos, targetSize * 0.075 * toQuarters((1 - age) / 0.4), 0, 32 * (i % 4), SMALL_SPRITES_Y, 32,
+                        getNearFade(painter, pos, 0.1));
             }
         }
+
+        if (body == scene.getTarget()) drawShock(scene, painter, sinceShockwave, 3.8, 0xFFF97F, SAND, 0xD8B070);
+        if (scene.isHit && sinceShockwave >= 0 && sinceShockwave < 1.4) {
+            drawDustRing(scene, painter, body, targetSize, sinceShockwave, feet);
+        }
     }
 
-    static void dust(Scene s, Painter p, double[] feet, double r, double k, double since, double life, int kind, long salt) {
+    private static void drawPile(Scene scene, Painter painter, Body body, double t, double targetSize, double opacity, int i) {
+        double[] pile = ROCK_PILES[i];
+        double angle = Math.toRadians(pile[0]);
+        double sinceBlast = t - BLAST;
+        double sinceArrival = t - ARRIVES - 0.07 * (i * 3 % 7);
+        double rise = easeOut(sinceArrival / 0.2);
+        double sinceLit = t - BLAST_TIMES[i % 4];
+        double swell = 1 + 0.22 * easeOut((t - PILLARS) / 0.12) + 0.05 * Math.sin(t * 34 + i) * (t >= PILLARS && sinceBlast < 0 ? 1 : 0);
+        if (rise <= 0) return;
+        double[] pos = add(add(body.feet(0.02), mul(scene.forward, -Math.cos(angle) * targetSize * pile[1])),
+                mul(scene.sideways, Math.sin(angle) * targetSize * pile[1]));
+        double[] behind = add(pos, mul(getDirectionToEye(painter, pos), -targetSize * 0.35));
+        drawMound(painter, pos, targetSize * pile[2] * swell,
+                targetSize * pile[3] * rise * swell * (1 - 0.45 * smooth((sinceBlast - 0.2) / 1.4)) * opacity, 128 * (i % 2), HILLS_Y, 128);
+        if (i < 5) {
+            if (sinceBlast < 0.1) {
+                drawCurtain(painter, behind, targetSize * pile[2] * 0.75, targetSize * pile[3] * 1.9,
+                        Math.min(0.85, sinceArrival / 0.9), t, i);
+            }
+            if (i % 2 == 1 && sinceBlast < 0) {
+                drawFireArch(painter, add(behind, up(targetSize * 0.35)), targetSize * 1.15, targetSize * 1.5 * rise, t, i);
+            }
+            drawBits(scene, painter, pos, targetSize * 0.4, targetSize, 8, sinceArrival, 1.0, 961 + 5 * i);
+        }
+
+        if (sinceLit >= 0 && sinceLit < 0.6) {
+            drawBeam(painter, add(pos, up(targetSize * pile[3] * 0.55)), body, targetSize * (i < 5 ? 1 : 0.7), sinceLit / 0.6, i);
+        }
+    }
+
+    private static void drawDustRing(Scene scene, Painter painter, Body body, double targetSize, double sinceShockwave, double[] feet) {
+        double progress = sinceShockwave / 1.4;
+        double fade = toQuarters((1 - progress) / 0.25);
+        double radius = targetSize * (1.4 + 3.6 * easeOut(progress * 1.3));
+        drawFlat(painter, feet, radius, 0.3 + 0.1 * progress, 128, DUST_RING_Y, 128, fade);
+        drawWall(painter, feet, radius * 0.93, 1.06,
+                targetSize * 0.85 * Math.min(1, progress / 0.12) * (1 - 0.5 * smooth((progress - 0.4) / 0.6)), 0.2 * progress, 1,
+                MoveRockfall.SAND_WALLS_Y + 32 * getLoopFrame(sinceShockwave, 10, 4), argb(0xDCC89C, fade), BOTH_SIDES);
+        for (int i = 0; i < 20; i++) {
+            double halfSize = targetSize * (0.30 + 0.20 * scene.hash(1032, i)) * (1 - 0.5 * progress);
+            drawFadingCard(painter, add(body.feet(halfSize * 0.75),
+                    mul(mul(getDirection(scene.getSliceAngle(i, 1, 1031, 20), 0), radius), 0.84)), halfSize, 0, 64 * (i % 4),
+                    CLOUDS_Y, 64, fade);
+        }
+        drawBits(scene, painter, feet, radius * 0.8, targetSize, 24, sinceShockwave, 1.1, 1035);
+    }
+
+    private static void drawSlab(Painter painter, double[] foot, double halfSize, double progress, double opacity, int i) {
+        double overshoot;
+        if (progress < 1) overshoot = 1.15 * easeOut(progress);
+        else overshoot = 1 + 0.15 * Math.max(0, 1 - (progress - 1) / 0.6);
+        if (progress > 0 && opacity > 0) {
+            drawFadingCard(painter, add(foot, up(halfSize * (1.35 * overshoot * opacity - 0.95))), halfSize, 0, 64 * (i % 4),
+                    SLABS_Y, 64, 1);
+        }
+    }
+
+    private static void drawMound(Painter painter, double[] foot, double halfSize, double height, int x, int y, int w) {
+        if (height > halfSize * 0.15) drawPillar(painter, foot, halfSize, height, x, y, w, 64, white(getNearFade(painter, foot, halfSize)));
+    }
+
+    static void drawCurtain(Painter painter, double[] foot, double halfWidth, double height, double progress, double t, int i) {
+        if (progress <= 0 || progress >= 1) return;
+        int frame = progress > 0.78 ? 3 : (getLoopFrame(t, 9, 3) + i) % 3;
+        drawPillar(painter, foot, halfWidth, height * (easeOut(progress / 0.2) * (1 - 0.35 * smooth((progress - 0.78) / 0.22))), 64 * frame,
+                CURTAINS_Y, 64, 128, white(0.94 * getNearFade(painter, foot, halfWidth)));
+    }
+
+    private static void drawFireArch(Painter painter, double[] foot, double halfWidth, double height, double t, int i) {
+        drawPillar(painter, foot, halfWidth, height, 128 * ((getLoopFrame(t, 10, 2) + i) % 2), FIRES_Y, 128, 64,
+                white(getNearFade(painter, foot, halfWidth * 0.5)));
+    }
+
+    private static void drawBeam(Painter painter, double[] from, Body body, double size, double progress, int i) {
+        double[] outward = normalise(new double[]{from[0] - body.x(), 0, from[2] - body.z()});
+        double[] top = add(from, add(mul(outward, size * 0.9), up(size * 3.4 * easeOut(progress * 4))));
+        int frame;
+        if (i == 2) frame = 2;
+        else if (i == 5) frame = 3;
+        else frame = (getLoopFrame(progress, 8, 2) + i) % 2;
+        drawRibbon(painter, from, top, size * 0.62 * toQuarters((1 - progress) / 0.4), 64 * frame, BEAMS_Y, 64, 128,
+                0.94 * Math.min(getNearFade(painter, from, 0.5), getNearFade(painter, top, 0.5)));
+    }
+
+    private static void drawNeedles(Scene scene, Painter painter, double[] feet, double radius, double size, double since, long salt) {
+        double progress = since / 0.45;
+        double endDistance = size * (0.5 + 1.5 * easeOut(progress * 1.6));
+        double startDistance = size * 1.6 * easeIn(progress);
+        if (since >= 0 && since < 0.45 && endDistance > startDistance) {
+            for (int i = 0; i < 9; i++) {
+                double[] direction = getDirection(scene.getSliceAngle(i, 1, salt, 9), Math.toRadians(50 + 30 * scene.hash(salt + 1, i)));
+                double[] from = {feet[0] + direction[0] * radius, feet[1], feet[2] + direction[2] * radius};
+                drawRibbon(painter, add(from, mul(direction, startDistance)), add(from, mul(direction, endDistance)),
+                        size * 0.14 * toQuarters(1.2 - progress), 160, SMALL_SPRITES_Y, 32, 32, getNearFade(painter, from, 0.3));
+            }
+        }
+    }
+
+    static void drawDust(Scene scene, Painter painter, double[] feet, double radius, double size, double since, double life, int kind,
+            long salt) {
         if (since < 0 || since >= life) return;
         for (int i = 0; i < 15; i++) {
-            double az = 2 * Math.PI * (i + 0.5 * hash(s.seed + salt, i)) / 15;
-            double u = clamp01(since / life + 0.12 * (hash(s.seed + salt + 1, i) - 0.5));
-            double far = r + k * (0.2 + 1.5 * outCubic(u * 1.4)) * (0.6 + 0.4 * hash(s.seed + salt + 2, i));
-            if (u >= 1) continue;
-            double half = k * (0.42 + 0.24 * hash(s.seed + salt + 3, i)) * Math.min(1, since / 0.08) * (1 - 0.45 * smooth((u - 0.6) / 0.4));
-            double[] see = flatTo(feet, p.eye);
-            half *= 1 - 0.55 * smooth(((Math.cos(az) * see[0] + Math.sin(az) * see[2]) / Math.max(1e-6, len(see)) - 0.35) / 0.4);
-            double[] at = {feet[0] + Math.cos(az) * far, feet[1] + half * 0.7 + k * (i % 3 == 0 ? 1.5 : 0.4) * u,
-                    feet[2] + Math.sin(az) * far};
-            card(p, at, half, 0, 64 * (kind + i % 2), CLOUDS, 64, argb(WHITE, 0.94 * quarter((1 - u) / 0.22) * near(p, at, half)), false);
+            double angle = scene.getSliceAngle(i, 0.5, salt, 15);
+            double progress = clamp01(since / life + 0.12 * (scene.hash(salt + 1, i) - 0.5));
+            if (progress >= 1) continue;
+            double sizeFactor = 1 - 0.55 * smooth((getFacing(painter, feet, angle) - 0.35) / 0.4);
+            double halfSize = size * (0.42 + 0.24 * scene.hash(salt + 3, i)) * Math.min(1, since / 0.08)
+                    * (1 - 0.45 * smooth((progress - 0.6) / 0.4)) * sizeFactor;
+            double[] pos = pointAround(feet, angle, radius
+                    + size * (0.2 + 1.5 * easeOut(progress * 1.4)) * (0.6 + 0.4 * scene.hash(salt + 2, i)),
+                    feet[1] + halfSize * 0.7 + size * (i % 3 == 0 ? 1.5 : 0.4) * progress);
+            drawFadingCard(painter, pos, halfSize, 0, 64 * (kind + i % 2), CLOUDS_Y, 64, 0.94 * toQuarters((1 - progress) / 0.22));
         }
     }
 
-    private static void rocks(Scene s, Painter p, Body b, double kt, int n, double since, double life, double k, long salt) {
-        if (since < 0 || since >= life) return;
-        for (int i = 0; i < n; i++) {
-            double az = 2 * Math.PI * (i + 0.8 * hash(s.seed + salt, i)) / n;
-            double half = kt * k * (0.26 + 0.62 * Math.pow(hash(s.seed + salt + 1, i), 1.6));
-            double v = kt * (0.9 + 1.5 * hash(s.seed + salt + 2, i));
-            double up = kt * (2.5 + 2.3 * hash(s.seed + salt + 3, i));
-            double y = up * since * (1 - 0.18 * since) - 0.5 * kt * 3.1 * since * since;
-            if (y < -half) continue;
-            double[] at = {b.x() + Math.cos(az) * (kt * 0.6 + v * since), b.y() + kt * 0.1 + y,
-                    b.z() + Math.sin(az) * (kt * 0.6 + v * since)};
-            int f = Math.floorMod((int) Math.floor(since * (5 + 4 * hash(s.seed + salt + 4, i)) + 3 * i), 8);
-            card(p, at, half, 0, 64 * (f % 4), ROCKS + 64 * (f / 4), 64, argb(WHITE, near(p, at, half)), false);
+    private static void drawBoulders(Scene scene, Painter painter, Body body, double targetSize, int count, double since, double life,
+            double sizeFactor, long salt) {
+        if (since >= 0 && since < life) {
+            for (int i = 0; i < count; i++) {
+                double halfSize = targetSize * sizeFactor * (0.26 + 0.62 * Math.pow(scene.hash(salt + 1, i), 1.6));
+                double speed = targetSize * (0.9 + 1.5 * scene.hash(salt + 2, i));
+                double y = targetSize * (2.5 + 2.3 * scene.hash(salt + 3, i)) * since * (1 - 0.18 * since)
+                        - 0.5 * targetSize * 3.1 * since * since;
+                int frame = getLoopFrame(since * (5 + 4 * scene.hash(salt + 4, i)) + 3 * i, 1, 8);
+                if (y >= -halfSize) {
+                    drawFadingCard(painter, body.pointAround(scene.getSliceAngle(i, 0.8, salt, count), targetSize * 0.6 + speed * since,
+                            body.y() + targetSize * 0.1 + y), halfSize, 0, 64 * (frame % 4), ROCKS_Y + 64 * (frame / 4), 64, 1);
+                }
+            }
         }
     }
 
-    private static void bits(Scene s, Painter p, double[] feet, double r, double k, int n, double since, double life, long salt) {
-        if (since < 0 || since >= life) return;
-        for (int i = 0; i < n; i++) {
-            double az = 2 * Math.PI * hash(s.seed + salt, i);
-            double out = k * (0.1 + 0.9 * hash(s.seed + salt + 1, i)) * since;
-            double y = k * (1.6 + 2.4 * hash(s.seed + salt + 2, i)) * since - 0.5 * k * 4.6 * since * since;
-            if (y < 0) continue;
-            double half = k * (0.05 + 0.10 * Math.pow(hash(s.seed + salt + 1, i + 40), 2));
-            double[] at = {feet[0] + Math.cos(az) * (r + out), feet[1] + y, feet[2] + Math.sin(az) * (r + out)};
-            card(p, at, half, Math.PI / 4 * Math.floor(since * 8 + i), 32 * (i % 8), BITS, 32, argb(WHITE, near(p, at, half)), false);
-        }
-    }
-
-    private static void embers(Scene s, Painter p, Body b, double kt, double t) {
-        for (int i = 0; i < 34; i++) {
-            double cyc = (t - BLAST) / 1.2 + hash(s.seed + 1041, i) - 1;
-            double age = cyc - Math.floor(cyc);
-            double from = t - age * 1.2;
-            if (cyc < 0 || from > LAST - 0.5) continue;
-            double az = 2 * Math.PI * hash(s.seed + 1042, i);
-            double d = kt * (0.5 + 2.2 * hash(s.seed + 1043, i));
-            double[] at = {b.x() + Math.cos(az + age) * d, b.y() + kt * (0.1 + 2.6 * age * (0.4 + 0.6 * hash(s.seed + 1044, i))),
-                    b.z() + Math.sin(az + age) * d};
-            card(p, at, kt * 0.075 * quarter((1 - age) / 0.4), 0, 32 * (i % 4), SMALL, 32, argb(WHITE, near(p, at, 0.1)), false);
+    private static void drawBits(Scene scene, Painter painter, double[] feet, double radius, double size, int count, double since,
+            double life, long salt) {
+        if (since >= 0 && since < life) {
+            for (int i = 0; i < count; i++) {
+                double distance = size * (0.1 + 0.9 * scene.hash(salt + 1, i)) * since;
+                double y = size * (1.6 + 2.4 * scene.hash(salt + 2, i)) * since - 0.5 * size * 4.6 * since * since;
+                if (y >= 0) {
+                    drawFadingCard(painter, pointAround(feet, scene.randomAngle(salt, i), radius + distance, feet[1] + y),
+                            size * (0.05 + 0.10 * Math.pow(scene.hash(salt + 1, i + 40), 2)), Math.PI / 4 * Math.floor(since * 8 + i),
+                            32 * (i % 8), BITS_Y, 32, 1);
+                }
+            }
         }
     }
 }

@@ -17,123 +17,106 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 
-/** The Cheer sub-menu, built like Fight's. */
+import static dev.raiddenplus.compat.SvRaidBattleLayout.*;
+
 public class RaidCheerSelection extends BattleActionSelection {
-    private static final String[] LABELS = {"raid_den_plus.sv_raid.cheer_attack", "raid_den_plus.sv_raid.cheer_defence",
-            "raid_den_plus.sv_raid.cheer_heal"};
-    private static final ResourceLocation[] ICONS = {ResourceLocation.parse("cobblemonraiddens:textures/item/cheer_attack.png"),
-            ResourceLocation.parse("cobblemonraiddens:textures/item/cheer_defense.png"),
-            ResourceLocation.parse("cobblemonraiddens:textures/item/cheer_heal.png")};
-    private static final int TEX_W = 90;
-    private static final int TEX_H = 52;
-    private static final int STRETCH = 30;
-    private static final int DARK_FROM = 66;
-    private static final int DARK_TO = 85;
+    private record Cheer(MutableComponent label, ResourceLocation icon) {
+        Cheer(String label, String icon) {
+            this(Component.translatable(label), ResourceLocation.parse(icon));
+        }
+    }
+
+    private static final Cheer[] CHEERS = {
+            new Cheer("raid_den_plus.sv_raid.cheer_attack", "cobblemonraiddens:textures/item/cheer_attack.png"),
+            new Cheer("raid_den_plus.sv_raid.cheer_defence", "cobblemonraiddens:textures/item/cheer_defense.png"),
+            new Cheer("raid_den_plus.sv_raid.cheer_heal", "cobblemonraiddens:textures/item/cheer_heal.png")};
+    private static final int TEXTURE_WIDTH = 90;
+    private static final int TEXTURE_HEIGHT = 52;
+    private static final int STRETCHED_COLUMN = 30;
+    private static final int DARK_START = 66;
+    private static final int DARK_END = 85;
     private static final int TEXT_X = 6;
-    private static final int TEXT_Y = 8;
-    private static final int BAR_END = 61;
-    private static final int PAD = 5;
-    private static final int ICON_X = 67;
-    private static final int ICON_Y = 4;
-    private static final long ANSWER_WAIT = 3000;
+    private static final int TEXT_END = 61;
     private static long sentAt = -1;
-    private final MutableComponent[] labels = new MutableComponent[LABELS.length];
-    private final int tileW, tileX;
-    private final BattleBackButton back;
+    private final BattleBackButton backButton;
 
     public RaidCheerSelection(BattleGUI gui, SingleActionRequest request) {
-        this(gui, request, width());
+        this(gui, request, getTileWidth());
     }
 
-    private RaidCheerSelection(BattleGUI gui, SingleActionRequest request, int tileW) {
-        super(gui, request, SvRaidBattleLayout.tileX() + SvRaidBattleLayout.TILE_W - tileW, SvRaidBattleLayout.tileY(0, LABELS.length),
-                tileW, LABELS.length * (SvRaidBattleLayout.TILE_H + SvRaidBattleLayout.TILE_GAP),
+    private RaidCheerSelection(BattleGUI gui, SingleActionRequest request, int width) {
+        super(gui, request, getTileX() + TILE_WIDTH - width, getTileY(0, CHEERS.length), width, CHEERS.length * (TILE_HEIGHT + TILE_GAP),
                 Component.translatable("raid_den_plus.sv_raid.cheer"));
         sentAt = -1;
-        this.tileW = tileW;
-        this.tileX = SvRaidBattleLayout.tileX() + SvRaidBattleLayout.TILE_W - tileW;
-        for (int i = 0; i < LABELS.length; i++) {
-            labels[i] = Component.translatable(LABELS[i]);
-        }
-        back = new BattleBackButton(tileX - 4 - SvRaidBattleLayout.BACK_W, SvRaidBattleLayout.menuBackY());
+        backButton = new BattleBackButton(getX() - 4 - BACK_WIDTH, getMenuBackY());
     }
 
-    private static int width() {
+    private static int getTileWidth() {
         int longest = 0;
-        for (String key : LABELS) {
-            longest = Math.max(longest, Minecraft.getInstance().font.width(Component.translatable(key)));
-        }
-        return SvRaidBattleLayout.TILE_W + Math.max(0, TEXT_X + longest + PAD - BAR_END);
+        for (Cheer cheer : CHEERS) longest = Math.max(longest, Minecraft.getInstance().font.width(cheer.label));
+        return TILE_WIDTH + Math.max(0, TEXT_X + longest + 5 - TEXT_END);
     }
 
-    static void answered() {
-        sentAt = -1;
-    }
+    static void stopWaiting() { sentAt = -1; }
+    private static boolean isWaiting() { return sentAt >= 0 && Util.getMillis() - sentAt < 3000; }
 
-    private static boolean waiting() {
-        return sentAt >= 0 && Util.getMillis() - sentAt < ANSWER_WAIT;
-    }
-
-    private static void click() {
+    private static void playClickSound() {
         Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(CobblemonSounds.GUI_CLICK, 1f));
     }
 
-    private int tileY(int i) {
-        return SvRaidBattleLayout.tileY(i, LABELS.length);
-    }
-
-    private boolean over(int i, double mouseX, double mouseY) {
-        int y = tileY(i);
-        return mouseX >= tileX && mouseX < tileX + tileW && mouseY >= y && mouseY < y + SvRaidBattleLayout.TILE_H;
+    private boolean isOverTile(int index, double mouseX, double mouseY) {
+        int y = getTileY(index, CHEERS.length);
+        return mouseX >= getX() && mouseX < getX() + width && mouseY >= y && mouseY < y + TILE_HEIGHT;
     }
 
     @Override
     protected void renderWidget(GuiGraphics context, int mouseX, int mouseY, float delta) {
-        back.render(context, mouseX, mouseY, delta);
+        backButton.render(context, mouseX, mouseY, delta);
         double opacity = CobblemonClient.INSTANCE.getBattleOverlay().getOpacityRatio();
         if (opacity < 0.1) return;
-        float alpha = (float) Math.min(1.0, opacity);
+
         ResourceLocation texture = BattleGUI.Companion.getBagResource();
-        int extra = tileW - TEX_W;
-        int h = SvRaidBattleLayout.TILE_H;
-        for (int i = 0; i < LABELS.length; i++) {
-            int x = tileX;
-            int y = tileY(i);
-            int v = over(i, mouseX, mouseY) ? h : 0;
+        int x = getX();
+        int extraWidth = width - TEXTURE_WIDTH;
+        for (int i = 0; i < CHEERS.length; i++) {
+            int y = getTileY(i, CHEERS.length);
+            int v = isOverTile(i, mouseX, mouseY) ? TILE_HEIGHT : 0;
             RenderSystem.enableBlend();
-            context.setColor(1f, 1f, 1f, alpha);
-            context.blit(texture, x, y, 0, v, STRETCH, h, TEX_W, TEX_H);
-            context.blit(texture, x + STRETCH, y, 1 + extra, h, STRETCH, v, 1, h, TEX_W, TEX_H);
-            context.blit(texture, x + STRETCH + 1 + extra, y, STRETCH + 1, v, DARK_FROM - STRETCH - 1, h, TEX_W, TEX_H);
-            context.blit(texture, x + extra + DARK_FROM, y, DARK_TO - DARK_FROM, h, DARK_TO, v, 1, h, TEX_W, TEX_H);
-            context.blit(texture, x + extra + DARK_TO, y, DARK_TO, v, TEX_W - DARK_TO, h, TEX_W, TEX_H);
-            context.blit(ICONS[i], x + extra + ICON_X, y + ICON_Y, 0, 0, 16, 16, 16, 16);
+            context.setColor(1f, 1f, 1f, (float) Math.min(1.0, opacity));
+            context.blit(texture, x, y, 0, v, STRETCHED_COLUMN, TILE_HEIGHT, TEXTURE_WIDTH, TEXTURE_HEIGHT);
+            context.blit(texture, x + STRETCHED_COLUMN, y, 1 + extraWidth, TILE_HEIGHT, STRETCHED_COLUMN, v, 1, TILE_HEIGHT, TEXTURE_WIDTH,
+                    TEXTURE_HEIGHT);
+            context.blit(texture, x + STRETCHED_COLUMN + 1 + extraWidth, y, STRETCHED_COLUMN + 1, v, DARK_START - STRETCHED_COLUMN - 1,
+                    TILE_HEIGHT, TEXTURE_WIDTH, TEXTURE_HEIGHT);
+            context.blit(texture, x + extraWidth + DARK_START, y, DARK_END - DARK_START, TILE_HEIGHT, DARK_END, v, 1, TILE_HEIGHT,
+                    TEXTURE_WIDTH, TEXTURE_HEIGHT);
+            context.blit(texture, x + extraWidth + DARK_END, y, DARK_END, v, TEXTURE_WIDTH - DARK_END, TILE_HEIGHT, TEXTURE_WIDTH,
+                    TEXTURE_HEIGHT);
+            context.blit(CHEERS[i].icon, x + extraWidth + 67, y + 4, 0, 0, 16, 16, 16, 16);
             context.setColor(1f, 1f, 1f, 1f);
-            RenderHelperKt.drawScaledText(context, null, labels[i], x + TEXT_X, y + TEXT_Y, 1f, opacity, Integer.MAX_VALUE, 0xFFFFFFFF,
+            RenderHelperKt.drawScaledText(context, null, CHEERS[i].label, x + TEXT_X, y + 8, 1f, opacity, Integer.MAX_VALUE, 0xFFFFFFFF,
                     false, true, null, null);
         }
     }
 
     @Override
     public boolean mousePrimaryClicked(double mouseX, double mouseY) {
-        if (!waiting() && back.isHovered(mouseX, mouseY)) {
-            click();
+        if (!isWaiting() && backButton.isHovered(mouseX, mouseY)) {
+            playClickSound();
             getBattleGUI().changeActionSelection(null);
             return true;
         }
-        for (int i = 0; i < LABELS.length; i++) {
-            if (!over(i, mouseX, mouseY)) continue;
-            if (!waiting()) {
+        for (int i = 0; i < CHEERS.length; i++) {
+            if (!isOverTile(i, mouseX, mouseY)) continue;
+            if (!isWaiting()) {
                 sentAt = Util.getMillis();
-                click();
-                SvRaidCheerClient.use(i);
+                playClickSound();
+                SvRaidCheerClient.sendCheer(i);
             }
             return true;
         }
         return false;
     }
 
-    @Override
-    protected void updateWidgetNarration(NarrationElementOutput output) {
-    }
+    @Override protected void updateWidgetNarration(NarrationElementOutput output) {}
 }

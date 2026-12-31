@@ -1,37 +1,59 @@
 package dev.raiddenplus.megafight;
 
-import dev.raiddenplus.maxmove.MaxMoveFx;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.Arrays;
 
-import static dev.raiddenplus.maxmove.MaxMoveFx.quarter;
+import static dev.raiddenplus.maxmove.MaxMoveFx.*;
 
-/** Draws effect textures and single pixels for the acts. */
 final class GuardPen {
     interface Out {
-        void quad(String sheet, double[] p, float[] uv, int argb, boolean add);
+        void quad(String sheet, double[] corners, float[] uv, int argb, boolean isAdditive);
 
-        default void solid(String sheet, double[] p, float[] uv, int argb) {
-            quad(sheet, p, uv, argb, false);
+        default void solid(String sheet, double[] corners, float[] uv, int argb) {
+            quad(sheet, corners, uv, argb, false);
         }
     }
 
-    static final double TEXEL = 1 / 16.0;
-    static final String GROUND = "ground";
-    static final String GEM = "guard_gem";
-    private static final int GEM_WIDE = 64;
-    private static final int GEM_HIGH = 32;
-    private static final int FACET = 14;
-    private static final double STEP = Math.PI / 8;
-    private static final double[] COS4 = {1, 0, -1, 0};
-    private static final double NEAR = 1.4;
-    private static final double FADES = 1.6;
+    interface Hole {
+        boolean findSpan(double z, double[] span);
+    }
 
+    record Strip(String texture, int sheetWidth, int sheetHeight, int frameWidth, int frameHeight) {
+        Strip { texture = "cobblemon:textures/particle/generic/" + texture + ".png"; }
+        int getFrameCount() { return sheetWidth / frameWidth * (sheetHeight / frameHeight); }
+    }
+
+    static final double TEXEL = 1 / 16.0;
+    static final double TAU = 2 * Math.PI;
+    static final double GOLDEN_ANGLE = 2.39996; // Turning by this much each time spreads things out evenly
+
+    static final int WHITE = 0xFFFFFF;
+    static final String GROUND_SHEET = "ground";
+    static final String GEM_SHEET = "guard_gem";
+
+    private static final double FLOOR_HEIGHT = 0.05;
+    private static final double LAYER_HEIGHT = 0.012;
+    private static final double FADE_START_DISTANCE = 1.4;
+    private static final double FADE_LENGTH = 1.6;
+
+    private static final int GEM_SHEET_WIDTH = 64;
+    private static final int GEM_SHEET_HEIGHT = 32;
+    private static final int FACET_PIXELS = 14;
+    private static final double[] QUARTER_COSINES = {1, 0, -1, 0};
+    private static final Hole[] NO_HOLES = {};
+
+    final double[] eye;
+    final double[] right, up;
+    boolean isGroundHidden;
     private final Out out;
-    final double[] eye, right, up;
-    boolean hidden;
-    private final double[] p = new double[12];
+    private final double[] corners = new double[12];
+    private final double[] holeSpan = new double[2];
+    private final double[] rowSpans = new double[128];
     private final float[] uv = new float[8];
+    private Vec3 origin = Vec3.ZERO;
+    private double x, y, z;
+    private double halfWidth, halfHeight;
 
     GuardPen(Out out, double[] eye, double[] right, double[] up) {
         this.out = out;
@@ -40,539 +62,515 @@ final class GuardPen {
         this.up = up;
     }
 
-    double far(double x, double y, double z) {
-        x -= eye[0];
-        y -= eye[1];
-        z -= eye[2];
-        return Math.sqrt(x * x + y * y + z * z);
+    static double getLoopProgress(double time, double period, double offset) {
+        double loops = time / period + offset;
+        return loops - Math.floor(loops);
     }
 
-    private double near(double x, double y, double z, double a) {
-        return quarter(a * Math.max(0, Math.min(1, (far(x, y, z) - NEAR) / FADES)));
+    static long getLoopCount(double time, double period, double offset) {
+        return (long) Math.floor(time / period + offset);
     }
 
-    private void put(double x, double y, double z, double ax, double ay, double az, double bx, double by, double bz) {
-        p[0] = x - ax - bx;
-        p[1] = y - ay - by;
-        p[2] = z - az - bz;
-        p[3] = x + ax - bx;
-        p[4] = y + ay - by;
-        p[5] = z + az - bz;
-        p[6] = x + ax + bx;
-        p[7] = y + ay + by;
-        p[8] = z + az + bz;
-        p[9] = x - ax + bx;
-        p[10] = y - ay + by;
-        p[11] = z - az + bz;
+    static double popIn(double progress) {
+        progress = clamp01(progress);
+        if (progress < 0.6) return 1.12 * smooth(progress / 0.6);
+        return 1.12 - 0.12 * (progress - 0.6) / 0.4;
     }
 
-    private void plain(int rgb, double a, boolean add) {
-        plain("", rgb, a, add);
+    GuardPen startFrom(Vec3 pos) {
+        origin = pos;
+        return at(0, 0, 0);
     }
 
-    private void plain(String sheet, int rgb, double a, boolean add) {
-        if (a < 0.02) return;
-        Arrays.fill(uv, 0);
-        out.quad(sheet, p, uv, (int) Math.round(255 * Math.min(1, a)) << 24 | rgb & 0xFFFFFF, add);
+    GuardPen at(double dx, double dy, double dz) {
+        x = origin.x + dx;
+        y = origin.y + dy;
+        z = origin.z + dz;
+        return this;
     }
 
-    void dot(double x, double y, double z, double wide, int rgb, double a, boolean add) {
-        a = near(x, y, z, a);
-        if (a <= 0) return;
-        double h = wide / 2;
-        put(x, y, z, right[0] * h, right[1] * h, right[2] * h, up[0] * h, up[1] * h, up[2] * h);
-        plain(rgb, a, add);
+    GuardPen up(double dy) { return at(0, dy, 0); }
+    // Each layer sits a bit higher to stop them flickering
+    GuardPen onFloor(double layer) { return up(FLOOR_HEIGHT + LAYER_HEIGHT * layer); }
+
+    GuardPen around(double angle, double distance, double dy) {
+        return at(Math.cos(angle) * distance, dy, Math.sin(angle) * distance);
     }
 
-    void round(double x, double y, double z, double r, double px, int rgb, double a, boolean add) {
-        int n = (int) Math.round(r / px);
-        for (int k = -n; k < n; k++) {
-            double h = (k + 0.5) / n;
-            double w = Math.round(Math.sqrt(Math.max(0, 1 - h * h)) * n) * px;
-            double at = (k + 0.5) * px;
-            if (w <= 0) continue;
-            put(x + up[0] * at, y + up[1] * at, z + up[2] * at, right[0] * w, right[1] * w, right[2] * w, up[0] * px / 2, up[1] * px / 2,
-                    up[2] * px / 2);
-            plain(rgb, a, add);
+    GuardPen along(double directionX, double directionZ, double forwards, double sideways, double dy) {
+        return at(directionX * forwards - directionZ * sideways, dy, directionZ * forwards + directionX * sideways);
+    }
+
+    GuardPen moveBy(double dx, double dz) {
+        x += dx;
+        z += dz;
+        return this;
+    }
+
+    GuardPen aroundFacingCamera(double angle, double distance) {
+        double offsetX = Math.cos(angle) * distance, offsetY = Math.sin(angle) * distance;
+        return at(right[0] * offsetX + up[0] * offsetY, right[1] * offsetX + up[1] * offsetY, right[2] * offsetX + up[2] * offsetY);
+    }
+
+    GuardPen aroundUpright(double angle, double distance) { return aroundUpright(angle, distance, 0); }
+
+    GuardPen aroundUpright(double angle, double distance, double dy) {
+        double offsetX = Math.cos(angle) * distance;
+        return at(right[0] * offsetX, Math.sin(angle) * distance + dy, right[2] * offsetX);
+    }
+
+    private double distanceToCamera(double dy) {
+        double fromCameraX = x - eye[0], fromCameraY = y + dy - eye[1], fromCameraZ = z - eye[2];
+        return Math.sqrt(fromCameraX * fromCameraX + fromCameraY * fromCameraY + fromCameraZ * fromCameraZ);
+    }
+
+    boolean isCameraWithin(double blocks) { return distanceToCamera(0) < blocks; }
+
+    boolean isCameraAhead(double directionX, double directionZ) {
+        return (eye[0] - x) * directionX + (eye[2] - z) * directionZ > 0;
+    }
+
+    private double fadeNearCamera(double a) { return fadeNearCamera(0, a); }
+
+    private double fadeNearCamera(double dy, double a) {
+        return toQuarters(a * clamp01((distanceToCamera(dy) - FADE_START_DISTANCE) / FADE_LENGTH));
+    }
+
+    private void setCorners(double x, double y, double z, double ax, double ay, double az, double bx, double by, double bz) {
+        corners[0] = x - ax - bx;
+        corners[1] = y - ay - by;
+        corners[2] = z - az - bz;
+        corners[3] = x + ax - bx;
+        corners[4] = y + ay - by;
+        corners[5] = z + az - bz;
+        corners[6] = x + ax + bx;
+        corners[7] = y + ay + by;
+        corners[8] = z + az + bz;
+        corners[9] = x - ax + bx;
+        corners[10] = y - ay + by;
+        corners[11] = z - az + bz;
+    }
+
+    private void draw(String sheet, int rgb, double a, boolean isAdditive) {
+        out.quad(sheet, corners, uv, argb(rgb, a), isAdditive);
+    }
+
+    private void drawPlain(String sheet, int rgb, double a, boolean isAdditive) {
+        // Fills a shape with one colour. There's a white pixel in the corner of the texture for this
+        Arrays.fill(uv, 0.5f / 64);
+        draw(sheet, rgb, a, isAdditive);
+    }
+
+    void drawDot(double pixels, int rgb, double a) { drawDot(pixels, rgb, a, false); }
+    void drawSpark(double pixels, int rgb, double a) { drawDot(pixels, rgb, a, true); }
+
+    private void drawDot(double pixels, int rgb, double a, boolean isAdditive) {
+        double halfSize = TEXEL * pixels / 2;
+        drawTile(right[0] * halfSize, right[1] * halfSize, right[2] * halfSize, up[0] * halfSize, up[1] * halfSize, up[2] * halfSize, rgb, a,
+                isAdditive);
+    }
+
+    void drawPlate(double halfSize, int rgb, double a) {
+        drawTile(halfSize, 0, 0, 0, 0, halfSize, rgb, a, false);
+    }
+
+    void drawTile(double ax, double ay, double az, double bx, double by, double bz, int rgb, double a, boolean isAdditive) {
+        if ((a = fadeNearCamera(a)) <= 0) return;
+        setCorners(x, y, z, ax, ay, az, bx, by, bz);
+        drawPlain("", rgb, a, isAdditive);
+    }
+
+    void drawDisc(double radius, double pixelSize, int rgb, double a, boolean isAdditive) {
+        int halfRows = (int) Math.round(radius / pixelSize);
+        for (int row = -halfRows; row < halfRows; row++) {
+            double unitHeight = (row + 0.5) / halfRows;
+            double rowOffset = (row + 0.5) * pixelSize;
+            double halfRowWidth = Math.round(Math.sqrt(1 - unitHeight * unitHeight) * halfRows) * pixelSize;
+            if (halfRowWidth <= 0) continue;
+            setCorners(x + up[0] * rowOffset, y + up[1] * rowOffset, z + up[2] * rowOffset, right[0] * halfRowWidth, right[1] * halfRowWidth,
+                    right[2] * halfRowWidth, up[0] * pixelSize / 2, up[1] * pixelSize / 2, up[2] * pixelSize / 2);
+            drawPlain("", rgb, a, isAdditive);
         }
     }
 
-    boolean close(double x, double y, double z, double blocks) {
-        x -= eye[0];
-        y -= eye[1];
-        z -= eye[2];
-        return x * x + y * y + z * z < blocks * blocks;
-    }
-
-    void streak(double x, double y, double z, double wx, double wy, double wz, double length, double wide, int rgb, double a, boolean add) {
-        double ex = x - eye[0];
-        double ey = y - eye[1];
-        double ez = z - eye[2];
-        double cx = wy * ez - wz * ey;
-        double cy = wz * ex - wx * ez;
-        double cz = wx * ey - wy * ex;
-        double n = Math.sqrt(cx * cx + cy * cy + cz * cz);
-        if (n < 1e-6) return;
-        double part = Math.max(TEXEL, Math.round(length / 4 / TEXEL) * TEXEL);
-        int across = Math.max(1, (int) Math.round(wide / TEXEL));
+    void drawStreak(double directionX, double directionY, double directionZ, double length, double width, int rgb, double a) {
+        double fromCameraX = x - eye[0], fromCameraY = y - eye[1], fromCameraZ = z - eye[2];
+        double crossX = directionY * fromCameraZ - directionZ * fromCameraY;
+        double crossY = directionZ * fromCameraX - directionX * fromCameraZ;
+        double crossZ = directionX * fromCameraY - directionY * fromCameraX;
+        double crossLength = Math.sqrt(crossX * crossX + crossY * crossY + crossZ * crossZ);
+        if (crossLength < 1e-6) return;
+        double segmentLength = Math.max(TEXEL, Math.round(length / 4 / TEXEL) * TEXEL);
+        double headX = x, headY = y, headZ = z;
+        int widthInPixels = Math.max(1, (int) Math.round(width / TEXEL));
         for (int i = 0; i < 4; i++) {
-            double on = (i + 0.5) * part;
-            double mx = x - wx * on;
-            double my = y - wy * on;
-            double mz = z - wz * on;
-            double k = near(mx, my, mz, a) * (i < 3 ? 1 : 0.5);
-            double h = Math.max(1, across - i) * TEXEL / 2 / n;
-            if (k <= 0) continue;
-            put(mx, my, mz, wx * part / 2, wy * part / 2, wz * part / 2, cx * h, cy * h, cz * h);
-            plain(rgb, k, add);
+            double distanceBack = (i + 0.5) * segmentLength;
+            double widthScale = Math.max(1, widthInPixels - i) * TEXEL / 2 / crossLength;
+            x = headX - directionX * distanceBack;
+            y = headY - directionY * distanceBack;
+            z = headZ - directionZ * distanceBack;
+            double fadedAlpha = fadeNearCamera(a) * (i < 3 ? 1 : 0.5);
+            if (fadedAlpha <= 0) continue;
+            setCorners(x, y, z, directionX * segmentLength / 2, directionY * segmentLength / 2, directionZ * segmentLength / 2,
+                    crossX * widthScale, crossY * widthScale, crossZ * widthScale);
+            drawPlain("", rgb, fadedAlpha, false);
         }
     }
 
-    static double grain(double r) {
-        return r > 3.2 ? 2 * TEXEL : TEXEL;
+    void drawPanel(double x0, double z0, double x1, double z1, double dy, double height, int rgb, double a) {
+        at((x0 + x1) / 2, dy + height / 2, (z0 + z1) / 2);
+        if (height > 0) drawTile((x1 - x0) / 2, 0, (z1 - z0) / 2, 0, height / 2, 0, rgb, a, false);
     }
 
-    private void span(double x0, double x1, double z, double px, double y, int rgb, double a, boolean add) {
-        x0 = Math.round(x0 / px) * px;
-        x1 = Math.round(x1 / px) * px;
-        if (hidden || x1 - x0 < px * 0.5) return;
-        put((x0 + x1) / 2, y, z, (x1 - x0) / 2, 0, 0, 0, 0, px / 2);
-        plain(GROUND, rgb, a, add);
+    void drawArc(double startAngle, double endAngle, double radius, double dy, double height, int rgb, double a) {
+        drawPanel(Math.cos(startAngle) * radius, Math.sin(startAngle) * radius, Math.cos(endAngle) * radius, Math.sin(endAngle) * radius, dy,
+                height, rgb, a);
     }
 
-    void ring(double x, double y, double z, double inner, double outer, int rgb, double a, boolean add) {
-        area(x, y, z, inner, outer, 0, 0, -1e9, 1e9, rgb, a, add);
+    void drawHoop(double radius, double dy, double height, int rgb, double a) {
+        if (radius < 0.1 || a < 0.02) return;
+        int sides = Math.max(12, (int) Math.round(TAU * radius / 0.35));
+        for (int i = 0; i < sides; i++) drawArc(TAU * i / sides, TAU * (i + 1) / sides, radius, dy, height, rgb, a);
     }
 
-    void area(double x, double y, double z, double inner, double outer, double nx, double nz, double from, double to, int rgb, double a,
-            boolean add) {
-        if (outer <= 0 || a < 0.02) return;
-        double px = grain(outer);
-        boolean cut = nx != 0 || nz != 0;
-        for (int k = (int) Math.floor((z - outer) / px); k <= (int) Math.floor((z + outer) / px); k++) {
-            double zc = (k + 0.5) * px;
-            double dz = zc - z;
-            if (Math.abs(dz) >= outer) continue;
-            double w = Math.sqrt(outer * outer - dz * dz);
-            double lo = -w;
-            double hi = w;
-            if (cut) {
-                if (Math.abs(nx) < 1e-6) {
-                    if (dz * nz < from || dz * nz > to) continue;
-                } else {
-                    double u = (from - dz * nz) / nx;
-                    double v = (to - dz * nz) / nx;
-                    lo = Math.max(lo, Math.min(u, v));
-                    hi = Math.min(hi, Math.max(u, v));
-                    if (hi <= lo) continue;
-                }
+    static Hole createDiscHole(double x, double z, double radius) {
+        return (rowZ, span) -> {
+            double offsetZ = rowZ - z;
+            double halfRowWidth = Math.sqrt(radius * radius - offsetZ * offsetZ);
+            span[0] = x - halfRowWidth;
+            span[1] = x + halfRowWidth;
+            return Math.abs(offsetZ) < radius;
+        };
+    }
+
+    // Cuts a hole in a shape on the ground. Each line is the direction it faces (x and z) and how far along it starts
+    private static Hole createLinesHole(double x, double z, double... lines) {
+        return (rowZ, span) -> {
+            span[0] = -1e9;
+            span[1] = 1e9;
+            for (int i = 0; i < lines.length; i += 3) {
+                double normalX = lines[i];
+                double distanceLeft = lines[i + 2] - (rowZ - z) * lines[i + 1];
+                if (Math.abs(normalX) < 1e-6) {
+                    if (distanceLeft > 0) return false;
+                } else if (normalX > 0) span[0] = Math.max(span[0], x + distanceLeft / normalX);
+                else span[1] = Math.min(span[1], x + distanceLeft / normalX);
             }
-            double in = Math.abs(dz) < inner ? Math.sqrt(inner * inner - dz * dz) : 0;
-            if (in > 0) {
-                in = Math.min(in, w - px);
-                if (lo < -in) span(x + lo, x + Math.min(hi, -in), zc, px, y, rgb, a, add);
-                if (hi > in) span(x + Math.max(lo, in), x + hi, zc, px, y, rgb, a, add);
-            } else {
-                span(x + lo, x + hi, zc, px, y, rgb, a, add);
-            }
-        }
-    }
-
-    interface Hole {
-        boolean row(double z, double[] into);
-    }
-
-    static Hole disc(double x, double z, double r) {
-        return (row, into) -> {
-            double d = row - z;
-            if (Math.abs(d) >= r) return false;
-            double w = Math.sqrt(r * r - d * d);
-            into[0] = x - w;
-            into[1] = x + w;
             return true;
         };
     }
 
-    static Hole patch(double... c) {
-        return (row, into) -> {
-            double lo = 1e9;
-            double hi = -1e9;
-            for (int i = 0, n = c.length; i < n; i += 2) {
-                double x0 = c[i];
-                double z0 = c[i + 1];
-                double x1 = c[(i + 2) % n];
-                double z1 = c[(i + 3) % n];
-                if ((z0 <= row) == (z1 <= row)) continue;
-                double x = x0 + (x1 - x0) * (row - z0) / (z1 - z0);
-                lo = Math.min(lo, x);
-                hi = Math.max(hi, x);
+    static Hole createPatchHole(double... outline) {
+        double minZ = Math.min(Math.min(outline[1], outline[3]), Math.min(outline[5], outline[7]));
+        double maxZ = Math.max(Math.max(outline[1], outline[3]), Math.max(outline[5], outline[7]));
+        return (rowZ, span) -> {
+            if (rowZ < minZ || rowZ >= maxZ) return false;
+            span[0] = 1e9;
+            span[1] = -1e9;
+            for (int i = 0, length = outline.length; i < length; i += 2) {
+                double x0 = outline[i], z0 = outline[i + 1];
+                double x1 = outline[(i + 2) % length], z1 = outline[(i + 3) % length];
+                if ((z0 <= rowZ) == (z1 <= rowZ)) continue;
+                double x = x0 + (x1 - x0) * (rowZ - z0) / (z1 - z0);
+                span[0] = Math.min(span[0], x);
+                span[1] = Math.max(span[1], x);
             }
-            into[0] = lo;
-            into[1] = hi;
-            return hi > lo;
+            return span[1] > span[0];
         };
     }
 
-    static Hole strip(double x0, double z0, double x1, double z1, double wide) {
-        double n = Math.max(1e-6, Math.hypot(x1 - x0, z1 - z0));
-        double sx = -(z1 - z0) / n * wide / 2;
-        double sz = (x1 - x0) / n * wide / 2;
-        return patch(x0 + sx, z0 + sz, x1 + sx, z1 + sz, x1 - sx, z1 - sz, x0 - sx, z0 - sz);
+    static Hole createStripHole(double x0, double z0, double x1, double z1, double width) {
+        double length = Math.max(1e-6, Math.hypot(x1 - x0, z1 - z0));
+        double sideX = -(z1 - z0) / length * width / 2, sideZ = (x1 - x0) / length * width / 2;
+        return createPatchHole(x0 + sideX, z0 + sideZ, x1 + sideX, z1 + sideZ, x1 - sideX, z1 - sideZ, x0 - sideX, z0 - sideZ);
     }
 
-    private final double[] cuts = new double[2];
-    private final double[] runs = new double[128];
+    void drawRing(double inner, double outer, int rgb, double a) {
+        drawGround(inner, outer, NO_HOLES, false, rgb, a);
+    }
 
-    void open(double x, double y, double z, double inner, double outer, Hole[] holes, boolean within, int rgb, double a, boolean add) {
-        if (outer <= 0 || a < 0.02 || hidden) return;
-        double px = grain(outer);
-        for (int k = (int) Math.floor((z - outer) / px); k <= (int) Math.floor((z + outer) / px); k++) {
-            double zc = (k + 0.5) * px;
-            double dz = zc - z;
-            if (Math.abs(dz) >= outer) continue;
-            double w = Math.sqrt(outer * outer - dz * dz);
-            double in = Math.abs(dz) < inner ? Math.min(w - px, Math.sqrt(inner * inner - dz * dz)) : 0;
-            int n = 0;
-            runs[n++] = x - w;
-            if (in > 0) {
-                runs[n++] = x - in;
-                runs[n++] = x + in;
+    void drawArea(double inner, double outer, double directionX, double directionZ, double startDistance, double endDistance, int rgb,
+            double a) {
+        drawGround(inner, outer, new Hole[]{createLinesHole(x, z, directionX, directionZ, startDistance, -directionX, -directionZ,
+                -endDistance)}, true, rgb, a);
+    }
+
+    void drawWedge(double inner, double outer, double directionX, double directionZ, double halfAngle, int rgb, double a) {
+        double cos = Math.cos(halfAngle), sin = Math.sin(halfAngle);
+        drawGround(inner, outer, new Hole[]{createLinesHole(x, z, directionX * sin - directionZ * cos, directionZ * sin + directionX * cos,
+                0, directionX * sin + directionZ * cos, directionZ * sin - directionX * cos, 0)}, true, rgb, a);
+    }
+
+    void drawGround(double inner, double outer, Hole[] holes, boolean drawsInside, int rgb, double a) {
+        if (outer <= 0 || a < 0.02 || isGroundHidden) return;
+
+        double pixelSize = outer > 3.2 ? 2 * TEXEL : TEXEL;
+        int colour = argb(rgb, a);
+        for (int rowIndex = (int) Math.floor((z - outer) / pixelSize); rowIndex <= (int) Math.floor((z + outer) / pixelSize); rowIndex++) {
+            double rowZ = (rowIndex + 0.5) * pixelSize;
+            double rowOffset = rowZ - z;
+            if (Math.abs(rowOffset) >= outer) continue;
+            double outerHalfWidth = Math.sqrt(outer * outer - rowOffset * rowOffset);
+            double innerHalfWidth = 0;
+            if (Math.abs(rowOffset) < inner) innerHalfWidth = Math.sqrt(inner * inner - rowOffset * rowOffset);
+            int count = 0;
+            rowSpans[count++] = x - outerHalfWidth;
+            if (innerHalfWidth > 0) {
+                innerHalfWidth = Math.max(-outerHalfWidth, Math.min(innerHalfWidth, outerHalfWidth - pixelSize));
+                rowSpans[count++] = x - innerHalfWidth;
+                rowSpans[count++] = x + innerHalfWidth;
             }
-            runs[n++] = x + w;
-            if (within) {
-                for (Hole h : holes) {
-                    if (h.row(zc, cuts)) {
-                        for (int i = 0; i < n; i += 2) {
-                            span(Math.max(runs[i], cuts[0]), Math.min(runs[i + 1], cuts[1]), zc, px, y, rgb, a, add);
-                        }
+            rowSpans[count++] = x + outerHalfWidth;
+            for (Hole hole : holes) {
+                if (!hole.findSpan(rowZ, holeSpan)) continue;
+                for (int i = 0, countBefore = count; i < countBefore; i += 2) {
+                    double spanStart = rowSpans[i];
+                    double spanEnd = rowSpans[i + 1];
+                    if (drawsInside) drawSpan(Math.max(spanStart, holeSpan[0]), Math.min(spanEnd, holeSpan[1]), rowZ, pixelSize, colour);
+                    if (drawsInside || holeSpan[1] <= spanStart || holeSpan[0] >= spanEnd) continue;
+                    rowSpans[i + 1] = Math.max(spanStart, holeSpan[0]);
+                    if (holeSpan[1] < spanEnd && count < rowSpans.length) {
+                        rowSpans[count++] = holeSpan[1];
+                        rowSpans[count++] = spanEnd;
                     }
                 }
-                continue;
             }
-            for (Hole h : holes) {
-                if (!h.row(zc, cuts)) continue;
-                for (int i = 0, had = n; i < had; i += 2) {
-                    double lo = runs[i];
-                    double hi = runs[i + 1];
-                    if (cuts[1] <= lo || cuts[0] >= hi) continue;
-                    runs[i + 1] = Math.max(lo, cuts[0]);
-                    if (cuts[1] < hi && n < runs.length) {
-                        runs[n++] = cuts[1];
-                        runs[n++] = hi;
-                    }
-                }
-            }
-            for (int i = 0; i < n; i += 2) {
-                span(runs[i], runs[i + 1], zc, px, y, rgb, a, add);
+            if (!drawsInside) {
+                for (int i = 0; i < count; i += 2) drawSpan(rowSpans[i], rowSpans[i + 1], rowZ, pixelSize, colour);
             }
         }
     }
 
-    void wedge(double x, double y, double z, double inner, double outer, double wx, double wz, double side, int rgb, double a,
-            boolean add) {
-        if (outer <= 0 || a < 0.02 || hidden) return;
-        double px = grain(outer);
-        double c = Math.cos(side);
-        double s = Math.sin(side);
-        double[] nx = {wx * s - wz * c, wx * s + wz * c};
-        double[] nz = {wz * s + wx * c, wz * s - wx * c};
-        for (int k = (int) Math.floor((z - outer) / px); k <= (int) Math.floor((z + outer) / px); k++) {
-            double zc = (k + 0.5) * px;
-            double dz = zc - z;
-            if (Math.abs(dz) >= outer) continue;
-            double hi = Math.sqrt(outer * outer - dz * dz);
-            double lo = -hi;
-            for (int i = 0; i < 2; i++) {
-                if (Math.abs(nx[i]) < 1e-6) {
-                    if (dz * nz[i] < 0) hi = lo;
-                } else if (nx[i] > 0) {
-                    lo = Math.max(lo, -dz * nz[i] / nx[i]);
-                } else {
-                    hi = Math.min(hi, -dz * nz[i] / nx[i]);
-                }
-            }
-            if (hi <= lo) continue;
-            double in = Math.abs(dz) < inner ? Math.sqrt(inner * inner - dz * dz) : 0;
-            if (in > 0) {
-                if (lo < -in) span(x + lo, x + Math.min(hi, -in), zc, px, y, rgb, a, add);
-                if (hi > in) span(x + Math.max(lo, in), x + hi, zc, px, y, rgb, a, add);
-            } else {
-                span(x + lo, x + hi, zc, px, y, rgb, a, add);
-            }
+    private void drawSpan(double x0, double x1, double rowZ, double pixelSize, int colour) {
+        x0 = Math.round(x0 / pixelSize) * pixelSize;
+        x1 = Math.round(x1 / pixelSize) * pixelSize;
+        if (x1 - x0 < pixelSize * 0.5) return;
+        setCorners((x0 + x1) / 2, y, rowZ, (x1 - x0) / 2, 0, 0, 0, 0, pixelSize / 2);
+        Arrays.fill(uv, 0.5f / 64);
+        out.quad(GROUND_SHEET, corners, uv, colour, false);
+    }
+
+    private double pickPicture(String sheet, String name, double size, int direction, int frame, double a) {
+        FxScripts.Piece picture = a < 0.02 ? null : FxScripts.getPiece(sheet, name);
+        if (picture == null) return 0;
+        double pixelSize = size / TEXEL > picture.largestSize * 1.15 ? 2 * TEXEL : TEXEL;
+        int sizeIndex = picture.closestSize(size / pixelSize);
+        halfWidth = picture.widths[sizeIndex] * pixelSize / 2;
+        halfHeight = picture.heights[sizeIndex] * pixelSize / 2;
+        setUv(picture, sizeIndex, (picture.turnCount == 4 ? direction * picture.frameCount : 0) + Math.floorMod(frame, picture.frameCount));
+        return pixelSize;
+    }
+
+    private void setUv(FxScripts.Piece picture, int sizeIndex, int frame) {
+        setUv(picture.sheetX[sizeIndex] + frame % picture.columns[sizeIndex] * picture.frameSpacing[sizeIndex],
+                picture.sheetY[sizeIndex] + frame / picture.columns[sizeIndex] * picture.heights[sizeIndex], picture.widths[sizeIndex],
+                picture.heights[sizeIndex], picture.pixelU, picture.pixelV);
+    }
+
+    private void setUv(float u, float v, int width, int height, float uPerPixel, float vPerPixel) {
+        float inset = 0.01f;
+        uv[0] = uv[6] = (u + inset) * uPerPixel;
+        uv[2] = uv[4] = (u + width - inset) * uPerPixel;
+        uv[1] = uv[3] = (v + height - inset) * vPerPixel;
+        uv[5] = uv[7] = (v + inset) * vPerPixel;
+    }
+
+    void drawSprite(String sheet, String name, double size, double a) {
+        drawSprite(sheet, name, size, 0, 0, WHITE, a, false);
+    }
+
+    void drawSprite(String sheet, String name, double size, int turnStep, int frame, double a) {
+        drawSprite(sheet, name, size, turnStep, frame, WHITE, a, false);
+    }
+
+    void drawGlow(String name, double size, int rgb, double a) {
+        drawSprite("moves", name, size, 0, 0, rgb, a, true);
+    }
+
+    // Draws a picture that can be turned. 16 turnSteps is all the way around
+    void drawSprite(String sheet, String name, double size, int turnStep, int frame, int rgb, double a, boolean isAdditive) {
+        size = Math.min(size, (isAdditive ? 0.5 : 0.65) * distanceToCamera(0));
+        if (pickPicture(sheet, name, size, turnStep & 3, frame, a = fadeNearCamera(a)) > 0) {
+            drawTurned(sheet, turnStep >> 2, rgb, a, isAdditive);
         }
     }
 
-    void plate(double x, double y, double z, double half, int rgb, double a, boolean add) {
-        a = near(x, y, z, a);
-        if (a <= 0) return;
-        put(x, y, z, half, 0, 0, 0, 0, half);
-        plain(rgb, a, add);
+    void drawStrip(Strip strip, double size, int quarters, int frame, int rgb, double a, boolean isAdditive) {
+        if ((a = fadeNearCamera(a)) <= 0) return;
+        halfWidth = Math.min(size, (isAdditive ? 0.6 : 0.75) * distanceToCamera(0)) / 2;
+        halfHeight = halfWidth * strip.frameHeight / strip.frameWidth;
+        int columns = strip.sheetWidth / strip.frameWidth;
+        int frameIndex = Math.floorMod(frame, strip.getFrameCount());
+        setUv(frameIndex % columns * strip.frameWidth, frameIndex / columns * strip.frameHeight, strip.frameWidth, strip.frameHeight,
+                1f / strip.sheetWidth, 1f / strip.sheetHeight);
+        drawTurned(strip.texture, quarters, rgb, a, isAdditive);
     }
 
-    void panel(double x0, double z0, double x1, double z1, double y, double high, int rgb, double a, boolean add) {
-        a = near((x0 + x1) / 2, y + high / 2, (z0 + z1) / 2, a);
-        if (a <= 0 || high <= 0) return;
-        put((x0 + x1) / 2, y + high / 2, (z0 + z1) / 2, (x1 - x0) / 2, 0, (z1 - z0) / 2, 0, high / 2, 0);
-        plain(rgb, a, add);
+    private void drawTurned(String sheet, int quarters, int rgb, double a, boolean isAdditive) {
+        double cos = QUARTER_COSINES[quarters & 3], sin = QUARTER_COSINES[quarters + 3 & 3];
+        setCorners(x, y, z, (right[0] * cos - up[0] * sin) * halfWidth, (right[1] * cos - up[1] * sin) * halfWidth,
+                (right[2] * cos - up[2] * sin) * halfWidth, (up[0] * cos + right[0] * sin) * halfHeight,
+                (up[1] * cos + right[1] * sin) * halfHeight, (up[2] * cos + right[2] * sin) * halfHeight);
+        draw(sheet, rgb, a, isAdditive);
     }
 
-    void sprite(String sheet, String name, double x, double y, double z, double size, int step, int frame, int rgb, double a, boolean add) {
-        FxScripts.Piece q = FxScripts.piece(sheet, name);
-        if (q == null || (a = near(x, y, z, a)) <= 0) return;
-        size = Math.min(size, (add ? 0.5 : 0.65) * far(x, y, z));
-        double px = px(q, size);
-        int k = q.pick(size / px);
-        int turn = Math.floorMod(step, 16);
-        int cut = q.dirs == 4 ? turn & 3 : 0;
-        int quart = turn >> 2;
-        double c = COS4[quart];
-        double n = COS4[quart + 3 & 3];
-        double w = q.w[k] * px / 2;
-        double h = q.h[k] * px / 2;
-        cut(q, k, cut * q.n + Math.floorMod(frame, q.n));
-        put(x, y, z, (right[0] * c - up[0] * n) * w, (right[1] * c - up[1] * n) * w, (right[2] * c - up[2] * n) * w,
-                (up[0] * c + right[0] * n) * h, (up[1] * c + right[1] * n) * h, (up[2] * c + right[2] * n) * h);
-        draw(sheet, rgb, a, add);
+    void drawUpright(String sheet, String name, double height, int frame) {
+        drawUpright(sheet, name, height, frame, WHITE, 1, false);
     }
 
-    record Strip(String at, int wide, int high, int w, int h) {
-        String sheet() {
-            return "cobblemon:textures/particle/generic/" + at + ".png";
-        }
-
-        int frames() {
-            return wide / w * (high / h);
-        }
+    void drawUpright(String sheet, String name, double height, int frame, int rgb, double a) {
+        drawUpright(sheet, name, height, frame, rgb, a, false);
     }
 
-    void strip(Strip s, double x, double y, double z, double size, int step, int frame, int rgb, double a, boolean add, boolean foot) {
-        if ((a = near(x, foot ? y + size / 2 : y, z, a)) <= 0) return;
-        size = Math.min(size, (add ? 0.6 : 0.75) * far(x, y, z));
-        double w = size / 2;
-        double h = w * s.h / s.w;
-        if (foot) {
-            double ex = x - eye[0];
-            double ez = z - eye[2];
-            double n = Math.hypot(ex, ez);
-            if (n < 1e-6) return;
-            put(x, y + h, z, -ez / n * w, 0, ex / n * w, 0, h, 0);
-        } else {
-            int quart = Math.floorMod(step, 4);
-            double c = COS4[quart];
-            double n = COS4[quart + 3 & 3];
-            put(x, y, z, (right[0] * c - up[0] * n) * w, (right[1] * c - up[1] * n) * w, (right[2] * c - up[2] * n) * w,
-                    (up[0] * c + right[0] * n) * h, (up[1] * c + right[1] * n) * h, (up[2] * c + right[2] * n) * h);
-        }
-        int cols = s.wide / s.w;
-        int f = Math.floorMod(frame, s.frames());
-        float e = 0.01f;
-        float u = f % cols * s.w;
-        float v = f / cols * s.h;
-        uv[0] = uv[6] = (u + e) / s.wide;
-        uv[2] = uv[4] = (u + s.w - e) / s.wide;
-        uv[1] = uv[3] = (v + s.h - e) / s.high;
-        uv[5] = uv[7] = (v + e) / s.high;
-        draw(s.sheet(), rgb, a, add);
+    void drawHanging(String sheet, String name, double height, int frame) {
+        drawUpright(sheet, name, height, frame, WHITE, 1, true);
     }
 
-    void hanging(String sheet, String name, double x, double y, double z, double high, int frame, int rgb, double a) {
-        upright(sheet, name, x, y, z, high, frame, rgb, a, true);
-    }
-
-    void upright(String sheet, String name, double x, double y, double z, double high, int frame, int rgb, double a) {
-        upright(sheet, name, x, y, z, high, frame, rgb, a, false);
-    }
-
-    private void upright(String sheet, String name, double x, double y, double z, double high, int frame, int rgb, double a, boolean over) {
-        FxScripts.Piece q = FxScripts.piece(sheet, name);
-        if (q == null || (a = near(x, y + high / 2, z, a)) <= 0) return;
-        double ex = x - eye[0];
-        double ez = z - eye[2];
-        double n = Math.hypot(ex, ez);
-        double px = px(q, high);
-        if (n < 1e-6) return;
-        int k = q.pick(high / px);
-        double w = q.w[k] * px / 2;
-        double h = q.h[k] * px / 2;
-        cut(q, k, Math.floorMod(frame, q.n));
-        put(x, y + h, z, -ez / n * w, 0, ex / n * w, 0, over ? -h : h, 0);
+    private void drawUpright(String sheet, String name, double height, int frame, int rgb, double a, boolean isHanging) {
+        double fromCameraX = x - eye[0], fromCameraZ = z - eye[2];
+        double distance = Math.hypot(fromCameraX, fromCameraZ);
+        if (distance < 1e-6 || pickPicture(sheet, name, height, 0, frame, a = fadeNearCamera(height / 2, a)) == 0) return;
+        setCorners(x, y + halfHeight, z, -fromCameraZ / distance * halfWidth, 0, fromCameraX / distance * halfWidth, 0,
+                isHanging ? -halfHeight : halfHeight, 0);
         draw(sheet, rgb, a, false);
     }
 
-    void across(String sheet, String name, double x, double y, double z, double tx, double tz, double from, double to, double high,
-            int frame, int rgb, double a) {
-        FxScripts.Piece q = FxScripts.piece(sheet, name);
-        if (q == null || (a = near(x, y + high / 2, z, a)) <= 0) return;
-        int k = 0;
-        cut(q, k, Math.floorMod(frame, q.n));
-        float wide = uv[2] - uv[0];
+    void drawAcross(String sheet, String name, double acrossX, double acrossZ, double startShare, double endShare, double height,
+            int frame) {
+        double a = fadeNearCamera(height / 2, 1);
+        FxScripts.Piece picture = FxScripts.getPiece(sheet, name);
+        if (picture == null || a <= 0) return;
+        setUv(picture, 0, Math.floorMod(frame, picture.frameCount));
         float u = uv[0];
-        uv[0] = uv[6] = u + wide * (float) from;
-        uv[2] = uv[4] = u + wide * (float) to;
-        put(x, y + high / 2, z, tx, 0, tz, 0, high / 2, 0);
-        draw(sheet, rgb, a, false);
+        float uWidth = uv[2] - u;
+        uv[0] = uv[6] = u + uWidth * (float) startShare;
+        uv[2] = uv[4] = u + uWidth * (float) endShare;
+        setCorners(x, y + height / 2, z, acrossX, 0, acrossZ, 0, height / 2, 0);
+        draw(sheet, WHITE, a, false);
     }
 
-    void plane(String sheet, String name, double x, double y, double z, double wx, double wz, double size, int frame, int rgb, double a) {
-        FxScripts.Piece q = FxScripts.piece(sheet, name);
-        if (q == null || (a = near(x, y, z, a)) <= 0) return;
-        double px = px(q, size);
-        int k = q.pick(size / px);
-        double w = q.w[k] * px / 2;
-        double h = q.h[k] * px / 2;
-        cut(q, k, Math.floorMod(frame, q.n));
-        put(x, y, z, wx * w, 0, wz * w, 0, h, 0);
-        draw(sheet, rgb, a, false);
+    void drawPlane(String sheet, String name, double directionX, double directionZ, double size, int frame) {
+        double a = fadeNearCamera(1);
+        if (pickPicture(sheet, name, size, 0, frame, a) == 0) return;
+        setCorners(x, y, z, directionX * halfWidth, 0, directionZ * halfWidth, 0, halfHeight, 0);
+        draw(sheet, WHITE, a, false);
     }
 
-    void flat(String sheet, String name, double x, double y, double z, double size, int quarters, int frame, int rgb, double a,
-            boolean add) {
-        FxScripts.Piece q = FxScripts.piece(sheet, name);
-        if (q == null || a < 0.02) return;
-        double px = px(q, size);
-        int k = q.pick(size / px);
-        int turn = Math.floorMod(quarters, 4);
-        double w = q.w[k] * px / 2;
-        double h = q.h[k] * px / 2;
-        double c = COS4[turn];
-        double n = COS4[turn + 3 & 3];
-        cut(q, k, Math.floorMod(frame, q.n));
-        put(Math.round(x / px) * px, y, Math.round(z / px) * px, c * w, 0, n * w, -n * h, 0, c * h);
-        draw(sheet, rgb, a, add);
+    void drawFlat(String sheet, String name, double size, int quarters, int frame, double a) {
+        double pixelSize = pickPicture(sheet, name, size, 0, frame, a);
+        double cos = QUARTER_COSINES[quarters & 3], sin = QUARTER_COSINES[quarters + 3 & 3];
+        if (pixelSize == 0) return;
+        setCorners(Math.round(x / pixelSize) * pixelSize, y, Math.round(z / pixelSize) * pixelSize, cos * halfWidth, 0, sin * halfWidth,
+                -sin * halfHeight, 0, cos * halfHeight);
+        draw(sheet, WHITE, a, false);
     }
 
-    void quarters(String sheet, String name, double x, double y, double z, double r, int frame, int rgb, double a, boolean add) {
-        FxScripts.Piece q = FxScripts.piece(sheet, name);
-        if (q == null || a < 0.02) return;
-        double px = px(q, r);
-        int k = q.pick(r / px);
-        double h = q.w[k] * px / 2;
-        double cx = Math.round(x / px) * px;
-        double cz = Math.round(z / px) * px;
-        cut(q, k, Math.floorMod(frame, q.n));
+    void drawQuarters(String sheet, String name, double radius, int frame, int rgb, double a) {
+        double pixelSize = pickPicture(sheet, name, radius, 0, frame, a);
+        if (pixelSize <= 0) return;
         for (int i = 0; i < 4; i++) {
-            double c = COS4[i] * h;
-            double n = COS4[i + 3 & 3] * h;
-            put(cx + c - n, y, cz + n + c, c, 0, n, n, 0, -c);
-            draw(sheet, rgb, a, add);
-        }
-    }
-
-    private static double px(FxScripts.Piece q, double size) {
-        return size / TEXEL > q.largest * 1.15 ? 2 * TEXEL : TEXEL;
-    }
-
-    private void cut(FxScripts.Piece q, int k, int frame) {
-        float e = 0.01f;
-        float u = q.x[k] + frame % q.cols[k] * q.stride[k];
-        float v = q.y[k] + frame / q.cols[k] * q.h[k];
-        uv[0] = uv[6] = (u + e) * q.iw;
-        uv[2] = uv[4] = (u + q.w[k] - e) * q.iw;
-        uv[1] = uv[3] = (v + q.h[k] - e) * q.ih;
-        uv[5] = uv[7] = (v + e) * q.ih;
-    }
-
-    private void draw(String sheet, int rgb, double a, boolean add) {
-        out.quad(sheet, p, uv, (int) Math.round(255 * Math.min(1, a)) << 24 | rgb & 0xFFFFFF, add);
-    }
-
-    void box(String sheet, String name, double x, double y, double z, double hx, double hy, double hz, double yaw, double lean, long salt,
-            int rgb) {
-        FxScripts.Piece q = FxScripts.piece(sheet, name);
-        double a = near(x, y, z, 1);
-        if (q == null || a <= 0) return;
-        double px = Math.max(hx, Math.max(hy, hz)) * 2 / TEXEL > q.w[0] ? 2 * TEXEL : TEXEL;
-        double cy = Math.cos(yaw);
-        double sy = Math.sin(yaw);
-        double cl = Math.cos(lean);
-        double sl = Math.sin(lean);
-        double[][] e = {{cy * cl, sl, sy * cl}, {-cy * sl, cl, -sy * sl}, {-sy, 0, cy}};
-        double[] h = {hx, hy, hz};
-        for (int f = 0; f < 6; f++) {
-            int k = f >> 1;
-            int w = k == 0 ? 2 : 0;
-            int u = k == 1 ? 2 : 1;
-            double s = (f & 1) == 0 ? 1 : -1;
-            double nx = e[k][0] * s;
-            double ny = e[k][1] * s;
-            double nz = e[k][2] * s;
-            double mx = x + nx * h[k];
-            double my = y + ny * h[k];
-            double mz = z + nz * h[k];
-            if (nx * (eye[0] - mx) + ny * (eye[1] - my) + nz * (eye[2] - mz) <= 0) continue;
-            int tw = Math.max(1, Math.min(q.w[0], (int) Math.round(2 * h[w] / px)));
-            int th = Math.max(1, Math.min(q.h[0], (int) Math.round(2 * h[u] / px)));
-            put(mx, my, mz, e[w][0] * h[w], e[w][1] * h[w], e[w][2] * h[w], e[u][0] * h[u], e[u][1] * h[u], e[u][2] * h[u]);
-            float d = 0.01f;
-            float u0 = q.x[0] + (int) (MaxMoveFx.hash(salt, f * 2L) * (q.w[0] - tw + 1));
-            float v0 = q.y[0] + (int) (MaxMoveFx.hash(salt, f * 2L + 1) * (q.h[0] - th + 1));
-            uv[0] = uv[6] = (u0 + d) * q.iw;
-            uv[2] = uv[4] = (u0 + tw - d) * q.iw;
-            uv[1] = uv[3] = (v0 + th - d) * q.ih;
-            uv[5] = uv[7] = (v0 + d) * q.ih;
-            double light = ny > 0.5 ? 1 : ny < -0.5 ? 0.5 : Math.abs(nx) > Math.abs(nz) ? 0.65 : 0.82;
-            int c = MaxMoveFx.mixRgb(0, rgb, light);
-            if (a < 1) {
-                draw(sheet, c, a, false);
-            } else {
-                out.solid(sheet, p, uv, 0xFF000000 | c & 0xFFFFFF);
-            }
-        }
-    }
-
-    void tile(double x, double y, double z, double ax, double ay, double az, double bx, double by, double bz, int rgb, double a,
-            boolean add) {
-        double k = near(x, y, z, a);
-        if (k <= 0) return;
-        put(x, y, z, ax, ay, az, bx, by, bz);
-        plain(rgb, k, add);
-    }
-
-    void crossed(String sheet, String name, double x, double y, double z, double wx, double wy, double wz, double size, double turn,
-            int rgb, double a) {
-        FxScripts.Piece q = FxScripts.piece(sheet, name);
-        if (q == null || (a = near(x, y, z, a)) <= 0) return;
-        double sx = -wz;
-        double sz = wx;
-        double n = Math.sqrt(sx * sx + sz * sz);
-        if (n < 1.0E-3) {
-            sx = n = 1;
-            sz = 0;
-        }
-        sx /= n;
-        sz /= n;
-        double ux = -wy * sz;
-        double uy = wx * sz - wz * sx;
-        double uz = wy * sx;
-        double h = size / 2;
-        for (int i = 0; i < 2; i++) {
-            double b = turn + i * Math.PI / 2;
-            double c = Math.cos(b) * h;
-            double s = Math.sin(b) * h;
-            cut(q, q.pick(size / TEXEL), 0);
-            put(x, y, z, sx * c + ux * s, uy * s, sz * c + uz * s, wx * h, wy * h, wz * h);
+            double cos = QUARTER_COSINES[i] * halfWidth, sin = QUARTER_COSINES[i + 3 & 3] * halfWidth;
+            setCorners(Math.round(x / pixelSize) * pixelSize + cos - sin, y, Math.round(z / pixelSize) * pixelSize + sin + cos, cos, 0, sin,
+                    sin, 0, -cos);
             draw(sheet, rgb, a, false);
         }
     }
 
-    void facet(double[] a, double[] b, double[] c, int which, int rgb, double alpha) {
-        double k = near((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3, 1);
-        if (k <= 0) return;
-        System.arraycopy(a, 0, p, 0, 3);
-        System.arraycopy(b, 0, p, 3, 3);
-        System.arraycopy(c, 0, p, 6, 3);
-        System.arraycopy(c, 0, p, 9, 3);
-        float x = which * (FACET + 1f);
-        float e = 0.3f;
-        uv[0] = (x + e) / GEM_WIDE;
-        uv[1] = uv[3] = (FACET - e) / GEM_HIGH;
-        uv[2] = (x + FACET - e) / GEM_WIDE;
-        uv[4] = uv[6] = (x + FACET / 2f) / GEM_WIDE;
-        uv[5] = uv[7] = e / GEM_HIGH;
-        draw(GEM, rgb, alpha * k, false);
+    void drawCrossed(String sheet, String name, Vec3 direction, double size, double angle) {
+        FxScripts.Piece picture = FxScripts.getPiece(sheet, name);
+        double a = fadeNearCamera(1);
+        double horizontalLength = Math.sqrt(direction.x * direction.x + direction.z * direction.z);
+        double halfSize = size / 2;
+        if (picture == null || a <= 0) return;
+        double sideX;
+        double sideZ;
+        if (horizontalLength < 1e-3) {
+            sideX = 1;
+            sideZ = 0;
+        } else {
+            sideX = -direction.z / horizontalLength;
+            sideZ = direction.x / horizontalLength;
+        }
+
+        double upX = -direction.y * sideZ, upY = direction.x * sideZ - direction.z * sideX, upZ = direction.y * sideX;
+        setUv(picture, picture.closestSize(size / TEXEL), 0);
+        for (int i = 0; i < 2; i++) {
+            double cos = Math.cos(angle + i * Math.PI / 2) * halfSize, sin = Math.sin(angle + i * Math.PI / 2) * halfSize;
+            setCorners(x, y, z, sideX * cos + upX * sin, upY * sin, sideZ * cos + upZ * sin, direction.x * halfSize, direction.y * halfSize,
+                    direction.z * halfSize);
+            draw(sheet, WHITE, a, false);
+        }
     }
 
-    int points(double wx, double wy, double wz) {
-        return (int) Math.round(Math.atan2(wx * right[0] + wy * right[1] + wz * right[2], wx * up[0] + wy * up[1] + wz * up[2]) / STEP);
+    void drawBox(String sheet, String name, double halfX, double halfY, double halfZ, double yaw, double lean, long seed, int rgb) {
+        FxScripts.Piece picture = FxScripts.getPiece(sheet, name);
+        double a = fadeNearCamera(1);
+        if (picture == null || a <= 0) return;
+
+        double pixelSize = TEXEL;
+        if (Math.max(halfX, Math.max(halfY, halfZ)) * 2 / TEXEL > picture.widths[0]) pixelSize = 2 * TEXEL;
+        double cosYaw = Math.cos(yaw), sinYaw = Math.sin(yaw);
+        double cosLean = Math.cos(lean), sinLean = Math.sin(lean);
+        double[][] axes = {{cosYaw * cosLean, sinLean, sinYaw * cosLean}, {-cosYaw * sinLean, cosLean, -sinYaw * sinLean},
+                {-sinYaw, 0, cosYaw}};
+        double[] halfSizes = {halfX, halfY, halfZ};
+        for (int face = 0; face < 6; face++) {
+            int axis = face >> 1;
+            int widthAxis = axis == 0 ? 2 : 0;
+            int heightAxis = axis == 1 ? 2 : 1;
+            int faceSign = (face & 1) == 0 ? 1 : -1;
+            double normalX = axes[axis][0] * faceSign;
+            double normalY = axes[axis][1] * faceSign;
+            double normalZ = axes[axis][2] * faceSign;
+            double middleX = x + normalX * halfSizes[axis];
+            double middleY = y + normalY * halfSizes[axis];
+            double middleZ = z + normalZ * halfSizes[axis];
+            if (normalX * (eye[0] - middleX) + normalY * (eye[1] - middleY) + normalZ * (eye[2] - middleZ) <= 0) continue;
+            int textureWidth = Math.max(1, Math.min(picture.widths[0], (int) Math.round(2 * halfSizes[widthAxis] / pixelSize)));
+            int textureHeight = Math.max(1, Math.min(picture.heights[0], (int) Math.round(2 * halfSizes[heightAxis] / pixelSize)));
+            double[] acrossAxis = axes[widthAxis];
+            double[] upAxis = axes[heightAxis];
+            setCorners(middleX, middleY, middleZ, acrossAxis[0] * halfSizes[widthAxis], acrossAxis[1] * halfSizes[widthAxis],
+                    acrossAxis[2] * halfSizes[widthAxis], upAxis[0] * halfSizes[heightAxis], upAxis[1] * halfSizes[heightAxis],
+                    upAxis[2] * halfSizes[heightAxis]);
+            setUv(picture.sheetX[0] + (int) (hash(seed, face * 2L) * (picture.widths[0] - textureWidth + 1)),
+                    picture.sheetY[0] + (int) (hash(seed, face * 2L + 1) * (picture.heights[0] - textureHeight + 1)), textureWidth,
+                    textureHeight, picture.pixelU, picture.pixelV);
+            double brightness = Math.abs(normalX) > Math.abs(normalZ) ? 0.65 : 0.82;
+            if (normalY > 0.5) brightness = 1;
+            else if (normalY < -0.5) brightness = 0.5;
+
+            int shadedColour = mixRgb(0, rgb, brightness);
+            if (a < 1) draw(sheet, shadedColour, a, false);
+            else out.solid(sheet, corners, uv, argb(shadedColour, 1));
+        }
+    }
+
+    void drawFacet(double[][] triangle, double[] middle, double size, double radius, int crackStage, int rgb, double a) {
+        for (int i = 0; i < 4; i++) {
+            double[] corner = triangle[Math.min(i, 2)];
+            corners[i * 3] = x + (middle[0] + (corner[0] - middle[0]) * size) * radius;
+            corners[i * 3 + 1] = y + (middle[1] + (corner[1] - middle[1]) * size) * radius;
+            corners[i * 3 + 2] = z + (middle[2] + (corner[2] - middle[2]) * size) * radius;
+        }
+
+        x = (corners[0] + corners[3] + corners[6]) / 3;
+        y = (corners[1] + corners[4] + corners[7]) / 3;
+        z = (corners[2] + corners[5] + corners[8]) / 3;
+        double fadedAlpha = fadeNearCamera(1);
+        if (fadedAlpha <= 0) return;
+        float u = crackStage * (FACET_PIXELS + 1f);
+        float inset = 0.3f;
+        uv[0] = (u + inset) / GEM_SHEET_WIDTH;
+        uv[1] = uv[3] = (FACET_PIXELS - inset) / GEM_SHEET_HEIGHT;
+        uv[2] = (u + FACET_PIXELS - inset) / GEM_SHEET_WIDTH;
+        uv[4] = uv[6] = (u + FACET_PIXELS / 2f) / GEM_SHEET_WIDTH;
+        uv[5] = uv[7] = inset / GEM_SHEET_HEIGHT;
+        draw(GEM_SHEET, rgb, a * fadedAlpha, false);
+    }
+
+    int getTurnStep(double directionX, double directionY, double directionZ) {
+        return (int) Math.round(Math.atan2(directionX * right[0] + directionY * right[1] + directionZ * right[2],
+                directionX * up[0] + directionY * up[1] + directionZ * up[2]) / (TAU / 16));
     }
 }

@@ -1,0 +1,4 @@
+{
+"behemothblade": {"name": "Behemoth Blade", "num": 781, "type": "steel", "goes": "contact", "user": "rush", "hit": 1.6, "looks": {"zaciancrowned": {"user": "cleave", "hangs": 0.5, "hit": 3}}},
+"behemothbash":  {"name": "Behemoth Bash", "num": 782, "type": "steel", "goes": "contact", "user": "rush", "hit": 1.6, "looks": {"zamazentacrowned": {"user": "charge", "hit": 2.5}}}
+}

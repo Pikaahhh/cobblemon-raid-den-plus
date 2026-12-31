@@ -2,325 +2,270 @@ package dev.raiddenplus.compat;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.compat.RaidRender.Blend;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 
 import java.util.Random;
 import java.util.function.Consumer;
 
-/** Draws the parts of a Max den that aren't blocks, laid out after Sword's Max Raid battlefield with one metre to a block and the boss's
- * spot at the centre. */
+import static dev.raiddenplus.compat.SvDenRenderer.drawBillboard;
+import static dev.raiddenplus.compat.SvDenRenderer.addVertex;
+
 public final class MaxDenRenderer {
-    private static final float END_R = 200;
-    private static final float FLOOR_R = 116;
-    private static final float[][] MISTS = {{0.35f, 0.5f}, {0.9f, 0.42f}, {1.6f, 0.34f}, {2.4f, 0.26f}};
-    private static final int SIDES = 64;
-    private static final int MOTES = 40;
-    private static final float[] SIN = new float[SIDES + 1];
-    private static final float[] COS = new float[SIDES + 1];
-    private static final float[] ANG = new float[SIDES + 1];
-    private static final double[] TURN_SIN = new double[SIDES + 1];
-    private static final double[] TURN_COS = new double[SIDES + 1];
-    private static final BakedMesh SKY_MESH = new BakedMesh(true);
-    private static final BakedMesh GROUND_MESH = new BakedMesh(true);
-    private static final BakedMesh FLOOR_MESH = new BakedMesh(true);
-    private static final BakedMesh MIST_MESH = new BakedMesh(true);
-    private static int bakedPower = -1;
-    private static final float[] SEEDS = new float[MOTES * 4];
-    private static double turned;
-    private static long last;
-
-    static {
-        for (int i = 0; i <= SIDES; i++) {
-            SIN[i] = (float) Math.sin(2 * Math.PI * i / SIDES);
-            COS[i] = (float) Math.cos(2 * Math.PI * i / SIDES);
-            ANG[i] = (float) (2 * Math.PI * i / SIDES);
-        }
-        Random random = new Random(20261211L);
-        for (int i = 0; i < SEEDS.length; i++) {
-            SEEDS[i] = random.nextFloat();
-        }
-    }
-
-    private MaxDenRenderer() {
-    }
-
+    // The max_den shader uses the green in the colour to tell which part of the den it is
     private static final int GROUND = 1;
     private static final int SKY = 2;
     private static final int MIST = 3;
     private static final int STORM = 5;
     private static final int STORM_CLOUD = 6;
     private static final int FLOOR = 7;
+    private static final int CIRCLE_SIDES = 64;
+    private static final int CLOUD_BANDS = 8;
+    private static final float EDGE_RADIUS = 200;
+    private static final float FLOOR_RADIUS = 116;
+    private static final float[][] MIST_LAYERS = {{0.35f, 0.5f}, {0.9f, 0.42f}, {1.6f, 0.34f}, {2.4f, 0.26f}};
 
-    private interface Draw {
-        void go(int order, String name, boolean blend, String texture, Consumer<VertexConsumer> with);
+    private record Cloud(float height, float radius, float droop, float turnsPerMinute, float shade) {}
+
+    private static final Cloud[] CLOUDS = {new Cloud(52, 110, 10, 0.25f, 0.55f), new Cloud(45, 92, 9, -0.4f, 0.7f),
+            new Cloud(39, 74, 8, 0.6f, 0.85f), new Cloud(34, 56, 6, -0.9f, 1f)};
+    private static final int[][] CUBE_FACES = {{0, 4, 5, 1}, {2, 6, 7, 3}, {0, 1, 3, 2}, {4, 5, 7, 6}, {0, 4, 6, 2}, {1, 5, 7, 3}};
+    private static final int[] CUBE_FACE_SHADES = {150, 255, 205, 205, 180, 180};
+    private static final double[][] FOG_COLOURS = {{0.45, 0.30, 0.60}, {0.80, 0.40, 0.64}, {0.28, 0.24, 0.56}, {0.80, 0.34, 0.40}};
+    private static final double[] STORM_FOG_COLOUR = {0.66, 0.16, 0.30};
+    private static final float[] SIN = new float[CIRCLE_SIDES + 1];
+    private static final float[] COS = new float[CIRCLE_SIDES + 1];
+    private static final float[] SPARK_SEEDS = new float[160];
+    private static final double[] CLOUD_SIN = new double[CIRCLE_SIDES + 1];
+    private static final double[] CLOUD_COS = new double[CIRCLE_SIDES + 1];
+    private static final BakedMesh SKY_MESH = new BakedMesh(true);
+    private static final BakedMesh GROUND_MESH = new BakedMesh(true);
+    private static final BakedMesh FLOOR_MESH = new BakedMesh(true);
+    private static final BakedMesh MIST_MESH = new BakedMesh(true);
+
+    private static int bakedStorm = -1;
+    private static double cloudTurn;
+    private static long lastFrameTime;
+
+    static {
+        for (int i = 0; i <= CIRCLE_SIDES; i++) {
+            SIN[i] = (float) Math.sin(2 * Math.PI * i / CIRCLE_SIDES);
+            COS[i] = (float) Math.cos(2 * Math.PI * i / CIRCLE_SIDES);
+        }
+        Random random = new Random(20261211L);
+        for (int i = 0; i < SPARK_SEEDS.length; i++) SPARK_SEEDS[i] = random.nextFloat();
     }
 
-    static RenderType caveType(String name, boolean fog, String texture) {
-        return RaidRender.maxDen(name, svDen(texture), fog ? RaidRender.Blend.TRANSLUCENT : RaidRender.Blend.NONE, !fog);
+    private static RenderType createDenType(String name, boolean isBlended, String texture) {
+        return RaidRender.getMaxDenType(name, denTexture(texture), isBlended ? Blend.TRANSLUCENT : Blend.NONE, !isBlended);
     }
 
-    static RenderType fxType(String name, boolean blend, String texture) {
-        return RaidRender.texColor(name, svDen(texture), blend ? RaidRender.Blend.TRANSLUCENT : RaidRender.Blend.ADDITIVE, false);
+    static RenderType createEffectType(String name, boolean isBlended, String texture) {
+        return RaidRender.getTexColorType(name, denTexture(texture), isBlended ? Blend.TRANSLUCENT : Blend.ADDITIVE, false);
     }
 
-    private static ResourceLocation svDen(String texture) {
+    private static ResourceLocation denTexture(String texture) {
         return RaidDenPlus.id("textures/sv_den/" + texture + ".png");
     }
 
     static void submit(WorldRenderContext context, double x, double y, double z) {
-        Vec3 camera = context.camera().getPosition();
-        final float ox = (float) (x - camera.x);
-        final float oy = (float) (y - camera.y);
-        final float oz = (float) (z - camera.z);
-        final float time = (Util.getMillis() % 3_600_000L) / 1000f;
-        final float storm = SvRaidHudClient.storm();
-        long at = System.nanoTime();
-        double dt = last == 0 ? 0 : Math.min(0.25, (at - last) / 1e9);
-        last = at;
-        turned += dt * (1 + 2.2 * storm);
-        int power = Math.round(storm * 255);
-        Draw cave = (order, name, blend, texture, with) -> RaidRender.submit(order, caveType(name, blend, texture), with);
-        boolean restorm = power != bakedPower;
-        bakedPower = power;
-        if (restorm || SKY_MESH.empty()) {
-            SKY_MESH.rebuild(out -> {
-                int c = part(255, SKY, power);
-                for (int i = 0; i < SIDES; i++) {
-                    wall(out, i, END_R, -20, 190, 0, 0, 0, 0, 0, c);
-                    v(out, SIN[i] * END_R, 190, COS[i] * END_R, 0, 0, c);
-                    v(out, SIN[i + 1] * END_R, 190, COS[i + 1] * END_R, 0, 0, c);
-                    v(out, 0, 200, 0, 0, 0, c);
-                    v(out, 0, 200, 0, 0, 0, c);
-                }
-            });
-        }
-        RaidRender.submit(-4, caveType("max_den_sky", false, "white"), SKY_MESH, ox, oy, oz);
-        if (restorm || GROUND_MESH.empty()) {
-            GROUND_MESH.rebuild(out -> {
-                int c = part(255, GROUND, power);
-                for (int i = 0; i < SIDES; i++) {
-                    ring(out, i, FLOOR_R - 1, END_R - 2, 0.004f, 0, 0, c);
-                }
-            });
-        }
-        RaidRender.submit(-4, caveType("max_den_ground", false, "max_floor"), GROUND_MESH, ox, oy, oz);
-        cave.go(-4, "max_den_storm", false, "white", out -> bolts(out, time, storm, ox, oy, oz));
-        cave.go(-3, "max_den_storm_cloud", true, "max_storm_cloud", out -> {
-            for (int k = 0; k < LAYERS.length; k++) {
-                float[] l = LAYERS[k];
-                double a = turned * l[3] / 60 * 2 * Math.PI + k * 2.1;
-                cloud(out, l[0], l[1], l[2], (float) a, l[4], k, ox, oy, oz, power);
+        Camera camera = context.camera();
+        float offsetX = (float) (x - camera.getPosition().x);
+        float offsetY = (float) (y - camera.getPosition().y);
+        float offsetZ = (float) (z - camera.getPosition().z);
+        float time = (Util.getMillis() % 3_600_000L) / 1000f;
+        float storm = SvRaidHudClient.getStormStrength();
+        long now = System.nanoTime();
+        cloudTurn += (lastFrameTime == 0 ? 0 : Math.min(0.25, (now - lastFrameTime) / 1e9)) * (1 + 2.2 * storm);
+        lastFrameTime = now;
+        int stormLevel = Math.round(storm * 255);
+        boolean stormChanged = stormLevel != bakedStorm;
+        bakedStorm = stormLevel;
+        rebuildIfNeeded(SKY_MESH, stormChanged, consumer -> drawSky(consumer, packColour(255, SKY, stormLevel)));
+        RaidRender.submit(-4, createDenType("max_den_sky", false, "white"), SKY_MESH, offsetX, offsetY, offsetZ);
+        rebuildIfNeeded(GROUND_MESH, stormChanged,
+                consumer -> drawRing(consumer, FLOOR_RADIUS - 1, EDGE_RADIUS - 2, 0.004f, packColour(255, GROUND, stormLevel)));
+        RaidRender.submit(-4, createDenType("max_den_ground", false, "max_floor"), GROUND_MESH, offsetX, offsetY, offsetZ);
+        RaidRender.submit(-4, createDenType("max_den_storm", false, "white"),
+                consumer -> drawBolts(consumer, time, storm, offsetX, offsetY, offsetZ));
+        RaidRender.submit(-3, createDenType("max_den_storm_cloud", true, "max_storm_cloud"), consumer -> {
+            for (int cloudIndex = 0; cloudIndex < CLOUDS.length; cloudIndex++) {
+                drawCloud(consumer, cloudIndex, offsetX, offsetY, offsetZ, stormLevel);
             }
         });
-        if (restorm || FLOOR_MESH.empty()) {
-            FLOOR_MESH.rebuild(out -> {
-                for (int i = 0; i < SIDES; i++) {
-                    ring(out, i, 0, FLOOR_R - 0.5f, 0.008f, 0, 0, part(255, FLOOR, power));
-                }
-            });
+
+        rebuildIfNeeded(FLOOR_MESH, stormChanged,
+                consumer -> drawRing(consumer, 0, FLOOR_RADIUS - 0.5f, 0.008f, packColour(255, FLOOR, stormLevel)));
+        RaidRender.submit(-3, createDenType("max_den_floor", true, "white"), FLOOR_MESH, offsetX, offsetY, offsetZ);
+        rebuildIfNeeded(MIST_MESH, stormChanged, consumer -> {
+            for (float[] mist : MIST_LAYERS) drawRing(consumer, 10, 118, mist[0], packColour(Math.round(mist[1] * 255), MIST, stormLevel));
+        });
+        RaidRender.submit(-2, createDenType("max_den_mist", true, "white"), MIST_MESH, offsetX, offsetY, offsetZ);
+        Vector3f up = new Vector3f(camera.getUpVector());
+        Vector3f right = new Vector3f(camera.getLookVector()).cross(up).normalize();
+        RaidRender.submit(6, createEffectType("max_den_sparks", false, "white"),
+                consumer -> drawSparks(consumer, time, right, up, offsetX, offsetY, offsetZ));
+    }
+
+    private static void rebuildIfNeeded(BakedMesh mesh, boolean stormChanged, Consumer<VertexConsumer> geometry) {
+        if (stormChanged || mesh.isEmpty()) mesh.rebuild(geometry);
+    }
+
+    private static int packColour(int shade, int denPart, int storm) {
+        return 0xFF000000 | Math.max(0, Math.min(255, shade)) << 16 | denPart << 8 | storm;
+    }
+
+    private static void drawSky(VertexConsumer consumer, int colour) {
+        for (int i = 0; i < CIRCLE_SIDES; i++) {
+            float x0 = SIN[i] * EDGE_RADIUS, z0 = COS[i] * EDGE_RADIUS;
+            float x1 = SIN[i + 1] * EDGE_RADIUS, z1 = COS[i + 1] * EDGE_RADIUS;
+            addVertex(consumer, x0, -20, z0, 0, 0, colour);
+            addVertex(consumer, x1, -20, z1, 0, 0, colour);
+            addVertex(consumer, x1, 190, z1, 0, 0, colour);
+            addVertex(consumer, x0, 190, z0, 0, 0, colour);
+            addVertex(consumer, x0, 190, z0, 0, 0, colour);
+            addVertex(consumer, x1, 190, z1, 0, 0, colour);
+            addVertex(consumer, 0, 200, 0, 0, 0, colour);
+            addVertex(consumer, 0, 200, 0, 0, 0, colour);
         }
-        RaidRender.submit(-3, caveType("max_den_floor", true, "white"), FLOOR_MESH, ox, oy, oz);
-        if (restorm || MIST_MESH.empty()) {
-            MIST_MESH.rebuild(out -> {
-                for (float[] m : MISTS) {
-                    for (int i = 0; i < SIDES; i++) {
-                        ring(out, i, 10, 118, m[0], 0, 0, part(Math.round(m[1] * 255), MIST, power));
+    }
+
+    private static void drawRing(VertexConsumer consumer, float inner, float outer, float y, int colour) {
+        for (int i = 0; i < CIRCLE_SIDES; i++) {
+            addRingVertex(consumer, i, inner, y, colour);
+            addRingVertex(consumer, i, outer, y, colour);
+            addRingVertex(consumer, i + 1, outer, y, colour);
+            addRingVertex(consumer, i + 1, inner, y, colour);
+        }
+    }
+
+    private static void addRingVertex(VertexConsumer consumer, int i, float radius, float y, int colour) {
+        addVertex(consumer, SIN[i] * radius, y, COS[i] * radius, SIN[i] * radius / 4, COS[i] * radius / 4, colour);
+    }
+
+    private static void drawBolts(VertexConsumer consumer, float time, float storm, float offsetX, float offsetY, float offsetZ) {
+        for (int bolt = 0; bolt < 3; bolt++) {
+            float interval = 4.6f - 2.6f * storm + bolt * 1.7f;
+            float boltTime = time + bolt * 3.1f;
+            float flashTime = boltTime % interval;
+            if (flashTime > 0.28f || flashTime > 0.1f && flashTime < 0.16f) continue;
+            Random random = new Random((long) (boltTime / interval) * 31 + bolt);
+            double angle = random.nextDouble() * 2 * Math.PI;
+            double distance = 13 + random.nextDouble() * 16;
+            float x = (float) Math.sin(angle) * (float) distance;
+            float z = (float) Math.cos(angle) * (float) distance;
+            float y = 31;
+            for (int segment = 0; segment < 16 + random.nextInt(7); segment++) {
+                float segmentHeight = 0.75f + random.nextInt(3) * 0.5f;
+                for (int side = 0; side < 6; side++) {
+                    for (int corner : CUBE_FACES[side]) {
+                        float cornerX = (corner & 4) == 0 ? -0.2f : 0.2f;
+                        float cornerY = (corner & 2) == 0 ? 0 : segmentHeight;
+                        float cornerZ = (corner & 1) == 0 ? -0.2f : 0.2f;
+                        addVertex(consumer, x + offsetX + cornerX, y - segmentHeight + offsetY + cornerY, z + offsetZ + cornerZ, 11.5f / 12,
+                                0, packColour(CUBE_FACE_SHADES[side], STORM, 0));
                     }
                 }
-            });
-        }
-        RaidRender.submit(-2, caveType("max_den_mist", true, "white"), MIST_MESH, ox, oy, oz);
-        Camera cam = context.camera();
-        Vector3f up = new Vector3f(cam.getUpVector());
-        Vector3f right = new Vector3f(cam.getLookVector()).cross(up).normalize();
-        RaidRender.submit(6, fxType("max_den_sparks", false, "white"), out -> {
-            for (int i = 0; i < MOTES; i++) {
-                float s0 = SEEDS[i * 4];
-                float s1 = SEEDS[i * 4 + 1];
-                float s2 = SEEDS[i * 4 + 2];
-                float s3 = SEEDS[i * 4 + 3];
-                float high = 14;
-                float rise = (time * (0.5f + 1.1f * s2) + s3 * high) % high;
-                double a = s0 * 2 * Math.PI + time * 0.1;
-                float r = 2 + (float) Math.sqrt(s1) * 14;
-                float fade = Math.min(1, rise / 1.5f) * Math.min(1, (high - rise) / 5);
-                float mx = (float) Math.cos(a) * r + ox;
-                float my = rise + oy;
-                float mz = (float) Math.sin(a) * r + oz;
-                if (mx * mx + my * my + mz * mz < 90) continue;
-                billboard(out, mx, my, mz, right, up, s3 > 0.7f ? 0.09f : 0.05f, glow(i % 4 == 0 ? 0xFFA0D0 : 0xFF2E6E, 0.8f * fade));
+                y -= segmentHeight;
+                x += (random.nextInt(3) - 1) * 0.4f;
+                z += (random.nextInt(3) - 1) * 0.4f;
             }
-        });
+        }
     }
 
-    public static float[] fogColour(Camera camera) {
+    private static void drawCloud(VertexConsumer consumer, int cloudIndex, float offsetX, float offsetY, float offsetZ, int stormLevel) {
+        Cloud cloud = CLOUDS[cloudIndex];
+        int colour = packColour(Math.round(cloud.shade * 255), STORM_CLOUD, stormLevel) & 0x00FFFFFF | Math.min(255, 64 * cloudIndex) << 24;
+        float turn = (float) (cloudTurn * cloud.turnsPerMinute / 60 * 2 * Math.PI + cloudIndex * 2.1);
+        for (int i = 0; i <= CIRCLE_SIDES; i++) {
+            double angle = (float) (2 * Math.PI * i / CIRCLE_SIDES) + turn;
+            CLOUD_SIN[i] = Math.sin(angle);
+            CLOUD_COS[i] = Math.cos(angle);
+        }
+
+        for (int band = 0; band < CLOUD_BANDS; band++) {
+            float inner = cloud.radius * band / CLOUD_BANDS;
+            float outer = cloud.radius * (band + 1) / CLOUD_BANDS;
+            for (int i = 0; i < CIRCLE_SIDES; i++) {
+                addCloudVertex(consumer, cloudIndex, inner, i, offsetX, offsetY, offsetZ, colour);
+                addCloudVertex(consumer, cloudIndex, outer, i, offsetX, offsetY, offsetZ, colour);
+                addCloudVertex(consumer, cloudIndex, outer, i + 1, offsetX, offsetY, offsetZ, colour);
+                addCloudVertex(consumer, cloudIndex, inner, i + 1, offsetX, offsetY, offsetZ, colour);
+            }
+        }
+    }
+
+    private static void addCloudVertex(VertexConsumer consumer, int cloudIndex, float radius, int i, float offsetX, float offsetY,
+            float offsetZ, int colour) {
+        Cloud cloud = CLOUDS[cloudIndex];
+        float radiusPart = radius / cloud.radius;
+        float u = (float) (3.0 * i / CIRCLE_SIDES + radiusPart * 0.8 + cloudIndex * 0.37);
+        addVertex(consumer, (float) (CLOUD_SIN[i] * radius) + offsetX, cloud.height - cloud.droop * radiusPart * radiusPart + offsetY,
+                (float) (CLOUD_COS[i] * radius) + offsetZ, u, radiusPart * 1.6f + cloudIndex * 0.21f, colour);
+    }
+
+    private static void drawSparks(VertexConsumer consumer, float time, Vector3f right, Vector3f up, float offsetX, float offsetY,
+            float offsetZ) {
+        for (int i = 0; i < SPARK_SEEDS.length; i += 4) {
+            float height = (time * (0.5f + 1.1f * SPARK_SEEDS[i + 2]) + SPARK_SEEDS[i + 3] * 14) % 14;
+            double angle = SPARK_SEEDS[i] * 2 * Math.PI + time * 0.1;
+            float distance = 2 + (float) Math.sqrt(SPARK_SEEDS[i + 1]) * 14;
+            float fade = Math.min(1, height / 1.5f) * Math.min(1, (14 - height) / 5);
+            float x = (float) Math.cos(angle) * distance + offsetX;
+            float y = height + offsetY;
+            float z = (float) Math.sin(angle) * distance + offsetZ;
+            if (x * x + y * y + z * z < 90) continue;
+            float radius = SPARK_SEEDS[i + 3] > 0.7f ? 0.09f : 0.05f;
+            int rgb = i % 16 == 0 ? 0xFFA0D0 : 0xFF2E6E;
+            drawBillboard(consumer, x, y, z, right, up, radius, glowColour(rgb, 0.8f * fade));
+        }
+    }
+
+    private static int glowColour(int rgb, float brightness) {
+        float steppedBrightness = Math.max(0, Math.min(1, Math.round(brightness * 16) / 16f));
+        return 0xFF000000
+                | Math.round((rgb >> 16 & 255) * steppedBrightness) << 16
+                | Math.round((rgb >> 8 & 255) * steppedBrightness) << 8
+                | Math.round((rgb & 255) * steppedBrightness);
+    }
+
+    public static float[] getFogColour(Camera camera) {
         Minecraft mc = Minecraft.getInstance();
-        Vector3fc f = camera.getLookVector();
-        double t = mc.level == null ? 0
-                : (mc.level.getGameTime() % 24000 + mc.getTimer().getGameTimeDeltaPartialTick(false)) / 24000 * 2 * Math.PI;
-        double a = Math.atan2(f.x(), f.z());
-        double one = 0.5 + 0.5 * Math.sin(a + t * 9 + 0.6);
-        double two = 0.5 + 0.5 * Math.sin(2 * a - t * 14 + 2.1);
-        double three = 0.5 + 0.5 * Math.sin(3 * a + t * 6);
-        float storm = SvRaidHudClient.storm() * 0.4f;
-        float[] out = new float[3];
+        Vector3fc direction = camera.getLookVector();
+        double dayAngle = 0;
+        if (mc.level != null) {
+            dayAngle = (mc.level.getGameTime() % 24000 + mc.getTimer().getGameTimeDeltaPartialTick(false)) / 24000 * 2 * Math.PI;
+        }
+        double angle = Math.atan2(direction.x(), direction.z());
+        double firstWave = 0.5 + 0.5 * Math.sin(angle + dayAngle * 9 + 0.6);
+        double secondWave = 0.5 + 0.5 * Math.sin(2 * angle - dayAngle * 14 + 2.1);
+        double thirdWave = 0.5 + 0.5 * Math.sin(3 * angle + dayAngle * 6);
+        float storm = SvRaidHudClient.getStormStrength() * 0.4f;
+        float[] colour = new float[3];
         for (int i = 0; i < 3; i++) {
-            double c = mix(mix(FOGS[0][i], FOGS[1][i], one), mix(FOGS[2][i], FOGS[3][i], three), two * 0.75);
-            out[i] = (float) mix(c, STORMY[i], storm);
+            double calm = mix(mix(FOG_COLOURS[0][i], FOG_COLOURS[1][i], firstWave), mix(FOG_COLOURS[2][i], FOG_COLOURS[3][i], thirdWave),
+                    secondWave * 0.75);
+            colour[i] = (float) mix(calm, STORM_FOG_COLOUR[i], storm);
         }
-        return out;
+        return colour;
     }
 
-    private static double mix(double a, double b, double u) {
-        return a + (b - a) * u;
-    }
+    private static double mix(double a, double b, double amount) { return a + (b - a) * amount; }
 
-    private static final double[][] FOGS = {{0.45, 0.30, 0.60}, {0.80, 0.40, 0.64}, {0.28, 0.24, 0.56}, {0.80, 0.34, 0.40}};
-    private static final double[] STORMY = {0.66, 0.16, 0.30};
-
-    private static int part(int shade, int part, int storm) {
-        return 0xFF000000 | Math.max(0, Math.min(255, shade)) << 16 | part << 8 | storm;
-    }
-
-    private static void bolts(VertexConsumer out, float time, float storm, float ox, float oy, float oz) {
-        for (int k = 0; k < 3; k++) {
-            float every = 4.6f - 2.6f * storm + k * 1.7f;
-            float t = time + k * 3.1f;
-            float in = t % every;
-            if (in > 0.28f || in > 0.1f && in < 0.16f) continue;
-            Random r = new Random((long) (t / every) * 31 + k);
-            double a = r.nextDouble() * 2 * Math.PI;
-            double d = 13 + r.nextDouble() * 16;
-            float x = (float) Math.sin(a) * (float) d;
-            float z = (float) Math.cos(a) * (float) d;
-            float y = 31;
-            for (int n = 0; n < 16 + r.nextInt(7); n++) {
-                float h = 0.75f + r.nextInt(3) * 0.5f;
-                cube(out, x + ox, y - h + oy, z + oz, 0.2f, h, 11.5f / 12, 0, 1);
-                y -= h;
-                x += (r.nextInt(3) - 1) * 0.4f;
-                z += (r.nextInt(3) - 1) * 0.4f;
-            }
-        }
-    }
-
-    private static void cube(VertexConsumer out, float x, float y, float z, float half, float h, float u, float w, float shade) {
-        float x0 = x - half;
-        float x1 = x + half;
-        float z0 = z - half;
-        float z1 = z + half;
-        float y1 = y + h;
-        int low = part(Math.round(150 * shade), STORM, 0);
-        int ew = part(Math.round(205 * shade), STORM, 0);
-        int ns = part(Math.round(180 * shade), STORM, 0);
-        int top = part(Math.round(255 * shade), STORM, 0);
-        face(out, x0, y, z0, x1, y, z0, x1, y, z1, x0, y, z1, u, w, low);
-        face(out, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1, u, w, top);
-        face(out, x0, y, z0, x0, y, z1, x0, y1, z1, x0, y1, z0, u, w, ew);
-        face(out, x1, y, z0, x1, y, z1, x1, y1, z1, x1, y1, z0, u, w, ew);
-        face(out, x0, y, z0, x1, y, z0, x1, y1, z0, x0, y1, z0, u, w, ns);
-        face(out, x0, y, z1, x1, y, z1, x1, y1, z1, x0, y1, z1, u, w, ns);
-    }
-
-    private static void face(VertexConsumer out, float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz,
-            float dx, float dy, float dz, float u, float w, int c) {
-        v(out, ax, ay, az, u, w, c);
-        v(out, bx, by, bz, u, w, c);
-        v(out, cx, cy, cz, u, w, c);
-        v(out, dx, dy, dz, u, w, c);
-    }
-
-    private static void wall(VertexConsumer out, int i, float r, float low, float high, float u, float w, float ox, float oy, float oz,
-            int c) {
-        v(out, SIN[i] * r + ox, low + oy, COS[i] * r + oz, u, w, c);
-        v(out, SIN[i + 1] * r + ox, low + oy, COS[i + 1] * r + oz, u, w, c);
-        v(out, SIN[i + 1] * r + ox, high + oy, COS[i + 1] * r + oz, u, w, c);
-        v(out, SIN[i] * r + ox, high + oy, COS[i] * r + oz, u, w, c);
-    }
-
-    private static final float[][] LAYERS = {{52, 110, 10, 0.25f, 0.55f}, {45, 92, 9, -0.4f, 0.7f}, {39, 74, 8, 0.6f, 0.85f},
-            {34, 56, 6, -0.9f, 1f}};
-    private static final int CLOUD_BANDS = 8;
-
-    private static void cloud(VertexConsumer out, float high, float r, float droop, float a, float shade, int k, float ox, float oy,
-            float oz, int power) {
-        int c = part(Math.round(shade * 255), STORM_CLOUD, power) & 0x00FFFFFF | Math.min(255, 64 * k) << 24;
-        for (int i = 0; i <= SIDES; i++) {
-            double t = ANG[i] + a;
-            TURN_SIN[i] = Math.sin(t);
-            TURN_COS[i] = Math.cos(t);
-        }
-        for (int b = 0; b < CLOUD_BANDS; b++) {
-            float r0 = r * b / CLOUD_BANDS;
-            float r1 = r * (b + 1) / CLOUD_BANDS;
-            float y0 = high - droop * (r0 / r) * (r0 / r);
-            float y1 = high - droop * (r1 / r) * (r1 / r);
-            for (int i = 0; i < SIDES; i++) {
-                cloudVertex(out, r0, y0, i, r, k, ox, oy, oz, c);
-                cloudVertex(out, r1, y1, i, r, k, ox, oy, oz, c);
-                cloudVertex(out, r1, y1, i + 1, r, k, ox, oy, oz, c);
-                cloudVertex(out, r0, y0, i + 1, r, k, ox, oy, oz, c);
-            }
-        }
-    }
-
-    private static void cloudVertex(VertexConsumer out, float pr, float py, int i, float r, int k, float ox, float oy, float oz, int c) {
-        float ang = ANG[i];
-        float u = (float) (ang / (2 * Math.PI) * 3 + pr / r * 0.8 + k * 0.37);
-        float w = pr / r * 1.6f + k * 0.21f;
-        v(out, (float) (TURN_SIN[i] * pr) + ox, py + oy, (float) (TURN_COS[i] * pr) + oz, u, w, c);
-    }
-
-    private static void ring(VertexConsumer out, int i, float in, float outer, float y, float ox, float oz, int c) {
-        ringVertex(out, SIN[i] * in, COS[i] * in, y, ox, oz, c);
-        ringVertex(out, SIN[i] * outer, COS[i] * outer, y, ox, oz, c);
-        ringVertex(out, SIN[i + 1] * outer, COS[i + 1] * outer, y, ox, oz, c);
-        ringVertex(out, SIN[i + 1] * in, COS[i + 1] * in, y, ox, oz, c);
-    }
-
-    private static void ringVertex(VertexConsumer out, float x, float z, float y, float ox, float oz, int c) {
-        v(out, x + ox, y, z + oz, x / 4, z / 4, c);
-    }
-
-    private static void billboard(VertexConsumer out, float x, float y, float z, Vector3f right, Vector3f up, float r, int c) {
-        float rx = right.x() * r;
-        float ry = right.y() * r;
-        float rz = right.z() * r;
-        float ux = up.x() * r;
-        float uy = up.y() * r;
-        float uz = up.z() * r;
-        v(out, x - rx - ux, y - ry - uy, z - rz - uz, 0, 1, c);
-        v(out, x + rx - ux, y + ry - uy, z + rz - uz, 1, 1, c);
-        v(out, x + rx + ux, y + ry + uy, z + rz + uz, 1, 0, c);
-        v(out, x - rx + ux, y - ry + uy, z - rz + uz, 0, 0, c);
-    }
-
-    private static void v(VertexConsumer out, float x, float y, float z, float u, float w, int c) {
-        out.addVertex(x, y, z).setUv(u, w).setColor(c);
-    }
-
-    private static int glow(int rgb, float b) {
-        b = Math.max(0, Math.min(1, Math.round(b * 16) / 16f));
-        return 0xFF000000 | Math.round((rgb >> 16 & 255) * b) << 16 | Math.round((rgb >> 8 & 255) * b) << 8 | Math.round((rgb & 255) * b);
-    }
-
-    static int tint(int argb) {
-        int r = argb >> 16 & 255;
-        int g = argb >> 8 & 255;
-        int b = argb & 255;
-        int max = Math.max(r, Math.max(g, b));
-        int min = Math.min(r, Math.min(g, b));
-        if (max == 0) return argb;
-        float pale = Math.max(0, (min / (float) max - 0.5f) * 2);
-        float l = max / 255f;
-        return argb & 0xFF000000 | Math.round(255 * l) << 16 | Math.round((50 + 150 * pale) * l) << 8 | Math.round((110 + 110 * pale) * l);
+    static int tintPink(int argb) {
+        int r = argb >> 16 & 255, g = argb >> 8 & 255, b = argb & 255;
+        int brightest = Math.max(r, Math.max(g, b));
+        if (brightest == 0) return argb;
+        float paleness = Math.max(0, (Math.min(r, Math.min(g, b)) / (float) brightest - 0.5f) * 2);
+        float brightness = brightest / 255f;
+        return argb & 0xFF000000 | Math.round(255 * brightness) << 16 | Math.round((50 + 150 * paleness) * brightness) << 8
+                | Math.round((110 + 110 * paleness) * brightness);
     }
 }

@@ -3,106 +3,96 @@ package dev.raiddenplus.megafight;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
-/** Mega Lucario's Aura Sphere. */
 final class CounterAct extends GuardAct {
     static final int SEEK = 1;
-    static final int TAKES = 2;
-    static final int SET = 3;
+    static final int ABSORB = 2;
+    static final int WARN = 3;
     static final int BLAST = 4;
-    static final int WALK = 80;
-    static final int HOLDS = 140;
-    static final int WARNS = 54;
-    static final int HITS = 5;
-    static final int OVER = 24;
-    static final double SMALL = 4.5;
-    static final double LARGE = 13;
-    static final double HURTS = 20;
-    static final double HURTS_MOST = 70;
-    static final double PARTNER = 0.3;
-    static final double PARTNER_MOST = 1.2;
-    private static final double FULL = 0.06;
-    private static final double WALKS = 0.34;
 
-    private double taken;
+    static final int MAX_WALK_TICKS = 80;
+    static final int ABSORB_TICKS = 140;
+    static final int WARN_TICKS = 54;
+    static final int HIT_TICKS = 5;
+    static final int AFTER_BLAST_TICKS = 24;
+
+    static final double MIN_RADIUS = 4.5;
+    static final double MAX_RADIUS = 13;
+    static final double MIN_TRAINER_DAMAGE = 20;
+    static final double MAX_TRAINER_DAMAGE = 70;
+    static final double MIN_PARTNER_DAMAGE_SCALE = 0.3;
+    static final double MAX_PARTNER_DAMAGE_SCALE = 1.2;
+    private static final double FULL_CHARGE_HP_SHARE = 0.06;
+    private static final double WALK_SPEED = 0.34;
+
+    private double absorbedDamage;
 
     CounterAct(MegaFight fight, ZaMoves.Move move) {
         super(fight, move, MoveAction.Placement.AROUND_USER);
-        begin(SEEK);
+        phase = SEEK;
     }
 
-    private double full() {
-        return Mth.clamp(taken / Math.max(1, boss.maxHp * FULL * in()), 0, 1);
+    private double getCharge() {
+        return Mth.clamp(absorbedDamage / Math.max(1, boss.maxHp * FULL_CHARGE_HP_SHARE * getFightersLeftShare()), 0, 1);
     }
 
-    private void begin(int next) {
-        phase = next;
-        age = 0;
-        switch (next) {
-            case TAKES -> {
-                fight.bigStarted();
-                says(move);
-                charges(move);
-                poses("aurasphere", MegaActs.FIRED, HOLDS + WARNS, 14);
+    private void startPhase(int newPhase) {
+        enterPhase(newPhase);
+        switch (newPhase) {
+            case ABSORB -> {
+                fight.turns.onBigMoveStart();
+                logMove(move);
+                playChargeSound(move);
+                playPose("aurasphere", MegaActs.FIRED, ABSORB_TICKS + WARN_TICKS, 14);
             }
-            case SET -> {
-                charges(move);
-                poses("aurasphere_blast", -1, 0, 0);
-                sound(boss.centre(), MegaFightSounds.BOSS_BIG_CHARGE, 1, 1.15);
-            }
-            case BLAST -> {
-                double full = full();
-                action.damageScale = Mth.lerp(full, PARTNER, PARTNER_MOST);
-                hit(action, boss.entity.position().add(0, 0.5, 0), Vec3.ZERO, GuardShape.blast(full), HITS,
-                        Mth.lerp(full, HURTS, HURTS_MOST));
-                struck("aurasphere_blast", MegaFightAnims.RELEASE_SPECIAL);
-                sound(boss.centre(), MegaFightSounds.BOSS_BIG_RELEASE, 0.6 + 0.4 * full, 1.2 - 0.3 * full);
-                releases(move, boss.centre());
+            case WARN -> {
+                playChargeSound(move);
+                playPose("aurasphere_blast", -1, 0, 0);
+                playSound(boss.centre(), MegaFightSounds.BOSS_BIG_CHARGE, 1, 1.15);
             }
             default -> {
+                double charge = getCharge();
+                action.damageScale = Mth.lerp(charge, MIN_PARTNER_DAMAGE_SCALE, MAX_PARTNER_DAMAGE_SCALE);
+                addHit(action, bossPos(), GuardShape.getBlastRadius(charge), HIT_TICKS,
+                        Mth.lerp(charge, MIN_TRAINER_DAMAGE, MAX_TRAINER_DAMAGE));
+                playStrikePose("aurasphere_blast", MegaFightAnims.RELEASE_SPECIAL);
+                playSound(boss.centre(), MegaFightSounds.BOSS_BIG_RELEASE, 0.6 + 0.4 * charge, 1.2 - 0.3 * charge);
+                playReleaseSound(move);
             }
         }
-        if (next != SEEK) shows();
+        showCharge();
     }
 
-    private void shows() {
-        double full = full();
-        tell(phase, boss.entity.position(), Vec3.ZERO, GuardShape.blast(full), phase == TAKES ? HOLDS : phase == SET ? WARNS : OVER, 0,
-                full);
+    private void showCharge() {
+        double charge = getCharge();
+        int ticks = AFTER_BLAST_TICKS;
+        if (phase == ABSORB) ticks = ABSORB_TICKS;
+        else if (phase == WARN) ticks = WARN_TICKS;
+        sendPhase(phase, bossPos(), Vec3.ZERO, GuardShape.getBlastRadius(charge), ticks, 0, charge);
     }
 
     @Override
-    double taken(Shot hit, Combatant by, double damage) {
-        if (phase == TAKES) taken += damage;
+    double changeDamageTaken(Shot shot, Combatant attacker, double damage) {
+        if (phase == ABSORB) absorbedDamage += damage;
         return damage;
     }
 
     @Override
     boolean step() {
-        age++;
         switch (phase) {
             case SEEK -> {
-                if (walked(middle(), WALKS, WALK)) begin(TAKES);
+                if (walkToOrGiveUp(getArenaCentre(), WALK_SPEED, MAX_WALK_TICKS)) startPhase(ABSORB);
             }
-            case TAKES -> {
-                faces();
-                if (age >= HOLDS) {
-                    begin(SET);
-                } else if (age % 2 == 0) {
-                    shows();
-                }
+            case ABSORB -> {
+                faceNearestTrainer();
+                if (phaseTicks >= ABSORB_TICKS) startPhase(WARN);
+                else if (phaseTicks % 2 == 0) showCharge();
             }
-            case SET -> {
-                faces();
-                if (age >= WARNS) begin(BLAST);
+            case WARN -> {
+                faceNearestTrainer();
+                if (phaseTicks >= WARN_TICKS) startPhase(BLAST);
             }
-            default -> {
-                boss.stand(null, 0.05, fight.tick);
-                if (age >= OVER) {
-                    drop();
-                    return true;
-                }
-            }
+            default -> standFacing(null);
         }
-        return false;
+        return phase == BLAST && phaseTicks >= AFTER_BLAST_TICKS && finish();
     }
 }

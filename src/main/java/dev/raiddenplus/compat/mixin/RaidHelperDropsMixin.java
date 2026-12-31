@@ -9,11 +9,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Stops a helper trainer's Pokémon dropping loot when it faints. */
 @Mixin(value = PokemonServerDelegate.class, remap = false)
 public abstract class RaidHelperDropsMixin {
-    @Shadow
-    public PokemonEntity entity;
+    @Shadow public PokemonEntity entity;
 
     @Inject(method = "doDeathDrops()V", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$noHelperLoot(CallbackInfo info) {

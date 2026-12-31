@@ -1,9 +1,8 @@
 package dev.raiddenplus.megafight;
 
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+import com.google.gson.*;
+import com.google.gson.reflect.TypeToken;
 import dev.raiddenplus.RaidDenPlus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -12,14 +11,10 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 
-/** The Mega fight's sounds. */
 public final class MegaFightSounds {
     static final float BOSS_VOLUME = 3f;
     static final float MOVE_VOLUME = 1.5f;
@@ -27,145 +22,161 @@ public final class MegaFightSounds {
     static final float HIT_LAYER_VOLUME = 0.8f;
     static final float BOSS_HIT_VOLUME = 1.2f;
 
-    static final SoundEvent[] CHARGE = new SoundEvent[ZaDamage.TYPES.length];
-    static final SoundEvent[] BOSS_CHARGE = new SoundEvent[ZaDamage.TYPES.length];
-    static final SoundEvent[] IMPACT = new SoundEvent[ZaDamage.TYPES.length];
-    static final SoundEvent RELEASE = event("release");
-    static final SoundEvent HIT_NORMAL = event("hit.normal");
-    static final SoundEvent HIT_SUPER = event("hit.super");
-    static final SoundEvent HIT_WEAK = event("hit.weak");
-    static final SoundEvent HIT_CRITICAL = event("hit.critical");
-    static final SoundEvent HIT_BLOCKED = event("hit.blocked");
-    static final SoundEvent BOSS_HIT = event("boss.hit");
-    public static final SoundEvent DODGE = event("dodge");
-    static final SoundEvent TRAINER_HIT = event("trainer.hit");
-    static final SoundEvent TRAINER_FALL = event("trainer.fall");
-    static final SoundEvent BOSS_BIG_CHARGE = event("boss.big_charge");
-    static final SoundEvent BOSS_ROAR = event("boss.roar");
-    static final SoundEvent BOSS_BIG_RELEASE = event("boss.big_release");
-    static final SoundEvent BOSS_STUN = event("boss.stun");
-    static final SoundEvent BOSS_HEAT_UP = event("boss.heat_up");
-    static final SoundEvent BOSS_DEFEAT = event("boss.defeat");
-    static final SoundEvent BOSS_DOWN = event("boss.down");
-    static final SoundEvent STONE_LIGHT = event("stone.light");
-    static final SoundEvent STONE_FORMS = event("stone.forms");
-    static final SoundEvent STONE_COMES = event("stone.comes");
-    static final SoundEvent LOOP_AURA = event("loop.aura");
-    static final SoundEvent LOOP_AURA_HEATED = event("loop.aura_heated");
-    static final SoundEvent LOOP_STUN = event("loop.stun");
-    static final SoundEvent ORB_DROP = event("orb.drop");
-    static final SoundEvent ORB_PICKUP = event("orb.pickup");
-    static final SoundEvent MEGA_FULL = event("mega.full");
-    static final SoundEvent MEGA_START = event("mega.start");
-    static final SoundEvent MEGA_DONE = event("mega.done");
-    static final SoundEvent MEGA_REVERT = event("mega.revert");
-    public static final SoundEvent LOCK_ON = event("lock_on");
-    public static final SoundEvent MOVE_SELECT = event("move_select");
-    public static final SoundEvent MOVE_DENIED = event("move_denied");
-    public static final SoundEvent SWITCH = event("switch");
-    public static final SoundEvent MOVE_READY = event("move_ready");
-    public static final SoundEvent MEGA_BUTTON = event("mega.button");
-    static final SoundEvent HIT_LAYER = event("hit.layer");
-    static final SoundEvent HIT_LAYER_BIG = event("hit.layer_big");
-    static final SoundEvent SEND_OUT = event("send_out");
-    static final SoundEvent RECALL = event("recall");
-    static final SoundEvent FIGHT_START = event("fight.start");
-    static final SoundEvent ENTRANCE = event("fight.entrance");
-    static final SoundEvent FIGHT_WIN = event("fight.win");
-    static final SoundEvent FIGHT_LOSE = event("fight.lose");
-    static final String CHARGE_SLOT = "charge";
+    private static final SoundEvent[] CHARGE = createPerType("charge.");
+    private static final SoundEvent[] BOSS_CHARGE = createPerType("boss_charge.");
+    private static final SoundEvent[] IMPACT = createPerType("impact.");
+    private static final SoundEvent RELEASE = createEvent("release");
+
+    private static final SoundEvent HIT_NORMAL = createEvent("hit.normal");
+    private static final SoundEvent HIT_SUPER = createEvent("hit.super");
+    private static final SoundEvent HIT_WEAK = createEvent("hit.weak");
+    static final SoundEvent HIT_CRITICAL = createEvent("hit.critical");
+    static final SoundEvent HIT_BLOCKED = createEvent("hit.blocked");
+
+    static final SoundEvent BOSS_HIT = createEvent("boss.hit");
+    public static final SoundEvent DODGE = createEvent("dodge");
+    static final SoundEvent TRAINER_HIT = createEvent("trainer.hit");
+    static final SoundEvent TRAINER_FALL = createEvent("trainer.fall");
+
+    static final SoundEvent BOSS_BIG_CHARGE = createEvent("boss.big_charge");
+    static final SoundEvent BOSS_ROAR = createEvent("boss.roar");
+    static final SoundEvent BOSS_BIG_RELEASE = createEvent("boss.big_release");
+    static final SoundEvent BOSS_STUN = createEvent("boss.stun");
+    static final SoundEvent BOSS_HEAT_UP = createEvent("boss.heat_up");
+    static final SoundEvent BOSS_DEFEAT = createEvent("boss.defeat");
+    static final SoundEvent BOSS_DOWN = createEvent("boss.down");
+
+    static final SoundEvent STONE_LIGHT = createEvent("stone.light");
+    static final SoundEvent STONE_FORMS = createEvent("stone.forms");
+    static final SoundEvent STONE_COMES = createEvent("stone.comes");
+
+    static final SoundEvent LOOP_AURA = createEvent("loop.aura");
+    static final SoundEvent LOOP_AURA_HEATED = createEvent("loop.aura_heated");
+    static final SoundEvent LOOP_STUN = createEvent("loop.stun");
+    static final SoundEvent ORB_DROP = createEvent("orb.drop");
+    static final SoundEvent ORB_PICKUP = createEvent("orb.pickup");
+
+    static final SoundEvent MEGA_FULL = createEvent("mega.full");
+    static final SoundEvent MEGA_START = createEvent("mega.start");
+    static final SoundEvent MEGA_DONE = createEvent("mega.done");
+    static final SoundEvent MEGA_REVERT = createEvent("mega.revert");
+
+    public static final SoundEvent LOCK_ON = createEvent("lock_on");
+    public static final SoundEvent MOVE_SELECT = createEvent("move_select");
+    public static final SoundEvent MOVE_DENIED = createEvent("move_denied");
+    public static final SoundEvent SWITCH = createEvent("switch");
+    public static final SoundEvent MOVE_READY = createEvent("move_ready");
+    public static final SoundEvent MEGA_BUTTON = createEvent("mega.button");
+    static final SoundEvent HIT_LAYER = createEvent("hit.layer");
+    static final SoundEvent HIT_LAYER_BIG = createEvent("hit.layer_big");
+    static final SoundEvent SEND_OUT = createEvent("send_out");
+    static final SoundEvent RECALL = createEvent("recall");
+
+    static final SoundEvent FIGHT_START = createEvent("fight.start");
+    static final SoundEvent ENTRANCE = createEvent("fight.entrance");
+    static final SoundEvent FIGHT_WIN = createEvent("fight.win");
+    static final SoundEvent FIGHT_LOSE = createEvent("fight.lose");
     static final String RELEASE_SLOT = "release";
-    static final String HIT_SLOT = "hit";
-    static final int BOSS_NUM = 2000;
+    private static final int BOSS_MOVE_OFFSET = 2000;
 
-    static {
-        for (int i = 0; i < CHARGE.length; i++) {
-            CHARGE[i] = event("charge." + ZaDamage.TYPES[i]);
-            BOSS_CHARGE[i] = event("boss_charge." + ZaDamage.TYPES[i]);
-            IMPACT[i] = event("impact." + ZaDamage.TYPES[i]);
-        }
-    }
+    private static volatile @Nullable Map<String, Map<Integer, String>> moveSlots;
 
-    private static volatile Map<String, Map<Integer, String>> moves;
+    private MegaFightSounds() {}
 
-    private MegaFightSounds() {
-    }
-
-    private static SoundEvent event(String cue) {
+    private static SoundEvent createEvent(String cue) {
         return SoundEvent.createVariableRangeEvent(RaidDenPlus.id("megafight." + cue));
     }
 
-    private static int type(int type) {
-        return type >= 0 && type < CHARGE.length ? type : 0;
+    private static SoundEvent[] createPerType(String cue) {
+        return Arrays.stream(ZaDamage.TYPES).map(type -> createEvent(cue + type)).toArray(SoundEvent[]::new);
     }
 
-    static SoundEvent charge(ZaMoves.Move move, boolean boss) {
-        SoundEvent own = own(move, boss, CHARGE_SLOT);
-        return own != null ? own : boss ? BOSS_CHARGE[type(move.type())] : CHARGE[type(move.type())];
+    private static SoundEvent getSound(ZaMoves.Move move, boolean isBoss, String slot, SoundEvent[] typeSounds) {
+        SoundEvent ownSound = findOwnSound(move, isBoss, slot);
+        if (ownSound != null) return ownSound;
+        return typeSounds[move.type >= 0 && move.type < typeSounds.length ? move.type : 0];
     }
 
-    static SoundEvent release(ZaMoves.Move move, boolean boss) {
-        SoundEvent own = own(move, boss, RELEASE_SLOT);
-        return own != null ? own : RELEASE;
+    static SoundEvent getChargeSound(ZaMoves.Move move, boolean isBoss) {
+        return getSound(move, isBoss, "charge", isBoss ? BOSS_CHARGE : CHARGE);
     }
 
-    static SoundEvent impact(ZaMoves.Move move, boolean boss) {
-        SoundEvent own = own(move, boss, HIT_SLOT);
-        return own != null ? own : IMPACT[type(move.type())];
+    static SoundEvent getImpactSound(ZaMoves.Move move, boolean isBoss) {
+        return getSound(move, isBoss, "hit", IMPACT);
     }
 
-    static @Nullable SoundEvent own(ZaMoves.Move move, boolean boss, String slot) {
-        Map<String, Map<Integer, String>> all = moves();
-        int base = move.num() >= BOSS_NUM ? move.num() - BOSS_NUM : move.num();
-        char letter = slot.charAt(0);
-        for (String prefix : boss ? new String[]{"emw", "ew"} : new String[]{"ew"}) {
-            String has = all.getOrDefault(prefix, Map.of()).get(base);
-            if (has != null && has.indexOf(letter) >= 0) return event("move." + prefix + base + "." + slot);
+    static SoundEvent getReleaseSound(ZaMoves.Move move, boolean isBoss) {
+        SoundEvent ownSound = findOwnSound(move, isBoss, RELEASE_SLOT);
+        if (ownSound != null) return ownSound;
+        return RELEASE;
+    }
+
+    // The sounds of a full body animation only line up with that look of the move
+    static SoundEvent getSoundForLook(MoveAction action, String slot, SoundEvent normalSound) {
+        MoveSounds.Cue cue = getLookCue(action, slot);
+        return cue == null ? normalSound : cue.sound();
+    }
+
+    static int getChargeSoundDelay(MoveAction action) {
+        MoveSounds.Cue cue = getLookCue(action, "charge");
+        if (cue == null || cue.countedFrom() != MoveSounds.CountedFrom.HIT) return 0;
+        return Math.max(0, action.windup + action.travelTicks + (int) Math.round(cue.delaySeconds() * 20));
+    }
+
+    private static MoveSounds.@Nullable Cue getLookCue(MoveAction action, String slot) {
+        if (!BattleMoves.FIGHT_BODY_MOVES.contains(action.move.id)) return null;
+        return MoveSounds.getCues(action.move.id, action.lookVariant).get(slot);
+    }
+
+    private static @Nullable SoundEvent findOwnSound(ZaMoves.Move move, boolean isBoss, String slot) {
+        int moveNumber = move.number >= BOSS_MOVE_OFFSET ? move.number - BOSS_MOVE_OFFSET : move.number;
+        for (String prefix : isBoss ? List.of("emw", "ew") : List.of("ew")) {
+            String slots = getMoveSlots().getOrDefault(prefix, Map.of()).get(moveNumber);
+            if (slots != null && slots.indexOf(slot.charAt(0)) >= 0) return createEvent("move." + prefix + moveNumber + "." + slot);
         }
-        return boss ? null : MoveSounds.inFight(move, slot);
+        if (isBoss) return null;
+        return MoveSounds.getFightSound(move, slot);
     }
 
-    private static Map<String, Map<Integer, String>> moves() {
-        Map<String, Map<Integer, String>> m = moves;
-        if (m != null) return m;
-        Map<String, Map<Integer, String>> out = new HashMap<>();
+    private static Map<String, Map<Integer, String>> getMoveSlots() {
+        Map<String, Map<Integer, String>> loaded = moveSlots;
+        if (loaded != null) return loaded;
+
+        loaded = new HashMap<>();
         String path = "/data/" + RaidDenPlus.NAMESPACE + "/za/move_sounds.json";
-        try (InputStream in = AddonFiles.openOurs(path)) {
-            if (in == null) throw new IllegalStateException(path + " is missing from the jar");
+        try (InputStream stream = AddonFiles.openOurs(path)) {
+            if (stream == null) throw new IllegalStateException(path + " is missing from the jar");
             JsonObject root = AddonFiles.merge(path,
-                    JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject(), true);
-            for (Map.Entry<String, JsonElement> e : root.entrySet()) {
-                Map<Integer, String> each = new HashMap<>();
-                for (Map.Entry<String, JsonElement> n : e.getValue().getAsJsonObject().entrySet()) {
-                    each.put(Integer.parseInt(n.getKey()), n.getValue().getAsString());
-                }
-                out.put(e.getKey(), each);
+                    JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject(), true);
+            for (Map.Entry<String, JsonElement> entry : root.entrySet()) {
+                loaded.put(entry.getKey(), new Gson().fromJson(entry.getValue(), new TypeToken<Map<Integer, String>>() {}.getType()));
             }
         } catch (IOException | RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Mega fight: couldn't read the move sounds, every move uses its type's", e);
         }
-        moves = out;
-        return out;
+        moveSlots = loaded;
+        return loaded;
     }
 
-    static SoundEvent hit(int step) {
-        return step > 0 ? HIT_SUPER : step < 0 ? HIT_WEAK : HIT_NORMAL;
+    static SoundEvent getHitSound(int effectiveness) {
+        if (effectiveness > 0) return HIT_SUPER;
+        return effectiveness < 0 ? HIT_WEAK : HIT_NORMAL;
     }
 
-    static void play(ServerLevel level, Vec3 at, SoundEvent sound, SoundSource source, float volume, float pitch) {
-        level.playSound(null, at.x, at.y, at.z, sound, source, volume, pitch);
+    static void play(ServerLevel level, Vec3 pos, SoundEvent sound, SoundSource source, float volume, float pitch) {
+        level.playSound(null, pos.x, pos.y, pos.z, sound, source, volume, pitch);
     }
 
-    public static void megaStart(PokemonEntity mon) {
-        if (mon.level() instanceof ServerLevel level)
-            play(level, mon.getBoundingBox().getCenter(), MEGA_START, SoundSource.PLAYERS, 1f, 1f);
+    public static void playMegaStart(PokemonEntity pokemon) { playFrom(pokemon, MEGA_START); }
+    public static void playMegaDone(PokemonEntity pokemon) { playFrom(pokemon, MEGA_DONE); }
+
+    private static void playFrom(PokemonEntity pokemon, SoundEvent sound) {
+        if (pokemon.level() instanceof ServerLevel level) {
+            play(level, pokemon.getBoundingBox().getCenter(), sound, SoundSource.PLAYERS, 1f, 1f);
+        }
     }
 
-    public static void megaDone(PokemonEntity mon) {
-        if (mon.level() instanceof ServerLevel level) play(level, mon.getBoundingBox().getCenter(), MEGA_DONE, SoundSource.PLAYERS, 1f, 1f);
-    }
-
-    static void tell(ServerPlayer player, SoundEvent sound, float volume, float pitch) {
+    static void playTo(ServerPlayer player, SoundEvent sound, float volume, float pitch) {
         player.playNotifySound(sound, SoundSource.PLAYERS, volume, pitch);
     }
 }

@@ -12,14 +12,13 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Draws the raid dens on Xaero's Minimap. */
 @Pseudo
 @Mixin(targets = "xaero.hud.minimap.element.render.MinimapElementRendererHandler", remap = false)
 public class XaeroMinimapDensMixin {
     @Inject(method = {"render(Lnet/minecraft/class_332;Lnet/minecraft/class_243;FLnet/minecraft/class_276;DLnet/minecraft/class_5321;)V",
             "render(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/world/phys/Vec3;FLcom/mojang/blaze3d/pipeline/RenderTarget;DLnet/minecraft/resources/ResourceKey;)V"}, at = @At("RETURN"), require = 0)
-    private void raid_den_plus$dens(GuiGraphics graphics, Vec3 renderPos, float partialTick, RenderTarget framebuffer,
-            double backgroundCoordinateScale, ResourceKey<Level> mapDimension, CallbackInfo ci) {
+    private void raid_den_plus$drawDens(GuiGraphics graphics, Vec3 renderPos, float partialTick, RenderTarget framebuffer,
+            double backgroundCoordinateScale, ResourceKey<Level> mapDimension, CallbackInfo info) {
         XaeroMinimapDens.render(this, graphics, renderPos, mapDimension);
     }
 }

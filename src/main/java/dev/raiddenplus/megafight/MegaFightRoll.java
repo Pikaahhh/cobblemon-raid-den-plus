@@ -8,94 +8,84 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 
 import java.util.HashMap;
 import java.util.Map;
 
-/** The trainer's dodge roll as everyone sees it: a leap and a roll out of it. */
 public final class MegaFightRoll {
-    static final int SPIN_TICKS = MegaFight.ROLL_TICKS;
-    private static final float IN = 0.12f;
-    private static final float OUT = 0.14f;
-    private static final float HANDS = 0.52f;
-    static final int DUST_BITS = 10;
-    static final int DUST_POOFS = 3;
+    private static final int SPIN_TICKS = MegaFight.ROLL_TICKS;
 
-    private record Roll(int startTick, int ticks, float dx, float dz, boolean landed) {
-    }
+    private record Roll(int startTick, int ticks, float dx, float dz, boolean handsLanded) {}
 
     private static final Map<Integer, Roll> ROLLS = new HashMap<>();
-    private static final Map<Integer, Integer> DOWN = new HashMap<>();
-    private static final Map<Integer, Integer> UP = new HashMap<>();
+    private static final Map<Integer, Integer> FELL_AT = new HashMap<>();
+    private static final Map<Integer, Integer> GOT_UP_AT = new HashMap<>();
 
-    private MegaFightRoll() {
-    }
+    private MegaFightRoll() {}
 
     static void start(Entity player, float dx, float dz, int ticks) {
-        float len = Mth.sqrt(dx * dx + dz * dz);
-        if (len < 1.0E-4f) return;
-        UP.remove(player.getId());
-        ROLLS.put(player.getId(), new Roll(player.tickCount, Math.max(SPIN_TICKS, ticks), dx / len, dz / len, false));
-        dust(player);
+        float length = Mth.sqrt(dx * dx + dz * dz);
+        if (length < 1.0E-4f) return;
+        GOT_UP_AT.remove(player.getId());
+        ROLLS.put(player.getId(), new Roll(player.tickCount, Math.max(SPIN_TICKS, ticks), dx / length, dz / length, false));
+        spawnDust(player);
     }
 
-    private static final double FELL_BACK = 0.6;
-    private static final double FELL_IN = 0.44;
-
-    static void down(Entity player) {
+    static void fallOver(Entity player) {
         ROLLS.remove(player.getId());
-        UP.remove(player.getId());
-        if (DOWN.putIfAbsent(player.getId(), player.tickCount) == null) dust(player);
+        GOT_UP_AT.remove(player.getId());
+        if (FELL_AT.putIfAbsent(player.getId(), player.tickCount) == null) spawnDust(player);
     }
 
-    static void up(Entity player) {
-        if (DOWN.remove(player.getId()) != null) UP.put(player.getId(), player.tickCount);
+    static void getUp(Entity player) {
+        if (FELL_AT.remove(player.getId()) != null) GOT_UP_AT.put(player.getId(), player.tickCount);
     }
 
-    public static boolean isDown(Entity player) {
-        return player != null && DOWN.containsKey(player.getId());
+    public static boolean isDown(@Nullable Entity player) {
+        return player != null && FELL_AT.containsKey(player.getId());
     }
 
-    private static double fell(Entity player, float partial) {
-        return since(DOWN, player, partial);
+    public static boolean isGettingUp(@Nullable Entity player) {
+        double upSeconds = player == null ? -1 : getUpSeconds(player, 0);
+        return upSeconds >= 0 && upSeconds < 0.5;
     }
 
-    private static double rising(Entity player, float partial) {
-        double t = since(UP, player, partial);
-        return t < RollPose.UP_TIME ? t : -1;
+    public static boolean isPosed(Entity player) {
+        int id = player.getId();
+        return ROLLS.containsKey(id) || FELL_AT.containsKey(id) || GOT_UP_AT.containsKey(id);
     }
 
-    private static double since(Map<Integer, Integer> of, Entity player, float partial) {
-        Integer at = of.get(player.getId());
-        return at == null ? -1 : Math.max(0, (player.tickCount - at + partial) / 20.0);
+    private static double getUpSeconds(Entity player, float partial) {
+        double upSeconds = secondsSince(GOT_UP_AT, player, partial);
+        return upSeconds < RollPose.GET_UP_SECONDS ? upSeconds : -1;
     }
 
-    public static boolean gettingUp(Entity player) {
-        double t = player == null ? -1 : rising(player, 0);
-        return t >= 0 && t < 0.5;
+    private static double secondsSince(Map<Integer, Integer> startTicks, Entity player, float partial) {
+        Integer startTick = startTicks.get(player.getId());
+        if (startTick == null) return -1;
+        return Math.max(0, (player.tickCount - startTick + partial) / 20.0);
     }
 
     static void tick() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level != null) DOWN.keySet().removeIf(id -> mc.level.getEntity(id) == null);
-        if (mc.level != null) {
-            UP.entrySet()
-                    .removeIf(e -> !(mc.level.getEntity(e.getKey()) instanceof Entity p)
-                            || p.tickCount - e.getValue() > RollPose.UP_TIME * 20);
-        }
-        if (ROLLS.isEmpty() || mc.level == null) return;
-        ROLLS.entrySet().removeIf(e -> {
-            Entity p = mc.level.getEntity(e.getKey());
-            Roll r = e.getValue();
-            if (p == null || p.tickCount - r.startTick > r.ticks || p.tickCount < r.startTick) return true;
-            if (!r.landed && p.tickCount - r.startTick >= SPIN_TICKS * HANDS) {
-                dust(p);
-                e.setValue(new Roll(r.startTick, r.ticks, r.dx, r.dz, true));
+        if (mc.level == null) return;
+        FELL_AT.keySet().removeIf(id -> mc.level.getEntity(id) == null);
+        GOT_UP_AT.entrySet().removeIf(entry -> !(mc.level.getEntity(entry.getKey()) instanceof Entity player)
+                || player.tickCount - entry.getValue() > RollPose.GET_UP_SECONDS * 20);
+        ROLLS.entrySet().removeIf(entry -> {
+            Entity player = mc.level.getEntity(entry.getKey());
+            Roll roll = entry.getValue();
+            if (player == null || player.tickCount - roll.startTick > roll.ticks || player.tickCount < roll.startTick) return true;
+            if (!roll.handsLanded && player.tickCount - roll.startTick >= SPIN_TICKS * 0.52f) {
+                spawnDust(player);
+                entry.setValue(new Roll(roll.startTick, roll.ticks, roll.dx, roll.dz, true));
             }
             return false;
         });
@@ -103,91 +93,109 @@ public final class MegaFightRoll {
 
     static void clear() {
         ROLLS.clear();
-        DOWN.clear();
-        UP.clear();
+        FELL_AT.clear();
+        GOT_UP_AT.clear();
     }
 
-    private static float turn(Entity player, float partial) {
-        Roll r = ROLLS.get(player.getId());
-        if (r == null) return -1;
-        float t = (player.tickCount - r.startTick + partial) / SPIN_TICKS;
-        return t < 0 || t > 1 ? -1 : t;
+    private static float getRollProgress(Entity player, float partial) {
+        Roll roll = ROLLS.get(player.getId());
+        if (roll == null) return -1;
+        float progress = (player.tickCount - roll.startTick + partial) / SPIN_TICKS;
+        if (progress < 0 || progress > 1) return -1;
+        return progress;
     }
 
-    public static boolean rolling(Entity player) {
-        return ROLLS.containsKey(player.getId()) || UP.containsKey(player.getId()) || isDown(player);
+    private static float easeInAndOut(float progress) {
+        float amount = Mth.clamp(Math.min(progress / 0.12f, (1 - progress) / 0.14f), 0, 1);
+        return amount * amount * (3 - 2 * amount);
     }
 
-    private static float over(float t) {
-        float k = Mth.clamp(Math.min(t / IN, (1 - t) / OUT), 0, 1);
-        return k * k * (3 - 2 * k);
-    }
+    public static void rotateBody(LivingEntity player, float partial, PoseStack pose) {
+        double downSeconds = secondsSince(FELL_AT, player, partial);
+        double upSeconds = getUpSeconds(player, partial);
+        if (downSeconds >= 0 || upSeconds >= 0) {
+            double backOffset;
+            double lift;
+            if (upSeconds >= 0) {
+                backOffset = 0.6 * (1 - Mth.smoothstep(Mth.clamp((upSeconds - 0.14) / 0.46, 0, 1)));
+                lift = RollPose.getLift(RollPose.getGettingUp(upSeconds));
+            } else {
+                double fallProgress = Mth.clamp(downSeconds / 0.44, 0, 1);
+                backOffset = 0.6 * (fallProgress * (2 - fallProgress));
+                lift = RollPose.getLift(RollPose.getKnockedDown(downSeconds));
+            }
 
-    public static void spin(LivingEntity player, float partial, PoseStack pose) {
-        double since = fell(player, partial);
-        double up = rising(player, partial);
-        if (since >= 0 || up >= 0) {
-            double k = up >= 0 ? 1 - Mth.smoothstep(Mth.clamp((up - 0.14) / 0.46, 0, 1)) : Mth.clamp(since / FELL_IN, 0, 1);
-            double back = FELL_BACK * (up >= 0 ? k : k * (2 - k));
             double yaw = Math.toRadians(Mth.rotLerp(partial, player.yBodyRotO, player.yBodyRot));
-            pose.translate(Math.sin(yaw) * back, RollPose.height(up >= 0 ? RollPose.up(up) : RollPose.down(since)) - RollPose.pivot(),
-                    -Math.cos(yaw) * back);
+            pose.translate(Math.sin(yaw) * backOffset, lift - RollPose.getPivotHeight(), -Math.cos(yaw) * backOffset);
             return;
         }
-        float t = turn(player, partial);
-        if (t < 0) return;
-        Roll r = ROLLS.get(player.getId());
-        double[] p = RollPose.at(t);
-        pose.translate(0, RollPose.height(p), 0);
-        pose.mulPose(new Quaternionf().rotateAxis((float) p[RollPose.TURN], r.dz, 0, -r.dx));
-        float faces = Mth.rotLerp(partial, player.yBodyRotO, player.yBodyRot);
-        float goes = (float) Math.toDegrees(Math.atan2(-r.dx, r.dz));
-        pose.mulPose(new Quaternionf().rotateY((float) Math.toRadians(Mth.wrapDegrees(faces - goes) * over(t))));
-        pose.translate(0, -RollPose.pivot(), 0);
+
+        float progress = getRollProgress(player, partial);
+        if (progress < 0) return;
+        Roll roll = ROLLS.get(player.getId());
+        double[] rollPose = RollPose.getRoll(progress);
+        pose.translate(0, RollPose.getLift(rollPose), 0);
+        pose.mulPose(new Quaternionf().rotateAxis((float) rollPose[RollPose.TURN], roll.dz, 0, -roll.dx));
+        float bodyYaw = Mth.rotLerp(partial, player.yBodyRotO, player.yBodyRot);
+        float rollYaw = (float) Math.toDegrees(Math.atan2(-roll.dx, roll.dz));
+        pose.mulPose(new Quaternionf().rotateY((float) Math.toRadians(Mth.wrapDegrees(bodyYaw - rollYaw) * easeInAndOut(progress))));
+        pose.translate(0, -RollPose.getPivotHeight(), 0);
     }
 
-    public static boolean tuck(PlayerModel<?> m, Entity player, float partial) {
-        double since = fell(player, partial);
-        double up = rising(player, partial);
-        float t = since >= 0 || up >= 0 ? 0 : turn(player, partial);
-        if (t < 0) return false;
-        double[] p = up >= 0 ? RollPose.up(up) : since >= 0 ? RollPose.down(since) : RollPose.at(t);
-        float k = up >= 0 ? (float) Math.min(1, (RollPose.UP_TIME - up) / 0.2) : since >= 0 ? (float) Math.min(1, since / 0.12) : over(t);
-        m.body.xRot = Mth.lerp(k, m.body.xRot, (float) p[RollPose.CHEST]);
-        m.body.yRot = Mth.lerp(k, m.body.yRot, 0);
-        m.head.xRot = Mth.lerp(k, m.head.xRot, (float) (p[RollPose.HEAD] + p[RollPose.CHEST]));
-        m.head.yRot = Mth.lerp(k, m.head.yRot, 0);
-        limb(m.rightArm, k, p[RollPose.ARM_R], p[RollPose.SPREAD]);
-        limb(m.leftArm, k, p[RollPose.ARM_L], -p[RollPose.SPREAD]);
-        limb(m.rightLeg, k, p[RollPose.LEG_R], 0);
-        limb(m.leftLeg, k, p[RollPose.LEG_L], 0);
-        m.rightLeg.y = m.leftLeg.y = Mth.lerp(k, m.rightLeg.y, (float) RollPose.hipY(p));
-        m.rightLeg.z = m.leftLeg.z = Mth.lerp(k, m.rightLeg.z, (float) RollPose.hipZ(p));
+    public static boolean poseLimbs(PlayerModel<?> model, Entity player, float partial) {
+        double downSeconds = secondsSince(FELL_AT, player, partial);
+        double upSeconds = getUpSeconds(player, partial);
+        double[] rollPose;
+        float amount;
+        if (upSeconds >= 0) {
+            rollPose = RollPose.getGettingUp(upSeconds);
+            amount = (float) Math.min(1, (RollPose.GET_UP_SECONDS - upSeconds) / 0.2);
+        } else if (downSeconds >= 0) {
+            rollPose = RollPose.getKnockedDown(downSeconds);
+            amount = (float) Math.min(1, downSeconds / 0.12);
+        } else {
+            float progress = getRollProgress(player, partial);
+            if (progress < 0) return false;
+            rollPose = RollPose.getRoll(progress);
+            amount = easeInAndOut(progress);
+        }
+
+        model.body.xRot = Mth.lerp(amount, model.body.xRot, (float) rollPose[RollPose.CHEST]);
+        model.body.yRot = Mth.lerp(amount, model.body.yRot, 0);
+        model.head.xRot = Mth.lerp(amount, model.head.xRot, (float) (rollPose[RollPose.HEAD] + rollPose[RollPose.CHEST]));
+        model.head.yRot = Mth.lerp(amount, model.head.yRot, 0);
+        poseLimb(model.rightArm, amount, rollPose[RollPose.RIGHT_ARM], rollPose[RollPose.ARM_SPREAD]);
+        poseLimb(model.leftArm, amount, rollPose[RollPose.LEFT_ARM], -rollPose[RollPose.ARM_SPREAD]);
+        poseLimb(model.rightLeg, amount, rollPose[RollPose.RIGHT_LEG], 0);
+        poseLimb(model.leftLeg, amount, rollPose[RollPose.LEFT_LEG], 0);
+        model.rightLeg.y = model.leftLeg.y = Mth.lerp(amount, model.rightLeg.y, (float) RollPose.getHipY(rollPose));
+        model.rightLeg.z = model.leftLeg.z = Mth.lerp(amount, model.rightLeg.z, (float) RollPose.getHipZ(rollPose));
         return true;
     }
 
-    private static void limb(ModelPart part, float k, double x, double z) {
-        part.xRot = Mth.lerp(k, part.xRot, (float) x);
-        part.yRot = Mth.lerp(k, part.yRot, 0);
-        part.zRot = Mth.lerp(k, part.zRot, (float) z);
+    private static void poseLimb(ModelPart part, float amount, double xRot, double zRot) {
+        part.xRot = Mth.lerp(amount, part.xRot, (float) xRot);
+        part.yRot = Mth.lerp(amount, part.yRot, 0);
+        part.zRot = Mth.lerp(amount, part.zRot, (float) zRot);
     }
 
-    private static void dust(Entity player) {
+    private static void spawnDust(Entity player) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
-        Vec3 at = player.position();
-        BlockState under = mc.level.getBlockState(BlockPos.containing(at.x, at.y - 0.2, at.z));
-        var random = mc.level.random;
-        if (!under.isAir()) {
-            for (int i = 0; i < DUST_BITS; i++) {
-                mc.level.addParticle(new BlockParticleOption(ParticleTypes.BLOCK, under), at.x + (random.nextDouble() - 0.5) * 0.8,
-                        at.y + 0.05, at.z + (random.nextDouble() - 0.5) * 0.8, (random.nextDouble() - 0.5) * 0.2, 0.15,
-                        (random.nextDouble() - 0.5) * 0.2);
-            }
+        Vec3 pos = player.position();
+        BlockState ground = mc.level.getBlockState(BlockPos.containing(pos.x, pos.y - 0.2, pos.z));
+        RandomSource random = mc.level.random;
+        for (int i = 0; i < 10 && !ground.isAir(); i++) {
+            mc.level.addParticle(new BlockParticleOption(ParticleTypes.BLOCK, ground), pos.x + randomOffset(random, 0.8), pos.y + 0.05,
+                    pos.z + randomOffset(random, 0.8), randomOffset(random, 0.2), 0.15, randomOffset(random, 0.2));
         }
-        for (int i = 0; i < DUST_POOFS; i++) {
-            mc.level.addParticle(ParticleTypes.POOF, at.x + (random.nextDouble() - 0.5) * 0.6, at.y + 0.1,
-                    at.z + (random.nextDouble() - 0.5) * 0.6, (random.nextDouble() - 0.5) * 0.05, 0.02, (random.nextDouble() - 0.5) * 0.05);
+        for (int i = 0; i < 3; i++) {
+            mc.level.addParticle(ParticleTypes.POOF, pos.x + randomOffset(random, 0.6), pos.y + 0.1, pos.z + randomOffset(random, 0.6),
+                    randomOffset(random, 0.05), 0.02, randomOffset(random, 0.05));
         }
+    }
+
+    private static double randomOffset(RandomSource random, double width) {
+        return (random.nextDouble() - 0.5) * width;
     }
 }

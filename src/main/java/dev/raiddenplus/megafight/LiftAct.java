@@ -5,232 +5,211 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.ai.attributes.AttributeInstance;
-import net.minecraft.world.entity.ai.attributes.AttributeModifier;
-import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.attributes.*;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
+import java.util.stream.IntStream;
 
-/** Mega Mewtwo's Psychic. */
 final class LiftAct extends MindAct {
     static final int WARN = 1;
     static final int LIFT = 2;
-    static final int TAKEN = 3;
+    static final int GRABBED = 3;
     static final int SLAMMED = 4;
     static final int LET_GO = 5;
     static final int MISSED = 6;
-    static final int WARNS = 42;
-    static final int UP = 16;
-    static final int HANGS = 12;
-    static final int SLAM = 4;
-    static final int BETWEEN = 12;
-    static final int ENDS = 16;
-    private static final int SEEN = 2;
-    private static final int TIMES = 3;
-    static final double WIDE = 6;
-    static final double HIGH = 5;
-    private static final double[] HURTS = {32, 32, 45};
-    private static final double PARTNER = 0.8;
-    private static final double ROOM = 4;
-    private static final double BACKS = 0.3;
-    private static final int FLOATS = 50;
-    private static final ResourceLocation SOFT = RaidDenPlus.id("megafight_lifted");
 
-    private Fighter after;
-    private boolean afterMon;
+    static final int WARN_TICKS = 42;
+    static final int LIFT_TICKS = 16;
+    static final int HANG_TICKS = 12;
+    static final int SLAM_TICKS = 4;
+    static final int BETWEEN_TICKS = 12;
+    static final int END_TICKS = 16;
+    private static final int DISPLAY_DELAY_TICKS = 2;
+
+    private static final int LIFT_COUNT = 3;
+    private static final int SLOW_FALL_TICKS = 50;
+    private static final int HELD_TICKS = LIFT_TICKS + HANG_TICKS + SLAM_TICKS + DISPLAY_DELAY_TICKS;
+
+    static final double RING_RADIUS = 6;
+    static final double LIFT_HEIGHT = 5;
+    private static final double[] SLAM_DAMAGE = {32, 32, 45};
+
+    private static final double PARTNER_DAMAGE_SCALE = 0.8;
+    private static final double ROOM_TO_RINGS = 4;
+    private static final double BACK_OFF_SPEED = 0.3;
+    private static final ResourceLocation NO_FALL_DAMAGE = RaidDenPlus.id("megafight_lifted");
+
+    private boolean targetsPokemon;
     private final List<Vec3> rings = new ArrayList<>();
-    private final Map<Fighter, ServerPlayer> held = new LinkedHashMap<>();
-    private final Map<Combatant, Vec3> heldMons = new LinkedHashMap<>();
-    private final Set<ServerPlayer> softened = new HashSet<>();
-    private int time;
+    private final Map<Fighter, ServerPlayer> heldTrainers = new LinkedHashMap<>();
+    private final Map<Combatant, Vec3> heldPokemon = new LinkedHashMap<>();
+    private final Set<ServerPlayer> trainersWithoutFallDamage = new HashSet<>();
+    private int liftIndex;
 
     LiftAct(MegaFight fight, ZaMoves.Move move) {
         super(fight, move, MoveAction.Placement.AT_TARGET);
-        fight.bigStarted();
-        says(move);
-        aims();
+        fight.turns.onBigMoveStart();
+        logMove(move);
+        startWarning();
     }
 
-    private boolean both() {
-        return time == TIMES - 1;
+    private boolean isLastLift() { return liftIndex == LIFT_COUNT - 1; }
+
+    private void playLiftPose(String poseName, int fallbackMotion) {
+        fight.packets.sendPose(boss, (isLastLift() ? "psychicboth_" : "psychic_") + poseName, fallbackMotion);
     }
 
-    private String clip(String does) {
-        return (both() ? "psychicboth_" : "psychic_") + does;
-    }
-
-    private void aims() {
+    private void startWarning() {
         rings.clear();
-        Fighter aim = target();
-        Vec3 p = aim == null ? null : fight.standing(aim);
-        Combatant c = aim == null ? null : aim.active();
-        Vec3 mon = c == null || !c.alive() ? null : c.entity.position();
-        if (both()) {
-            if (p != null) rings.add(ring(p));
-            if (mon != null) rings.add(ring(mon));
-        } else {
-            after = aim;
-            afterMon = mon != null && (p == null || fight.random.nextBoolean());
-            Vec3 at = afterMon ? mon : p;
-            if (at != null) rings.add(ring(at));
+        Fighter target = pickTarget();
+        Vec3 trainerPos = positionOf(target);
+        Combatant combatant = target == null ? null : target.activePartner();
+        Vec3 pokemonPos = combatant == null ? null : combatant.entity.position();
+        if (!isLastLift()) {
+            aimedTrainer = target;
+            targetsPokemon = pokemonPos != null && (trainerPos == null || fight.random.nextBoolean());
         }
-        if (rings.isEmpty()) rings.add(middle());
-        charges(move);
-        fight.pose(boss, clip("aim"), MegaFightAnims.STATUS);
-        shows(WARN, WARNS);
+
+        if (trainerPos != null && (isLastLift() || !targetsPokemon)) rings.add(getRingCentre(trainerPos));
+        if (pokemonPos != null && (isLastLift() || targetsPokemon)) rings.add(getRingCentre(pokemonPos));
+        if (rings.isEmpty()) rings.add(getArenaCentre());
+        playChargeSound(move);
+        playLiftPose("aim", MegaFightAnims.STATUS);
+        beginPhaseAtRings(WARN, WARN_TICKS);
     }
 
-    private Vec3 ring(Vec3 at) {
-        return onFloor(fight.inside(at, 0.5));
+    private Vec3 getRingCentre(Vec3 pos) { return onFloor(fight.arena.keepInArena(pos, 0.5)); }
+
+    private void beginPhaseAtRings(int newPhase, int ticks) {
+        for (int i = 0; i < rings.size(); i++) beginPhase(newPhase, rings.get(i), Vec3.ZERO, RING_RADIUS, ticks, i, 0);
     }
 
-    private void shows(int step, int ticks) {
-        for (int i = 0; i < rings.size(); i++) {
-            begins(step, rings.get(i), Vec3.ZERO, WIDE, ticks, i, 0);
-        }
-    }
-
-    private Vec3 at() {
-        Vec3 sum = Vec3.ZERO;
-        for (Vec3 r : rings) {
-            sum = sum.add(r);
-        }
-        return sum.scale(1.0 / rings.size());
+    private Vec3 getMiddleOfRings() {
+        return rings.stream().reduce(Vec3.ZERO, Vec3::add).scale(1.0 / rings.size());
     }
 
     @Override
     boolean step() {
-        age++;
-        if (phase != WARN || stepsTo(roomFrom(at(), front() + ROOM), at(), BACKS)) boss.stand(at(), 0.05, fight.tick);
+        if (phase != WARN || walkTo(findSpotAwayFrom(getMiddleOfRings(), getFrontLength() + ROOM_TO_RINGS), getMiddleOfRings(),
+                BACK_OFF_SPEED)) {
+            standFacing(getMiddleOfRings());
+        }
         switch (phase) {
             case WARN -> {
-                if (age >= WARNS) takes();
+                if (phaseTicks >= WARN_TICKS) grabTargets();
             }
             case LIFT -> {
-                for (ServerPlayer p : held.values()) {
-                    p.resetFallDistance();
-                }
-                heldMons.forEach((c, from) -> {
-                    if (c.alive()) fight.stepTo(c, from.add(0, MindShape.lifted(age), 0));
+                heldTrainers.values().forEach(ServerPlayer::resetFallDistance);
+                heldPokemon.forEach((combatant, groundPos) -> {
+                    if (combatant.isAlive()) fight.arena.moveTo(combatant, groundPos.add(0, MindShape.getLiftHeight(phaseTicks), 0));
                 });
-                if (age == UP + HANGS) {
-                    fight.pose(boss, clip("slam"), MegaFightAnims.RELEASE_SPECIAL);
-                    releases(move, at());
+                if (phaseTicks == LIFT_TICKS + HANG_TICKS) {
+                    playLiftPose("slam", MegaFightAnims.RELEASE_SPECIAL);
+                    playReleaseSound(move, getMiddleOfRings());
                 }
-                if (age >= UP + HANGS + SLAM + SEEN) slams();
+                if (phaseTicks >= HELD_TICKS) slamDown();
             }
             default -> {
-                if (age < (both() ? ENDS : BETWEEN)) return false;
-                if (!both() && target() != null) {
-                    time++;
-                    aims();
-                    return false;
-                }
-                drop();
-                return true;
+                if (phaseTicks < (isLastLift() ? END_TICKS : BETWEEN_TICKS)) return false;
+                if (isLastLift() || pickTarget() == null) return finish();
+                liftIndex++;
+                startWarning();
             }
         }
         return false;
     }
 
-    private boolean in(double x, double z) {
-        for (Vec3 at : rings) {
-            if (Math.hypot(x - at.x, z - at.z) <= WIDE) return true;
-        }
-        return false;
+    private boolean isInRing(Vec3 pos) {
+        return rings.stream().anyMatch(ring -> horizontalDistance(ring, pos) <= RING_RADIUS);
     }
 
-    private void takes() {
-        releases(move, at());
-        int ticks = UP + HANGS + SLAM + SEEN;
-        for (Fighter f : fight.fighters.values()) {
-            Combatant c = f.active();
-            boolean all = both() || after == null;
-            if ((all || afterMon && f == after) && c != null && c.alive() && in(c.entity.getX(), c.entity.getZ())) {
-                fight.freeze(c, ticks);
-                heldMons.put(c, onFloor(c.entity.position()));
-                on(TAKEN, c.entity.getId(), onFloor(c.entity.position()), ticks);
+    private void grabTargets() {
+        playReleaseSound(move, getMiddleOfRings());
+        boolean takesEveryone = isLastLift() || aimedTrainer == null;
+        for (Fighter fighter : fight.fighters.values()) {
+            Combatant combatant = fighter.activePartner();
+            if ((takesEveryone || targetsPokemon && fighter == aimedTrainer) && combatant != null
+                    && isInRing(combatant.entity.position())) {
+                Vec3 pos = onFloor(combatant.entity.position());
+                fight.damage.freeze(combatant, HELD_TICKS);
+                heldPokemon.put(combatant, pos);
+                sendPhaseOn(GRABBED, combatant.entity.getId(), pos, HELD_TICKS);
             }
-            ServerPlayer p = open(f);
-            if (p == null || !all && (afterMon || f != after) || !in(p.getX(), p.getZ())) continue;
-            f.ails.hold(TrainerAils.HELD, p, fight.tick, ticks);
-            soft(p, true);
-            softened.add(p);
-            held.put(f, p);
-            on(TAKEN, p.getId(), onFloor(p.position()), ticks);
+            ServerPlayer player = getExposedPlayer(fighter);
+            if (player == null || !takesEveryone && (targetsPokemon || fighter != aimedTrainer) || !isInRing(player.position())) continue;
+            fighter.ailments.hold(TrainerStatuses.HELD, player, fight.tick, HELD_TICKS);
+            setNoFallDamage(player, true);
+            trainersWithoutFallDamage.add(player);
+            heldTrainers.put(fighter, player);
+            sendPhaseOn(GRABBED, player.getId(), onFloor(player.position()), HELD_TICKS);
         }
-        boolean none = held.isEmpty() && heldMons.isEmpty();
-        if (!none) fight.pose(boss, clip("lift"), MegaFightAnims.STATUS);
-        shows(none ? MISSED : LIFT, none ? ENDS : UP + HANGS + SLAM);
+
+        boolean hasMissed = heldTrainers.isEmpty() && heldPokemon.isEmpty();
+        if (!hasMissed) playLiftPose("lift", MegaFightAnims.STATUS);
+        int newPhase = hasMissed ? MISSED : LIFT;
+        int ticks = hasMissed ? END_TICKS : LIFT_TICKS + HANG_TICKS + SLAM_TICKS;
+        beginPhaseAtRings(newPhase, ticks);
     }
 
-    private void slams() {
-        shows(MISSED, ENDS);
-        for (Map.Entry<Combatant, Vec3> each : Map.copyOf(heldMons).entrySet()) {
-            Combatant c = each.getKey();
-            if (!c.alive()) continue;
-            fight.stepTo(c, each.getValue());
-            c.aloft = false;
-            on(SLAMMED, c.entity.getId(), each.getValue(), ENDS);
-            strikes(each.getValue(), PARTNER, box -> box.intersects(c.box()));
-        }
-        heldMons.clear();
-        for (Map.Entry<Fighter, ServerPlayer> each : Map.copyOf(held).entrySet()) {
-            Fighter f = each.getKey();
-            f.ails.end(TrainerAils.HELD, fight.tick);
-            if (fight.standing(f) == null) continue;
-            on(SLAMMED, each.getValue().getId(), each.getValue().position(), ENDS);
-            hurts(f, HURTS[time], boss.entity.position());
-            if (fight.over) return;
-        }
-        held.clear();
+    private void slamDown() {
+        beginPhaseAtRings(MISSED, END_TICKS);
+        Map.copyOf(heldPokemon).forEach((combatant, pos) -> {
+            if (!combatant.isAlive()) return;
+            fight.arena.moveTo(combatant, pos);
+            combatant.aloft = false;
+            sendPhaseOn(SLAMMED, combatant.entity.getId(), pos, END_TICKS);
+            hitPokemon(pos, PARTNER_DAMAGE_SCALE, box -> box.intersects(combatant.getHitbox()));
+        });
+
+        heldPokemon.clear();
+        // Copied because the last trainer going down drops this act
+        Map.copyOf(heldTrainers).forEach((fighter, player) -> {
+            if (fight.isOver) return;
+            fighter.ailments.end(TrainerStatuses.HELD, fight.tick);
+            if (fight.trainers.getTrainerPos(fighter) == null) return;
+            sendPhaseOn(SLAMMED, player.getId(), player.position(), END_TICKS);
+            hurtHeldTrainer(fighter, SLAM_DAMAGE[liftIndex], bossPos());
+        });
+        heldTrainers.clear();
     }
 
-    private static void soft(ServerPlayer p, boolean on) {
-        p.resetFallDistance();
-        AttributeInstance fall = p.getAttribute(Attributes.FALL_DAMAGE_MULTIPLIER);
-        if (fall == null) return;
-        if (on) {
-            fall.addOrUpdateTransientModifier(new AttributeModifier(SOFT, -1, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+    // Only the slam should hurt them and not the fall
+    private static void setNoFallDamage(ServerPlayer player, boolean isEnabled) {
+        player.resetFallDistance();
+        AttributeInstance fallDamage = player.getAttribute(Attributes.FALL_DAMAGE_MULTIPLIER);
+        if (fallDamage == null) return;
+        if (isEnabled) {
+            fallDamage.addOrUpdateTransientModifier(new AttributeModifier(NO_FALL_DAMAGE, -1,
+                    AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
         } else {
-            fall.removeModifier(SOFT);
+            fallDamage.removeModifier(NO_FALL_DAMAGE);
         }
     }
 
     @Override
-    List<MegaFightNet.Mark> marks() {
+    List<MegaFightNet.Mark> getMarks() {
         if (phase != WARN) return List.of();
-        List<MegaFightNet.Mark> out = new ArrayList<>();
-        for (int i = 0; i < rings.size(); i++) {
-            Vec3 at = rings.get(i);
-            out.add(new MegaFightNet.Mark(-(action.id * 64 + time * 4 + i), MegaFightNet.MARK_RING, (float) at.x, (float) at.y,
-                    (float) at.z, (float) WIDE, 0, 0, 0, age, WARNS));
-        }
-        return out;
+        return IntStream.range(0, rings.size()).mapToObj(i -> createRingMark(-(action.id * 64 + liftIndex * 4 + i), rings.get(i),
+                rings.get(i).y, RING_RADIUS, phaseTicks, WARN_TICKS)).toList();
     }
 
     @Override
-    void drop() {
-        held.forEach((f, p) -> {
-            f.ails.end(TrainerAils.HELD, fight.tick);
-            if (phase != LIFT || p.onGround()) return;
-            on(LET_GO, p.getId(), p.position(), 1);
-            p.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, FLOATS, 0, true, false, false));
+    void cleanUp() {
+        heldTrainers.forEach((fighter, player) -> {
+            fighter.ailments.end(TrainerStatuses.HELD, fight.tick);
+            if (phase != LIFT || player.onGround()) return;
+            sendPhaseOn(LET_GO, player.getId(), player.position(), 1);
+            player.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, SLOW_FALL_TICKS, 0, true, false, false));
         });
-        held.clear();
-        softened.forEach(p -> soft(p, false));
-        softened.clear();
-        heldMons.forEach((c, from) -> {
-            if (c.alive()) fight.stepTo(c, from);
-            c.aloft = false;
+        heldTrainers.clear();
+        trainersWithoutFallDamage.forEach(player -> setNoFallDamage(player, false));
+        trainersWithoutFallDamage.clear();
+        heldPokemon.forEach((combatant, groundPos) -> {
+            if (combatant.isAlive()) fight.arena.moveTo(combatant, groundPos);
+            combatant.aloft = false;
         });
-        heldMons.clear();
-        super.drop();
+        heldPokemon.clear();
+        super.cleanUp();
     }
 }

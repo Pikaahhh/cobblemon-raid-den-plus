@@ -1,20 +1,19 @@
 package dev.raiddenplus.compat;
 
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
-import com.cobblemon.mod.common.api.pokemon.stats.Stat;
 import com.cobblemon.mod.common.battles.ActiveBattlePokemon;
 import com.cobblemon.mod.common.battles.BattleRegistry;
 import com.cobblemon.mod.common.battles.pokemon.BattlePokemon;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.pokemon.status.PersistentStatusContainer;
 import com.necro.raid.dens.common.raids.RaidInstance;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.maps.DenRecords;
 import dev.raiddenplus.maps.MapDens;
 import dev.raiddenplus.megafight.MegaRaids;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
@@ -29,240 +28,214 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Queue;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
-/** Server side of the raid battle HUD in the Scarlet/Violet dens, and of which crystals each player has beaten. */
 public final class SvRaidHud {
-    static final int CHECK = 4;
-    static final int SYNC = 10;
-    static final int CLEARED_EVERY = 40;
-    private static final double CLEARED_REACH = 256;
+    static final int TIMER_SYNC_TICKS = 10;
+    private static final int UPDATE_TICKS = 4;
+    private static final int CLEARED_UPDATE_TICKS = 40;
+    private static final double CLEARED_RANGE = 256;
 
-    public record Boss(String name, int level, float hp, String status, boolean shown) implements CustomPacketPayload {
+    public record Boss(String name, int level, float healthShare, String status, boolean visible) implements CustomPacketPayload {
         public static final Type<Boss> TYPE = new Type<>(RaidDenPlus.id("sv_raid_boss"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Boss> CODEC = StreamCodec.composite(ByteBufCodecs.STRING_UTF8, Boss::name,
-                ByteBufCodecs.VAR_INT, Boss::level, ByteBufCodecs.FLOAT, Boss::hp, ByteBufCodecs.STRING_UTF8, Boss::status,
-                ByteBufCodecs.BOOL, Boss::shown, Boss::new);
+        public static final StreamCodec<RegistryFriendlyByteBuf, Boss> CODEC = StreamCodec.composite(
+                ByteBufCodecs.STRING_UTF8, Boss::name,
+                ByteBufCodecs.VAR_INT, Boss::level,
+                ByteBufCodecs.FLOAT, Boss::healthShare,
+                ByteBufCodecs.STRING_UTF8, Boss::status,
+                ByteBufCodecs.BOOL, Boss::visible,
+                Boss::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record Timer(int left, int max, boolean reviving, Map<String, Integer> stages) implements CustomPacketPayload {
+    public record Timer(int ticksLeft, int maxTicks, boolean reviving, Map<String, Integer> statStages) implements CustomPacketPayload {
         public static final Type<Timer> TYPE = new Type<>(RaidDenPlus.id("sv_raid_timer"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Timer> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Timer::left,
-                ByteBufCodecs.VAR_INT, Timer::max, ByteBufCodecs.BOOL, Timer::reviving,
-                ByteBufCodecs.map(HashMap::new, ByteBufCodecs.STRING_UTF8, ByteBufCodecs.VAR_INT), Timer::stages, Timer::new);
+        public static final StreamCodec<RegistryFriendlyByteBuf, Timer> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, Timer::ticksLeft,
+                ByteBufCodecs.VAR_INT, Timer::maxTicks,
+                ByteBufCodecs.BOOL, Timer::reviving,
+                ByteBufCodecs.map(HashMap::new, ByteBufCodecs.STRING_UTF8, ByteBufCodecs.VAR_INT), Timer::statStages,
+                Timer::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
     public record Cleared(ResourceLocation dimension, List<BlockPos> crystals) implements CustomPacketPayload {
         public static final Type<Cleared> TYPE = new Type<>(RaidDenPlus.id("sv_raid_cleared"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Cleared> CODEC = StreamCodec.composite(ResourceLocation.STREAM_CODEC,
-                Cleared::dimension, BlockPos.STREAM_CODEC.apply(ByteBufCodecs.list()), Cleared::crystals, Cleared::new);
+        public static final StreamCodec<RegistryFriendlyByteBuf, Cleared> CODEC = StreamCodec.composite(
+                ResourceLocation.STREAM_CODEC, Cleared::dimension,
+                BlockPos.STREAM_CODEC.apply(ByteBufCodecs.list()), Cleared::crystals,
+                Cleared::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    private record Bar(int entity, String name, int level, float hp, String status) {
-    }
+    private record SentTimer(Timer timer, long sentAt) {}
 
-    private record Sent(int left, int max, boolean reviving, Map<String, Integer> stages, long at) {
-    }
-
-    private static volatile int leftAt;
-    private static final Queue<ServerPlayer> BACK = new ConcurrentLinkedQueue<>();
-    private static final Map<UUID, Bar> BARS = new HashMap<>();
-    private static final Map<UUID, Sent> TIMERS = new HashMap<>();
-    private static final Map<UUID, Cleared> CLEARED = new HashMap<>();
-    private static long tick;
+    private static final Boss HIDDEN = new Boss("", 0, 0f, "", false);
+    private static volatile int sendCheersAt;
+    private static final Queue<ServerPlayer> REJOINED = new ConcurrentLinkedQueue<>();
+    private static final Map<UUID, Boss> SENT_BARS = new HashMap<>();
+    private static final Map<UUID, SentTimer> SENT_TIMERS = new HashMap<>();
+    private static final Map<UUID, Cleared> SENT_CLEARED = new HashMap<>();
+    private static long currentTick;
 
     public static void register() {
-        PayloadTypeRegistry.playS2C().register(Timer.TYPE, Timer.CODEC);
-        PayloadTypeRegistry.playS2C().register(Boss.TYPE, Boss.CODEC);
-        PayloadTypeRegistry.playS2C().register(Cleared.TYPE, Cleared.CODEC);
+        Packets.registerToClient(Timer.TYPE, Timer.CODEC);
+        Packets.registerToClient(Boss.TYPE, Boss.CODEC);
+        Packets.registerToClient(Cleared.TYPE, Cleared.CODEC);
         SvRaidTimer.register();
         SvRaidAllies.register();
         ServerTickEvents.END_SERVER_TICK.register(SvRaidHud::tick);
-        ServerTickEvents.END_SERVER_TICK.register(server -> {
-            for (ServerPlayer player; (player = BACK.poll()) != null;) {
-                if (!player.hasDisconnected()) SvRaidAccess.rejoined(player);
-            }
-            if (leftAt == 0 || server.getTickCount() < leftAt) return;
-            leftAt = 0;
-            SvRaidCheer.refresh();
-        });
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> BACK.add(handler.getPlayer()));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+                // The player isn't in the world yet at this point so wait for the next tick
+                REJOINED.add(handler.getPlayer()));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             UUID id = handler.getPlayer().getUUID();
-            BARS.remove(id);
-            TIMERS.remove(id);
-            CLEARED.remove(id);
-            SvRaidAllies.gone(id);
-            leftAt = server.getTickCount() + 10;
+            SENT_BARS.remove(id);
+            SENT_TIMERS.remove(id);
+            SENT_CLEARED.remove(id);
+            SvRaidAllies.forget(id);
+            sendCheersAt = server.getTickCount() + 10;
         });
+
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
-            BARS.clear();
-            TIMERS.clear();
-            CLEARED.clear();
-            BACK.clear();
-            leftAt = 0;
+            SENT_BARS.clear();
+            SENT_TIMERS.clear();
+            SENT_CLEARED.clear();
+            REJOINED.clear();
+            sendCheersAt = 0;
         });
     }
 
-    public static boolean hidesBossBars(RaidInstance raid) {
-        return SvRaidAccess.ours(raid) || MegaRaids.is(raid);
+    public static boolean shouldHideBossBars(RaidInstance raid) {
+        return SvRaidAccess.isInOurDen(raid) || MegaRaids.isMegaRaid(raid);
     }
 
     private static void tick(MinecraftServer server) {
-        tick++;
-        SvRaidTimer.tick(server, tick);
-        if (tick % CHECK == 0) hud(server);
-        if (tick % CLEARED_EVERY == 0) cleared(server);
+        currentTick++;
+        SvRaidTimer.tick(server, currentTick);
+        if (currentTick % UPDATE_TICKS == 0) updateHuds(server);
+        if (currentTick % CLEARED_UPDATE_TICKS == 0) sendClearedCrystals(server);
+        ServerPlayer player;
+        while ((player = REJOINED.poll()) != null) {
+            if (!player.hasDisconnected()) SvRaidAccess.onRejoin(player);
+        }
+
+        if (sendCheersAt == 0 || server.getTickCount() < sendCheersAt) return;
+        sendCheersAt = 0;
+        SvRaidCheer.sendStates();
     }
 
-    private static void hud(MinecraftServer server) {
-        Set<UUID> shown = new HashSet<>();
-        for (RaidInstance raid : SvRaidAccess.raids()) {
-            if (!SvRaidAccess.ours(raid) || SvRaidAccess.finished(raid)) continue;
-            PokemonEntity boss = SvRaidAccess.boss(raid);
-            if (boss == null) continue;
-            List<PokemonBattle> battles = SvRaidAccess.battles(raid);
-            int left = Math.max(0, SvRaidAccess.time(raid));
-            int max = SvRaidAccess.maxTime(raid);
-            boolean out = SvRaidTimer.outOfTime(raid);
-            for (ServerPlayer player : SvRaidAccess.players(raid)) {
+    private static void updateHuds(MinecraftServer server) {
+        Set<UUID> inRaid = new HashSet<>();
+        for (RaidInstance raid : SvRaidAccess.getRaids()) {
+            PokemonEntity boss = SvRaidAccess.getBoss(raid);
+            if (!SvRaidAccess.isInOurDen(raid) || SvRaidAccess.isFinished(raid) || boss == null || SvRaidTimer.isOutOfTime(raid)) continue;
+            List<PokemonBattle> battles = SvRaidAccess.getBattles(raid);
+            int ticksLeft = Math.max(0, SvRaidAccess.getTime(raid));
+            int maxTicks = SvRaidAccess.getMaxTime(raid);
+            for (ServerPlayer player : SvRaidAccess.getPlayers(raid)) {
                 if (player.level() != boss.level() || player.hasDisconnected()) continue;
-                UUID id = player.getUUID();
+                inRaid.add(player.getUUID());
                 PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
-                BattlePokemon foe = battle != null && battles.contains(battle) ? foe(battle) : null;
-                boolean reviving = SvRaidTimer.reviving(player);
-                if (out) continue;
-                shown.add(id);
-                boolean kept = RaidKnockouts.kept(player);
-                if (foe == null && kept) {
-                    for (PokemonBattle other : battles) {
-                        if (foe == null && !other.getEnded()) foe = foe(other);
+                BattlePokemon bossPokemon = null;
+                if (battle != null && battles.contains(battle)) bossPokemon = getBossPokemon(battle);
+                boolean knockedOut = RaidKnockouts.isKnockedOut(player);
+                // Their own battle is over while they're knocked out so this uses someone else's
+                if (knockedOut) {
+                    for (PokemonBattle otherBattle : battles) {
+                        if (bossPokemon == null && !otherBattle.getEnded()) bossPokemon = getBossPokemon(otherBattle);
                     }
                 }
-                if (foe != null) {
-                    bar(player, boss, raid, foe, kept);
-                } else if (!kept) {
-                    hideBar(player);
-                }
-                timer(player, left, max, reviving, foe == null ? Map.of() : stages(foe));
+                if (bossPokemon != null) sendBossBar(player, boss, raid, bossPokemon, knockedOut);
+                else if (!knockedOut) hideBossBar(player);
+                sendTimer(player, new Timer(ticksLeft, maxTicks, SvRaidTimer.isReviving(player),
+                        bossPokemon == null ? Map.of() : getStatStages(bossPokemon)));
                 SvRaidAllies.sync(player, raid);
             }
         }
-        for (UUID id : List.copyOf(TIMERS.keySet())) {
-            if (shown.contains(id)) continue;
+
+        for (UUID id : List.copyOf(SENT_TIMERS.keySet())) {
+            if (inRaid.contains(id)) continue;
             ServerPlayer player = server.getPlayerList().getPlayer(id);
             if (player != null) {
-                hideBar(player);
-                if (ServerPlayNetworking.canSend(player, Timer.TYPE)) ServerPlayNetworking.send(player, new Timer(0, 0, false, Map.of()));
-                SvRaidAllies.away(player);
-                RaidDenPlus.LOGGER.debug("{}: timer and boss bar away", player.getName().getString());
+                hideBossBar(player);
+                Packets.send(player, new Timer(0, 0, false, Map.of()));
+                SvRaidAllies.hideFrom(player);
             }
-            TIMERS.remove(id);
-            BARS.remove(id);
+            SENT_TIMERS.remove(id);
+            SENT_BARS.remove(id);
         }
     }
 
-    public static BattlePokemon foe(PokemonBattle battle) {
+    public static @Nullable BattlePokemon getBossPokemon(PokemonBattle battle) {
         List<ActiveBattlePokemon> active = battle.getSide2().getActivePokemon();
-        return active.isEmpty() ? null : active.getFirst().getBattlePokemon();
+        if (active.isEmpty()) return null;
+        return active.getFirst().getBattlePokemon();
     }
 
-    public static Map<String, Integer> stages(BattlePokemon foe) {
-        Map<String, Integer> out = new HashMap<>();
-        for (Map.Entry<Stat, Integer> each : foe.getStatChanges().entrySet()) {
-            if (each.getValue() != null && each.getValue() != 0) out.put(each.getKey().getShowdownId(), each.getValue());
-        }
-        return out;
+    private static Map<String, Integer> getStatStages(BattlePokemon bossPokemon) {
+        Map<String, Integer> statStages = new HashMap<>();
+        bossPokemon.getStatChanges().forEach((stat, stage) -> {
+            if (stage != null && stage != 0) statStages.put(stat.getShowdownId(), stage);
+        });
+        return statStages;
     }
 
-    private static void timer(ServerPlayer player, int left, int max, boolean reviving, Map<String, Integer> stages) {
-        Sent last = TIMERS.get(player.getUUID());
-        boolean due = last == null || tick - last.at >= SYNC || last.max != max || last.reviving != reviving || !last.stages.equals(stages)
-                || Math.abs((last.left - (tick - last.at)) - left) > CHECK * 2;
-        if (!due || !ServerPlayNetworking.canSend(player, Timer.TYPE)) return;
-        if (last == null) {
-            RaidDenPlus.LOGGER.debug("{}: timer {} of {} s", player.getName().getString(), left / 20, max / 20);
-        }
-        TIMERS.put(player.getUUID(), new Sent(left, max, reviving, Map.copyOf(stages), tick));
-        ServerPlayNetworking.send(player, new Timer(left, max, reviving, stages));
+    private static void sendTimer(ServerPlayer player, Timer newTimer) {
+        SentTimer lastSent = SENT_TIMERS.get(player.getUUID());
+        // The client counts down by itself so this only gets sent when that would be wrong
+        boolean shouldSend = lastSent == null || currentTick - lastSent.sentAt >= TIMER_SYNC_TICKS
+                || lastSent.timer.maxTicks != newTimer.maxTicks || lastSent.timer.reviving != newTimer.reviving
+                || !lastSent.timer.statStages.equals(newTimer.statStages)
+                || Math.abs(lastSent.timer.ticksLeft - (currentTick - lastSent.sentAt) - newTimer.ticksLeft) > UPDATE_TICKS * 2;
+        if (!shouldSend || !ServerPlayNetworking.canSend(player, Timer.TYPE)) return;
+        SENT_TIMERS.put(player.getUUID(), new SentTimer(newTimer, currentTick));
+        ServerPlayNetworking.send(player, newTimer);
     }
 
-    private static void bar(ServerPlayer player, PokemonEntity boss, RaidInstance raid, BattlePokemon foe, boolean kept) {
+    private static void sendBossBar(ServerPlayer player, PokemonEntity boss, RaidInstance raid, BattlePokemon bossPokemon,
+            boolean knockedOut) {
         Component species = boss.getPokemon().getSpecies().getTranslatedName();
-        String name = species.getContents() instanceof TranslatableContents key ? key.getKey() : species.getString();
-        PersistentStatusContainer status = foe.getEffectedPokemon().getStatus();
-        Bar now = new Bar(boss.getId(), name, boss.getPokemon().getLevel(),
-                kept ? Math.max(0.001f, SvRaidAccess.hp(raid)) : SvRaidAccess.hp(raid),
-                status == null ? "" : status.getStatus().getShowdownName());
-        Bar last = BARS.get(player.getUUID());
-        if (now.equals(last)) return;
-        if (send(player, now, true)) {
-            if (last == null) {
-                RaidDenPlus.LOGGER.debug("{}: boss bar for {} Lv.{} at {}%", player.getName().getString(), name, now.level(),
-                        Math.round(now.hp() * 1000) / 10.0);
-            }
-            BARS.put(player.getUUID(), now);
-        }
+        String name;
+        if (species.getContents() instanceof TranslatableContents translatable) name = translatable.getKey();
+        else name = species.getString();
+        PersistentStatusContainer status = bossPokemon.getEffectedPokemon().getStatus();
+        float healthShare = SvRaidAccess.getHealthShare(raid);
+        // The player's game thinks the raid is over if the bar hits 0
+        if (knockedOut) healthShare = Math.max(0.001f, healthShare);
+        Boss newBar = new Boss(name, boss.getPokemon().getLevel(), healthShare,
+                status == null ? "" : status.getStatus().getShowdownName(), true);
+        if (newBar.equals(SENT_BARS.get(player.getUUID())) || !ServerPlayNetworking.canSend(player, Boss.TYPE)) return;
+        SENT_BARS.put(player.getUUID(), newBar);
+        ServerPlayNetworking.send(player, newBar);
     }
 
-    private static void hideBar(ServerPlayer player) {
-        Bar last = BARS.remove(player.getUUID());
-        if (last != null) send(player, last, false);
+    private static void hideBossBar(ServerPlayer player) {
+        if (SENT_BARS.remove(player.getUUID()) != null) Packets.send(player, HIDDEN);
     }
 
-    private static boolean send(ServerPlayer player, Bar bar, boolean shown) {
-        if (!ServerPlayNetworking.canSend(player, Boss.TYPE)) return false;
-        ServerPlayNetworking.send(player,
-                shown ? new Boss(bar.name(), bar.level(), bar.hp(), bar.status(), true) : new Boss("", 0, 0f, "", false));
-        return true;
-    }
-
-    private static void cleared(MinecraftServer server) {
+    private static void sendClearedCrystals(MinecraftServer server) {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             ServerLevel level = player.serverLevel();
             List<BlockPos> beaten = new ArrayList<>();
-            for (MapDens.Den den : DenRecords.get(level).dens()) {
+            for (MapDens.Den den : DenRecords.get(level).getDens()) {
                 BlockPos pos = den.pos();
-                double dx = pos.getX() + 0.5 - player.getX();
-                double dz = pos.getZ() + 0.5 - player.getZ();
-                if (dx * dx + dz * dz > CLEARED_REACH * CLEARED_REACH) continue;
+                double dx = pos.getX() + 0.5 - player.getX(), dz = pos.getZ() + 0.5 - player.getZ();
+                if (dx * dx + dz * dz > CLEARED_RANGE * CLEARED_RANGE) continue;
                 if (level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) continue;
                 BlockEntity crystal = level.getBlockEntity(pos);
-                if (crystal != null && SvRaidAccess.cleared(player, crystal)) beaten.add(pos);
+                if (crystal != null && SvRaidAccess.hasCleared(player, crystal)) beaten.add(pos);
             }
-            Cleared now = new Cleared(level.dimension().location(), List.copyOf(beaten));
-            Cleared last = CLEARED.get(player.getUUID());
-            if (now.equals(last) || !ServerPlayNetworking.canSend(player, Cleared.TYPE)) continue;
-            CLEARED.put(player.getUUID(), now);
-            ServerPlayNetworking.send(player, now);
-            if (last != null || !beaten.isEmpty()) {
-                RaidDenPlus.LOGGER.debug("{}: {} beaten crystal(s) near them in {} {}", player.getName().getString(), beaten.size(),
-                        now.dimension(), beaten);
-            }
+            Cleared newCleared = new Cleared(level.dimension().location(), beaten);
+            if (newCleared.equals(SENT_CLEARED.get(player.getUUID())) || !ServerPlayNetworking.canSend(player, Cleared.TYPE)) continue;
+            SENT_CLEARED.put(player.getUUID(), newCleared);
+            ServerPlayNetworking.send(player, newCleared);
         }
     }
 }

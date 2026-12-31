@@ -1,11 +1,9 @@
 package dev.raiddenplus.compat;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+import com.google.gson.Gson;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battleanim.BattleAnims;
-import dev.raiddenplus.battleanim.Motion;
+import dev.raiddenplus.battleanim.ModelParts;
 import dev.raiddenplus.battleanim.gestures.Gestures;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
@@ -14,146 +12,131 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
+import java.io.Reader;
+import java.util.*;
 
-/** A Max raid's opening, following Pokémon Sword's raid intro in place of the Tera raid's shots before the throws. */
+// Same camera moves as the Max Raid intro in Pokemon Sword
 final class MaxRaidOpening {
-    static final double LENGTH = SvRaidIntro.MAX_OPENING;
-    static final double FADE = 15;
-    static final double ZOOM = 377;
+    static final double LENGTH = SvRaidIntro.MAX_OPENING_FRAMES;
+    static final double FADE_FRAMES = 15;
+    static final double ZOOM_START = 377;
     static final double ZOOM_END = 398;
-    static final double SHOUT = 400;
+    static final double SHOUT_START = 400;
     static final double SHOUT_END = 434;
-    static final double SHAKE = 403;
-    static final double SHAKE_END = 429;
-    private static final double READY = 13;
+
+    static final double DISTANCE_SCALE = 1.2;
+    static final double HEIGHT_SCALE = 1.3;
+    private static final double SHAKE_START = 403;
+    private static final double SHAKE_END = 429;
+    private static final double READY_START = 13;
+
     private static final double READY_GAP = 14;
-    static final double SCALE = 1.2;
-    static final double RISE = 1.3;
-    private static final double TR_ACROSS = -0.21;
-    private static final double TR_OUT = 8.49;
-    private static final double BOTTOM = -4;
-    private static final double CLOUDS = 1.15;
-    private static final double TOP_AT = 0.88;
-    private static final double LENS_LEAST = 31;
-    private static final double LENS_MOST = 54;
-    private static final double FIT = 250;
-    private static final double FITTED = 300;
+    private static final double TRAINER_ACROSS = -0.21;
+    private static final double TRAINER_AWAY = 8.49;
+    private static final double BOTTOM_PITCH = -4;
+    private static final double CLOUD_HEIGHT_SCALE = 1.15;
+    private static final double CLOUD_SCREEN_HEIGHT = 0.88;
+    private static final double MIN_FOV = 31;
+    private static final double MAX_FOV = 54;
+    private static final double FIT_START = 250;
+    private static final double FIT_END = 300;
 
-    private MaxRaidOpening() {
-    }
+    record Shot(Vec3 camera, Vec3 lookAt, double fov, float roll) {}
 
-    record Shot(Vec3 cam, Vec3 look, double lens, float roll) {
-    }
+    private record Track(int step, double[][] rows) {}
 
-    private static double @Nullable [][] rows;
-    private static int step = 5;
-    private static boolean tried;
+    private static @Nullable Track cameraTrack;
+    private static boolean triedLoading;
+    private static final List<Integer> TRAINER_LINE = new ArrayList<>();
+    private static int readyTrainers;
+    private static boolean hasRoared;
 
-    static boolean ready() {
-        if (tried) return rows != null;
-        tried = true;
-        try (InputStreamReader in = new InputStreamReader(
-                Minecraft.getInstance().getResourceManager().open(RaidDenPlus.id("max_raid/opening_camera.json")),
-                StandardCharsets.UTF_8)) {
-            JsonObject json = JsonParser.parseReader(in).getAsJsonObject();
-            step = json.get("step").getAsInt();
-            JsonArray list = json.getAsJsonArray("rows");
-            double[][] read = new double[list.size()][8];
-            for (int i = 0; i < read.length; i++) {
-                for (int j = 0; j < 8; j++) {
-                    read[i][j] = list.get(i).getAsJsonArray().get(j).getAsDouble();
-                }
+    static boolean loadTrack() {
+        if (triedLoading) return cameraTrack != null;
+        triedLoading = true;
+        try (Reader reader = Minecraft.getInstance().getResourceManager().openAsReader(RaidDenPlus.id("max_raid/opening_camera.json"))) {
+            Track loadedTrack = new Gson().fromJson(reader, Track.class);
+            if (loadedTrack.step < 1 || (loadedTrack.rows.length - 1) * loadedTrack.step < LENGTH - 1
+                    || Arrays.stream(loadedTrack.rows).anyMatch(row -> row.length < 8)) {
+                throw new IllegalStateException(loadedTrack.rows.length + " rows of " + loadedTrack.step + " frames");
             }
-            if (step < 1 || (read.length - 1) * step < LENGTH - 1)
-                throw new IllegalStateException(read.length + " rows of " + step + " frames");
-            rows = read;
+            cameraTrack = loadedTrack;
         } catch (IOException | RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't read the Max raid opening camera; using the Tera raid intro", e);
         }
-        return rows != null;
+        return cameraTrack != null;
     }
 
-    private static final List<Integer> LINE = new ArrayList<>();
-    private static int readied;
-    private static boolean roared;
-
-    static void begin() {
-        LINE.clear();
-        readied = 0;
-        roared = false;
+    static void reset() {
+        TRAINER_LINE.clear();
+        readyTrainers = 0;
+        hasRoared = false;
     }
 
-    static void line(List<Integer> ids, Vec3 first) {
+    static void lineUpTrainers(List<Integer> ids, Vec3 firstTrainer) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || !LINE.isEmpty()) return;
-        LINE.addAll(ids);
-        LINE.sort(Comparator.comparingDouble(id -> {
-            Entity e = mc.level.getEntity(id);
-            return e == null ? Double.MAX_VALUE : e.position().distanceToSqr(first);
+        if (mc.level == null || !TRAINER_LINE.isEmpty()) return;
+        TRAINER_LINE.addAll(ids);
+        TRAINER_LINE.sort(Comparator.comparingDouble(id -> {
+            Entity entity = mc.level.getEntity(id);
+            if (entity == null) return Double.MAX_VALUE;
+            return entity.position().distanceToSqr(firstTrainer);
         }));
-        BattleAnims.introStance(new ArrayList<>(LINE));
-        RaidDenPlus.LOGGER.debug("Max raid opening with {} trainers", LINE.size());
+        BattleAnims.startIntroStance(List.copyOf(TRAINER_LINE));
     }
 
-    static void tick(double o, int boss) {
+    static void tick(double frame, int bossId) {
         Minecraft mc = Minecraft.getInstance();
-        if (!roared && o >= SvRaidIntro.MAX_ROAR && mc.level != null) {
-            roared = true;
-            MaxCryEcho.bossRoar(mc.level.getEntity(boss));
+        if (!hasRoared && frame >= SvRaidIntro.MAX_ROAR_FRAME && mc.level != null) {
+            hasRoared = true;
+            MaxCryEcho.playBossRoar(mc.level.getEntity(bossId));
         }
-        while (readied < LINE.size() && o >= READY + READY_GAP * readied) {
-            int id = LINE.get(readied++);
-            BattleAnims.introStance(List.of(id));
-            BattleAnims.transform(id, -1, Gestures.READY);
-            RaidDenPlus.LOGGER.debug("Max raid opening: trainer {} of {} ready (frame {})", readied, LINE.size(), (int) o);
+        while (readyTrainers < TRAINER_LINE.size() && frame >= READY_START + READY_GAP * readyTrainers) {
+            int id = TRAINER_LINE.get(readyTrainers++);
+            BattleAnims.startIntroStance(List.of(id));
+            BattleAnims.startGesture(id, -1, Gestures.READY);
         }
     }
 
-    static Shot shot(double o, Vec3 boss, double height, double floor, Vec3 first, Vec3 forward) {
-        double[] s = sample(o);
+    static Shot getShot(double frame, Vec3 boss, double height, double floor, Vec3 firstTrainer, Vec3 forward) {
+        double[] row = sampleTrack(frame);
         Vec3 across = new Vec3(forward.z, 0, -forward.x);
-        Vec3 cam = new Vec3(first.x, floor, first.z).add(across.scale((s[0] - TR_ACROSS) * SCALE))
-                .add(forward.scale(-(s[2] - TR_OUT) * SCALE))
-                .add(0, s[1] * RISE, 0);
-        Vec3 flat = across.scale(s[3]).add(forward.scale(-s[5]));
-        double pitch = Math.toDegrees(Math.atan2(s[4] * RISE, flat.length() * SCALE));
-        double lens = s[7];
-        flat = flat.normalize();
-        double w = Motion.smooth((o - FIT) / (FITTED - FIT));
-        if (w > 0) {
-            double top = Math
-                    .toDegrees(Math.atan2(boss.y + height * CLOUDS - cam.y, Math.max(1, Math.hypot(boss.x - cam.x, boss.z - cam.z))));
-            double fit = Mth.clamp((top - BOTTOM) / TOP_AT, LENS_LEAST, LENS_MOST);
-            lens = Mth.lerp(w, lens, fit);
-            pitch = Mth.lerp(w, pitch, BOTTOM + fit / 2);
+        Vec3 camera = new Vec3(firstTrainer.x, floor, firstTrainer.z).add(across.scale((row[0] - TRAINER_ACROSS) * DISTANCE_SCALE))
+                .add(forward.scale(-(row[2] - TRAINER_AWAY) * DISTANCE_SCALE)).add(0, row[1] * HEIGHT_SCALE, 0);
+        Vec3 direction = across.scale(row[3]).add(forward.scale(-row[5]));
+        double pitch = Math.toDegrees(Math.atan2(row[4] * HEIGHT_SCALE, direction.length() * DISTANCE_SCALE));
+        double fov = row[7];
+        double fitProgress = ModelParts.smooth((frame - FIT_START) / (FIT_END - FIT_START));
+        // Bosses come in all sizes so it zooms until the clouds fit
+        if (fitProgress > 0) {
+            double distance = Math.max(1, Math.hypot(boss.x - camera.x, boss.z - camera.z));
+            double cloudPitch = Math.toDegrees(Math.atan2(boss.y + height * CLOUD_HEIGHT_SCALE - camera.y, distance));
+            double fittedFov = Mth.clamp((cloudPitch - BOTTOM_PITCH) / CLOUD_SCREEN_HEIGHT, MIN_FOV, MAX_FOV);
+            fov = Mth.lerp(fitProgress, fov, fittedFov);
+            pitch = Mth.lerp(fitProgress, pitch, BOTTOM_PITCH + fittedFov / 2);
         }
-        double p = Math.toRadians(pitch);
-        Vec3 look = cam.add(flat.scale(10 * Math.cos(p))).add(0, 10 * Math.sin(p), 0);
-        if (o >= SHAKE) {
-            look = look.add(SvRaidIntroClient.shake(o, SHAKE, SHAKE_END, 0.08 + 0.16 * (SHAKE_END - o) / (SHAKE_END - SHAKE), across));
-        }
-        return new Shot(cam, look, lens, (float) -s[6]);
+
+        double pitchRadians = Math.toRadians(pitch);
+        Vec3 look = camera.add(direction.normalize().scale(10 * Math.cos(pitchRadians))).add(0, 10 * Math.sin(pitchRadians), 0)
+                .add(IntroCamera.getShake(frame, SHAKE_START, SHAKE_END,
+                0.08 + 0.16 * (SHAKE_END - frame) / (SHAKE_END - SHAKE_START), across));
+        return new Shot(camera, look, fov, (float) -row[6]);
     }
 
-    private static double[] sample(double o) {
-        double[][] r = rows;
-        double at = Mth.clamp(o / step, 0, r.length - 1);
-        int i = Math.min((int) at, r.length - 2);
-        double u = at - i;
-        double[] a = r[Math.max(0, i - 1)];
-        double[] b = r[i];
-        double[] c = r[i + 1];
-        double[] d = r[Math.min(r.length - 1, i + 2)];
-        double[] out = new double[8];
+    private static double[] sampleTrack(double frame) {
+        double[][] rows = cameraTrack.rows;
+        double rowIndex = Mth.clamp(frame / cameraTrack.step, 0, rows.length - 1);
+        int i = Math.min((int) rowIndex, rows.length - 2);
+        double progress = rowIndex - i;
+        double[] before = rows[Math.max(0, i - 1)];
+        double[] from = rows[i], to = rows[i + 1];
+        double[] after = rows[Math.min(rows.length - 1, i + 2)];
+        double[] blended = new double[8];
         for (int j = 0; j < 8; j++) {
-            out[j] = 0.5 * (2 * b[j] + (c[j] - a[j]) * u + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * u * u
-                    + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * u * u * u);
+            blended[j] = 0.5 * (2 * from[j] + (to[j] - before[j]) * progress
+                    + (2 * before[j] - 5 * from[j] + 4 * to[j] - after[j]) * progress * progress
+                    + (3 * from[j] - before[j] - 3 * to[j] + after[j]) * progress * progress * progress);
         }
-        return out;
+        return blended;
     }
 }

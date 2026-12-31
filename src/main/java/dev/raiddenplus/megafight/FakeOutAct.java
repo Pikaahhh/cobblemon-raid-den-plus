@@ -1,228 +1,218 @@
 package dev.raiddenplus.megafight;
 
 import com.cobblemon.mod.common.entity.PoseType;
-import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Random;
+import java.util.*;
 
-/** Mega Kangaskhan's Fake Out: it runs right up to a trainer with its hands raised, again and again. */
 final class FakeOutAct extends LeapAct {
     static final int READY = 1;
-    static final int IN = 2;
+    static final int RUN_IN = 2;
     static final int RAISE = 3;
-    static final int REAL = 4;
-    static final int FAKE = 5;
-    static final int AFTER = 6;
+    static final int REAL_CLAP = 4;
+    static final int FAKE_CLAP = 5;
+    static final int AFTER_CLAP = 6;
     static final int BLOW = 7;
     static final int REST = 8;
-    static final int GOES = 5;
-    static final int FEWEST = 2;
-    static final int MOST = 3;
-    static final int READIES = 26;
-    static final int INS = 5;
-    static final int LONGEST = 40;
-    static final int RAISES = 8;
-    static final int TELLS = 13;
-    static final int FIXED = 6;
-    static final int FAKES = 5;
-    static final int AFTERS = 12;
-    static final int RESTS = 36;
-    static final int BLOWS = 24;
-    static final int BLOW_FIXED = 12;
-    static final int HOLDS = 27;
-    private static final int FOLLOWS = 8;
-    static final double WIDE = 2.2;
-    static final double BLOW_WIDE = 2.0;
-    static final double CLAP = 18;
-    static final double HIT = 40;
-    static final double LEAVES = 5;
-    private static final double PARTNER = 1.0;
-    static final double FAST = 0.95;
-    static final double KEEPS = 0.34;
-    static final double BACK = 3.2;
-    private static final double REACH = 1.1;
 
-    private final List<Boolean> order = new ArrayList<>();
-    private int go = -1;
-    private Vec3 spot = Vec3.ZERO;
-    private @Nullable Fighter caught;
+    static final int ATTEMPTS = 5;
+    static final int MIN_REAL_CLAPS = 2;
+    static final int MAX_REAL_CLAPS = 3;
+
+    static final int READY_TICKS = 26;
+    static final int MIN_RUN_TICKS = 5;
+    static final int MAX_RUN_TICKS = 40;
+    static final int RAISE_TICKS = 8;
+    static final int CLAP_WARNING_TICKS = 13;
+    static final int CLAP_LOCKED_TICKS = 6;
+    static final int FAKE_TICKS = 5;
+    static final int AFTER_CLAP_TICKS = 12;
+    static final int REST_TICKS = 36;
+    static final int BLOW_WARNING_TICKS = 24;
+    static final int BLOW_LOCKED_TICKS = 12;
+    static final int HELD_TICKS = 27;
+    private static final int REST_POSE_DELAY = 8;
+
+    static final double CLAP_RADIUS = 2.2;
+    static final double BLOW_RADIUS = 2.0;
+    static final double CLAP_DAMAGE = 18;
+    static final double BLOW_DAMAGE = 40;
+    static final double MIN_HP_LEFT = 5;
+    static final double RUN_SPEED = 0.95;
+    static final double FOLLOW_SPEED = 0.34;
+    static final double BACK_OFF_DISTANCE = 3.2;
+    private static final double PARTNER_DAMAGE_SCALE = 1.0;
+    private static final double ARM_REACH = 1.1;
+
+    private final List<Boolean> realClaps = new ArrayList<>();
+    private int attempt = -1;
+    private @Nullable Fighter caughtFighter;
 
     FakeOutAct(MegaFight fight, ZaMoves.Move move) {
-        super(fight, move, PARTNER);
-        int real = FEWEST + fight.random.nextInt(MOST - FEWEST + 1);
-        for (int i = 0; i < GOES; i++) {
-            order.add(i < real);
-        }
-        Collections.shuffle(order, new Random(fight.random.nextLong()));
-        begin(READY);
+        super(fight, move, PARTNER_DAMAGE_SCALE);
+        int realCount = MIN_REAL_CLAPS + fight.random.nextInt(MAX_REAL_CLAPS - MIN_REAL_CLAPS + 1);
+        for (int i = 0; i < ATTEMPTS; i++) realClaps.add(i < realCount);
+        Collections.shuffle(realClaps, new Random(fight.random.nextLong()));
+        startPhase(READY);
     }
 
     @Override
-    void begun() {
+    void onPhaseStart() {
         switch (phase) {
             case READY -> {
                 boss.stopSlide();
-                fight.bossRoars();
-                says();
-                pose("ready", -1, 0, true);
+                fight.phases.bossRoar();
+                logMove(move);
+                playPose("ready", -1, 0, true);
             }
-            case IN -> {
-                go++;
-                pose("run", -1, 0, true);
+            case RUN_IN -> {
+                attempt++;
+                playPose("run", -1, 0, true);
             }
             case RAISE -> {
-                pose("raise", -1, 0, true);
-                sound(boss.centre(), MegaFightSounds.release(move, true));
+                playPose("raise", -1, 0, true);
+                playSound(boss.centre(), MegaFightSounds.getReleaseSound(move, true));
             }
-            case REAL -> {
-                looks(true, targetId(), spot, WIDE, TELLS);
-                charges();
-                pose("clap", MegaActs.packed(MegaActs.CLOSE, 0), TELLS, false);
+            case REAL_CLAP -> {
+                showCharge(true, targetId(), strikePos, CLAP_RADIUS, CLAP_WARNING_TICKS);
+                playChargeSound(move);
+                playPose("clap", MegaActs.packLook(MegaActs.CLOSE, 0), CLAP_WARNING_TICKS, false);
             }
-            case FAKE -> pose("feint", -1, 0, true);
-            case AFTER -> clap();
+            case FAKE_CLAP -> playPose("feint", -1, 0, true);
+            case AFTER_CLAP -> clap();
             case BLOW -> {
-                looks(true, -1, spot, BLOW_WIDE, BLOWS);
-                charges();
-                pose("blow", MegaActs.packed(MegaActs.CLOSE, 0), BLOWS, false);
-            }
-            case REST -> {
-                if (caught == null) pose("rest", -1, 0, true);
+                showCharge(true, -1, strikePos, BLOW_RADIUS, BLOW_WARNING_TICKS);
+                playChargeSound(move);
+                playPose("blow", MegaActs.packLook(MegaActs.CLOSE, 0), BLOW_WARNING_TICKS, false);
             }
             default -> {
+                if (caughtFighter == null) playPose("rest", -1, 0, true);
             }
         }
-        tell(phase, from, Vec3.ZERO, WIDE, 0, 0, 0);
+        sendPhase(phase, phaseStartPos, CLAP_RADIUS, 0);
     }
 
     @Override
-    boolean tick() {
-        age++;
-        Vec3 at = under();
+    boolean step() {
+        Vec3 pos = findTargetFloorPos();
         switch (phase) {
             case READY -> {
-                stand(at);
-                if (age >= READIES) begin(at == null ? REST : IN);
+                standFacing(pos);
+                if (phaseTicks >= READY_TICKS) startPhase(pos == null ? REST : RUN_IN);
             }
-            case IN -> {
-                if (at == null) {
-                    begin(REST);
-                } else {
-                    closes(at, FAST);
-                    if (age >= LONGEST || age >= INS && flat(boss.entity.position(), at) < apart() + 0.8) {
-                        spot = at;
-                        begin(RAISE);
-                    }
+            case RUN_IN -> {
+                if (pos == null) {
+                    startPhase(REST);
+                    return false;
+                }
+                closeIn(pos, RUN_SPEED);
+                if (phaseTicks >= MAX_RUN_TICKS || phaseTicks >= MIN_RUN_TICKS
+                        && horizontalDistance(bossPos(), pos) < clapDistance() + 0.8) {
+                    strikePos = pos;
+                    startPhase(RAISE);
                 }
             }
             case RAISE -> {
-                if (at != null) {
-                    spot = at;
-                    closes(at, KEEPS);
+                if (pos != null) {
+                    strikePos = pos;
+                    closeIn(pos, FOLLOW_SPEED);
                 }
-                if (age >= RAISES) begin(order.get(go) ? REAL : FAKE);
+                if (phaseTicks >= RAISE_TICKS) startPhase(realClaps.get(attempt) ? REAL_CLAP : FAKE_CLAP);
             }
-            case REAL -> {
-                if (at != null && age <= TELLS - FIXED) spot = at;
-                closes(spot, KEEPS);
-                if (age >= TELLS) begin(AFTER);
+            case REAL_CLAP -> {
+                if (pos != null && phaseTicks <= CLAP_WARNING_TICKS - CLAP_LOCKED_TICKS) strikePos = pos;
+                closeIn(strikePos, FOLLOW_SPEED);
+                if (phaseTicks >= CLAP_WARNING_TICKS) startPhase(AFTER_CLAP);
             }
-            case FAKE -> {
-                Vec3 off = from.subtract(spot);
-                Vec3 back = off.lengthSqr() < 0.01 ? boss.forward().scale(-1) : new Vec3(off.x, 0, off.z).normalize();
-                walks(fight.inside(from.add(back.scale(BACK * eased(age / (double) FAKES))), boss.halfWidth()));
-                boss.turnTo(spot, 3);
-                if (age >= FAKES) begin(another() ? IN : REST);
+            case FAKE_CLAP -> {
+                Vec3 awayFromTarget;
+                if (phaseStartPos.distanceToSqr(strikePos) < 0.01) awayFromTarget = boss.forward().scale(-1);
+                else awayFromTarget = horizontalOffset(strikePos, phaseStartPos).normalize();
+                walkTo(fight.arena.keepInArena(phaseStartPos.add(awayFromTarget.scale(BACK_OFF_DISTANCE
+                        * easeInOut(phaseTicks / (double) FAKE_TICKS))), boss.halfWidth()));
+                boss.turnTo(strikePos, 3);
+                if (phaseTicks >= FAKE_TICKS) startNextAttempt();
             }
-            case AFTER -> {
-                stand(at);
-                if (caught != null) {
-                    spot = under() instanceof Vec3 on ? on : spot;
-                    begin(BLOW);
-                } else if (age >= AFTERS) {
-                    begin(another() ? IN : REST);
-                }
+            case AFTER_CLAP -> {
+                standFacing(pos);
+                if (caughtFighter != null) {
+                    if (findTargetFloorPos() instanceof Vec3 caughtPos) strikePos = caughtPos;
+                    startPhase(BLOW);
+                } else if (phaseTicks >= AFTER_CLAP_TICKS) startNextAttempt();
             }
             case BLOW -> {
-                Vec3 on = caught == null ? null : fight.standing(caught);
-                if (on != null && age < BLOWS - BLOW_FIXED) spot = onFloor(on);
-                closes(spot, KEEPS);
-                if (age >= BLOWS) {
-                    strikes(spot, BLOW_WIDE, HIT);
-                    begin(REST);
+                if (positionOf(caughtFighter) instanceof Vec3 caughtPos && phaseTicks < BLOW_WARNING_TICKS - BLOW_LOCKED_TICKS) {
+                    strikePos = onFloor(caughtPos);
                 }
+                closeIn(strikePos, FOLLOW_SPEED);
+                if (phaseTicks < BLOW_WARNING_TICKS) return false;
+                hitTrainers(strikePos, BLOW_RADIUS, BLOW_DAMAGE);
+                startPhase(REST);
             }
             default -> {
-                stand(at);
-                if (caught != null && age == FOLLOWS) pose("rest", -1, 0, true);
-                if (age >= RESTS) {
-                    drop();
-                    return true;
-                }
+                standFacing(pos);
+                if (caughtFighter != null && phaseTicks == REST_POSE_DELAY) playPose("rest", -1, 0, true);
             }
         }
-        return false;
+        return phase == REST && phaseTicks >= REST_TICKS && finish();
     }
 
-    private boolean another() {
-        return go + 1 < GOES && where() != null;
+    private void startNextAttempt() {
+        startPhase(attempt + 1 < ATTEMPTS && findTargetPos() != null ? RUN_IN : REST);
     }
 
     private void clap() {
-        for (Fighter f : strikes(spot, WIDE, CLAP)) {
-            f.ails.hold(TrainerAils.HELD, fight.player(f), fight.tick, HOLDS);
-            if (caught == null || f == target) caught = f;
+        for (Fighter fighter : hitTrainers(strikePos, CLAP_RADIUS, CLAP_DAMAGE)) {
+            fighter.ailments.hold(TrainerStatuses.HELD, fight.getPlayer(fighter), fight.tick, HELD_TICKS);
+            if (caughtFighter == null || fighter == target) caughtFighter = fighter;
         }
-        if (caught != null) target = caught;
+        if (caughtFighter != null) target = caughtFighter;
     }
 
-    private List<Fighter> strikes(Vec3 at, double wide, double damage) {
-        strike(at, wide, damage, 0, 2, 0);
+    private List<Fighter> hitTrainers(Vec3 pos, double radius, double damage) {
+        addStrike(pos, radius, damage, 0, 2, 0);
         List<Fighter> hit = new ArrayList<>();
-        for (Fighter f : List.copyOf(fight.fighters.values())) {
-            action.trainersHit.add(f.id);
-            ServerPlayer p = fight.standing(f) == null ? null : fight.player(f);
-            if (p == null || fight.tick <= f.invulnerableUntil || f.untouched(fight.tick) || along(at, at, p.getBoundingBox()) > wide
-                    || Math.abs(p.getY() - at.y) > 3)
+        for (Fighter fighter : List.copyOf(fight.fighters.values())) {
+            // The damage happens down here so the strike has to skip everyone
+            action.trainersHit.add(fighter.id);
+            ServerPlayer player = fight.trainers.getTrainerPos(fighter) == null ? null : fight.getPlayer(fighter);
+            if (player == null || fight.tick <= fighter.invulnerableUntil || fighter.isInvulnerable(fight.tick)
+                    || distanceToPath(pos, pos, player.getBoundingBox()) > radius || Math.abs(player.getY() - pos.y) > 3) {
                 continue;
-            fight.hurtTrainer(f, action, Math.max(f.trainerHp * 0.02, Math.min(damage, f.trainerHp - LEAVES)), boss.entity.position());
-            hit.add(f);
+            }
+            fight.trainers.hurtTrainer(fighter, action,
+                    Math.max(fighter.trainerHp * 0.02, Math.min(damage, fighter.trainerHp - MIN_HP_LEFT)), bossPos(), false, 1);
+            hit.add(fighter);
         }
-        shows(MegaFightNet.FX_SHOT, true, 0, at.add(0, 0.5, 0), wide, 6);
-        releases(at);
+
+        showBurst(true, pos, radius, 6);
+        playReleaseSound(move, pos);
         return hit;
     }
 
-    private double apart() {
-        return boss.halfWidth() + REACH;
+    private double clapDistance() { return boss.halfWidth() + ARM_REACH; }
+
+    private void closeIn(Vec3 pos, double maxStep) {
+        Vec3 goal = pos.add(directionOr(horizontalOffset(pos, bossPos()), 0.01, boss.forward().scale(-1)).scale(clapDistance()));
+        if (horizontalDistance(bossPos(), goal) > 0.05) {
+            walkTo(fight.arena.keepInArena(stepTowards(bossPos(), goal, maxStep), boss.halfWidth()));
+        }
+        boss.turnTo(pos, 3);
     }
 
-    private void closes(Vec3 at, double most) {
-        Vec3 here = boss.entity.position();
-        Vec3 off = new Vec3(here.x - at.x, 0, here.z - at.z);
-        Vec3 goal = at.add((off.lengthSqr() < 0.01 ? boss.forward().scale(-1) : off.normalize()).scale(apart()));
-        if (flat(here, goal) > 0.05) walks(fight.inside(towards(here, goal, most), boss.halfWidth()));
-        boss.turnTo(at, 3);
-    }
-
-    private void walks(Vec3 at) {
-        land(at);
-        boss.entity.getEntityData().set(PokemonEntity.getPOSE_TYPE(), PoseType.WALK);
-        boss.entity.getEntityData().set(PokemonEntity.getMOVING(), true);
+    private void walkTo(Vec3 pos) {
+        landAt(pos);
+        setMovingPose(PoseType.WALK);
     }
 
     @Override
-    List<MegaFightNet.Mark> marks() {
+    List<MegaFightNet.Mark> getMarks() {
         return switch (phase) {
-            case RAISE -> List.of(ring(spot, WIDE, 0, 0));
-            case REAL -> List.of(ring(spot, WIDE, age, TELLS));
-            case BLOW -> List.of(ring(spot, BLOW_WIDE, age, BLOWS));
+            case RAISE -> List.of(createRingMark(strikePos, CLAP_RADIUS, 0, 0));
+            case REAL_CLAP -> List.of(createRingMark(strikePos, CLAP_RADIUS, phaseTicks, CLAP_WARNING_TICKS));
+            case BLOW -> List.of(createRingMark(strikePos, BLOW_RADIUS, phaseTicks, BLOW_WARNING_TICKS));
             default -> List.of();
         };
     }

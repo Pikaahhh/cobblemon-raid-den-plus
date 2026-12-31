@@ -10,11 +10,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.UUID;
 
-/** Keeps a won raid's arena until everyone has left it. */
 @Mixin(value = RaidRegionHelper.class, remap = false)
 public abstract class RaidRegionMixin {
     @Inject(method = "clearRegion", at = @At("HEAD"), cancellable = true)
     private static void raid_den_plus$megaWin(UUID raid, ServerLevel level, CallbackInfo info) {
-        if (MegaRaids.keeps(raid)) info.cancel();
+        if (MegaRaids.shouldKeepRegion(raid)) info.cancel();
     }
 }

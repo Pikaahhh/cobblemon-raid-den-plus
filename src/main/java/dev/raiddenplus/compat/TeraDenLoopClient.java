@@ -1,8 +1,8 @@
 package dev.raiddenplus.compat;
 
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.RaidDenPlus;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -13,25 +13,16 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.*;
 
-/** Plays Scarlet's Tera den loop near active Tera dens. */
 public final class TeraDenLoopClient {
-    private static final Set<BlockPos> DENS = ConcurrentHashMap.newKeySet();
-    private static volatile ResourceLocation dimension;
-    private static final float VOLUME = 0.5f;
-    private static final float HEARD = 12f;
-    private static final SoundEvent LOOP = SoundEvent.createFixedRangeEvent(RaidDenPlus.id("sv_raid.tera_den_loop"), HEARD);
-    private static final double START = HEARD + 2;
-    private static final double STOP = HEARD + 6;
-    private static final int LOST = 40;
+    private static final float AUDIBLE_RANGE = 12f;
+    private static final double START_RANGE = AUDIBLE_RANGE + 2;
+    private static final double STOP_RANGE = AUDIBLE_RANGE + 6;
+    private static final SoundEvent LOOP_SOUND = SoundEvent.createFixedRangeEvent(RaidDenPlus.id("sv_raid.tera_den_loop"), AUDIBLE_RANGE);
+    private static final Set<BlockPos> DENS = new HashSet<>();
     private static final Map<BlockPos, Loop> LOOPS = new HashMap<>();
-
-    private TeraDenLoopClient() {
-    }
+    private static ResourceLocation dimension;
 
     public static void register() {
         ClientPlayNetworking.registerGlobalReceiver(TeraDenLoop.Dens.TYPE, (payload, context) -> {
@@ -39,7 +30,7 @@ public final class TeraDenLoopClient {
             DENS.addAll(payload.dens());
             dimension = payload.dimension();
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+        LeftWorld.onLeave(() -> {
             DENS.clear();
             dimension = null;
         });
@@ -51,34 +42,33 @@ public final class TeraDenLoopClient {
             LOOPS.clear();
             return;
         }
-        LOOPS.values().removeIf(loop -> loop.isStopped() || ++loop.age > LOST && !mc.getSoundManager().isActive(loop) && loop.lose());
+        // The game can drop a sound without telling us so this starts it again after 2 seconds
+        LOOPS.values().removeIf(loop -> loop.isStopped() || ++loop.ticksPlayed > 40 && !mc.getSoundManager().isActive(loop)
+                && loop.stopLoop());
         for (BlockPos pos : DENS) {
-            if (LOOPS.containsKey(pos) || !loops(pos) || pos.distToCenterSqr(mc.player.position()) > START * START) continue;
-            Loop loop = new Loop(pos);
-            LOOPS.put(pos.immutable(), loop);
+            if (LOOPS.containsKey(pos) || !shouldLoop(pos) || pos.distToCenterSqr(mc.player.position()) > START_RANGE * START_RANGE) {
+                continue;
+            }
+            Loop loop = new Loop(pos.immutable());
+            LOOPS.put(loop.den, loop);
             mc.getSoundManager().play(loop);
         }
     }
 
-    private static boolean loops(BlockPos pos) {
-        if (DENS.isEmpty()) return false;
+    private static boolean shouldLoop(BlockPos pos) {
         ClientLevel level = Minecraft.getInstance().level;
         return level != null && level.dimension().location().equals(dimension) && DENS.contains(pos);
     }
 
     private static final class Loop extends AbstractTickableSoundInstance {
-        private final BlockPos den;
-        int age;
+        final BlockPos den;
+        int ticksPlayed;
 
         Loop(BlockPos den) {
-            super(LOOP, SoundSource.BLOCKS, SoundInstance.createUnseededRandom());
-            this.den = den.immutable();
+            super(LOOP_SOUND, SoundSource.BLOCKS, SoundInstance.createUnseededRandom());
+            this.den = den;
             looping = true;
-            delay = 0;
-            volume = VOLUME;
-            pitch = 1f;
-            relative = false;
-            attenuation = SoundInstance.Attenuation.LINEAR;
+            volume = 0.5f;
             x = den.getX() + 0.5;
             y = den.getY() + 0.5;
             z = den.getZ() + 0.5;
@@ -87,10 +77,10 @@ public final class TeraDenLoopClient {
         @Override
         public void tick() {
             var player = Minecraft.getInstance().player;
-            if (player == null || !loops(den) || den.distToCenterSqr(player.position()) > STOP * STOP) stop();
+            if (player == null || !shouldLoop(den) || den.distToCenterSqr(player.position()) > STOP_RANGE * STOP_RANGE) stop();
         }
 
-        boolean lose() {
+        boolean stopLoop() {
             stop();
             return true;
         }

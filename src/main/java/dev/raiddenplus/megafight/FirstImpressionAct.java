@@ -1,118 +1,106 @@
 package dev.raiddenplus.megafight;
 
-import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 
-/** Mega Golisopod's First Impression, the first thing it does in a fight. */
 final class FirstImpressionAct extends LeapAct {
     static final int CALM = 1;
     static final int WARN = 2;
     static final int DASH = 3;
-    static final int END = 4;
-    static final int CALMS = 30;
-    static final int WARNS = 60;
-    static final int FIXED = 22;
-    static final int ENDS = 30;
-    static final double FAST = 1.6;
-    private static final int EASE = 2;
-    static final double WIDE = 1.7;
-    static final double PAST = 5;
-    static final double SHORTEST = 10;
-    static final double TRAINER = 100;
-    private static final double PARTNER = 1.8;
+    static final int RECOVER = 4;
 
-    private Vec3 way = Vec3.ZERO;
-    private Vec3 spot = Vec3.ZERO;
-    private double whole, gone;
-    private boolean met;
+    static final int CALM_TICKS = 30;
+    static final int WARNING_TICKS = 60;
+    static final int AIM_LOCKED_TICKS = 22;
+    static final int RECOVER_TICKS = 30;
+    private static final int SPEED_UP_TICKS = 2;
+
+    static final double DASH_SPEED = 1.6;
+    static final double DASH_RADIUS = 1.7;
+    static final double OVERSHOOT = 5;
+    static final double MIN_DISTANCE = 10;
+    static final double TRAINER_DAMAGE = 100;
+    private static final double PARTNER_DAMAGE_SCALE = 1.8;
+
+    private boolean hasStruck;
 
     FirstImpressionAct(MegaFight fight, ZaMoves.Move move) {
-        super(fight, move, PARTNER);
-        begin(CALM);
+        super(fight, move, PARTNER_DAMAGE_SCALE);
+        startPhase(CALM);
     }
 
     @Override
-    void begun() {
+    void onPhaseStart() {
         switch (phase) {
             case WARN -> {
-                fight.bossRoars();
-                aim();
-                looks(false, targetId(), spot, WIDE, WARNS);
-                charges();
-                fight.pose(boss, "firstimpression_wind", MegaActs.packed(MegaActs.RUSH, (int) Math.ceil(whole / FAST)), WARNS);
-                tell(WARN, from, way, WIDE, WARNS, 0, 0);
+                fight.phases.bossRoar();
+                aimDash();
+                showCharge(false, targetId(), strikePos, DASH_RADIUS, WARNING_TICKS);
+                playChargeSound(move);
+                fight.packets.sendPose(boss, "firstimpression_wind",
+                        MegaActs.packLook(MegaActs.RUSH, (int) Math.ceil(dashLength / DASH_SPEED)), WARNING_TICKS);
+                sendPhase(WARN, phaseStartPos, dashDirection, DASH_RADIUS, WARNING_TICKS, 0, 0);
             }
             case DASH -> {
-                says();
-                fight.pose(boss, "firstimpression_dash", -1);
-                int takes = (int) Math.ceil(whole / FAST) + EASE;
-                boss.faceYaw((float) (Mth.atan2(way.z, way.x) * Mth.RAD_TO_DEG) - 90f);
-                shows(MegaFightNet.FX_DASH, false, targetId(), from.add(way.scale(whole)), WIDE, takes);
-                releases(boss.centre());
-                sweep(WIDE, TRAINER, 4 * takes);
-                tell(DASH, from, way, WIDE, takes, STILL, 0);
+                logMove(move);
+                fight.packets.sendPose(boss, "firstimpression_dash", -1);
+                int dashTicks = (int) Math.ceil(dashLength / DASH_SPEED) + SPEED_UP_TICKS;
+                boss.faceYaw(Combatant.yawOf(dashDirection));
+                releaseDash(false, targetId(), phaseStartPos.add(dashDirection.scale(dashLength)), DASH_RADIUS, dashTicks, FLAG_STILL);
+                startSweep(DASH_RADIUS, TRAINER_DAMAGE, 4 * dashTicks);
             }
-            default -> tell(phase, from, Vec3.ZERO, 0, CALMS, 0, 0);
+            default -> sendPhase(phase, phaseStartPos, 0, CALM_TICKS);
         }
     }
 
     @Override
-    boolean tick() {
-        age++;
-        Vec3 at = where();
+    boolean step() {
+        Vec3 pos = findTargetPos();
         switch (phase) {
             case CALM -> {
-                stand(at);
-                if (at == null) age = 0;
-                if (age >= CALMS) begin(WARN);
+                standFacing(pos);
+                if (pos == null) phaseTicks = 0;
+                if (phaseTicks >= CALM_TICKS) startPhase(WARN);
             }
             case WARN -> {
-                if (age < WARNS - FIXED) aim();
-                stand(boss.entity.position().add(way.scale(10)));
-                if (age >= WARNS) begin(DASH);
+                if (phaseTicks < WARNING_TICKS - AIM_LOCKED_TICKS) aimDash();
+                standFacing(bossPos().add(dashDirection.scale(10)));
+                if (phaseTicks >= WARNING_TICKS) startPhase(DASH);
             }
             case DASH -> {
-                gone = Math.min(whole, gone + FAST * Math.min(1, age / (double) EASE));
-                Vec3 on = from.add(way.scale(gone));
-                fight.stepTo(boss, new Vec3(on.x, fight.floor(on), on.z));
-                swept();
-                if (!met && gone >= flat(from, spot) - boss.halfWidth() - 1) {
-                    met = true;
-                    fight.pose(boss, "firstimpression", -1);
-                    shows(MegaFightNet.FX_SHOT, false, 0, spot.add(0, 0.5, 0), WIDE, 4);
+                Vec3 dashPos = advanceDash(DASH_SPEED, SPEED_UP_TICKS);
+                fight.arena.moveTo(boss, new Vec3(dashPos.x, fight.arena.getFloorY(dashPos), dashPos.z));
+                updateSweep();
+                if (!hasStruck && dashedDistance >= horizontalDistance(phaseStartPos, strikePos) - boss.halfWidth() - 1) {
+                    hasStruck = true;
+                    fight.packets.sendPose(boss, "firstimpression", -1);
+                    showBurst(false, strikePos, DASH_RADIUS, 4);
                 }
-                if (gone >= whole) begin(END);
+                if (dashedDistance >= dashLength) startPhase(RECOVER);
             }
             default -> {
-                swept();
-                if (age > SEEN + 1) stopShot();
-                stand(age > ENDS / 2 ? at : null);
-                if (age >= ENDS) {
-                    drop();
-                    return true;
-                }
+                updateSweep();
+                if (phaseTicks > SEEN_TICKS_AGO + 1) stopShot();
+                standFacing(phaseTicks > RECOVER_TICKS / 2 ? pos : null);
             }
         }
-        return false;
+        return phase == RECOVER && phaseTicks >= RECOVER_TICKS && finish();
     }
 
-    private void aim() {
-        Vec3 here = boss.entity.position();
-        Vec3 at = where();
-        spot = onFloor(at == null ? here.add(boss.forward().scale(SHORTEST)) : at);
-        Vec3 off = new Vec3(spot.x - here.x, 0, spot.z - here.z);
-        double far = off.length();
-        way = far < 0.1 ? boss.forward() : off.scale(1 / far);
-        whole = flat(here, fight.inside(here.add(way.scale(Math.max(SHORTEST, far + PAST))), boss.halfWidth()));
+    private void aimDash() {
+        aimDash(bossPos(), findTargetPos(), MIN_DISTANCE);
+        dashLength = horizontalDistance(bossPos(),
+                fight.arena.keepInArena(bossPos().add(dashDirection.scale(Math.max(MIN_DISTANCE, dashLength + OVERSHOOT))),
+                boss.halfWidth()));
     }
 
     @Override
-    List<MegaFightNet.Mark> marks() {
+    List<MegaFightNet.Mark> getMarks() {
         if (phase != WARN && phase != DASH) return List.of();
-        int left = WARNS - age;
-        return List.of(lane(from, way, whole + boss.halfWidth(), WIDE, phase == DASH ? FIXED : FIXED - left,
-                phase == WARN && left > FIXED ? 0 : FIXED));
+        int lockedTicks = AIM_LOCKED_TICKS;
+        if (phase != DASH) lockedTicks = phaseTicks - WARNING_TICKS + AIM_LOCKED_TICKS;
+        return List.of(createLaneMark(phaseStartPos, dashDirection, dashLength + boss.halfWidth(), DASH_RADIUS, lockedTicks,
+                lockedTicks < 0 ? 0 : AIM_LOCKED_TICKS));
     }
 }

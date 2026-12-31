@@ -8,12 +8,11 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Holds system chat lines back until a cutscene is over. */
 @Mixin(ChatListener.class)
 public abstract class CutsceneChatMixin {
     @Inject(method = "handleSystemMessage", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$holdLine(Component message, boolean overlay, CallbackInfo info) {
-        if (overlay || !CutsceneHud.holding()) return;
+        if (overlay || !CutsceneHud.isHolding()) return;
         CutsceneHud.hold(message);
         info.cancel();
     }

@@ -7,11 +7,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Sizes Mega Showdown's Mega Evolution effect to our scenes. */
 @Mixin(value = ParticleStorm.class, remap = false)
 public abstract class MegaEffectSizeMixin {
     @Inject(method = "spawn", at = @At("TAIL"), require = 0, remap = false)
-    private void raid_den_plus$size(CallbackInfo ci) {
-        MegaShowdownEffect.started((ParticleStorm) (Object) this);
+    private void raid_den_plus$onStormStarted(CallbackInfo info) {
+        MegaShowdownEffect.onStormStarted((ParticleStorm) (Object) this);
     }
 }

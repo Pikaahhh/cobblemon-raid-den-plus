@@ -11,11 +11,10 @@ import org.spongepowered.asm.mixin.injection.At;
 
 import java.util.List;
 
-/** An adventure raid's battles are against bosses of the same kind of den as the adventure itself. */
 @Mixin(value = RaidNode.class, remap = false)
 public abstract class StandardNodeMixin {
     @ModifyExpressionValue(method = "run", at = @At(value = "INVOKE", target = "Lcom/necro/raid/dens/common/raids/adventure/RaidNode;resolveBosses()Ljava/util/List;"))
-    private List<ResourceLocation> raid_den_plus$sameKind(List<ResourceLocation> named, @Local(argsOnly = true) RaidSession raid) {
-        return StandardDens.ofRaid(raid, named);
+    private List<ResourceLocation> raid_den_plus$sameKind(List<ResourceLocation> bosses, @Local(argsOnly = true) RaidSession raid) {
+        return StandardDens.getBossesForRaid(raid, bosses);
     }
 }

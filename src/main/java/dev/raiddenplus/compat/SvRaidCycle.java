@@ -4,10 +4,7 @@ import com.necro.raid.dens.common.CobblemonRaidDens;
 import com.necro.raid.dens.common.blocks.block.RaidCrystalBlock;
 import com.necro.raid.dens.common.blocks.entity.RaidCrystalBlockEntity;
 import com.necro.raid.dens.common.config.RaidConfig;
-import com.necro.raid.dens.common.data.raid.RaidCycleMode;
-import com.necro.raid.dens.common.data.raid.RaidResetContext;
-import com.necro.raid.dens.common.data.raid.RaidTier;
-import com.necro.raid.dens.common.data.raid.RaidTimerMode;
+import com.necro.raid.dens.common.data.raid.*;
 import com.necro.raid.dens.common.registry.CustomRaidRegistries;
 import com.necro.raid.dens.common.registry.custom.RaidRegistry;
 import dev.raiddenplus.RaidDenPlus;
@@ -15,6 +12,8 @@ import dev.raiddenplus.compat.mixin.RaidCrystalResetAccessor;
 import dev.raiddenplus.maps.DenRecords;
 import dev.raiddenplus.maps.MapDens;
 import dev.raiddenplus.megaden.MegaDens;
+import dev.raiddenplus.megaden.RedDistortions;
+import dev.raiddenplus.megaden.UnsetMegas;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -25,34 +24,24 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.*;
 
-/** Keeps every raid den matching what the map shows. */
+// Dens in unloaded chunks can't change so their next boss gets picked early
 public final class SvRaidCycle {
-    private static boolean broken;
+    private static final Set<String> LOGGED = Collections.synchronizedSet(new HashSet<>());
 
-    private SvRaidCycle() {
-    }
+    private static RaidRegistry getBossRegistry() { return CustomRaidRegistries.RAID_REGISTRY; }
 
-    private static RaidRegistry bosses() {
-        return CustomRaidRegistries.RAID_REGISTRY;
-    }
-
-    private static boolean fail(RuntimeException e) {
-        broken = true;
-        RaidDenPlus.LOGGER.warn("Raid Dens' crystals failed; dens will change on Raid Dens' own schedule and the map may lag behind", e);
+    private static boolean logFailure(RuntimeException e) {
+        if (LOGGED.add(e.toString())) {
+            RaidDenPlus.LOGGER.warn("Couldn't change a raid den, so the map may lag behind until it works again", e);
+        }
         return false;
     }
 
-    static boolean redo(ServerLevel level, BlockPos pos, RaidCrystalBlockEntity crystal, BlockState state) {
-        if (broken) return false;
+    static boolean rerollDen(ServerLevel level, BlockPos pos, RaidCrystalBlockEntity crystal, BlockState state) {
         try {
             crystal.generateRaid(level, pos, state);
-            RaidDenPlus.LOGGER.debug("The den at {} was {} stars, which are turned off: picked a new boss", pos.toShortString(),
-                    value(state, "raid_tier"));
             return true;
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't re-roll the den at {}", pos.toShortString(), e);
@@ -60,314 +49,289 @@ public final class SvRaidCycle {
         }
     }
 
-    private static long cycle() {
-        RaidConfig c = CobblemonRaidDens.CONFIG;
-        if (c == null || c.reset_mode != RaidTimerMode.GAME_TIME || c.cycle_mode != RaidCycleMode.ALL) return 0;
-        return Math.max(0, c.reset_time * 20L);
+    private static long getResetTicks() {
+        RaidConfig config = CobblemonRaidDens.CONFIG;
+        if (config == null) return 0;
+        return config.reset_time * 20L;
     }
 
-    public static long changesAt(ServerLevel level, @Nullable BlockEntity crystal, BlockState state) {
-        if (!(crystal instanceof RaidCrystalBlockEntity raidCrystal) || broken) return 0;
-        if (!value(state, "can_reset").equals("true") || resetTicks() <= 0) return 0;
-        long left = raidCrystal.getTicksUntilNextReset();
-        if (left <= 0) return 0;
-        long at = level.getGameTime() + left;
-        return CobblemonRaidDens.CONFIG.reset_mode.name().contains("SYSTEM") ? Math.round(at / 100.0) * 100 : at;
+    // 0 if the dens don't all change together because there's no way to know when the next one is
+    private static long getCycleTicks() {
+        RaidConfig config = CobblemonRaidDens.CONFIG;
+        boolean isPredictable = config != null && config.reset_mode == RaidTimerMode.GAME_TIME && config.cycle_mode == RaidCycleMode.ALL;
+        if (isPredictable) return Math.max(0, getResetTicks());
+        return 0;
     }
 
-    public static void loaded(ServerLevel level, DenRecords records, BlockPos pos, @Nullable BlockEntity crystal, BlockState state) {
-        if (!(crystal instanceof RaidCrystalBlockEntity raidCrystal) || broken) return;
+    private static boolean canReset(BlockState state) {
+        return state.getOptionalValue(RaidCrystalBlock.CAN_RESET).orElse(false) && getResetTicks() > 0;
+    }
+
+    public static long getNextChangeTime(ServerLevel level, @Nullable BlockEntity crystal, BlockState state) {
+        if (!(crystal instanceof RaidCrystalBlockEntity raidCrystal) || !canReset(state)) return 0;
+        long ticksLeft = raidCrystal.getTicksUntilNextReset();
+        if (ticksLeft <= 0) return 0;
+        long changeTime = level.getGameTime() + ticksLeft;
+        // Real time and game time drift apart so you'd get a new number every time without rounding
+        if (CobblemonRaidDens.CONFIG.reset_mode.name().contains("SYSTEM")) return Math.round(changeTime / 100.0) * 100;
+        return changeTime;
+    }
+
+    public static void updateLoadedDen(ServerLevel level, DenRecords records, BlockPos pos, @Nullable BlockEntity crystal,
+            BlockState state) {
+        if (!(crystal instanceof RaidCrystalBlockEntity raidCrystal)) return;
+
         try {
             if (raidCrystal.isInProgress()) return;
-            if (value(state, "is_active").equals("true") && !SvRaidTypes.pending(crystal) && !SvRaidLobby.hasLobby(crystal)
-                    && fitDen(level, pos, raidCrystal, state, MaxRaids.isMax(state)))
-                return;
-            if (MaxRaids.crampedMax(level, records, pos, state)) {
-                raidCrystal.generateRaid(level, pos, state);
-                RaidDenPlus.LOGGER.debug("The Max den at {} has no room: a new boss picked (Tera)", pos.toShortString());
+            if (state.getOptionalValue(RaidCrystalBlock.ACTIVE).orElse(false) && !SvRaidTypes.isRollPending(raidCrystal)
+                    && !SvRaidLobby.hasLobby(raidCrystal) && replaceUnfitBoss(level, pos, raidCrystal, state,
+                    MaxDenShape.isMaxCrystal(state))) {
                 return;
             }
-            long now = level.getGameTime();
-            long cycle = cycle();
-            if (shown(level, records, pos, raidCrystal, state)) return;
+            if (MaxRaids.isCrampedMaxDen(level, records, pos, state)) {
+                raidCrystal.generateRaid(level, pos, state);
+                return;
+            }
+            if (giveShownBoss(level, records, pos, raidCrystal, state)) return;
             if (!raidCrystal.canGenerateBoss(state)) {
-                records.due(pos, -1);
+                records.setChangesAt(pos, -1);
                 return;
             }
             ResourceLocation boss = raidCrystal.getRaidBossLocation();
-            boolean resets = value(state, "can_reset").equals("true") && resetTicks() > 0;
-            long left = resets ? raidCrystal.getTicksUntilNextReset() : -1;
-            int stars = SvRaidTiers.stars(value(state, "raid_tier").toUpperCase(Locale.ROOT));
-            if (boss == null || !bosses().exists(boss) || resets && left == 0 || !SvRaidStars.offered(stars)
-                    || !SvRaidStars.keeps(stars, boss)) {
+            boolean canReset = canReset(state);
+            long ticksLeft = canReset ? raidCrystal.getTicksUntilNextReset() : -1;
+            int stars = SvRaidTiers.getStars(state);
+            String cycleMode = MaxRaids.getPropertyValue(state, "cycle_mode");
+            if (boss == null || !getBossRegistry().exists(boss) || canReset && ticksLeft == 0 || !SvRaidStars.isOffered(stars)
+                    || !SvRaidStars.canKeepBoss(stars, boss) || !UnsetMegas.canAppear(boss) && !cycleMode.equals("none")) {
                 raidCrystal.generateRaid(level, pos, state);
-                RaidDenPlus.LOGGER.debug("The den at {} is due a new boss (had {})", pos.toShortString(), boss);
                 return;
             }
-            String mode = value(state, "cycle_mode");
-            records.due(pos, cycle > 0 && resets && left > 0 && (mode.equals("config") || mode.equals("all")) ? now + left
-                    : left > 0 || !resets ? -1 : records.due(pos));
+            if (getCycleTicks() > 0 && ticksLeft > 0 && (cycleMode.equals("config") || cycleMode.equals("all"))) {
+                records.setChangesAt(pos, level.getGameTime() + ticksLeft);
+            } else if (ticksLeft > 0 || !canReset) records.setChangesAt(pos, -1);
         } catch (RuntimeException e) {
-            fail(e);
+            logFailure(e);
         }
     }
 
-    public static boolean take(Level level, BlockPos pos, RaidCrystalBlockEntity crystal, BlockState state) {
-        if (!(level instanceof ServerLevel server) || broken) return false;
+    public static boolean takeShownBoss(Level level, BlockPos pos, RaidCrystalBlockEntity crystal, BlockState state) {
+        if (!(level instanceof ServerLevel serverLevel)) return false;
         try {
-            return shown(server, DenRecords.get(server), pos, crystal, state);
+            return giveShownBoss(serverLevel, DenRecords.get(serverLevel), pos, crystal, state);
         } catch (RuntimeException e) {
-            return fail(e);
+            return logFailure(e);
         }
     }
 
-    private static boolean shown(ServerLevel level, DenRecords records, BlockPos pos, RaidCrystalBlockEntity crystal, BlockState state) {
-        DenRecords.Next next = records.next(pos);
+    private static boolean giveShownBoss(ServerLevel level, DenRecords records, BlockPos pos, RaidCrystalBlockEntity crystal,
+            BlockState state) {
+        DenRecords.NextBoss next = records.getNextBoss(pos);
         if (next == null) return false;
-        records.next(pos, null);
-        if (!bosses().exists(next.boss()) || !give(level, pos, crystal, state, next)) return false;
-        long cycle = cycle();
-        records.due(pos, cycle > 0 ? next.at() + cycle : 0);
+        if (RedDistortions.leaveWall(level, pos, crystal)) return true;
+        records.setNextBoss(pos, null);
+        if (!getBossRegistry().exists(next.boss()) || !UnsetMegas.canAppear(next.boss())
+                || !applyNextBoss(level, pos, crystal, state, next)) {
+            return false;
+        }
+        long cycleTicks = getCycleTicks();
+        records.setChangesAt(pos, cycleTicks > 0 ? next.changesAt() + cycleTicks : 0);
         return true;
     }
 
-    private static long resetTicks() {
-        RaidConfig c = CobblemonRaidDens.CONFIG;
-        return c == null ? 0 : c.reset_time * 20L;
-    }
-
-    public static boolean unloaded(ServerLevel level, DenRecords records, BlockPos pos, int stars, String was) {
-        if (broken) return false;
-        long at = records.due(pos);
+    public static boolean updateUnloadedDen(ServerLevel level, DenRecords records, BlockPos pos, int stars) {
+        long dueTime = records.getChangesAt(pos);
         long now = level.getGameTime();
-        boolean off = !SvRaidStars.offered(stars);
-        if (!off && (at < 0 || at > 0 && now < at)) return false;
+        DenRecords.NextBoss next = records.getNextBoss(pos);
+        boolean bossStillValid = SvRaidStars.isOffered(stars) && UnsetMegas.canAppear(next != null ? next.boss() : records.getBoss(pos));
+        if (bossStillValid && (dueTime < 0 || dueTime > 0 && now < dueTime)) return false;
         try {
-            long cycle = cycle();
-            if (cycle <= 0) return false;
+            long cycleTicks = getCycleTicks();
+            if (cycleTicks <= 0) return false;
             RandomSource random = level.getRandom();
             RaidTier tier = RaidTier.getWeightedRandom(random, level);
             ResourceLocation boss;
-            MegaDens.ahead(records, pos);
+            records.onReset(pos);
+            MegaDens.beforePreviewPick(records, pos);
             try {
-                boss = bosses().getRandomRaidBoss(random, level, tier, null, null, false);
+                boss = getBossRegistry().getRandomRaidBoss(random, level, tier, null, null, false);
             } finally {
-                MegaDens.picked();
+                MegaDens.afterBossPick();
             }
             if (boss == null) return false;
-            RaidTier picked = SvRaidTiers.tierOf(boss);
-            if (picked != null) tier = picked;
-            long when = at > 0 && now >= at ? at + (now - at) / cycle * cycle : now;
-            String[] types = SvRaidTypes.TYPES;
-            boolean mega = MegaDens.is(boss);
-            String type = mega ? MegaDens.type(SvRaidTiers.typeOf(boss)).getSerializedName()
-                    : MaxRaids.nextBossUnloaded(records, pos, was) ? MaxRaids.STELLAR
-                            : types[ThreadLocalRandom.current().nextInt(types.length)].toLowerCase(Locale.ROOT);
-            if (!mega) boss = fitting(boss, tier, type.equals(MaxRaids.STELLAR), level, random);
-            String own = mega || type.equals(MaxRaids.STELLAR) ? null : SvRaidStars.crystalType(tier.ordinal() + 1, boss);
-            if (own != null) type = own;
-            bosses().requestRaidBoss(boss);
-            records.due(pos, when + cycle);
-            records.next(pos, new DenRecords.Next(pos, boss, tier.name().toLowerCase(Locale.ROOT), tier.ordinal() + 1, type, when));
-            RaidDenPlus.LOGGER.debug("The den at {} will be {} ({}, {} Tera)", pos.toShortString(), boss, tier, type);
+            RaidTier bossTier = SvRaidTiers.getTier(boss);
+            if (bossTier != null) tier = bossTier;
+            String type;
+            if (MegaDens.isMega(boss)) {
+                type = MegaDens.getCrystalType(SvRaidTiers.getType(boss)).getSerializedName();
+            } else {
+                boolean isMax = MaxRaids.isNextBossMaxUnloaded(records, pos);
+                type = isMax ? MaxRaids.STELLAR : SvRaidTypes.randomType();
+                boss = findFittingBoss(boss, tier, isMax, level, random);
+                String fixedType = isMax ? null : SvRaidStars.getCrystalType(tier.ordinal() + 1, boss);
+                if (fixedType != null) type = fixedType;
+            }
+            getBossRegistry().requestRaidBoss(boss);
+            // The dens could've been due to change a few times by now
+            long changedAt = now;
+            if (dueTime > 0 && now >= dueTime) changedAt = dueTime + (now - dueTime) / cycleTicks * cycleTicks;
+
+            records.setChangesAt(pos, changedAt + cycleTicks);
+            records.setNextBoss(pos, new DenRecords.NextBoss(pos, boss, tier.name().toLowerCase(Locale.ROOT), tier.ordinal() + 1, type,
+                    changedAt));
             return true;
         } catch (RuntimeException e) {
-            return fail(e);
+            return logFailure(e);
         }
     }
 
-    public static boolean early(ServerLevel level, DenRecords records, BlockPos pos, MapDens.Den den) {
-        if (broken || !den.boss().isEmpty() || den.type().equals(MegaDens.CARD) || !den.active() || records.next(pos) != null
-                || records.boss(pos) != null || records.beatenByAnyone(pos))
+    public static boolean pickEarlyBoss(ServerLevel level, DenRecords records, BlockPos pos, MapDens.Den den) {
+        if (!den.boss().isEmpty() || den.type().equals(MegaDens.MAP_CARD) || !den.active() || records.getNextBoss(pos) != null
+                || records.getBoss(pos) != null || records.isBeatenByAnyone(pos)) {
             return false;
-        RaidTier[] tiers = RaidTier.values();
+        }
+
         int stars = den.stars();
-        if (stars < 1 || stars > tiers.length || !SvRaidStars.offered(stars)) return false;
-        long due = records.due(pos);
+        if (stars < 1 || stars > RaidTier.values().length || !SvRaidStars.isOffered(stars)) return false;
+        long dueTime = records.getChangesAt(pos);
         long now = level.getGameTime();
-        if (due <= now) return false;
+        if (dueTime <= now) return false;
         try {
-            long cycle = cycle();
-            if (cycle <= 0 || due - now > cycle) return false;
-            RaidTier tier = tiers[stars - 1];
-            ResourceLocation boss = bosses().getRandomRaidBoss(level.getRandom(), level, tier, null, null, false);
+            long cycleTicks = getCycleTicks();
+            if (cycleTicks <= 0 || dueTime - now > cycleTicks) return false;
+            RaidTier tier = RaidTier.values()[stars - 1];
+            ResourceLocation boss = getBossRegistry().getRandomRaidBoss(level.getRandom(), level, tier, null, null, false);
             if (boss == null) return false;
-            RaidTier picked = SvRaidTiers.tierOf(boss);
-            if (picked != null && picked != tier) return false;
-            boss = fitting(boss, tier, den.type().equals(MaxRaids.STELLAR), level, level.getRandom());
-            bosses().requestRaidBoss(boss);
-            records.next(pos, new DenRecords.Next(pos, boss, tier.name().toLowerCase(Locale.ROOT), stars, den.type(), due - cycle));
-            RaidDenPlus.LOGGER.debug("The den at {} had no boss on the map: it will be {} ({} stars, {} Tera, same clock)",
-                    pos.toShortString(), boss, stars, den.type());
+            RaidTier bossTier = SvRaidTiers.getTier(boss);
+            if (bossTier != null && bossTier != tier) return false;
+            boss = findFittingBoss(boss, tier, den.type().equals(MaxRaids.STELLAR), level, level.getRandom());
+            getBossRegistry().requestRaidBoss(boss);
+            records.setNextBoss(pos, new DenRecords.NextBoss(pos, boss, tier.name().toLowerCase(Locale.ROOT), stars, den.type(),
+                    dueTime - cycleTicks));
             return true;
         } catch (RuntimeException e) {
-            return fail(e);
+            return logFailure(e);
         }
     }
 
-    private static boolean give(ServerLevel level, BlockPos pos, RaidCrystalBlockEntity crystal, BlockState state, DenRecords.Next next) {
-        boolean max = next.type().equals(MaxRaids.STELLAR);
-        if (max && !MaxRaids.mayStayMax(level, pos, state)) {
-            max = false;
-            String own = SvRaidStars.crystalType(next.stars(), next.boss());
-            next = new DenRecords.Next(next.pos(), next.boss(), next.tier(), next.stars(),
-                    own != null ? own
-                            : SvRaidTypes.TYPES[ThreadLocalRandom.current().nextInt(SvRaidTypes.TYPES.length)].toLowerCase(Locale.ROOT),
-                    next.at());
+    private static boolean applyNextBoss(ServerLevel level, BlockPos pos, RaidCrystalBlockEntity crystal, BlockState state,
+            DenRecords.NextBoss next) {
+        String type = next.type();
+        // Turns out there's no room for a Max den
+        if (type.equals(MaxRaids.STELLAR) && !MaxRaids.canStayMax(level, pos, state)) {
+            String fixedType = SvRaidStars.getCrystalType(next.stars(), next.boss());
+            type = fixedType == null ? SvRaidTypes.randomType() : fixedType;
         }
-        BlockState to = with(with(with(state, "raid_tier", next.tier()), "raid_type", next.type()), "is_active", "true");
-        if (to == null) return false;
-        crystal.setRaidBoss(next.boss(), next.at());
+
+        boolean isMax = type.equals(MaxRaids.STELLAR);
+        BlockState newState = withProperty(withProperty(withProperty(state, "raid_tier", next.tier()), "raid_type", type),
+                "is_active", "true");
+        if (newState == null) return false;
+        crystal.setRaidBoss(next.boss(), next.changesAt());
         crystal.setWishesLeft(CobblemonRaidDens.CONFIG.wish_uses);
-        SvRaidTypes.keep(crystal);
-        bosses().requestRaidBoss(next.boss());
-        DenBlocks.set(level, pos, to, 2);
-        RaidDenPlus.LOGGER.debug("The den at {} now has the boss the map showed: {}, {} stars, {} Tera", pos.toShortString(), next.boss(),
-                next.stars(), next.type());
-        if (max) MaxRaids.turnedMax(level, pos);
-        fitDen(level, pos, crystal, to, max);
+        SvRaidTypes.cancelRoll(crystal);
+        getBossRegistry().requestRaidBoss(next.boss());
+        DenBlocks.setBlock(level, pos, newState, 2);
+        if (isMax) MaxRaids.clearPlantsAround(level, pos);
+        replaceUnfitBoss(level, pos, crystal, newState, isMax);
         return true;
     }
 
-    static boolean fitSix(ServerLevel level, BlockPos pos, BlockEntity crystal, BlockState state, boolean max) {
-        if (broken || !(crystal instanceof RaidCrystalBlockEntity raidCrystal) || !SvRaidStars.offered(6)) return false;
-        if (!state.hasProperty(RaidCrystalBlock.RAID_TIER) || state.getValue(RaidCrystalBlock.RAID_TIER) != RaidTier.TIER_SIX) return false;
-        try {
-            ResourceLocation boss = raidCrystal.getRaidBossLocation();
-            if (boss == null || sixFits(boss, max)) return false;
-            ResourceLocation to = sixFor(max, level.getRandom());
-            if (to == null) {
-                RaidDenPlus.LOGGER.warn("The 6 star den at {} has {}, but no {} boss was found to replace it", pos.toShortString(), boss,
-                        max ? "G-Max" : "Tera");
-                return false;
-            }
-            swap(level, raidCrystal, to);
-            RaidDenPlus.LOGGER.debug("The 6 star {} den at {}: {} swapped for {}", max ? "Max" : "Tera", pos.toShortString(), boss, to);
-            return true;
-        } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't fit the 6 star den at {}", pos.toShortString(), e);
+    static boolean replaceUnfitBoss(ServerLevel level, BlockPos pos, BlockEntity crystal, BlockState state, boolean isMaxDen) {
+        int stars = SvRaidTiers.getStars(state);
+        if (MegaDens.isMega(crystal) || !(crystal instanceof RaidCrystalBlockEntity raidCrystal) || stars == 0
+                || !SvRaidStars.isOffered(stars)) {
             return false;
         }
-    }
 
-    static boolean fitDen(ServerLevel level, BlockPos pos, BlockEntity crystal, BlockState state, boolean max) {
-        if (MegaDens.is(crystal)) return false;
-        if (broken || !(crystal instanceof RaidCrystalBlockEntity raidCrystal) || !state.hasProperty(RaidCrystalBlock.RAID_TIER))
-            return false;
-        RaidTier tier = state.getValue(RaidCrystalBlock.RAID_TIER);
-        if (tier == RaidTier.TIER_SIX) return fitSix(level, pos, crystal, state, max);
-        if (!SvRaidStars.offered(tier.ordinal() + 1)) return false;
         try {
             ResourceLocation boss = raidCrystal.getRaidBossLocation();
             if (boss == null) return false;
-            if (SvRaidTiers.denFits(boss, max)) return !max && retype(level, pos, state, boss, tier);
-            ResourceLocation to = fitting(boss, tier, max, level, level.getRandom());
-            if (to.equals(boss)) {
-                RaidDenPlus.LOGGER.debug("The {} den at {} has {}, which can't be its boss, and nothing else fits", max ? "Max" : "Tera",
-                        pos.toShortString(), boss);
+            if (isAllowedInDen(boss, stars == 6, isMaxDen)) return !isMaxDen && updateCrystalType(level, pos, state, boss, stars);
+            ResourceLocation newBoss = findFittingBoss(boss, RaidTier.values()[stars - 1], isMaxDen, level, level.getRandom());
+            if (newBoss.equals(boss)) {
+                if (stars == 6 && LOGGED.add(level.dimension().location() + pos.toShortString())) {
+                    RaidDenPlus.LOGGER.warn("The 6 star den at {} has {}, but no {} boss was found to replace it", pos.toShortString(), boss,
+                            isMaxDen ? "G-Max" : "Tera");
+                }
                 return false;
             }
-            swap(level, raidCrystal, to);
-            RaidDenPlus.LOGGER.debug("The {} star {} den at {}: {} swapped for {}", tier.ordinal() + 1, max ? "Max" : "Tera",
-                    pos.toShortString(), boss, to);
-            if (!max) retype(level, pos, level.getBlockState(pos), to, tier);
+            RaidResetContext lastReset = ((RaidCrystalResetAccessor) raidCrystal).raid_den_plus$getLastReset();
+            raidCrystal.setRaidBoss(newBoss, lastReset == null ? level.getGameTime() : lastReset.gameTime());
+            // The new one still changes at the same time
+            if (lastReset != null) ((RaidCrystalResetAccessor) raidCrystal).raid_den_plus$setLastReset(lastReset);
+
+            SvRaidTypes.cancelRoll(raidCrystal);
+            getBossRegistry().requestRaidBoss(newBoss);
+            if (!isMaxDen) updateCrystalType(level, pos, level.getBlockState(pos), newBoss, stars);
             return true;
         } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't fit the den at {}", pos.toShortString(), e);
-            return false;
+            return logFailure(e);
         }
     }
 
-    private static boolean retype(ServerLevel level, BlockPos pos, BlockState state, ResourceLocation boss, RaidTier tier) {
-        String own = SvRaidStars.crystalType(tier.ordinal() + 1, boss);
-        if (own == null || own.equals(value(state, "raid_type"))) return false;
-        BlockState to = with(state, "raid_type", own);
-        if (to == null) return false;
-        DenBlocks.set(level, pos, to, 2);
-        RaidDenPlus.LOGGER.debug("The 7 star den at {} now shows {}'s Tera type, {}", pos.toShortString(), boss, own);
+    private static boolean updateCrystalType(ServerLevel level, BlockPos pos, BlockState state, ResourceLocation boss, int stars) {
+        String fixedType = SvRaidStars.getCrystalType(stars, boss);
+        BlockState newState;
+        if (fixedType == null || fixedType.equals(MaxRaids.getPropertyValue(state, "raid_type"))) newState = null;
+        else newState = withProperty(state, "raid_type", fixedType);
+        if (newState == null) return false;
+        DenBlocks.setBlock(level, pos, newState, 2);
         return true;
     }
 
-    private static ResourceLocation fitting(ResourceLocation boss, RaidTier tier, boolean max, Level level, RandomSource random) {
-        if (tier == RaidTier.TIER_SIX) {
-            if (sixFits(boss, max)) return boss;
-            ResourceLocation fit = sixFor(max, random);
-            return fit == null ? boss : fit;
+    private static ResourceLocation findFittingBoss(ResourceLocation boss, RaidTier tier, boolean isMaxDen, Level level,
+            RandomSource random) {
+        boolean isSixStar = tier == RaidTier.TIER_SIX;
+        if (isAllowedInDen(boss, isSixStar, isMaxDen)) return boss;
+        ResourceLocation other;
+        if (isSixStar) other = pickSixStarBoss(isMaxDen, random);
+        else other = SvRaidTiers.pickBossForDen(random, level, tier, isMaxDen);
+        if (other == null || !isSixStar && (SvRaidTiers.getStars(other) != tier.ordinal() + 1 || !SvRaidTiers.fitsDen(other, isMaxDen))) {
+            return boss;
         }
-        if (SvRaidTiers.denFits(boss, max)) return boss;
-        ResourceLocation fit = SvRaidTiers.pickFor(random, level, tier, max);
-        return fit != null && SvRaidTiers.starsOf(fit) == tier.ordinal() + 1 && SvRaidTiers.denFits(fit, max) ? fit : boss;
+        return other;
     }
 
-    private static void swap(ServerLevel level, RaidCrystalBlockEntity crystal, ResourceLocation to) {
-        RaidResetContext reset = ((RaidCrystalResetAccessor) crystal).raid_den_plus$getLastReset();
-        crystal.setRaidBoss(to, reset == null ? level.getGameTime() : reset.gameTime());
-        if (reset != null) ((RaidCrystalResetAccessor) crystal).raid_den_plus$setLastReset(reset);
-        SvRaidTypes.keep(crystal);
-        bosses().requestRaidBoss(to);
+    static boolean canBeInDen(ResourceLocation boss, boolean isMaxDen) {
+        return isAllowedInDen(boss, isSixStar(boss), isMaxDen);
     }
 
-    static boolean canBe(ResourceLocation boss, boolean max) {
-        return six(boss) ? sixFits(boss, max) : SvRaidTiers.denFits(boss, max);
-    }
-
-    static boolean sixFits(ResourceLocation boss, boolean max) {
-        return max ? SvRaidStars.gmax(boss) || SvRaidTiers.otherPack(boss) && SvRaidTiers.dynamaxOnly(boss)
-                : !SvRaidStars.gmax(boss) && SvRaidTiers.denFits(boss, false);
-    }
-
-    static @Nullable ResourceLocation sixFor(boolean max, RandomSource random) {
-        List<ResourceLocation> fits = new ArrayList<>();
-        for (ResourceLocation id : List.copyOf(bosses().getAll())) {
-            if (!StandardDens.is(id) && !MegaDens.is(id) && six(id) && sixFits(id, max)) fits.add(id);
+    // 6 star Max dens only have G-Max bosses or ones that another pack made for Dynamax
+    private static boolean isAllowedInDen(ResourceLocation boss, boolean isSixStar, boolean isMaxDen) {
+        if (!isSixStar) return SvRaidTiers.fitsDen(boss, isMaxDen);
+        if (isMaxDen) {
+            return SvRaidStars.isGmax(boss) || SvRaidTiers.isFromOtherPack(boss) && SvRaidTiers.isDynamaxOnly(boss);
         }
-        if (max) return weighted(fits, random);
-        for (int tries = 0; tries < 60 && !fits.isEmpty(); tries++) {
-            ResourceLocation id = SvRaidTiers.pickBySpecies(fits, random);
-            if (bosses().exists(id) && SvRaidTiers.fits(6, id)) return id;
+        return !SvRaidStars.isGmax(boss) && SvRaidTiers.fitsDen(boss, false);
+    }
+
+    static @Nullable ResourceLocation pickSixStarBoss(boolean isMaxDen, RandomSource random) {
+        List<ResourceLocation> candidates = List.copyOf(getBossRegistry().getAll()).stream()
+                .filter(id -> !StandardDens.isStandard(id) && !MegaDens.isMega(id) && isSixStar(id)
+                && isAllowedInDen(id, true, isMaxDen)).toList();
+        if (isMaxDen) return SvRaidTiers.pickWeighted(candidates.stream().filter(id -> SvRaidTiers.canHaveStars(6, id)).toList(), random);
+        for (int attempt = 0; attempt < 60 && !candidates.isEmpty(); attempt++) {
+            ResourceLocation id = SvRaidTiers.pickBySpecies(candidates, random);
+            if (SvRaidTiers.canHaveStars(6, id)) return id;
         }
         return null;
     }
 
-    private static @Nullable ResourceLocation weighted(List<ResourceLocation> ids, RandomSource random) {
-        List<ResourceLocation> kept = new ArrayList<>();
-        List<Double> weights = new ArrayList<>();
-        double total = 0;
-        for (ResourceLocation id : ids) {
-            Integer index = bosses().getIndex(id);
-            double weight = index == null ? 0 : bosses().getWeight(index);
-            if (weight <= 0 || !bosses().exists(id) || !SvRaidStars.gmax(id) && !SvRaidTiers.fits(6, id)) continue;
-            kept.add(id);
-            weights.add(weight);
-            total += weight;
-        }
-        double roll = random.nextDouble() * total;
-        for (int i = 0; i < kept.size(); i++) {
-            if ((roll -= weights.get(i)) < 0) return kept.get(i);
-        }
-        return kept.isEmpty() ? null : kept.getLast();
-    }
-
-    private static boolean six(ResourceLocation id) {
+    private static boolean isSixStar(ResourceLocation id) {
         if (id.getNamespace().equals(RaidDenPlus.NAMESPACE)) return id.getPath().startsWith("t6/");
-        return SvRaidTiers.tierOf(id) == RaidTier.TIER_SIX;
+        return SvRaidTiers.getTier(id) == RaidTier.TIER_SIX;
     }
 
-    private static @Nullable BlockState with(@Nullable BlockState state, String property, String value) {
-        Property<?> p = state == null ? null : state.getBlock().getStateDefinition().getProperty(property);
-        return p == null ? null : set(state, p, value);
+    // Found by name in case Raid Dens changes its crystals
+    static @Nullable BlockState withProperty(@Nullable BlockState state, String property, String value) {
+        Property<?> foundProperty = null;
+        if (state != null) foundProperty = state.getBlock().getStateDefinition().getProperty(property);
+        if (foundProperty == null) return null;
+        return withParsedValue(state, foundProperty, value);
     }
 
-    private static <T extends Comparable<T>> @Nullable BlockState set(BlockState state, Property<T> p, String value) {
-        return p.getValue(value).map(v -> state.setValue(p, v)).orElse(null);
-    }
-
-    private static String value(BlockState state, String property) {
-        Property<?> p = state.getBlock().getStateDefinition().getProperty(property);
-        return p == null ? "" : name(state, p);
-    }
-
-    private static <T extends Comparable<T>> String name(BlockState state, Property<T> p) {
-        return p.getName(state.getValue(p));
+    private static <T extends Comparable<T>> @Nullable BlockState withParsedValue(BlockState state, Property<T> property, String value) {
+        return property.getValue(value).map(parsed -> state.setValue(property, parsed)).orElse(null);
     }
 }

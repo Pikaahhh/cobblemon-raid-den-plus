@@ -13,19 +13,15 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 
-/** The raid battle menu's Run: gives the raid up and sends the player home, greyed with a reason while another real player is in it. */
 public final class RaidRunButton {
-    private static final int W = 90;
-    private static final int H = 26;
-    private static final int TEXT_X = 6;
-    private static final int TEXT_Y = 8;
-    private static final int[] SHAPE_LEFT = {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 4, 5};
-    private static final int[] SHAPE_RIGHT = {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
-    private static final Component BLOCKED = Component.translatable("raid_den_plus.sv_raid.no_run");
+    private static final int WIDTH = 90;
+    private static final int HEIGHT = 26;
+    private static final int[] LEFT_INSETS = {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 4, 5};
+    private static final int[] RIGHT_INSETS = {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    private static boolean lastForfeit;
     private final ResourceLocation texture;
     private final MutableComponent label;
     private final int x, y;
-    private static boolean lastForfeit;
 
     public RaidRunButton(boolean forfeit, int x, int y) {
         lastForfeit = forfeit;
@@ -35,46 +31,43 @@ public final class RaidRunButton {
         this.y = y;
     }
 
-    static RaidRunButton again(int x, int y) {
-        return new RaidRunButton(lastForfeit, x, y);
-    }
+    static RaidRunButton createLikeLast(int x, int y) { return new RaidRunButton(lastForfeit, x, y); }
+    private static boolean isBlocked() { return !MegaDuelClient.isActive() && SvRaidCheerClient.hasAllies(); }
 
-    private static boolean blocked() {
-        return !MegaDuelClient.on() && SvRaidCheerClient.othersHere();
-    }
-
-    private boolean over(double mouseX, double mouseY) {
-        return mouseX >= x && mouseY >= y && mouseX <= x + W && mouseY <= y + H;
+    private boolean isHovered(double mouseX, double mouseY) {
+        return mouseX >= x && mouseY >= y && mouseX <= x + WIDTH && mouseY <= y + HEIGHT;
     }
 
     public void render(GuiGraphics context, int mouseX, int mouseY) {
         double opacity = CobblemonClient.INSTANCE.getBattleOverlay().getOpacityRatio();
         if (opacity < 0.1) return;
-        boolean over = over(mouseX, mouseY);
+        boolean hovered = isHovered(mouseX, mouseY);
         RenderSystem.enableBlend();
         context.setColor(1f, 1f, 1f, (float) Math.min(1.0, opacity));
-        context.blit(texture, x, y, 0, over ? H : 0, W, H, W, H * 2);
+        context.blit(texture, x, y, 0, hovered ? HEIGHT : 0, WIDTH, HEIGHT, WIDTH, HEIGHT * 2);
         context.setColor(1f, 1f, 1f, 1f);
-        RenderHelperKt.drawScaledText(context, null, label, x + TEXT_X, y + TEXT_Y, 1f, opacity, Integer.MAX_VALUE, 0xFFFFFFFF, false, true,
-                null, null);
-        if (!blocked()) return;
-        grey(context, x, y, opacity);
-        if (over) context.renderTooltip(Minecraft.getInstance().font, BLOCKED, mouseX, mouseY);
+        RenderHelperKt.drawScaledText(context, null, label, x + 6, y + 8, 1f, opacity, Integer.MAX_VALUE, 0xFFFFFFFF, false, true, null,
+                null);
+        if (!isBlocked()) return;
+        drawGrey(context, x, y, opacity);
+        if (hovered) {
+            context.renderTooltip(Minecraft.getInstance().font, Component.translatable("raid_den_plus.sv_raid.no_run"), mouseX, mouseY);
+        }
     }
 
     public boolean click(double mouseX, double mouseY) {
-        if (!over(mouseX, mouseY)) return false;
-        if (!blocked()) {
+        if (!isHovered(mouseX, mouseY)) return false;
+        if (!isBlocked()) {
             Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(CobblemonSounds.GUI_CLICK, 1f));
             SvRaidHudClient.giveUp();
         }
         return true;
     }
 
-    public static void grey(GuiGraphics context, int x, int y, double opacity) {
-        int shade = ((int) Math.round(150 * Math.min(1.0, opacity)) << 24) | 0x202020;
-        for (int row = 0; row < H; row++) {
-            context.fill(x + SHAPE_LEFT[row], y + row, x + W - SHAPE_RIGHT[row], y + row + 1, shade);
+    public static void drawGrey(GuiGraphics context, int x, int y, double opacity) {
+        int colour = (int) Math.round(150 * Math.min(1.0, opacity)) << 24 | 0x202020;
+        for (int row = 0; row < HEIGHT; row++) {
+            context.fill(x + LEFT_INSETS[row], y + row, x + WIDTH - RIGHT_INSETS[row], y + row + 1, colour);
         }
     }
 }

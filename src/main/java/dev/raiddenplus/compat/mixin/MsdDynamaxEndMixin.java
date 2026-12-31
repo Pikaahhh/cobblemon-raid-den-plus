@@ -9,7 +9,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Holds back Mega Showdown's Dynamax end until the turn is over. */
 @Mixin(value = CobbleEvents.class, remap = false)
 public abstract class MsdDynamaxEndMixin {
     @Inject(method = "dynamaxEnded", at = @At("HEAD"), cancellable = true, remap = false)

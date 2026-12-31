@@ -7,122 +7,93 @@ import dev.raiddenplus.RaidDenPlus;
 import net.fabricmc.loader.api.FabricLoader;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-/** The real power of a Max Move or G-Max Move. */
 public final class MaxPower {
-    private static final Set<String> OWN_POWER = Set.of("gmaxdrumsolo", "gmaxfireball", "gmaxhydrosnipe");
-    private static final String MEGA_SHOWDOWN_MOVES = "assets/mega_showdown/showdown/moves.js";
-    private static final String COBBLEMON_SHOWDOWN = "data/cobblemon/showdown.zip";
-    private static final String ZIP_MOVES = "data/moves.js";
-    private static final Pattern KEY = Pattern.compile("^  (?:\"([^\"]+)\"|([A-Za-z0-9_$]+)): \\{\\s*$");
-    private static final Pattern MAX = Pattern.compile("^    maxMove: \\{ basePower: (\\d+) \\}");
-    private static @Nullable Map<String, Integer> written;
+    private static final Set<String> KEEPS_OWN_POWER = Set.of("gmaxdrumsolo", "gmaxfireball", "gmaxhydrosnipe");
+    private static final Pattern MOVE_LINE = Pattern.compile("^  (?:\"([^\"]+)\"|([A-Za-z0-9_$]+)): \\{\\s*$");
+    private static final Pattern MAX_POWER_LINE = Pattern.compile("^    maxMove: \\{ basePower: (\\d+) \\}");
+    private static final int[][] POWER_STEPS = {{150, 150, 100}, {110, 140, 95}, {75, 130, 90}, {65, 120, 85}, {55, 110, 80},
+            {45, 100, 75}};
+    private static @Nullable Map<String, Integer> showdownPowers;
 
-    private MaxPower() {
-    }
+    private MaxPower() {}
 
-    public static int of(String baseMove, String maxMove) {
-        String max = id(maxMove);
-        if (OWN_POWER.contains(max)) {
-            MoveTemplate own = Moves.getByName(max);
-            return own == null ? -1 : (int) Math.round(own.getPower());
+    public static int getMaxPower(String baseMove, String maxMove) {
+        String maxId = toShowdownId(maxMove);
+        String id = toShowdownId(baseMove);
+        if (KEEPS_OWN_POWER.contains(maxId)) {
+            MoveTemplate maxTemplate = Moves.getByName(maxId);
+            if (maxTemplate == null) return -1;
+            return (int) Math.round(maxTemplate.getPower());
         }
-        String id = id(baseMove);
-        MoveTemplate base = Moves.getByName(id);
-        if (base == null || base.getDamageCategory() == DamageCategories.INSTANCE.getSTATUS() || id.equals("struggle")) return -1;
-        Integer power = written().get(id);
-        return power != null ? power : powerFor(base.getPower(), base.getElementalType().getName());
+        MoveTemplate baseTemplate = Moves.getByName(id);
+        if (baseTemplate == null || baseTemplate.getDamageCategory() == DamageCategories.INSTANCE.getSTATUS() || id.equals("struggle")) {
+            return -1;
+        }
+        Integer power = getShowdownPowers().get(id);
+        if (power != null) return power;
+        return getDefaultPower(baseTemplate.getPower(), baseTemplate.getElementalType().getName());
     }
 
-    static int powerFor(double basePower, String type) {
+    private static int getDefaultPower(double basePower, String type) {
+        boolean isWeakType = type.equalsIgnoreCase("fighting") || type.equalsIgnoreCase("poison");
         if (basePower <= 0) return 100;
-        String t = type.toLowerCase(Locale.ROOT);
-        if (t.equals("fighting") || t.equals("poison")) {
-            if (basePower >= 150) return 100;
-            if (basePower >= 110) return 95;
-            if (basePower >= 75) return 90;
-            if (basePower >= 65) return 85;
-            if (basePower >= 55) return 80;
-            if (basePower >= 45) return 75;
-            return 70;
-        }
-        if (basePower >= 150) return 150;
-        if (basePower >= 110) return 140;
-        if (basePower >= 75) return 130;
-        if (basePower >= 65) return 120;
-        if (basePower >= 55) return 110;
-        if (basePower >= 45) return 100;
-        return 90;
+        for (int[] step : POWER_STEPS) if (basePower >= step[0]) return step[isWeakType ? 2 : 1];
+        return isWeakType ? 70 : 90;
     }
 
-    private static String id(String name) {
-        return name == null ? "" : name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    private static String toShowdownId(String name) {
+        if (name == null) return "";
+        return name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
     }
 
-    private static synchronized Map<String, Integer> written() {
-        if (written != null) return written;
-        Map<String, Integer> out = new HashMap<>();
-        String from = "nowhere";
+    private static Optional<Path> findFile(String modId, String path) {
+        return FabricLoader.getInstance().getModContainer(modId).flatMap(container -> container.findPath(path));
+    }
+
+    // Showdown has its own Max power for some moves and Mega Showdown swaps that file for its own copy
+    private static synchronized Map<String, Integer> getShowdownPowers() {
+        if (showdownPowers != null) return showdownPowers;
+
+        Map<String, Integer> powers = new HashMap<>();
         try {
-            Optional<Path> mega = FabricLoader.getInstance()
-                    .getModContainer("mega_showdown")
-                    .flatMap(mod -> mod.findPath(MEGA_SHOWDOWN_MOVES));
-            if (mega.isPresent() && Files.isRegularFile(mega.get())) {
-                try (InputStream in = Files.newInputStream(mega.get())) {
-                    read(in, out);
+            Optional<Path> megaShowdownFile = findFile("mega_showdown", "assets/mega_showdown/showdown/moves.js")
+                    .filter(Files::isRegularFile);
+            Optional<Path> showdownZip = findFile("cobblemon", "data/cobblemon/showdown.zip");
+            if (megaShowdownFile.isPresent()) {
+                try (InputStream input = Files.newInputStream(megaShowdownFile.get())) {
+                    readPowers(input, powers);
                 }
-                from = "Mega Showdown's moves.js";
-            } else {
-                Optional<Path> zip = FabricLoader.getInstance()
-                        .getModContainer("cobblemon")
-                        .flatMap(mod -> mod.findPath(COBBLEMON_SHOWDOWN));
-                if (zip.isPresent()) {
-                    try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip.get()))) {
-                        for (ZipEntry entry; (entry = in.getNextEntry()) != null;) {
-                            if (!entry.getName().equals(ZIP_MOVES)) continue;
-                            read(in, out);
-                            from = "Cobblemon's showdown.zip";
-                            break;
-                        }
-                    }
+            } else if (showdownZip.isPresent()) {
+                try (ZipInputStream input = new ZipInputStream(Files.newInputStream(showdownZip.get()))) {
+                    ZipEntry entry = input.getNextEntry();
+                    while (entry != null && !entry.getName().equals("data/moves.js")) entry = input.getNextEntry();
+                    if (entry != null) readPowers(input, powers);
                 }
             }
         } catch (IOException | RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't read Showdown's moves data ({}); Max Move powers will use the default steps", e.toString());
         }
-        RaidDenPlus.LOGGER.debug("Read {} listed Max Move powers from {}", out.size(), from);
-        written = out;
-        return out;
+        return showdownPowers = powers;
     }
 
-    private static void read(InputStream in, Map<String, Integer> out) throws IOException {
-        BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+    private static void readPowers(InputStream input, Map<String, Integer> powers) throws IOException {
+        BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8));
         String move = null;
         for (String line; (line = reader.readLine()) != null;) {
-            Matcher key = KEY.matcher(line);
-            if (key.find()) {
-                move = id(key.group(1) != null ? key.group(1) : key.group(2));
-                continue;
-            }
-            if (move == null) continue;
-            Matcher max = MAX.matcher(line);
-            if (max.find()) out.put(move, Integer.parseInt(max.group(1)));
+            Matcher moveMatch = MOVE_LINE.matcher(line);
+            Matcher powerMatch = MAX_POWER_LINE.matcher(line);
+            if (moveMatch.find()) move = toShowdownId(moveMatch.group(1) != null ? moveMatch.group(1) : moveMatch.group(2));
+            else if (move != null && powerMatch.find()) powers.put(move, Integer.parseInt(powerMatch.group(1)));
         }
     }
 }

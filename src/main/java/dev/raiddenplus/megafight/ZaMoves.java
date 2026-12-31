@@ -1,415 +1,333 @@
 package dev.raiddenplus.megafight;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import dev.raiddenplus.RaidDenPlus;
+import com.google.gson.*;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
+import java.util.stream.Stream;
 
-/** The moves and damage tables the Mega fight runs on. */
 public final class ZaMoves {
     public record Bullet(double velocity, double life, double distance, double homing, int shape, double radius, double height,
-            boolean attackerSize) {
-        public double seconds() {
+            boolean scalesWithAttacker) {
+        public double getLifeSeconds() {
             if (life > 0) return life;
             if (velocity > 0 && distance > 0) return distance / velocity;
             return velocity > 0 ? 2.0 : 0.3;
         }
 
-        public double hitRadius() {
-            return Math.max(0.25, radius);
-        }
+        public double getHitRadius() { return Math.max(0.25, radius); }
     }
 
-    public record Attack(double hitInterval, boolean hitOnce, List<Bullet> bullets, boolean groundOnly, int lands, int playerDamage) {
+    public record Attack(double hitInterval, boolean hitOnce, List<Bullet> bullets, boolean groundOnly, int landingAttack,
+            int playerDamage) {}
+    public record StatChange(int stat, int value, int chance) {}
+
+    public record MoveExtras(double heal, double drain, double recoil, double hpCost, boolean curesStatus, boolean isAimed,
+            List<StatChange> userStatChanges) {
+        static final MoveExtras NONE = new MoveExtras(0, 0, 0, 0, false, false, List.of());
     }
 
-    public record Rank(int stat, int value, int chance) {
-    }
+    public static final class Move implements Cloneable {
+        public final String id;
+        public int number;
+        public String name = "";
+        public String category = "";
+        public int target;
+        public int type;
+        public int damageType;
+        public int power;
+        public int critRank;
+        public int hitChance;
+        public int playerDamage;
+        public int statusId;
+        public int statusChance;
+        public int statusTurns;
+        public List<StatChange> statChanges = List.of();
+        public boolean affectsUser;
+        public MoveExtras extras = MoveExtras.NONE;
 
-    public record More(double heal, double drain, double recoil, double cost, boolean cure, boolean aimed, List<Rank> own) {
-        static final More NONE = new More(0, 0, 0, 0, false, false, List.of());
-    }
+        public int chargeFrames;
+        public int loopFrames;
+        public int motion;
+        public double cooldownSeconds;
+        public double megaGain;
+        public double effectSeconds;
+        public double rangeMin, rangeMax;
+        public double effectiveRange;
+        public int approach;
+        public int shotsMin, shotsMax;
+        public int origin;
+        public double offsetX, offsetY, offsetZ;
+        public List<Attack> attacks = List.of();
 
-    public record Move(String id, int num, String name, String category, int target, int type, int damageType, int power, int critRank,
-            int sickId, int sickChance, int sickCont, List<Rank> ranks, boolean self, int chargeFrames, int loopFrames, double rangeMin,
-            double rangeMax, double recast, double megaGain, double effectTime, int shotsMin, int shotsMax, int hitChance, int origin,
-            String locator, double offX, double offY, double offZ, List<Attack> attacks, int moveType, int playerDamage, double effective,
-            int motion, More more) {
-        public boolean status() {
-            return "status".equals(category) || power <= 0;
+        Move(String id) { this.id = id; }
+
+        public boolean isStatus() { return "status".equals(category) || power <= 0; }
+
+        public boolean isPhysical() {
+            return damageType == 1 || damageType != 2 && "physical".equals(category);
         }
 
-        public boolean physical() {
-            if (damageType == 1) return true;
-            if (damageType == 2) return false;
-            return "physical".equals(category);
+        public boolean changesUserStats(StatChange rank) {
+            return affectsUser || target == 7 || rank.value > 0;
         }
 
-        public boolean ranksOnUser(Rank rank) {
-            return self || target == 7 || rank.value() > 0;
-        }
-
-        Move charged(int frames) {
-            return new Move(id, num, name, category, target, type, damageType, power, critRank, sickId, sickChance, sickCont, ranks, self,
-                    frames, loopFrames, rangeMin, rangeMax, recast, megaGain, effectTime, shotsMin, shotsMax, hitChance, origin, locator,
-                    offX, offY, offZ, attacks, moveType, playerDamage, effective, motion, more);
-        }
-
-        Move typed(int other) {
-            return other == type ? this
-                    : new Move(id, num, name, category, target, other, damageType, power, critRank, sickId, sickChance, sickCont, ranks,
-                            self, chargeFrames, loopFrames, rangeMin, rangeMax, recast, megaGain, effectTime, shotsMin, shotsMax, hitChance,
-                            origin, locator, offX, offY, offZ, attacks, moveType, playerDamage, effective, motion, more);
-        }
-
-        Move changed(int frames, double range, double cooldown) {
-            return new Move(id, num, name, category, target, type, damageType, power, critRank, sickId, sickChance, sickCont, ranks, self,
-                    frames, loopFrames, rangeMin, range, cooldown, megaGain, effectTime, shotsMin, shotsMax, hitChance, origin, locator,
-                    offX, offY, offZ, attacks, moveType, playerDamage, effective, motion, more);
-        }
-
-        public double reach() {
+        public double getReach() {
             return rangeMax > 0 ? rangeMax : 99;
         }
+
+        Move withChargeFrames(int frames) { return withTiming(frames, rangeMax, cooldownSeconds); }
+
+        Move withType(int newType) {
+            if (newType == type) return this;
+            Move changed = copy();
+            changed.type = newType;
+            return changed;
+        }
+
+        Move withPowerScale(double scale) {
+            Move changed = copy();
+            changed.power = (int) Math.round(power * scale);
+            return changed;
+        }
+
+        Move withTiming(int frames, double range, double cooldown) {
+            Move changed = copy();
+            changed.chargeFrames = frames;
+            changed.rangeMax = range;
+            changed.cooldownSeconds = cooldown;
+            return changed;
+        }
+
+        private Move copy() {
+            try {
+                return (Move) clone();
+            } catch (CloneNotSupportedException e) {
+                throw new AssertionError(e);
+            }
+        }
     }
 
-    public record Settings(double randomAmplitude, double wildBattle, double stab, double critical, double weatherAdvantage,
-            double weatherDisadvantage, double[] typeAff, double[] typeAffPlus, double[] megaTypeAff, int[] criticalRatio) {
-    }
+    public record Settings(double randomAmplitude, double wildBattleMultiplier, double sameTypeMultiplier, double criticalMultiplier,
+            double[] typeMultipliers, double[] plusTypeMultipliers, double[] megaBossTypeMultipliers, int[] critOdds) {}
 
     public static final int MOVE_IN_PLACE = 0;
     public static final int MOVE_RUN_IN = 1;
     public static final int MOVE_RANGED = 3;
 
-    private static final String[] AFF_KEYS = {"per_type_1_8", "per_type_1_4", "per_type_1_2", "per_type_1", "per_type_2", "per_type_4",
-            "per_type_8"};
-    private static final List<String> BOSS_OWN = List.of("type", "dmg", "pow", "crit", "sick", "ranks");
-    private static volatile Map<String, Move> moves;
-    private static volatile Map<String, List<Move>> bosses = Map.of();
-    private static volatile Map<String, Move> asBoss = Map.of();
-    private static volatile Map<String, Move> asPlus = Map.of();
-    private static volatile Map<Integer, Move> byNum = Map.of();
-    private static volatile Map<String, Move> own = Map.of();
-    private static volatile Map<String, Move> added = Map.of();
-    private static volatile Set<String> lowers = Set.of();
-    private static volatile int middle = 17;
-    private static volatile int least = 10;
-    private static volatile int most = 27;
-    private static volatile Map<String, List<Move>> picked = Map.of();
-    private static volatile Settings settings;
+    // Where the move happens. These are the numbers that Z-A uses
+    static final int ORIGIN_USER = 0;
+    static final int ORIGIN_TARGET = 1;
+    static final int ORIGIN_RUSH = 2;
+    static final int ORIGIN_USER_FLOOR = 4;
+    static final int ORIGIN_TARGET_FLOOR = 5;
+    static final int ORIGIN_UNDERGROUND = 6;
+    static final int ORIGIN_SKY = 7;
 
-    private ZaMoves() {
+    private static final String FOLDER = "/data/raid_den_plus/za/";
+    private static final String MOVES_FILE = FOLDER + "moves.json";
+    private static final String OWN_MOVES_FILE = FOLDER + "own_moves.json";
+    private static final String MORE_MOVES_FILE = FOLDER + "more_moves.json";
+    private static final String BOSS_MOVES_FILE = FOLDER + "boss_moves.json";
+    private static final JsonArray SELF_LOWERING_MOVES;
+    private static final JsonObject TRICK_ROOM;
+    private static final Settings SETTINGS = parseSettings(AddonFiles.read(FOLDER + "settings.json", false));
+    private static final Map<String, Move> MOVES = new HashMap<>();
+    private static final Map<String, Move> BOSS_VERSIONS = new HashMap<>();
+    private static final Map<String, Move> PLUS_VERSIONS = new HashMap<>();
+    private static final Map<String, Move> OWN_MOVES = new HashMap<>();
+    private static final Map<String, Move> EXTRA_MOVES = new HashMap<>();
+    private static final Map<Integer, Move> MOVES_BY_NUMBER = new HashMap<>();
+    private static final Map<String, List<Move>> BOSS_MOVES = new HashMap<>();
+    private static final Map<String, List<Move>> CHOSEN_BOSS_MOVES = new HashMap<>();
+
+    static {
+        JsonObject main = AddonFiles.read(MOVES_FILE, true);
+        JsonObject more = AddonFiles.read(MORE_MOVES_FILE, true);
+        SELF_LOWERING_MOVES = more.getAsJsonArray("lowers");
+        TRICK_ROOM = more.getAsJsonObject("trickroom");
+        AddonFiles.forEachEntry(MOVES_FILE, main.getAsJsonObject("moves"), (id, element) -> {
+            JsonObject json = element.getAsJsonObject();
+            MOVES.put(id, parseMove(id, json));
+            if (json.has("boss")) BOSS_VERSIONS.put(id, parseMove(id, applyChanges(json, json.getAsJsonObject("boss"))));
+            if (json.has("plus")) PLUS_VERSIONS.put(id, parseMove(id, applyChanges(json, json.getAsJsonObject("plus"))));
+        });
+        for (Move move : MOVES.values()) MOVES_BY_NUMBER.put(move.number, move);
+        AddonFiles.forEachEntry(MOVES_FILE, main.getAsJsonObject("boss"), (num, element) -> {
+            Move move = parseMove(getText(element.getAsJsonObject(), "base"), element.getAsJsonObject());
+            MOVES_BY_NUMBER.put(move.number, move);
+        });
+        AddonFiles.forEachEntry(OWN_MOVES_FILE, AddonFiles.read(OWN_MOVES_FILE, false), (id, element) -> addMove(OWN_MOVES, id, element));
+        AddonFiles.forEachEntry(MOVES_FILE, main.getAsJsonObject("bosses"),
+                (key, nums) -> BOSS_MOVES.put(key, nums.getAsJsonArray().asList().stream().map(num -> MOVES_BY_NUMBER.get(num.getAsInt()))
+                .filter(move -> move != null && !move.id.isEmpty()).toList()));
+        AddonFiles.forEachEntry(MORE_MOVES_FILE, more.getAsJsonObject("moves"), (id, element) -> {
+            if (!MOVES.containsKey(id)) addMove(EXTRA_MOVES, id, element);
+        });
+        AddonFiles.forEachEntry(BOSS_MOVES_FILE, AddonFiles.read(BOSS_MOVES_FILE, false), (species, ids) -> CHOSEN_BOSS_MOVES.put(species,
+                ids.getAsJsonArray().asList().stream().map(id -> MOVES.get(id.getAsString())).filter(Objects::nonNull)
+                        .map(move -> BOSS_VERSIONS.getOrDefault(move.id, move)).toList()));
     }
+
+    private ZaMoves() {}
 
     public static @Nullable Move get(@Nullable String id) {
         if (id == null) return null;
-        return all().get(id.toLowerCase(Locale.ROOT));
+        return MOVES.get(id.toLowerCase(Locale.ROOT));
     }
 
-    public static @Nullable Move usable(@Nullable String id) {
-        Move m = get(id);
-        return m != null || id == null ? m : added.get(id.toLowerCase(Locale.ROOT));
+    public static @Nullable Move getUsable(@Nullable String id) {
+        Move move = get(id);
+        if (move != null || id == null) return move;
+        return EXTRA_MOVES.get(id.toLowerCase(Locale.ROOT));
     }
 
-    static List<String> usableIds() {
-        List<String> out = new ArrayList<>(all().keySet());
-        out.addAll(added.keySet());
-        return out;
+    static List<String> getUsableIds() {
+        return Stream.concat(MOVES.keySet().stream(), EXTRA_MOVES.keySet().stream()).toList();
     }
 
-    static int swapped(int ticks) {
-        return Math.clamp(2L * middle - ticks, least, most);
+    // Trick Room makes the slow moves fast and the fast ones slow
+    static int swapSpeed(int ticks) {
+        return Math.clamp(2L * (int) getNumber(TRICK_ROOM, "middle") - ticks, (int) getNumber(TRICK_ROOM, "least"),
+                (int) getNumber(TRICK_ROOM, "most"));
     }
 
-    static boolean added(String id) {
-        if (moves == null) load();
-        return added.containsKey(id);
+    static boolean isExtraMove(String id) { return EXTRA_MOVES.containsKey(id); }
+
+    public static @Nullable Move getForBoss(@Nullable String id) {
+        Move move = get(id);
+        if (move == null) return null;
+        return BOSS_VERSIONS.getOrDefault(move.id, move);
     }
 
-    public static @Nullable Move forBoss(@Nullable String id) {
-        Move m = get(id);
-        return m == null ? null : asBoss.getOrDefault(m.id(), m);
+    static @Nullable Move getOwnMove(String id) { return OWN_MOVES.get(id); }
+    public static Move getPlusVersion(Move move) { return PLUS_VERSIONS.getOrDefault(move.id, move); }
+    public static Map<String, Move> getAll() { return Collections.unmodifiableMap(MOVES); }
+    public static @Nullable Move getByNumber(int number) { return MOVES_BY_NUMBER.get(number); }
+
+    public static List<Move> getBossMoves(String species) {
+        return BOSS_MOVES.getOrDefault(species.toLowerCase(Locale.ROOT), List.of());
     }
 
-    static @Nullable Move own(String id) {
-        if (moves == null) load();
-        return own.get(id);
+    static List<Move> getChosenBossMoves(String species) {
+        return CHOSEN_BOSS_MOVES.getOrDefault(species.toLowerCase(Locale.ROOT), List.of());
     }
 
-    public static Move plus(Move m) {
-        return asPlus.getOrDefault(m.id(), m);
+    public static Settings getSettings() { return SETTINGS; }
+
+    private static void addMove(Map<String, Move> moves, String id, JsonElement element) {
+        Move move = parseMove(id, element.getAsJsonObject());
+        moves.put(id, move);
+        MOVES_BY_NUMBER.putIfAbsent(move.number, move);
     }
 
-    public static Map<String, Move> all() {
-        if (moves == null) load();
-        return moves;
+    private static JsonObject applyChanges(JsonObject move, JsonObject changes) {
+        JsonObject changed = move.deepCopy();
+        for (String key : List.of("type", "dmg", "pow", "crit", "sick", "ranks")) changed.remove(key);
+        changes.asMap().forEach(changed::add);
+        if (changes.has("shots")) for (String key : List.of("smin", "smax")) changed.getAsJsonObject("rt").add(key, changes.get("shots"));
+        return changed;
     }
 
-    public static @Nullable Move byNum(int num) {
-        if (moves == null) load();
-        return byNum.get(num);
-    }
-
-    public static List<Move> bossMoves(String species) {
-        if (moves == null) load();
-        return bosses.getOrDefault(species.toLowerCase(Locale.ROOT), List.of());
-    }
-
-    static List<Move> picked(String species) {
-        if (moves == null) load();
-        return picked.getOrDefault(species.toLowerCase(Locale.ROOT), List.of());
-    }
-
-    public static Settings settings() {
-        if (settings == null) load();
-        return settings;
-    }
-
-    private static synchronized void load() {
-        if (moves != null && settings != null) return;
-        Map<String, Move> out = new HashMap<>();
-        Map<String, List<Move>> perBoss = new HashMap<>();
-        Map<Integer, Move> byNumAll = new HashMap<>();
-        Map<String, Move> bossOwn = new HashMap<>();
-        Map<String, Move> plusOwn = new HashMap<>();
-        try {
-            JsonObject more = AddonFiles.has(folder("more_moves.json")) ? read("more_moves.json") : null;
-            Set<String> own = new HashSet<String>();
-            if (more != null && more.has("lowers")) {
-                for (JsonElement id : more.getAsJsonArray("lowers")) {
-                    own.add(id.getAsString());
-                }
-            }
-            lowers = Set.copyOf(own);
-            JsonObject root = read("moves.json");
-            for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("moves").entrySet()) {
-                JsonObject o = e.getValue().getAsJsonObject();
-                out.put(e.getKey(), move(e.getKey(), o));
-                if (o.has("boss")) bossOwn.put(e.getKey(), move(e.getKey(), with(o, o.getAsJsonObject("boss"))));
-                if (o.has("plus")) plusOwn.put(e.getKey(), move(e.getKey(), with(o, o.getAsJsonObject("plus"))));
-            }
-            Map<Integer, Move> byNum = new HashMap<>();
-            for (Move m : out.values()) {
-                byNum.put(m.num(), m);
-            }
-            if (root.has("boss")) {
-                for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("boss").entrySet()) {
-                    JsonObject o = e.getValue().getAsJsonObject();
-                    Move m = move(str(o, "base"), o);
-                    byNum.put(m.num(), m);
-                }
-            }
-            Map<String, Move> mine = new HashMap<>();
-            for (Map.Entry<String, JsonElement> e : read("own_moves.json").entrySet()) {
-                Move m = move(e.getKey(), e.getValue().getAsJsonObject());
-                mine.put(e.getKey(), m);
-                byNum.putIfAbsent(m.num(), m);
-            }
-            ZaMoves.own = Collections.unmodifiableMap(mine);
-            byNumAll.putAll(byNum);
-            Map<String, Move> others = new HashMap<>();
-            if (more != null && more.has("trickroom")) {
-                JsonObject room = more.getAsJsonObject("trickroom");
-                middle = (int) num(room, "middle");
-                least = (int) num(room, "least");
-                most = (int) num(room, "most");
-            }
-            if (more != null) {
-                for (Map.Entry<String, JsonElement> e : more.getAsJsonObject("moves").entrySet()) {
-                    if (out.containsKey(e.getKey())) continue;
-                    Move m = move(e.getKey(), e.getValue().getAsJsonObject());
-                    others.put(e.getKey(), m);
-                    byNumAll.putIfAbsent(m.num(), m);
-                }
-            }
-            added = Collections.unmodifiableMap(others);
-            Map<String, List<Move>> chosen = new HashMap<>();
-            for (Map.Entry<String, JsonElement> e : read("boss_moves.json").entrySet()) {
-                List<Move> list = new ArrayList<>();
-                for (JsonElement id : e.getValue().getAsJsonArray()) {
-                    Move m = out.get(id.getAsString());
-                    if (m != null) list.add(bossOwn.getOrDefault(m.id(), m));
-                }
-                chosen.put(e.getKey(), List.copyOf(list));
-            }
-            picked = Collections.unmodifiableMap(chosen);
-            if (root.has("bosses")) {
-                for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("bosses").entrySet()) {
-                    List<Move> list = new ArrayList<>();
-                    for (JsonElement id : e.getValue().getAsJsonArray()) {
-                        Move m = byNum.get(id.getAsInt());
-                        if (m != null && !m.id().isEmpty()) list.add(m);
-                    }
-                    perBoss.put(e.getKey(), List.copyOf(list));
-                }
-            }
-        } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.error("Couldn't read the Mega fight's move table, no move can be used in one", e);
+    static Move parseMove(String id, JsonObject json) {
+        JsonObject runtime = json.has("rt") ? json.getAsJsonObject("rt") : new JsonObject();
+        double[] status = getThreeNumbers(json, "sick");
+        double[] offset = getThreeNumbers(runtime, "off");
+        List<StatChange> statChanges = parseStatChanges(json, "ranks");
+        MoveExtras extras = json.has("more") ? parseExtras(json.getAsJsonObject("more")) : MoveExtras.NONE;
+        if (SELF_LOWERING_MOVES.contains(new JsonPrimitive(id))) {
+            extras = new MoveExtras(0, 0, 0, 0, false, false, statChanges.stream().filter(rank -> rank.value < 0).toList());
+            statChanges = statChanges.stream().filter(rank -> rank.value >= 0).toList();
         }
-        ZaMoves.byNum = Collections.unmodifiableMap(byNumAll);
-        bosses = Collections.unmodifiableMap(perBoss);
-        asBoss = Collections.unmodifiableMap(bossOwn);
-        asPlus = Collections.unmodifiableMap(plusOwn);
-        moves = Collections.unmodifiableMap(out);
-        Settings s;
-        try {
-            JsonObject o = read("settings.json");
-            s = new Settings(pct(o, "damage_per_random_amplitude", 15), pct(o, "damage_per_wild_battle", 70),
-                    pct(o, "damage_per_type_match", 150), pct(o, "damage_per_critical", 150), pct(o, "damage_per_weather_advantage", 120),
-                    pct(o, "damage_per_weather_disadvantage", 80),
-                    aff(o.getAsJsonObject("damage_per_type_aff"), new double[]{.15, .3, .6, 1, 2, 4, 8}),
-                    aff(o.getAsJsonObject("damage_per_type_aff_plus"), new double[]{.18, .36, .72, 1.2, 2.6, 5.2, 10.4}),
-                    aff(o.getAsJsonObject("damage_per_mega_type_aff"), new double[]{1, 1, 1, 1, 1, .63, .63}),
-                    ratios(o.getAsJsonArray("critical_rank_ratio")));
-        } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.error("Couldn't read the Mega fight's damage settings, using Z-A 2.0.2's", e);
-            s = new Settings(.15, .7, 1.5, 1.5, 1.2, .8, new double[]{.15, .3, .6, 1, 2, 4, 8},
-                    new double[]{.18, .36, .72, 1.2, 2.6, 5.2, 10.4}, new double[]{1, 1, 1, 1, 1, .63, .63}, new int[]{24, 8, 2, 1});
-        }
-        settings = s;
-        RaidDenPlus.LOGGER.debug("Mega fight tables: {} moves with real-time data, and {} Z-A hasn't got", out.size(), added.size());
+
+        Move move = new Move(id);
+        move.number = (int) getNumber(json, "id");
+        move.name = getText(json, "name");
+        move.category = getText(json, "cat");
+        move.target = (int) getNumber(json, "target");
+        move.type = (int) getNumber(json, "type");
+        move.damageType = (int) getNumber(json, "dmg");
+        move.power = (int) getNumber(json, "pow");
+        move.critRank = (int) getNumber(json, "crit");
+        move.playerDamage = (int) getNumber(json, "pd");
+        move.statusId = (int) status[0];
+        move.statusChance = (int) status[1];
+        move.statusTurns = (int) status[2];
+        move.statChanges = statChanges;
+        move.affectsUser = json.has("self") && json.get("self").getAsBoolean();
+        move.attacks = AddonFiles.streamList(json, "atk").map(element -> parseAttack(element.getAsJsonObject())).toList();
+        move.extras = extras;
+
+        move.chargeFrames = (int) getNumber(runtime, "charge");
+        move.loopFrames = (int) getNumber(runtime, "loop");
+        move.motion = (int) getNumber(runtime, "mot");
+        move.cooldownSeconds = getNumber(runtime, "recast");
+        move.megaGain = getNumber(runtime, "mega");
+        move.effectSeconds = getNumber(runtime, "eff");
+        move.rangeMin = getNumber(runtime, "rmin");
+        move.rangeMax = getNumber(runtime, "rmax");
+        move.effectiveRange = getNumber(runtime, "near");
+        move.approach = (int) getNumber(runtime, "mt");
+        move.shotsMin = (int) getNumber(runtime, "smin");
+        move.shotsMax = (int) getNumber(runtime, "smax");
+        move.hitChance = (int) getNumber(runtime, "hit");
+        move.origin = (int) getNumber(runtime, "origin");
+        move.offsetX = offset[0];
+        move.offsetY = offset[1];
+        move.offsetZ = offset[2];
+        return move;
     }
 
-    private static JsonObject with(JsonObject move, JsonObject own) {
-        JsonObject out = move.deepCopy();
-        for (String each : BOSS_OWN) {
-            out.remove(each);
-        }
-        for (Map.Entry<String, JsonElement> e : own.entrySet()) {
-            out.add(e.getKey(), e.getValue());
-        }
-        if (own.has("shots")) {
-            for (String each : List.of("smin", "smax")) {
-                out.getAsJsonObject("rt").add(each, own.get("shots"));
-            }
-        }
-        return out;
+    private static Attack parseAttack(JsonObject json) {
+        List<Bullet> bullets = AddonFiles.streamList(json, "b").map(JsonElement::getAsJsonObject)
+                .map(bullet -> new Bullet(getNumber(bullet, "v"), getNumber(bullet, "life"), getNumber(bullet, "dist"),
+                getNumber(bullet, "homing"), (int) getNumber(bullet, "shape"), getNumber(bullet, "r"), getNumber(bullet, "h"),
+                getNumber(bullet, "aSize") != 0)).toList();
+        return new Attack(getNumber(json, "iv"), getNumber(json, "once") != 0, bullets, getNumber(json, "ground") != 0,
+                (int) getNumber(json, "land"), (int) getNumber(json, "pd"));
     }
 
-    private static final Set<String> SECTIONS = Set.of("moves.json", "more_moves.json");
-
-    private static String folder(String file) {
-        return "/data/" + RaidDenPlus.NAMESPACE + "/za/" + file;
+    private static MoveExtras parseExtras(JsonObject json) {
+        return new MoveExtras(getNumber(json, "heal"), getNumber(json, "drain"), getNumber(json, "recoil"), getNumber(json, "cost"),
+                getNumber(json, "cure") != 0, getNumber(json, "aimed") != 0, parseStatChanges(json, "own"));
     }
 
-    private static JsonObject read(String file) {
-        String path = folder(file);
-        try (InputStream in = AddonFiles.openOurs(path)) {
-            if (in == null) throw new IllegalStateException(path + " is missing from the jar");
-            return AddonFiles.merge(path, JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject(),
-                    SECTIONS.contains(file));
-        } catch (IOException e) {
-            throw new IllegalStateException("Couldn't read " + path, e);
+    private static List<StatChange> parseStatChanges(JsonObject json, String key) {
+        return AddonFiles.streamList(json, key).map(JsonElement::getAsJsonArray)
+                .map(array -> new StatChange(array.get(0).getAsInt(), array.get(1).getAsInt(), array.get(2).getAsInt())).toList();
+    }
+
+    private static double[] getThreeNumbers(JsonObject json, String key) {
+        return Arrays.copyOf(AddonFiles.streamList(json, key).limit(3).mapToDouble(JsonElement::getAsDouble).toArray(), 3);
+    }
+
+    private static double getNumber(JsonObject json, String key) {
+        if (!(json.get(key) instanceof JsonPrimitive primitive)) return 0;
+        if (primitive.isBoolean()) {
+            return primitive.getAsBoolean() ? 1 : 0;
         }
+        return primitive.getAsDouble();
     }
 
-    private static Move move(String id, JsonObject o) {
-        JsonObject rt = o.has("rt") ? o.getAsJsonObject("rt") : new JsonObject();
-        int[] sick = new int[3];
-        if (o.has("sick")) {
-            JsonArray a = o.getAsJsonArray("sick");
-            for (int i = 0; i < 3 && i < a.size(); i++) {
-                sick[i] = a.get(i).getAsInt();
-            }
-        }
-        List<Rank> ranks = ranks(o, "ranks");
-        More more = o.has("more") ? more(o.getAsJsonObject("more")) : More.NONE;
-        if (lowers.contains(id)) {
-            more = new More(0, 0, 0, 0, false, false, ranks.stream().filter(r -> r.value() < 0).toList());
-            ranks = ranks.stream().filter(r -> r.value() >= 0).toList();
-        }
-        List<Attack> attacks = new ArrayList<>();
-        if (o.has("atk")) {
-            for (JsonElement e : o.getAsJsonArray("atk")) {
-                JsonObject a = e.getAsJsonObject();
-                List<Bullet> bullets = new ArrayList<>();
-                if (a.has("b")) {
-                    for (JsonElement b : a.getAsJsonArray("b")) {
-                        JsonObject x = b.getAsJsonObject();
-                        bullets.add(new Bullet(num(x, "v"), num(x, "life"), num(x, "dist"), num(x, "homing"), (int) num(x, "shape"),
-                                num(x, "r"), num(x, "h"), num(x, "aSize") != 0));
-                    }
-                }
-                attacks.add(new Attack(num(a, "iv"), num(a, "once") != 0, List.copyOf(bullets), num(a, "ground") != 0, (int) num(a, "land"),
-                        (int) num(a, "pd")));
-            }
-        }
-        double[] off = new double[3];
-        if (rt.has("off")) {
-            JsonArray a = rt.getAsJsonArray("off");
-            for (int i = 0; i < 3 && i < a.size(); i++) {
-                off[i] = a.get(i).getAsDouble();
-            }
-        }
-        return new Move(id, (int) num(o, "id"), str(o, "name"), str(o, "cat"), (int) num(o, "target"), (int) num(o, "type"),
-                (int) num(o, "dmg"), (int) num(o, "pow"), (int) num(o, "crit"), sick[0], sick[1], sick[2], ranks,
-                o.has("self") && o.get("self").getAsBoolean(), (int) num(rt, "charge"), (int) num(rt, "loop"), num(rt, "rmin"),
-                num(rt, "rmax"), num(rt, "recast"), num(rt, "mega"), num(rt, "eff"), (int) num(rt, "smin"), (int) num(rt, "smax"),
-                (int) num(rt, "hit"), (int) num(rt, "origin"), str(rt, "loc"), off[0], off[1], off[2], List.copyOf(attacks),
-                (int) num(rt, "mt"), (int) num(o, "pd"), num(rt, "near"), (int) num(rt, "mot"), more);
+    private static String getText(JsonObject json, String key) {
+        if (json.get(key) instanceof JsonPrimitive primitive) return primitive.getAsString();
+        return "";
     }
 
-    private static More more(JsonObject o) {
-        return new More(num(o, "heal"), num(o, "drain"), num(o, "recoil"), num(o, "cost"), num(o, "cure") != 0, num(o, "aimed") != 0,
-                ranks(o, "own"));
+    private static Settings parseSettings(JsonObject json) {
+        return new Settings(getPercent(json, "damage_per_random_amplitude"), getPercent(json, "damage_per_wild_battle"),
+                getPercent(json, "damage_per_type_match"), getPercent(json, "damage_per_critical"),
+                parseTypeMultipliers(json, "damage_per_type_aff"), parseTypeMultipliers(json, "damage_per_type_aff_plus"),
+                parseTypeMultipliers(json, "damage_per_mega_type_aff"),
+                AddonFiles.streamList(json, "critical_rank_ratio").mapToInt(JsonElement::getAsInt).toArray());
     }
 
-    private static List<Rank> ranks(JsonObject o, String key) {
-        List<Rank> out = new ArrayList<>();
-        if (o.has(key)) {
-            for (JsonElement e : o.getAsJsonArray(key)) {
-                JsonArray a = e.getAsJsonArray();
-                out.add(new Rank(a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsInt()));
-            }
-        }
-        return List.copyOf(out);
+    private static double[] parseTypeMultipliers(JsonObject json, String key) {
+        return Stream.of("1_8", "1_4", "1_2", "1", "2", "4", "8")
+                .mapToDouble(matchup -> getPercent(json.getAsJsonObject(key), "per_type_" + matchup)).toArray();
     }
 
-    private static double num(JsonObject o, String key) {
-        if (!o.has(key) || !o.get(key).isJsonPrimitive()) return 0;
-        var p = o.getAsJsonPrimitive(key);
-        if (p.isBoolean()) return p.getAsBoolean() ? 1 : 0;
-        return p.getAsDouble();
-    }
-
-    private static String str(JsonObject o, String key) {
-        return o.has(key) && o.get(key).isJsonPrimitive() ? o.get(key).getAsString() : "";
-    }
-
-    private static double pct(JsonObject o, String key, double fallback) {
-        return (o.has(key) ? o.get(key).getAsDouble() : fallback) / 100.0;
-    }
-
-    private static double[] aff(@Nullable JsonObject o, double[] fallback) {
-        if (o == null) return fallback;
-        double[] out = new double[AFF_KEYS.length];
-        for (int i = 0; i < AFF_KEYS.length; i++) {
-            out[i] = o.has(AFF_KEYS[i]) ? o.get(AFF_KEYS[i]).getAsDouble() / 100.0 : fallback[i];
-        }
-        return out;
-    }
-
-    private static int[] ratios(@Nullable JsonArray a) {
-        if (a == null || a.isEmpty()) return new int[]{24, 8, 2, 1};
-        int[] out = new int[a.size()];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = Math.max(1, a.get(i).getAsInt());
-        }
-        return out;
+    private static double getPercent(JsonObject json, String key) {
+        return json.get(key).getAsDouble() / 100;
     }
 }

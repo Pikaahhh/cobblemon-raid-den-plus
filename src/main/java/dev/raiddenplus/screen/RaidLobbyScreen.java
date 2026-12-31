@@ -2,380 +2,229 @@ package dev.raiddenplus.screen;
 
 import com.cobblemon.mod.common.client.render.models.blockbench.FloatingState;
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.raiddenplus.compat.MaxRaids;
 import dev.raiddenplus.compat.SvRaidLobby;
 import dev.raiddenplus.compat.SvRaidLobbyClient;
-import dev.raiddenplus.compat.SvRaidStars;
-import dev.raiddenplus.megaden.MegaDens;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.PlayerFaceRenderer;
-import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvent;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.UUID;
-import java.util.function.IntUnaryOperator;
+import java.util.*;
+import java.util.stream.Collectors;
 
-/** The raid lobby card, Scarlet/Violet's "Tera Raid Battle" screen in the style of the other menus, drawn on RaidCardScreen. */
 public class RaidLobbyScreen extends RaidCardScreen {
-    private static final String KEY = "raid_den_plus.raid_lobby.";
-    static final int SLASH_TOP = 272;
-    static final int OPTIONS = 3;
-    static final int OPTION_R = 150;
-    static final int OPTION_H = 14;
-    static final int OPTION_STEP = 16;
-    static final int OPTION_PAD = 3;
-    static final int BOX_PAD = 4;
-    static final int BOX_X = ML - BOX_PAD;
-    public static final String[] ARROW = {"#...", "##..", "###.", "####", "###.", "##..", "#..."};
-    public static final int ARROW_DX = 6;
-    static final int MEMBERS_Y = CONTENT_Y + OPTIONS * OPTION_STEP + GAP;
-    static final int RULE_R = 164;
-    static final int ROWS_Y = MEMBERS_Y + LIST_DY;
-    static final int ROW_R = RULE_R;
-    static final int SLOT = 16;
-    static final int SLOT_R = 154;
-    static final int TICK_X = 157;
-    static final int FACE = 16;
-    static final int NAME_DY = 5;
-    static final int TICK_DY = 6;
-    static final int NAME_ROOM = SLOT_R - SLOT - 4 - TEXT_X;
-    static final String[] TICK = {".....#", "....##", "#..##.", "####..", ".##..."};
-    static final int HINT_Y = CH - 15;
-    private static final int NOTE_DY = 2;
-    private static final int NOTE_STEP = 9;
-    private static final int NOTE_CLEAR = 4;
-    private static final int NOTE_B = HINT_Y - 2;
-    static final int STAR_Y = CH - 6 - 16;
-    static final int LEVEL_Y = STAR_Y - 10;
-    static final int BOSS_FEET = LEVEL_Y - 3;
-    static final int BOSS_H = 118;
-    static final int BOSS_W = 2 * (CW - 6 - BOSS_CX);
-    static final int SLOT_RIM = 0xFF4C685F;
-    static final int SLOT_BG = 0xFF5F8477;
-    static final int TICK_GREEN = 0xFF56DC6E;
-    static final int TICK_SHADOW = 0xFF173D1E;
-    private static final int SILHOUETTE = 0xFF263448;
-    private static final int MAX_SILHOUETTE = 0xFF180820;
+    private static final String LANG_PREFIX = "raid_den_plus.raid_lobby.";
+    static final int BAND_TOP_X = 272;
+    static final int RULE_RIGHT = 164;
 
-    static boolean max(SvRaidLobby.State s) {
-        return MaxRaids.STELLAR.equals(s.tera());
-    }
+    private static final int OPTION_RIGHT = 150;
+    private static final int OPTION_HEIGHT = 14;
+    private static final int OPTION_SPACING = 16;
 
-    static boolean mega(SvRaidLobby.State s) {
-        return MegaDens.CARD.equals(s.tera());
-    }
+    private static final int BOX_X = LEFT_MARGIN - BOX_PADDING;
+    private static final int CLICK_X = BOX_X - ARROW_OFFSET_X;
+    private static final int MEMBERS_Y = CONTENT_Y + 3 * OPTION_SPACING + GAP;
+    private static final int ROWS_Y = MEMBERS_Y + LIST_OFFSET_Y;
+    private static final int SLOT_SIZE = 16;
+    private static final int SLOT_X = 138;
 
-    static Component label(SvRaidLobby.State s, String name) {
-        if (name.equals("title") && mega(s)) return Component.translatable("raid_den_plus.mega_raid.lobby.title");
-        return Component.translatable((max(s) && name.equals("title") ? "raid_den_plus.max_raid.lobby." : KEY) + name);
-    }
+    private static final int NOTE_LINE_HEIGHT = 9;
+    private static final int NOTE_MARGIN = 4;
+    private static final int NOTE_BOTTOM = HINT_Y - 2;
 
-    static void card(RaidCardScreen screen, GuiGraphics graphics, SvRaidLobby.State s, IntUnaryOperator slash, IntUnaryOperator teraSlash) {
-        if (max(s)) {
-            screen.maxBackground(graphics, slash);
-        } else if (mega(s)) {
-            screen.megaBackground(graphics, teraSlash);
-        } else {
-            screen.background(graphics, s.stars(), teraSlash);
-        }
-    }
+    private static final SoundEvent OPEN_SOUND = getCobblemonSound("item.pokedex.open");
 
-    private record Option(Component label, boolean on, Runnable action, boolean quiet) {
-        Option(Component label, boolean on, Runnable action) {
-            this(label, on, action, false);
-        }
-    }
+    private record Option(Component label, Runnable action, boolean quiet, boolean enabled) {}
 
-    private final FloatingState[] seatStates = new FloatingState[SvRaidLobby.MAX];
-    private @Nullable RaidModel boss;
-    private final List<Option> options = new ArrayList<>();
-    private int picked;
-    private String lastLabels = "";
-    private String hovered = "";
-    private boolean drawn;
-    private static @Nullable UUID sounded;
+    private final FloatingState[] seatStates = new FloatingState[SvRaidLobby.MAX_PLAYERS];
+    private List<Option> options = List.of();
+    private String shownLabels = "";
+    private int pickedOption;
+    // The lobby opens again after the invite list and the sound shouldn't play twice
+    private static @Nullable UUID openedLobby;
 
     public RaidLobbyScreen() {
-        super(Component.translatable(KEY + "title"));
-        for (int i = 0; i < seatStates.length; i++) {
-            seatStates[i] = new FloatingState();
-        }
+        super(Component.translatable(LANG_PREFIX + "title"));
+        Arrays.setAll(seatStates, i -> new FloatingState());
+    }
+
+    static int countPlayers(SvRaidLobby.State state) {
+        return (int) state.seats().stream().filter(SvRaidLobby.Seat::isHuman).count();
     }
 
     @Override
     protected void init() {
         super.init();
-        SvRaidLobby.State s = SvRaidLobbyClient.state();
-        if (s != null && !s.lobby().equals(sounded)) {
-            sounded = s.lobby();
-            sound(OPEN);
-        }
+        SvRaidLobby.State state = SvRaidLobbyClient.getState();
+        if (state == null || state.lobbyId().equals(openedLobby)) return;
+        openedLobby = state.lobbyId();
+        playSound(OPEN_SOUND);
     }
 
     @Override
     public void onClose() {
-        back();
-        SvRaidLobbyClient.cancel();
+        playBackSound();
+        SvRaidLobbyClient.cancelLobby();
     }
 
     @Override
     public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN) {
-            int step = key == InputConstants.KEY_UP ? -1 : 1;
-            for (int i = 1; i <= options.size(); i++) {
-                int next = Math.floorMod(picked + step * i, Math.max(1, options.size()));
-                if (next < options.size() && options.get(next).on()) {
-                    if (next != picked) move();
-                    picked = next;
-                    break;
-                }
-            }
+            pickNext(key == InputConstants.KEY_UP ? -1 : 1);
             return true;
         }
-        if ((key == InputConstants.KEY_RETURN || key == InputConstants.KEY_SPACE) && picked < options.size() && options.get(picked).on()) {
-            if (!options.get(picked).quiet()) click();
-            options.get(picked).action().run();
+        boolean isPickKey = key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER || key == InputConstants.KEY_SPACE;
+        if (isPickKey && pickedOption < options.size() && options.get(pickedOption).enabled) {
+            if (!options.get(pickedOption).quiet) playClickSound();
+            options.get(pickedOption).action.run();
             return true;
         }
         return super.keyPressed(key, scanCode, modifiers);
     }
 
-    static int slash(int y) {
-        return SLASH_TOP - y;
-    }
-
-    @Override
-    void drawCard(GuiGraphics graphics, int mx, int my, float partialTick) {
-        SvRaidLobby.State s = SvRaidLobbyClient.state();
-        if (s == null) return;
-        card(this, graphics, s, RaidLobbyScreen::slash, RaidLobbyScreen::slash);
-        cardTitle(graphics, label(s, "title").getString());
-        String hover = options(graphics, s, mx, my);
-        note(graphics, s, SvRaidLobbyClient.noteLine());
-        boss = band(this, graphics, s, boss, partialTick);
-        if (s.phase() == SvRaidLobby.CHOOSE) {
-            int w = keyCap(graphics, Component.translatable("raid_den_plus.screen.key.back"),
-                    Component.translatable("raid_den_plus.screen.back"), ML, HINT_Y);
-            spot(ML, HINT_Y, w, 10, this::onClose);
-            if (over(mx, my, ML, HINT_Y, w, 10)) hover += "back";
-        } else if (inviting(s)) {
-            int w = keyCap(graphics, Component.translatable(KEY + "invite_others"), Component.empty(), ML, HINT_Y) - 3;
-            spot(ML, HINT_Y, w, 10, this::invite);
-            if (over(mx, my, ML, HINT_Y, w, 10)) hover += "invite";
-        }
-        if (!hover.equals(hovered)) {
-            if (drawn && !hover.isEmpty()) move();
-            hovered = hover;
-        }
-        drawn = true;
-    }
-
-    private List<Option> optionsFor(SvRaidLobby.State s) {
-        List<Option> out = new ArrayList<>();
-        if (s.phase() == SvRaidLobby.CHOOSE) {
-            out.add(new Option(label(s, "group"), true, () -> {
-                SvRaidLobbyClient.act(SvRaidLobby.GROUP);
-                if (s.blockingCap() == 0) invite();
-            }));
-            out.add(new Option(label(s, "alone"), true, () -> SvRaidLobbyClient.act(SvRaidLobby.ALONE), !mega(s)));
-            if (s.change()) {
-                out.add(new Option(label(s, "change"), true, () -> SvRaidLobbyClient.act(SvRaidLobby.CHANGE)));
-            }
-            return out;
-        }
-        SvRaidLobby.Seat me = mine(s);
-        boolean ready = me != null && me.ready();
-        if (s.host() && everyoneReady(s)) {
-            out.add(new Option(label(s, "all_ready"), true, () -> SvRaidLobbyClient.act(SvRaidLobby.START), !mega(s)));
-        } else if (!ready) {
-            out.add(new Option(label(s, "ready"), true, () -> SvRaidLobbyClient.act(SvRaidLobby.READY)));
-        } else {
-            out.add(new Option(Component.translatable(KEY + (s.host() ? "waiting_others" : "waiting_host")), false, () -> {
-            }));
-        }
-        if (s.change()) {
-            out.add(new Option(label(s, "change_yours"), true, () -> SvRaidLobbyClient.act(SvRaidLobby.CHANGE)));
-        }
-        out.add(new Option(label(s, "cancel"), true, () -> {
-            back();
-            SvRaidLobbyClient.cancel();
-        }));
-        return out;
-    }
-
-    static boolean inviting(SvRaidLobby.State s) {
-        return s.phase() == SvRaidLobby.OPEN && s.group() && humans(s) < SvRaidLobby.most(s.tera());
-    }
-
-    static int humans(SvRaidLobby.State s) {
-        int n = 0;
-        for (SvRaidLobby.Seat seat : s.seats()) {
-            if (seat.human()) n++;
-        }
-        return n;
-    }
-
-    private void invite() {
-        minecraft.setScreen(new RaidInviteScreen());
-    }
-
-    private static @Nullable SvRaidLobby.Seat mine(SvRaidLobby.State s) {
-        LocalPlayer player = Minecraft.getInstance().player;
-        if (player == null) return null;
-        for (SvRaidLobby.Seat seat : s.seats()) {
-            if (seat.human() && seat.id().equals(player.getUUID())) return seat;
-        }
-        return null;
-    }
-
-    private static boolean everyoneReady(SvRaidLobby.State s) {
-        for (SvRaidLobby.Seat seat : s.seats()) {
-            if (seat.human() && !seat.ready()) return false;
-        }
-        return true;
-    }
-
-    private String options(GuiGraphics graphics, SvRaidLobby.State s, int mx, int my) {
-        List<Option> fresh = optionsFor(s);
-        String labels = fresh.stream().map(o -> o.label().getString()).reduce("", String::concat);
-        if (!labels.equals(lastLabels)) {
-            lastLabels = labels;
-            picked = 0;
-        }
-        options.clear();
-        options.addAll(fresh);
-        if (picked >= options.size() || !options.get(picked).on()) {
-            picked = 0;
-            while (picked < options.size() - 1 && !options.get(picked).on()) {
-                picked++;
-            }
-        }
-        int clickX = BOX_X - ARROW_DX;
-        for (int i = 0; i < options.size(); i++) {
-            int y = CONTENT_Y + i * OPTION_STEP;
-            if (options.get(i).on() && over(mx, my, clickX, y, OPTION_R - clickX, OPTION_STEP)) picked = i;
-        }
-        String hover = "";
-        for (int i = 0; i < options.size(); i++) {
-            Option option = options.get(i);
-            int y0 = CONTENT_Y + i * OPTION_STEP;
-            int y1 = y0 + OPTION_H;
-            boolean on = option.on() && i == picked;
-            Component label = cut(option.label(), OPTION_R - BOX_PAD - ML);
-            if (on) {
-                box(graphics, BOX_X, y0, OPTION_R, y1, boxColour(), 1);
-                graphics.fill(BOX_X + 1, y1 - 1, OPTION_R - 1, y1, boxDark());
-                marker(graphics, BOX_X - ARROW_DX, y0 + OPTION_PAD, ARROW);
-                graphics.drawString(font, label, ML, y0 + OPTION_PAD, ink(), false);
-                hover = "option" + i;
-            } else {
-                graphics.drawString(font, label, ML, y0 + OPTION_PAD, option.on() ? cream() : dim(), true);
-            }
-            if (option.on()) {
-                spots.add(new Spot(ox + clickX, oy + y0, OPTION_R - clickX, OPTION_STEP, option.action(), option.quiet()));
-            }
-        }
-        return hover;
-    }
-
-    private void note(GuiGraphics graphics, SvRaidLobby.State s, @Nullable Component line) {
-        int rows = Math.min(SvRaidLobby.most(s.tera()), s.seats().size());
-        if (line == null) {
-            members(graphics, s, rows);
+    private void pickNext(int step) {
+        for (int distance = 1; distance <= options.size(); distance++) {
+            int next = Math.floorMod(pickedOption + step * distance, options.size());
+            if (!options.get(next).enabled) continue;
+            if (next != pickedOption) playMoveSound();
+            pickedOption = next;
             return;
         }
-        List<String> lines = wrap(line.getString(), rows);
-        while (rows > 1 && noteY(rows, lines.size()) > NOTE_B) {
-            lines = wrap(line.getString(), --rows);
+    }
+
+    private static int getBandStart(int y) { return BAND_TOP_X - y; }
+
+    @Override
+    void drawCard(GuiGraphics graphics, int mouseX, int mouseY) {
+        SvRaidLobby.State state = SvRaidLobbyClient.getState();
+        if (state == null) return;
+        drawLobbyCard(graphics, state, RaidLobbyScreen::getBandStart);
+        String hoveredPart = drawOptions(graphics, state, mouseX, mouseY);
+        drawMembers(graphics, state, SvRaidLobbyClient.getNote());
+        drawLobbyBoss(graphics, state);
+        if (state.phase() == SvRaidLobby.PHASE_CHOOSING) {
+            if (drawBackHint(graphics, mouseX, mouseY)) hoveredPart += "back";
+        } else if (state.phase() == SvRaidLobby.PHASE_OPEN && state.isGroup()
+                && countPlayers(state) < SvRaidLobby.getMaxPlayers(state.raidType())) {
+            if (drawKeyHint(graphics, mouseX, mouseY, LANG_PREFIX + "invite_others", null, this::openInviteScreen)) hoveredPart += "invite";
         }
-        members(graphics, s, rows);
-        for (int i = 0; i < lines.size() && noteY(rows, i + 1) <= NOTE_B; i++) {
-            graphics.drawString(font, lines.get(i), ML, noteY(rows, i), cream(), true);
+        setHovered(hoveredPart);
+    }
+
+    private void openInviteScreen() { minecraft.setScreen(new RaidInviteScreen()); }
+    private static Component getLabel(String name) { return Component.translatable(LANG_PREFIX + name); }
+
+    private static Option createOption(String label, int action, boolean quiet) {
+        return new Option(getLabel(label), () -> SvRaidLobbyClient.sendAction(action), quiet, true);
+    }
+
+    private List<Option> createOptions(SvRaidLobby.State state) {
+        List<Option> newOptions = new ArrayList<>();
+        if (state.phase() == SvRaidLobby.PHASE_CHOOSING) {
+            newOptions.add(new Option(getLabel("group"), () -> {
+                SvRaidLobbyClient.sendAction(SvRaidLobby.ACTION_GROUP);
+                if (state.blockingCap() == 0) openInviteScreen();
+            }, false, true));
+            newOptions.add(createOption("alone", SvRaidLobby.ACTION_ALONE, look != CardLook.MEGA));
+            if (state.canChangePokemon()) newOptions.add(createOption("change", SvRaidLobby.ACTION_CHANGE_POKEMON, false));
+            return newOptions;
+        }
+
+        List<SvRaidLobby.Seat> players = state.seats().stream().filter(SvRaidLobby.Seat::isHuman).toList();
+        UUID playerId = minecraft.player == null ? null : minecraft.player.getUUID();
+        boolean isReady = players.stream().filter(seat -> seat.id().equals(playerId)).findFirst().map(SvRaidLobby.Seat::isReady)
+                .orElse(false);
+        if (state.isHost() && players.stream().allMatch(SvRaidLobby.Seat::isReady)) {
+            newOptions.add(createOption("all_ready", SvRaidLobby.ACTION_START, look != CardLook.MEGA));
+        } else if (!isReady) newOptions.add(createOption("ready", SvRaidLobby.ACTION_READY, false));
+        else newOptions.add(new Option(getLabel(state.isHost() ? "waiting_others" : "waiting_host"), () -> {}, false, false));
+
+        if (state.canChangePokemon()) newOptions.add(createOption("change_yours", SvRaidLobby.ACTION_CHANGE_POKEMON, false));
+        newOptions.add(new Option(getLabel("cancel"), this::onClose, false, true));
+        return newOptions;
+    }
+
+    private String drawOptions(GuiGraphics graphics, SvRaidLobby.State state, int mouseX, int mouseY) {
+        options = createOptions(state);
+        String newLabels = options.stream().map(option -> option.label.getString()).collect(Collectors.joining());
+        if (!newLabels.equals(shownLabels) || pickedOption >= options.size() || !options.get(pickedOption).enabled) pickedOption = 0;
+        shownLabels = newLabels;
+        while (pickedOption < options.size() - 1 && !options.get(pickedOption).enabled) pickedOption++;
+        int hoveredOption = Math.floorDiv(mouseY - CONTENT_Y, OPTION_SPACING);
+        if (mouseX >= CLICK_X && mouseX < OPTION_RIGHT && hoveredOption >= 0 && hoveredOption < options.size()
+                && options.get(hoveredOption).enabled) {
+            pickedOption = hoveredOption;
+        }
+
+        for (int i = 0; i < options.size(); i++) {
+            Option option = options.get(i);
+            int y = CONTENT_Y + i * OPTION_SPACING;
+            Component label = cutToFit(option.label, OPTION_RIGHT - BOX_PADDING - LEFT_MARGIN);
+            if (option.enabled && i == pickedOption) {
+                drawPickedBox(graphics, label, LEFT_MARGIN, BOX_X, OPTION_RIGHT, y, y + OPTION_HEIGHT, y + 3);
+            } else {
+                graphics.drawString(font, label, LEFT_MARGIN, y + 3, option.enabled ? look.textColour() : look.dimTextColour(), true);
+            }
+            if (option.enabled) addClickSpot(CLICK_X, y, OPTION_RIGHT - CLICK_X, OPTION_SPACING, option.quiet, option.action);
+        }
+        if (options.get(pickedOption).enabled) return "option" + pickedOption;
+        return "";
+    }
+
+    private static int getNoteY(int rows, int line) {
+        return ROWS_Y + rows * ROW_HEIGHT + 2 + line * NOTE_LINE_HEIGHT;
+    }
+
+    private void drawMembers(GuiGraphics graphics, SvRaidLobby.State state, @Nullable Component note) {
+        int rows = Math.min(SvRaidLobby.getMaxPlayers(state.raidType()), state.seats().size());
+        List<String> lines = wrapNote(note, rows);
+        while (rows > 1 && getNoteY(rows, lines.size()) > NOTE_BOTTOM) lines = wrapNote(note, --rows);
+        drawHeading(graphics, LANG_PREFIX + "members", MEMBERS_Y, RULE_RIGHT);
+        for (int i = 0; i < rows; i++) drawMember(graphics, state.seats().get(i), seatStates[i], ROWS_Y + i * ROW_HEIGHT);
+        for (int i = 0; i < lines.size() && getNoteY(rows, i + 1) <= NOTE_BOTTOM; i++) {
+            graphics.drawString(font, lines.get(i), LEFT_MARGIN, getNoteY(rows, i), look.textColour(), true);
         }
     }
 
-    private static int noteY(int rows, int line) {
-        return ROWS_Y + rows * ROW_H + NOTE_DY + line * NOTE_STEP;
-    }
-
-    private List<String> wrap(String text, int rows) {
-        List<String> out = new ArrayList<>();
+    // The band on the card is slanted so each line is a bit shorter than the last
+    private List<String> wrapNote(@Nullable Component note, int rows) {
+        List<String> lines = new ArrayList<>();
+        String text = note == null ? "" : note.getString();
         while (!text.isEmpty()) {
-            int room = Math.max(NOTE_STEP, slash(noteY(rows, out.size() + 1)) - NOTE_CLEAR - ML);
-            int end = Math.max(1, font.getSplitter().findLineBreak(text, room, Style.EMPTY));
-            out.add(text.substring(0, end).stripTrailing());
+            int lineWidth = Math.max(NOTE_LINE_HEIGHT, getBandStart(getNoteY(rows, lines.size() + 1)) - NOTE_MARGIN - LEFT_MARGIN);
+            int end = Math.max(1, font.getSplitter().findLineBreak(text, lineWidth, Style.EMPTY));
+            lines.add(text.substring(0, end).stripTrailing());
             text = text.substring(end).stripLeading();
         }
-        return out;
+        return lines;
     }
 
-    private void members(GuiGraphics graphics, SvRaidLobby.State s, int rows) {
-        heading(graphics, Component.translatable(KEY + "members").getString(), ML, MEMBERS_Y, cream(), 1f);
-        graphics.fill(ML, MEMBERS_Y + RULE_DY, RULE_R, MEMBERS_Y + RULE_DY + 1, creamDark());
-        for (int i = 0; i < rows; i++) {
-            int y = ROWS_Y + i * ROW_H;
-            SvRaidLobby.Seat seat = s.seats().get(i);
-            PlayerFaceRenderer.draw(graphics, skin(seat), ML, y + 1, FACE);
-            graphics.fill(SLOT_R - SLOT, y + 1, SLOT_R, y + 1 + SLOT, mega ? MEGA_SLOT_RIM : plum ? 0xFF55265F : SLOT_RIM);
-            graphics.fill(SLOT_R - SLOT + 1, y + 2, SLOT_R - 1, y + SLOT, mega ? MEGA_SLOT_BG : plum ? 0xFF7C4484 : SLOT_BG);
-            ResourceLocation species = seat.species().isEmpty() ? null : ResourceLocation.tryParse(seat.species());
-            if (species != null) {
-                PokemonDrawing.portrait(graphics, species, new HashSet<>(seat.aspects()), seatStates[i], SLOT_R - SLOT + 1, y + 2, SLOT - 2,
-                        SLOT - 2);
-            }
-            if (seat.ready()) {
-                sprite(graphics, TICK, TICK_X + 1, y + TICK_DY + 1, 1, TICK_SHADOW);
-                sprite(graphics, TICK, TICK_X, y + TICK_DY, 1, TICK_GREEN);
-            }
-            graphics.drawString(font, cut(Component.literal(seat.name()), NAME_ROOM), TEXT_X, y + NAME_DY, cream(), true);
+    private void drawMember(GuiGraphics graphics, SvRaidLobby.Seat seat, FloatingState state, int y) {
+        PlayerFaceRenderer.draw(graphics, getSkin(seat), LEFT_MARGIN, y + 1, 16);
+        graphics.fill(SLOT_X, y + 1, SLOT_X + SLOT_SIZE, y + 1 + SLOT_SIZE, look.slotRimColour());
+        graphics.fill(SLOT_X + 1, y + 2, SLOT_X + SLOT_SIZE - 1, y + SLOT_SIZE, look.slotColour());
+        ResourceLocation species = null;
+        if (!seat.species().isEmpty()) species = ResourceLocation.tryParse(seat.species());
+        if (species != null) {
+            PokemonIcons.drawPortrait(graphics, species, new HashSet<>(seat.aspects()), state, SLOT_X + 1, y + 2, SLOT_SIZE - 2,
+                    SLOT_SIZE - 2);
         }
+        if (seat.isReady()) drawTick(graphics, SLOT_X + SLOT_SIZE + 3, y + 6);
+        graphics.drawString(font, cutToFit(Component.literal(seat.name()), SLOT_X - 4 - TEXT_X), TEXT_X, y + NAME_OFFSET_Y,
+                look.textColour(), true);
     }
 
-    static PlayerSkin skin(SvRaidLobby.Seat seat) {
-        if (seat.human()) {
-            ClientPacketListener connection = Minecraft.getInstance().getConnection();
-            PlayerInfo info = connection == null ? null : connection.getPlayerInfo(seat.id());
-            if (info != null) return info.getSkin();
-        }
-        return DefaultPlayerSkin.get(seat.id());
-    }
-
-    static @Nullable RaidModel bossSilhouette(RaidCardScreen screen, GuiGraphics graphics, SvRaidLobby.State s, @Nullable RaidModel boss,
-            float partialTick) {
-        if (boss == null || !boss.is(s.boss(), s.bossAspects())) boss = RaidModel.of(s.boss(), s.bossAspects(), RaidModel.YAW_LEFT);
-        if (boss == null) return null;
-        screen.scissor(graphics, 0, 0, CW, CH);
-        boss.draw(graphics, BOSS_CX, BOSS_FEET, BOSS_W, BOSS_H, max(s) ? MAX_SILHOUETTE : mega(s) ? MEGA_SILHOUETTE : SILHOUETTE,
-                partialTick);
-        screen.endScissor(graphics);
-        return boss;
-    }
-
-    static @Nullable RaidModel band(RaidCardScreen screen, GuiGraphics graphics, SvRaidLobby.State s, @Nullable RaidModel boss,
-            float partialTick) {
-        if (max(s)) {
-            typeIcons(graphics, s.boss(), s.bossAspects());
-        } else if (mega(s)) {
-            megaSymbol(graphics);
-        } else {
-            teraIcon(graphics, SvRaidStars.shownTera(s.tera(), s.stars(), false));
-        }
-        boss = bossSilhouette(screen, graphics, s, boss, partialTick);
-        if (s.bossLevel() > 0) {
-            screen.level(graphics, s.bossLevel(), BOSS_CX, LEVEL_Y, max(s) || mega(s) || s.stars() == 6);
-        }
-        screen.stars(graphics, s.stars(), BOSS_CX, STAR_Y, max(s) || mega(s));
-        return boss;
+    private PlayerSkin getSkin(SvRaidLobby.Seat seat) {
+        PlayerInfo info;
+        if (!seat.isHuman() || minecraft.getConnection() == null) info = null;
+        else info = minecraft.getConnection().getPlayerInfo(seat.id());
+        if (info == null) return DefaultPlayerSkin.get(seat.id());
+        return info.getSkin();
     }
 }

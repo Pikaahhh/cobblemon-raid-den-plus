@@ -1,7 +1,6 @@
 package dev.raiddenplus.compat;
 
 import com.cobblemon.mod.common.api.pokemon.PokemonProperties;
-import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
 import com.cobblemon.mod.common.api.types.ElementalType;
 import com.cobblemon.mod.common.pokemon.FormData;
 import com.cobblemon.mod.common.pokemon.Species;
@@ -14,141 +13,122 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
-/** Looks up a raid boss's own types and species for its den on the maps. */
 public final class SvRaidBossTypes {
-    private static final Pattern OURS = Pattern.compile("t([1-7])/(?:" + SvRaidStars.GMAX + ")?(.+)");
-    private static final Map<ResourceLocation, List<String>> KNOWN = new ConcurrentHashMap<>();
-    private static final Map<ResourceLocation, Shape> SHAPES = new ConcurrentHashMap<>();
+    public record Look(String species, List<String> aspects) {
+        public static final Look NONE = new Look("", List.of());
 
-    private SvRaidBossTypes() {
+        public Look { aspects = List.copyOf(aspects); }
     }
 
-    public record Shape(String species, List<String> aspects) {
-        public static final Shape NONE = new Shape("", List.of());
-
-        public Shape {
-            aspects = List.copyOf(aspects);
-        }
-    }
-
-    public static @Nullable ResourceLocation id(@Nullable BlockEntity crystal) {
-        return crystal instanceof RaidCrystalBlockEntity raidCrystal ? raidCrystal.getRaidBossLocation() : null;
-    }
-
-    public static Shape shape(@Nullable BlockEntity crystal) {
-        if (!(crystal instanceof RaidCrystalBlockEntity raidCrystal)) return Shape.NONE;
-        ResourceLocation id = raidCrystal.getRaidBossLocation();
-        Shape shape = shape(id);
-        if (shape != Shape.NONE || id == null) return shape;
-        shape = shape(raidCrystal.getRaidBoss());
-        if (shape != Shape.NONE) SHAPES.put(id, shape);
-        return shape;
-    }
-
-    public static Shape shape(@Nullable ResourceLocation boss) {
-        if (boss == null) return Shape.NONE;
-        Shape known = SHAPES.get(boss);
-        if (known != null) return known;
-        Shape shape = Shape.NONE;
-        Matcher ours = OURS.matcher(boss.getPath());
-        if (boss.getNamespace().equals(RaidDenPlus.NAMESPACE) && ours.matches()) {
-            FormData form = SvRaidTiers.formOf(ourSpecies(ours.group(2)));
-            if (form != null) {
-                shape = new Shape(form.getSpecies().getResourceIdentifier().toString(),
-                        SvRaidStars.gmax(boss) ? List.of(MaxRaids.GMAX_LOOK) : form.getAspects());
+    // Raid Dens unloads boss files after a while so this keeps what was in them
+    private record Lookup<T>(T fallback, BiFunction<ResourceLocation, FormData, T> fromForm, Function<RaidBoss, T> fromFile,
+            Map<ResourceLocation, T> cache) {
+        T find(@Nullable ResourceLocation id, @Nullable BlockEntity crystal) {
+            if (id == null) return fallback;
+            T found = cache.get(id);
+            if (found != null) return found;
+            FormData form = findOurForm(id);
+            found = form == null ? fallback : fromForm.apply(id, form);
+            if (found.equals(fallback)) found = readBossFile(CustomRaidRegistries.RAID_REGISTRY.getRaidBoss(id));
+            if (found.equals(fallback) && crystal instanceof RaidCrystalBlockEntity raidCrystal) {
+                found = readBossFile(raidCrystal.getRaidBoss());
             }
+            if (!found.equals(fallback)) cache.put(id, found);
+            return found;
         }
-        if (shape == Shape.NONE) shape = shape(CustomRaidRegistries.RAID_REGISTRY.getRaidBoss(boss));
-        if (shape != Shape.NONE) SHAPES.put(boss, shape);
-        return shape;
-    }
 
-    private static Shape shape(@Nullable RaidBoss raidBoss) {
-        if (raidBoss == null) return Shape.NONE;
-        PokemonProperties props = raidBoss.getBossProperties();
-        Species species = props == null ? null : species(props.getSpecies());
-        if (species == null) return Shape.NONE;
-        Set<String> aspects = aspects(raidBoss, props);
-        if (Boolean.TRUE.equals(props.getGmaxFactor())) aspects.add(MaxRaids.GMAX_LOOK);
-        return new Shape(species.getResourceIdentifier().toString(), List.copyOf(aspects));
-    }
-
-    public static List<String> of(@Nullable BlockEntity crystal) {
-        if (!(crystal instanceof RaidCrystalBlockEntity raidCrystal)) return List.of();
-        ResourceLocation id = raidCrystal.getRaidBossLocation();
-        List<String> types = of(id);
-        if (!types.isEmpty() || id == null) return types;
-        types = types(raidCrystal.getRaidBoss());
-        if (!types.isEmpty()) KNOWN.put(id, types);
-        return types;
-    }
-
-    public static List<String> of(@Nullable ResourceLocation boss) {
-        if (boss == null) return List.of();
-        List<String> known = KNOWN.get(boss);
-        if (known != null) return known;
-        List<String> types = List.of();
-        Matcher ours = OURS.matcher(boss.getPath());
-        if (boss.getNamespace().equals(RaidDenPlus.NAMESPACE) && ours.matches()) {
-            FormData form = SvRaidTiers.formOf(ourSpecies(ours.group(2)));
-            types = form == null ? List.of() : types(form.getSpecies(), Set.copyOf(form.getAspects()));
+        private T readBossFile(@Nullable RaidBoss boss) {
+            if (boss == null || boss.getBossProperties() == null) return fallback;
+            return fromFile.apply(boss);
         }
-        if (types.isEmpty()) types = types(CustomRaidRegistries.RAID_REGISTRY.getRaidBoss(boss));
-        if (!types.isEmpty()) KNOWN.put(boss, types);
-        return types;
     }
 
-    private static List<String> types(@Nullable RaidBoss raidBoss) {
-        if (raidBoss == null) return List.of();
-        PokemonProperties props = raidBoss.getBossProperties();
-        if (props == null) return List.of();
-        return types(species(props.getSpecies()), aspects(raidBoss, props));
+    private static final Lookup<Look> SHAPES = new Lookup<>(Look.NONE, SvRaidBossTypes::createShape, SvRaidBossTypes::createShape,
+            new ConcurrentHashMap<>());
+    private static final Lookup<List<String>> TYPES = new Lookup<>(List.of(), SvRaidBossTypes::readTypes, SvRaidBossTypes::readTypes,
+            new ConcurrentHashMap<>());
+
+    public static @Nullable ResourceLocation getBossId(@Nullable BlockEntity crystal) {
+        if (crystal instanceof RaidCrystalBlockEntity raidCrystal) return raidCrystal.getRaidBossLocation();
+        return null;
     }
 
-    private static Set<String> aspects(RaidBoss raidBoss, PokemonProperties props) {
-        if (MegaDens.is(raidBoss)) {
-            if (raidBoss.getDisplaySpeciesIdentifier() != null && raidBoss.getDisplayAspects() != null) {
-                return new HashSet<>(raidBoss.getDisplayAspects());
+    public static Look getShape(@Nullable BlockEntity crystal) {
+        return SHAPES.find(getBossId(crystal), crystal);
+    }
+
+    public static Look getShape(@Nullable ResourceLocation boss) { return SHAPES.find(boss, null); }
+
+    public static List<String> getTypes(@Nullable BlockEntity crystal) {
+        return TYPES.find(getBossId(crystal), crystal);
+    }
+
+    public static List<String> getTypes(@Nullable ResourceLocation boss) { return TYPES.find(boss, null); }
+
+    // Our bosses have the Pokemon in the file name so there's no need to load the file
+    private static @Nullable FormData findOurForm(ResourceLocation boss) {
+        Matcher matcher = SvRaidTiers.OUR_BOSS_PATH.matcher(boss.getPath());
+        if (boss.getNamespace().equals(RaidDenPlus.NAMESPACE) && matcher.matches()) {
+            return SvRaidTiers.findForm(matcher.group(2).split("_", 2)[0]);
+        }
+        return null;
+    }
+
+    private static Look createShape(ResourceLocation id, FormData form) {
+        return new Look(form.getSpecies().getResourceIdentifier().toString(),
+                SvRaidStars.isGmax(id) ? List.of(MaxRaids.GMAX_LOOK) : form.getAspects());
+    }
+
+    private static Look createShape(RaidBoss boss) {
+        PokemonProperties properties = boss.getBossProperties();
+        Species species = findSpecies(properties);
+        if (species == null) return Look.NONE;
+        Set<String> aspects = readAspects(boss, properties);
+        if (Boolean.TRUE.equals(properties.getGmaxFactor())) aspects.add(MaxRaids.GMAX_LOOK);
+        return new Look(species.getResourceIdentifier().toString(), List.copyOf(aspects));
+    }
+
+    private static List<String> readTypes(ResourceLocation id, FormData form) {
+        return listTypes(form.getSpecies(), Set.copyOf(form.getAspects()));
+    }
+
+    private static List<String> readTypes(RaidBoss boss) {
+        return listTypes(findSpecies(boss.getBossProperties()), readAspects(boss, boss.getBossProperties()));
+    }
+
+    private static Set<String> readAspects(RaidBoss boss, PokemonProperties properties) {
+        if (MegaDens.isMega(boss)) {
+            if (boss.getDisplaySpeciesIdentifier() != null && boss.getDisplayAspects() != null) {
+                return new HashSet<>(boss.getDisplayAspects());
             }
             try {
-                return new HashSet<>(props.create().getAspects());
+                return new HashSet<>(properties.create().getAspects());
             } catch (RuntimeException e) {
-                RaidDenPlus.LOGGER.warn("Couldn't make the Mega boss {} to read its form: {}", raidBoss.getId(), e.toString());
+                RaidDenPlus.LOGGER.warn("Couldn't make the Mega boss {} to read its form: {}", boss.getId(), e.toString());
             }
         }
-        return props.getAspects() == null ? new HashSet<>() : new HashSet<>(props.getAspects());
+        if (properties.getAspects() == null) return new HashSet<>();
+        return new HashSet<>(properties.getAspects());
     }
 
-    private static List<String> types(@Nullable Species species, Set<String> aspects) {
+    private static List<String> listTypes(@Nullable Species species, Set<String> aspects) {
         if (species == null) return List.of();
         FormData form = aspects.isEmpty() ? null : species.getForm(aspects);
-        List<String> types = new ArrayList<>(2);
+        Set<String> types = new LinkedHashSet<>();
         for (ElementalType type : form != null ? form.getTypes() : species.getTypes()) {
-            String name = type == null ? null : type.getName().toLowerCase(Locale.ROOT);
-            if (name != null && !types.contains(name)) types.add(name);
+            if (type != null) types.add(type.getName().toLowerCase(Locale.ROOT));
         }
         return List.copyOf(types);
     }
 
-    private static String ourSpecies(String name) {
-        int form = name.indexOf('_');
-        return form < 0 ? name : name.substring(0, form);
-    }
-
-    private static @Nullable Species species(@Nullable String name) {
-        if (name == null || name.isBlank()) return null;
-        String named = name.toLowerCase(Locale.ROOT);
-        ResourceLocation id = ResourceLocation.tryParse(named.contains(":") ? named : "cobblemon:" + named);
-        return id == null ? null : PokemonSpecies.INSTANCE.getByIdentifier(id);
+    private static @Nullable Species findSpecies(PokemonProperties properties) {
+        if (properties.getSpecies() == null) return null;
+        return SvRaidTiers.findSpecies(properties.getSpecies().toLowerCase(Locale.ROOT));
     }
 }

@@ -4,40 +4,27 @@ import dev.raiddenplus.battle.BattleTransition;
 import dev.raiddenplus.battle.RaidMusic;
 import dev.raiddenplus.battleanim.BattleAnims;
 import dev.raiddenplus.bodyacts.BodyActs;
-import dev.raiddenplus.compat.BattleTeraClient;
-import dev.raiddenplus.compat.SvRaidDensClient;
-import dev.raiddenplus.compat.SvRaidFxClient;
-import dev.raiddenplus.compat.SvRaidHandoff;
-import dev.raiddenplus.compat.SvRaidHudClient;
-import dev.raiddenplus.compat.SvRaidIntroClient;
-import dev.raiddenplus.compat.SvRaidLobbyClient;
-import dev.raiddenplus.compat.SvRaidShieldClient;
-import dev.raiddenplus.compat.SvRaidWinClient;
-import dev.raiddenplus.compat.TeraDenLoopClient;
-import dev.raiddenplus.dialogue.TalkScreen;
+import dev.raiddenplus.compat.*;
 import dev.raiddenplus.helper.HelperNpcRenderer;
+import dev.raiddenplus.helper.TrainerSkins;
 import dev.raiddenplus.look.CutsceneHud;
-import dev.raiddenplus.maps.DenHudMarker;
-import dev.raiddenplus.maps.DenIconTextures;
-import dev.raiddenplus.maps.DenIcons;
-import dev.raiddenplus.maps.DenTracking;
-import dev.raiddenplus.maps.JourneyMapDens;
+import dev.raiddenplus.maps.*;
 import dev.raiddenplus.maxmove.MaxMovesClient;
 import dev.raiddenplus.megafight.MegaFightClient;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 
-/** The client entrypoint. */
 public final class RaidDenPlusClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        LeftWorld.register();
         CutsceneHud.register();
         RaidMusic.register();
         BattleTransition.register();
-        TalkScreen.register();
         DenTracking.register();
         HelperNpcRenderer.register();
+        TrainerSkins.register();
         SvRaidDensClient.register();
         TeraDenLoopClient.register();
         SvRaidIntroClient.register();
@@ -49,6 +36,7 @@ public final class RaidDenPlusClient implements ClientModInitializer {
         SvRaidWinClient.register();
         SvRaidFxClient.register();
         BattleAnims.register();
+        PlayerAnimationPacks.register();
         MaxMovesClient.register();
         MegaFightClient.register();
         BodyActs.register();

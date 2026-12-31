@@ -15,53 +15,74 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Iterator;
+import java.util.Comparator;
 import java.util.List;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
-/** One Pokémon in a Mega fight, the boss or a player's partner. */
+// Pokemon in a Mega fight don't have any AI of their own, everything they do comes from here
 final class Combatant {
-    static final int DOT_TICKS = 40;
-    static final double BURN_SHARE = 1 / 16.0;
-    static final double POISON_SHARE = 1 / 8.0;
-    static final double STEP_UP = 1.05;
-    static final double GRAVITY = 0.08;
-    static final double MAX_FALL = 1.5;
-    static final double MOVING = 0.02;
-    static final int STUCK_TICKS = 8;
-    static final int PATH_TICKS = 60;
-    static final double NODE_REACHED = 0.6;
+    private static final int DOT_TICKS = 40;
+    private static final int STUCK_TICKS = 8;
+    private static final int PATH_TICKS = 60;
+    private static final int SKIRT_TICKS = 4;
+    private static final double BURN_SHARE = 1 / 16.0;
+    private static final double POISON_SHARE = 1 / 8.0;
+    private static final double STEP_UP = 1.05;
+    private static final double GRAVITY = 0.08;
+    private static final double MAX_FALL = 1.5;
+    private static final double MIN_MOVE_SPEED = 0.02;
+    private static final double NODE_REACHED = 0.6;
 
-    private record Stage(int stat, int value, long until) {
-    }
+    private record StatStage(int stat, int value, long until) {}
 
     final PokemonEntity entity;
     final Pokemon pokemon;
     final @Nullable Fighter owner;
-    double @Nullable [] gain;
-    double hp, maxHp;
-    double hurts = 1;
-    private final List<Stage> stages = new ArrayList<>();
-    int status;
-    long statusUntil, nextDot;
+    double hp;
+    double maxHp;
+    double damageMultiplier = 1;
+    double @Nullable [] statMultipliers;
+    double substituteHp;
+    double shieldRadius;
     @Nullable
     MoveAction action;
-    private double vy;
-    private @Nullable Vec3 dash;
-    private long dashUntil;
+
+    int status;
+    int critStages;
+    double confusedTurnChance;
+    long statusUntil;
+    long nextDamageAt;
+    long confusedUntil;
+    long critStagesUntil;
+    long sureHitUntil;
+    long plusMoveUntil;
+    long endureUntil;
+    long aquaRingUntil;
+    long frozenUntil;
+    long stunnedUntil;
+    long protectedUntil;
+    long safeUntil;
+    @Nullable ElementalType changedType;
+    @Nullable ElementalType addedType;
+    Traits.TraitState traitState = new Traits.TraitState();
+
+    private final List<StatStage> statStages = new ArrayList<>();
+
     Vec3 velocity = Vec3.ZERO;
     float turnRate = 30f;
-    long frozenUntil, stunnedUntil;
-    long protectedUntil;
-    long sureUntil, focusUntil;
-    long enduresUntil, keenUntil, ringUntil;
-    int keen;
-    double doll;
+    boolean aloft;
+    boolean gone;
     @Nullable
-    ElementalType turned, added;
+    UnaryOperator<Vec3> climbPath;
+    private double verticalSpeed;
     private boolean moved;
+    private @Nullable Vec3 slideVelocity, detour;
+    private long slideUntil;
+    private long detourCheckedAt = Long.MIN_VALUE / 2;
     private @Nullable Path path;
     private long pathUntil;
-    private int stuck;
+    private int stuckTicks;
 
     Combatant(PokemonEntity entity, @Nullable Fighter owner, double hp, double maxHp) {
         this.entity = entity;
@@ -69,29 +90,22 @@ final class Combatant {
         this.owner = owner;
         this.hp = hp;
         this.maxHp = maxHp;
-        AttributeInstance step = entity.getAttribute(Attributes.STEP_HEIGHT);
-        if (step != null) step.setBaseValue(STEP_UP);
+        AttributeInstance stepHeight = entity.getAttribute(Attributes.STEP_HEIGHT);
+        if (stepHeight != null) stepHeight.setBaseValue(STEP_UP);
     }
 
-    boolean boss() {
-        return owner == null;
-    }
+    boolean isBoss() { return owner == null; }
+    // Still true for a Fighter that's out of the fight
+    boolean isOnField() { return owner != null && owner.activePartner() == this; }
+    boolean isAlive() { return hp > 0 && !entity.isRemoved(); }
+    boolean isFrozen(long now) { return now < frozenUntil; }
+    boolean isStunned(long now) { return now < stunnedUntil; }
+    boolean isAsleepOrFrozen() { return status == ZaDamage.SLEEP || status == ZaDamage.FREEZE; }
+    boolean isMegaEvolved() { return owner != null && pokemon.getUuid().equals(owner.megaEvolvedId); }
 
-    boolean alive() {
-        return hp > 0 && !entity.isRemoved();
-    }
+    double getStat(int stat) { return getStat(stat, true); }
 
-    long safeUntil;
-
-    boolean frozen(long now) {
-        return now < frozenUntil;
-    }
-
-    boolean stunned(long now) {
-        return now < stunnedUntil;
-    }
-
-    double stat(int stat) {
+    double getStat(int stat, boolean withStages) {
         double base = switch (stat) {
             case 1 -> pokemon.getAttack();
             case 2 -> pokemon.getDefence();
@@ -99,123 +113,108 @@ final class Combatant {
             case 4 -> pokemon.getSpecialDefence();
             default -> pokemon.getSpeed();
         };
-        if (gain != null) base *= gain[Mth.clamp(stat, 1, 5) - 1];
-        int s = stage(stat);
-        return base * (s >= 0 ? (2.0 + s) / 2.0 : 2.0 / (2.0 - s));
-    }
-
-    boolean plus() {
-        return owner != null && pokemon.getUuid().equals(owner.megaEvolved);
-    }
-
-    List<ElementalType> types() {
-        List<ElementalType> out = new ArrayList<>();
-        if (turned != null) {
-            out.add(turned);
-        } else {
-            for (ElementalType t : pokemon.getTypes()) {
-                out.add(t);
-            }
-        }
-        if (added != null && !out.contains(added)) out.add(added);
-        return out;
-    }
-
-    void flipStages() {
-        stages.replaceAll(s -> new Stage(s.stat, -s.value, s.until));
-    }
-
-    void clearStages() {
-        stages.clear();
-    }
-
-    int stage(int stat) {
-        int sum = 0;
-        for (Stage s : stages) {
-            if (s.stat == stat) sum += s.value;
-        }
-        return Mth.clamp(sum, -6, 6);
+        if (statMultipliers != null) base *= statMultipliers[Mth.clamp(stat, 1, 5) - 1];
+        if (stat == traitState.boostedStat) base *= traitState.statBoost;
+        if (!withStages) return base;
+        int stageTotal = Mth.clamp(statStages.stream().filter(stage -> stage.stat == stat).mapToInt(StatStage::value).sum(), -6, 6);
+        return base * (stageTotal >= 0 ? (2.0 + stageTotal) / 2.0 : 2.0 / (2.0 - stageTotal));
     }
 
     void addStage(int stat, int value, long now, double seconds) {
         long until = now + Math.max(20, Math.round(seconds * 20));
+        // 9 means all of the stats
         if (stat == 9) {
-            for (int s = 1; s <= 5; s++) {
-                stages.add(new Stage(s, value, until));
-            }
-        } else {
-            stages.add(new Stage(stat, value, until));
+            for (int eachStat = 1; eachStat <= 5; eachStat++) statStages.add(new StatStage(eachStat, value, until));
         }
+        else statStages.add(new StatStage(stat, value, until));
     }
 
-    void endStage(int stat, int value) {
-        for (int i = stages.size() - 1; i >= 0; i--) {
-            if (stages.get(i).stat == stat && stages.get(i).value == value) {
-                stages.remove(i);
+    void removeStage(int stat, int value) {
+        for (int i = statStages.size() - 1; i >= 0; i--) {
+            if (statStages.get(i).stat == stat && statStages.get(i).value == value) {
+                statStages.remove(i);
                 return;
             }
         }
     }
 
-    long confusedUntil;
-    double confused;
+    void invertStages() {
+        statStages.replaceAll(stage -> new StatStage(stage.stat, -stage.value, stage.until));
+    }
+
+    void clearLoweredStages() { statStages.removeIf(stage -> stage.value < 0); }
+
+    int getBestStat() {
+        return Stream.of(1, 2, 3, 4).max(Comparator.comparingDouble(this::getStat)).orElse(1);
+    }
+
+    void clearStages() { statStages.clear(); }
+
+    void clearEffects() {
+        statStages.clear();
+        status = 0;
+    }
+
+    List<ElementalType> getTypes() {
+        List<ElementalType> types = new ArrayList<>();
+        if (changedType != null) types.add(changedType);
+        else pokemon.getTypes().forEach(types::add);
+        if (addedType != null && !types.contains(addedType)) types.add(addedType);
+        return types;
+    }
 
     boolean setStatus(int id, long now, double seconds) {
         if (status != 0 || id < ZaDamage.PARALYSIS || id > ZaDamage.POISON) return false;
         status = id;
         statusUntil = now + Math.max(20, Math.round(seconds * 20));
-        nextDot = now + DOT_TICKS;
+        nextDamageAt = now + DOT_TICKS;
         return true;
     }
 
-    boolean stopped() {
-        return status == ZaDamage.SLEEP || status == ZaDamage.FREEZE;
-    }
-
-    double timers(long now) {
-        for (Iterator<Stage> it = stages.iterator(); it.hasNext();) {
-            if (it.next().until <= now) it.remove();
-        }
+    double tickStatus(long now) {
+        statStages.removeIf(stage -> stage.until <= now);
         if (status != 0 && now >= statusUntil) status = 0;
-        if (now >= keenUntil) keen = 0;
-        if ((status == ZaDamage.BURN || status == ZaDamage.POISON) && now >= nextDot) {
-            nextDot = now + DOT_TICKS;
-            return Math.max(1, pokemon.getMaxHealth() * (status == ZaDamage.BURN ? BURN_SHARE : POISON_SHARE));
-        }
-        return 0;
+        if (now >= critStagesUntil) critStages = 0;
+        if (status != ZaDamage.BURN && status != ZaDamage.POISON || now < nextDamageAt) return 0;
+        nextDamageAt = now + DOT_TICKS;
+        return Math.max(1, pokemon.getMaxHealth() * (status == ZaDamage.BURN ? BURN_SHARE : POISON_SHARE));
     }
 
-    void clearEffects() {
-        stages.clear();
-        status = 0;
+    double halfWidth() { return entity.getBbWidth() / 2.0; }
+    Vec3 centre() { return entity.position().add(0, entity.getBbHeight() / 2.0, 0); }
+    Vec3 forward() { return Vec3.directionFromRotation(0, entity.getYRot()); }
+
+    Vec3 horizontalOffset(Vec3 spot) { return new Vec3(spot.x - entity.getX(), 0, spot.z - entity.getZ()); }
+
+    double horizontalDistance(Vec3 spot) {
+        return Math.hypot(spot.x - entity.getX(), spot.z - entity.getZ());
     }
 
-    double halfWidth() {
-        return entity.getBbWidth() / 2.0;
+    Vec3 directionTo(Vec3 spot) {
+        Vec3 flat = horizontalOffset(spot);
+        return flat.lengthSqr() < 1.0E-4 ? forward() : flat.normalize();
     }
 
-    Vec3 centre() {
-        return entity.position().add(0, entity.getBbHeight() / 2.0, 0);
+    AABB getHitbox() {
+        double extraWidth = shieldRadius > 0 ? Math.max(0, shieldRadius * 0.9 - halfWidth()) : 0;
+        if (extraWidth == 0) return entity.getBoundingBox();
+        return entity.getBoundingBox().inflate(extraWidth, 0, extraWidth);
     }
 
-    double shell;
-
-    AABB box() {
-        if (shell > 0)
-            return entity.getBoundingBox().inflate(Math.max(0, shell * 0.9 - halfWidth()), 0, Math.max(0, shell * 0.9 - halfWidth()));
-        return entity.getBoundingBox();
-    }
-
-    Vec3 forward() {
-        return Vec3.directionFromRotation(0, entity.getYRot());
+    static float yawOf(Vec3 direction) {
+        return (float) (Mth.atan2(direction.z, direction.x) * Mth.RAD_TO_DEG) - 90f;
     }
 
     float yawTo(Vec3 spot) {
-        Vec3 at = entity.position();
-        double dx = spot.x - at.x;
-        double dz = spot.z - at.z;
-        if (dx * dx + dz * dz < 1.0E-4) return Float.NaN;
-        return (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90f;
+        Vec3 offset = horizontalOffset(spot);
+        if (offset.lengthSqr() < 1.0E-4) return Float.NaN;
+        return yawOf(offset);
+    }
+
+    float angleTo(Vec3 spot) {
+        float targetYaw = yawTo(spot);
+        if (Float.isNaN(targetYaw)) return 0;
+        return Math.abs(Mth.wrapDegrees(targetYaw - entity.getYRot()));
     }
 
     void face(Vec3 spot) {
@@ -231,138 +230,106 @@ final class Combatant {
 
     float turnTo(Vec3 spot, float speedUp) {
         float yaw = yawTo(spot);
-        return Float.isNaN(yaw) ? 0 : turnToYaw(yaw, speedUp);
+        if (Float.isNaN(yaw)) return 0;
+        return turnToYaw(yaw, speedUp);
     }
 
-    float turnToYaw(float want, float speedUp) {
-        float now = entity.getYRot();
-        float diff = Mth.wrapDegrees(want - now);
-        float max = turnRate * speedUp;
-        float step = Mth.clamp(diff, -max, max);
-        faceYaw(now + step);
-        return Math.abs(diff - step);
+    float turnToYaw(float targetYaw, float speedUp) {
+        float currentYaw = entity.getYRot();
+        float difference = Mth.wrapDegrees(targetYaw - currentYaw);
+        float maxStep = turnRate * speedUp;
+        float step = Mth.clamp(difference, -maxStep, maxStep);
+        faceYaw(currentYaw + step);
+        return Math.abs(difference - step);
     }
 
-    double steer(Vec3 want, double accel, @Nullable Vec3 face, long now) {
-        if (status == ZaDamage.PARALYSIS) want = want.scale(0.5);
-        Vec3 diff = want.subtract(velocity);
-        double len = diff.length();
-        velocity = len <= accel ? want : velocity.add(diff.scale(accel / len));
+    double steer(Vec3 wantedVelocity, double acceleration, @Nullable Vec3 face, long now) {
+        if (status == ZaDamage.PARALYSIS) wantedVelocity = wantedVelocity.scale(0.5);
+        Vec3 change = wantedVelocity.subtract(velocity);
+        double changeLength = change.length();
+        if (changeLength <= acceleration) velocity = wantedVelocity;
+        else velocity = velocity.add(change.scale(acceleration / changeLength));
         Vec3 before = entity.position();
-        physics(velocity.x, velocity.z, now);
-        double moved = Math.hypot(entity.getX() - before.x, entity.getZ() - before.z);
-        trackStuck(want, moved);
-        if (face != null) {
-            turnTo(face, 1f);
-        } else if (velocity.lengthSqr() > MOVING * MOVING) {
-            turnToYaw((float) (Mth.atan2(velocity.z, velocity.x) * Mth.RAD_TO_DEG) - 90f, 1f);
-        }
-        return moved;
+        moveWithPhysics(velocity.x, velocity.z, now);
+        double movedDistance = Math.hypot(entity.getX() - before.x, entity.getZ() - before.z);
+        if (wantedVelocity.lengthSqr() > 0.01 && entity.horizontalCollision && movedDistance < wantedVelocity.length() * 0.3) stuckTicks++;
+        else if (movedDistance > 0.05) stuckTicks = Math.max(0, stuckTicks - 1);
+        if (face != null) turnTo(face, 1f);
+        else if (velocity.lengthSqr() > MIN_MOVE_SPEED * MIN_MOVE_SPEED) turnToYaw(yawOf(velocity), 1f);
+        return movedDistance;
     }
 
-    void stand(@Nullable Vec3 face, double accel, long now) {
-        steer(Vec3.ZERO, accel, face, now);
+    void stand(@Nullable Vec3 face, double acceleration, long now) {
+        steer(Vec3.ZERO, acceleration, face, now);
     }
 
-    boolean aloft, gone;
-
-    java.util.function.@Nullable UnaryOperator<Vec3> over;
-
-    void physics(double mx, double mz, long now) {
-        if (dash != null && now < dashUntil) {
-            mx = dash.x;
-            mz = dash.z;
+    void moveWithPhysics(double moveX, double moveZ, long now) {
+        if (isSliding(now)) {
+            moveX = slideVelocity.x;
+            moveZ = slideVelocity.z;
         } else {
-            dash = null;
+            slideVelocity = null;
         }
+
         if (aloft) {
-            vy = 0;
-            entity.move(MoverType.SELF, new Vec3(mx, 0, mz));
+            verticalSpeed = 0;
+            entity.move(MoverType.SELF, new Vec3(moveX, 0, moveZ));
             return;
         }
-        Vec3 flown = over == null ? null : over.apply(entity.position().add(mx, 0, mz));
-        if (flown != null) {
-            vy = 0;
-            entity.setPos(flown);
-            if (mx * mx + mz * mz > MOVING * MOVING) moved = true;
-            return;
-        }
-        if (entity.onGround() && vy <= 0) {
-            vy = -GRAVITY;
+        Vec3 climbPos = null;
+        if (climbPath != null) climbPos = climbPath.apply(entity.position().add(moveX, 0, moveZ));
+        if (climbPos != null) {
+            verticalSpeed = 0;
+            entity.setPos(climbPos);
         } else {
-            vy = Math.max(-MAX_FALL, (vy - GRAVITY) * 0.98);
+            if (entity.onGround() && verticalSpeed <= 0) verticalSpeed = -GRAVITY;
+            else verticalSpeed = Math.max(-MAX_FALL, (verticalSpeed - GRAVITY) * 0.98);
+            entity.move(MoverType.SELF, new Vec3(moveX, verticalSpeed, moveZ));
+            if (entity.onGround() && verticalSpeed < 0) verticalSpeed = -GRAVITY;
         }
-        entity.move(MoverType.SELF, new Vec3(mx, vy, mz));
-        if (entity.onGround() && vy < 0) vy = -GRAVITY;
-        if (mx * mx + mz * mz > MOVING * MOVING) moved = true;
+        if (moveX * moveX + moveZ * moveZ > MIN_MOVE_SPEED * MIN_MOVE_SPEED) moved = true;
     }
 
-    void push(Vec3 dir, double blocks, int ticks, long now) {
-        Vec3 flat = new Vec3(dir.x, 0, dir.z);
+    void slide(Vec3 direction, double blocks, int ticks, long now) {
+        Vec3 flat = new Vec3(direction.x, 0, direction.z);
         if (flat.lengthSqr() < 1.0E-6 || ticks <= 0) return;
-        dash = flat.normalize().scale(blocks / ticks);
-        dashUntil = now + ticks;
+        slideVelocity = flat.normalize().scale(blocks / ticks);
+        slideUntil = now + ticks;
         velocity = Vec3.ZERO;
     }
 
-    void leap(Vec3 to, double lift, long now) {
-        Vec3 flat = new Vec3(to.x - entity.getX(), 0, to.z - entity.getZ());
-        int air = Math.max(4, (int) Math.round(2 * lift / GRAVITY));
-        vy = lift;
-        push(flat, flat.length(), air, now);
-    }
-
-    boolean sliding(long now) {
-        return dash != null && now < dashUntil;
-    }
+    boolean isSliding(long now) { return slideVelocity != null && now < slideUntil; }
+    void extendSlide(long ticks, long now) { if (isSliding(now)) slideUntil += ticks; }
 
     void stopSlide() {
-        dash = null;
+        slideVelocity = null;
         velocity = Vec3.ZERO;
     }
 
-    void holdSlide(long ticks, long now) {
-        if (sliding(now)) dashUntil += ticks;
-    }
-
-    private void trackStuck(Vec3 want, double moved) {
-        if (want.lengthSqr() > 0.01 && entity.horizontalCollision && moved < want.length() * 0.3) {
-            stuck++;
-        } else if (moved > 0.05) {
-            stuck = Math.max(0, stuck - 1);
+    boolean isBlocked(Vec3 goal, long now) {
+        if (isBoss()) return isBlocked(now);
+        if (now - detourCheckedAt >= SKIRT_TICKS || now < detourCheckedAt) {
+            detourCheckedAt = now;
+            detour = ArenaSolids.findWayRound(entity.level(), entity.position(), goal, halfWidth());
         }
+        return detour != null || isBlocked(now);
     }
 
-    private @Nullable Vec3 skirts;
-    private long skirtsAt = Long.MIN_VALUE / 2;
-
-    boolean blocked(Vec3 goal, long now) {
-        if (boss()) return blocked(now);
-        if (now - skirtsAt >= 4 || now < skirtsAt) {
-            skirtsAt = now;
-            skirts = ArenaSolids.round(entity.level(), entity.position(), goal, halfWidth());
-        }
-        return skirts != null || blocked(now);
-    }
-
-    boolean blocked(long now) {
-        return stuck >= STUCK_TICKS || path != null && now < pathUntil;
-    }
+    boolean isBlocked(long now) { return stuckTicks >= STUCK_TICKS || path != null && now < pathUntil; }
 
     @Nullable
-    Vec3 pathStep(Vec3 goal, long now) {
-        if (skirts != null) return skirts;
+    Vec3 findPathDirection(Vec3 goal, long now) {
+        if (detour != null) return detour;
         if (path == null || now >= pathUntil || path.isDone()) {
             path = entity.getNavigation().createPath(BlockPos.containing(goal), 1);
             pathUntil = now + PATH_TICKS;
-            stuck = 0;
+            stuckTicks = 0;
             if (path == null) return null;
         }
         while (!path.isDone()) {
             Vec3 node = path.getNextEntityPos(entity);
-            double dx = node.x - entity.getX();
-            double dz = node.z - entity.getZ();
-            if (dx * dx + dz * dz > NODE_REACHED * NODE_REACHED) return new Vec3(dx, 0, dz).normalize();
+            Vec3 offset = horizontalOffset(node);
+            if (offset.lengthSqr() > NODE_REACHED * NODE_REACHED) return offset.normalize();
             path.advance();
         }
         path = null;
@@ -371,26 +338,23 @@ final class Combatant {
 
     void clearPath() {
         path = null;
-        stuck = 0;
+        stuckTicks = 0;
     }
 
-    void pose(long now) {
-        if (stunned(now)) {
+    void updatePose(long now) {
+        if (isStunned(now)) {
             entity.getEntityData().set(PokemonEntity.getPOSE_TYPE(), PoseType.SLEEP);
-            moved = false;
-            return;
+        } else if (moved) {
+            entity.getEntityData().set(PokemonEntity.getMOVING(), true);
+            entity.getEntityData().set(PokemonEntity.getPOSE_TYPE(), PoseType.WALK);
         }
-        if (!moved) return;
         moved = false;
-        entity.getEntityData().set(PokemonEntity.getMOVING(), true);
-        entity.getEntityData().set(PokemonEntity.getPOSE_TYPE(), PoseType.WALK);
     }
 
     void teleport(Vec3 spot) {
         entity.moveTo(spot.x, spot.y, spot.z, entity.getYRot(), 0f);
-        vy = 0;
-        velocity = Vec3.ZERO;
-        dash = null;
+        verticalSpeed = 0;
+        stopSlide();
         clearPath();
     }
 }

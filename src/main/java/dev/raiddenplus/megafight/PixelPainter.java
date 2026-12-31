@@ -2,174 +2,136 @@ package dev.raiddenplus.megafight;
 
 import dev.raiddenplus.maxmove.MaxMoveFx;
 
-/** Draws the effects of moves without a look of their own. */
+import static dev.raiddenplus.megafight.FxScript.TEXEL;
+import static dev.raiddenplus.megafight.PieceQuads.*;
+import static dev.raiddenplus.megafight.ScriptRenderer.*;
+
 final class PixelPainter extends MaxMoveFx.Painter {
-    static final int[] SIZES = {3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 48};
-    static final int WIDE = 2048;
-    static final int HIGH = 1024;
-    private static final int CELLS = 256;
-    private static final int WHOLE = 10;
-    private static final double TURN = Math.PI / 8;
-    private static final int[] TOP = new int[SIZES.length];
-    private static final int ACROSS = 8;
-    private static final int CELL = 32;
-    private static final int ATLAS_W = 256;
-    private static final int ATLAS_H = 1024;
+    private static final int[] SIZES = {3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 48};
+    private static final int[] ROW_TOPS = new int[SIZES.length];
+    private static final int SHEET_WIDTH = 2048;
+    private static final int SHEET_HEIGHT = 1024;
+    private static final int CELL_COUNT = 256;
+    private static final int MAX_SIZE = 48;
+    private static final double TURN_STEP = Math.PI / 8;
 
     static {
         for (int i = 1; i < SIZES.length; i++) {
-            int cols = WIDE / SIZES[i - 1];
-            TOP[i] = TOP[i - 1] + (CELLS + cols - 1) / cols * SIZES[i - 1];
+            int columns = SHEET_WIDTH / SIZES[i - 1];
+            ROW_TOPS[i] = ROW_TOPS[i - 1] + (CELL_COUNT + columns - 1) / columns * SIZES[i - 1];
         }
     }
 
-    private final MaxMoveFx.Sink cells;
-    private final double[] p = new double[12];
-    private final float[] uv = new float[8];
+    private final MaxMoveFx.Sink pixelSink;
 
-    PixelPainter(MaxMoveFx.Sink out, MaxMoveFx.Sink cells, double[] eye, double[] right, double[] up) {
+    PixelPainter(MaxMoveFx.Sink out, MaxMoveFx.Sink pixelSink, double[] eye, double[] right, double[] up) {
         super(out, eye, right, up);
-        this.cells = cells;
+        this.pixelSink = pixelSink;
     }
 
-    private static int nearest(double texels) {
+    private static int findNearestSize(double texels) {
         int best = 0;
-        for (int i = 1; i < SIZES.length; i++) {
-            if (Math.abs(SIZES[i] - texels) < Math.abs(SIZES[best] - texels)) best = i;
-        }
+        for (int i = 1; i < SIZES.length; i++) if (Math.abs(SIZES[i] - texels) < Math.abs(SIZES[best] - texels)) best = i;
         return best;
     }
 
-    private static double step(double ang) {
-        return Math.round(ang / TURN) * TURN;
+    private static double roundAngle(double angle) { return Math.round(angle / TURN_STEP) * TURN_STEP; }
+
+    @Override
+    public void drawTurned(int cell, double[] centre, double halfSize, double angle, int argb, boolean add) {
+        super.drawTurned(cell, centre, halfSize, roundAngle(angle), argb, add);
     }
 
     @Override
-    public void spin(int cell, double[] at, double half, double ang, int argb, boolean add) {
-        super.spin(cell, at, half, step(ang), argb, add);
-    }
-
-    @Override
-    public void flat(int cell, double[] at, double half, double ang, int argb, boolean add) {
-        FxScripts.Piece ring = cell == MaxMoveFx.RING ? FxScripts.piece("ring") : null;
+    public void drawFlat(int cell, double[] position, double halfSize, double angle, int argb, boolean add) {
+        FxScripts.Piece ring = null;
+        if (cell == MaxMoveFx.RING) ring = FxScripts.getPiece("ring");
         if (ring == null || FxScript.sink == null) {
-            super.flat(cell, at, half, step(ang), argb, add);
+            super.drawFlat(cell, position, halfSize, roundAngle(angle), argb, add);
             return;
         }
-        if (half <= 0 || argb >>> 24 < 3) return;
-        double px = 2 * half / FxScript.TEXEL > ring.largest * 1.1 ? 2 * FxScript.TEXEL : FxScript.TEXEL;
-        int k = ring.pick(2 * half / px);
-        double h = ring.w[k] * px * 0.5;
-        put(at, h, 0, 0, 0, 0, h);
-        piece(ring, k, 0);
-        FxScript.sink.quad(p, uv, argb, add);
+        if (halfSize <= 0 || argb >>> 24 < 3) return;
+        double pixelSize = TEXEL;
+        if (2 * halfSize / TEXEL > ring.largestSize * 1.1) pixelSize = 2 * TEXEL;
+        int sizeIndex = ring.closestSize(2 * halfSize / pixelSize);
+        double halfWidth = ring.widths[sizeIndex] * pixelSize * 0.5;
+        setPicture(ring, sizeIndex, 0);
+        PieceQuads.drawQuad(centre.set(position), side.set(1, 0, 0), halfWidth, top.set(0, 0, 1), halfWidth, argb, add);
     }
 
     @Override
-    public void pillar(int cell, double[] base, double halfW, double height, int argb, boolean add) {
-        if (halfW <= 0 || height <= 0 || argb >>> 24 < 3) return;
-        int i = nearest(height / FxScript.TEXEL);
-        double half = SIZES[i] * FxScript.TEXEL * 0.5;
-        super.pillar(cell, base, half, half * 2, argb, add);
+    public void drawPillar(int cell, double[] base, double halfWidth, double height, int argb, boolean add) {
+        if (halfWidth <= 0 || height <= 0 || argb >>> 24 < 3) return;
+        double drawnHeight = SIZES[findNearestSize(height / TEXEL)] * TEXEL;
+        super.drawPillar(cell, base, drawnHeight * 0.5, drawnHeight, argb, add);
     }
 
     @Override
-    public void ribbon(int cell, double[] a, double[] b, double halfW, int argb, boolean add) {
-        FxScripts.Piece bolt = (cell & ~MaxMoveFx.STILL) == MaxMoveFx.BOLT ? FxScripts.piece("bolt") : null;
+    public void drawRibbon(int cell, double[] a, double[] b, double halfWidth, int argb, boolean add) {
+        FxScripts.Piece bolt = null;
+        if ((cell & ~MaxMoveFx.STILL) == MaxMoveFx.BOLT) bolt = FxScripts.getPiece("bolt");
         if (bolt == null || FxScript.sink == null) {
-            super.ribbon(cell, a, b, halfW, argb, add);
+            super.drawRibbon(cell, a, b, halfWidth, argb, add);
             return;
         }
-        if (halfW <= 0 || argb >>> 24 < 3) return;
-        double dx = b[0] - a[0];
-        double dy = b[1] - a[1];
-        double dz = b[2] - a[2];
-        double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        double px = FxScript.TEXEL;
-        if (len < px) return;
-        double mx = (a[0] + b[0]) / 2 - eye[0];
-        double my = (a[1] + b[1]) / 2 - eye[1];
-        double mz = (a[2] + b[2]) / 2 - eye[2];
-        double cx = dy * mz - dz * my;
-        double cy = dz * mx - dx * mz;
-        double cz = dx * my - dy * mx;
-        double n = Math.sqrt(cx * cx + cy * cy + cz * cz);
-        if (n < 1e-6) return;
-        int k = bolt.pick(Math.min(len, 3) / px);
-        int pieces = Math.max(1, (int) Math.round(len / (bolt.h[k] * px)));
-        double hw = bolt.w[k] * px * 0.5 / n;
-        double hl = bolt.h[k] * px * 0.5 / len;
-        double[] mid = new double[3];
+
+        double length = top.set(b).add(a, -1).length();
+        if (halfWidth <= 0 || argb >>> 24 < 3 || length < TEXEL) return;
+        centre.set((a[0] + b[0]) / 2 - cameraPos[0], (a[1] + b[1]) / 2 - cameraPos[1], (a[2] + b[2]) / 2 - cameraPos[2]);
+        double sideLength = side.cross(top, centre).length();
+        if (sideLength < 1e-6) return;
+        int sizeIndex = bolt.closestSize(Math.min(length, 3) / TEXEL);
+        int pieces = Math.max(1, (int) Math.round(length / (bolt.heights[sizeIndex] * TEXEL)));
         for (int i = 0; i < pieces; i++) {
-            double f = (i + 0.5) / pieces;
-            mid[0] = a[0] + dx * f;
-            mid[1] = a[1] + dy * f;
-            mid[2] = a[2] + dz * f;
-            put(mid, cx * hw, cy * hw, cz * hw, dx * hl, dy * hl, dz * hl);
-            piece(bolt, k, Math.floorMod((int) Math.floor(clock * 20 + phase * 4) + i, bolt.n));
-            FxScript.sink.quad(p, uv, argb, add);
+            setPicture(bolt, sizeIndex, Math.floorMod((int) Math.floor(clock * 20 + phase * 4) + i, bolt.frameCount));
+            centre.set(a).add(top, (i + 0.5) / pieces);
+            PieceQuads.drawQuad(centre, side, bolt.widths[sizeIndex] * TEXEL * 0.5 / sideLength, top,
+                    bolt.heights[sizeIndex] * TEXEL * 0.5 / length, argb, add);
         }
     }
 
     @Override
-    public void quad(int cell, double[] at, double[] a, double[] b, int argb, boolean add) {
-        double la = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-        double lb = Math.sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
-        double side = 2 * Math.max(la, lb);
-        if (la < 1e-6 || lb < 1e-6) return;
-        int c = frame(cell) & ~MaxMoveFx.STILL;
-        int most = SIZES[SIZES.length - 1];
-        double px = side / FxScript.TEXEL <= most * 1.15 ? FxScript.TEXEL : 2 * FxScript.TEXEL;
-        boolean square = Math.max(la, lb) / Math.min(la, lb) < 1.15;
-        if (square && side / px > most * 1.15 || !square && side / px > 32.5) {
-            whole(c, at, a, b, argb, add);
+    public void drawQuad(int cell, double[] position, double[] a, double[] b, int argb, boolean add) {
+        double halfLengthA = MaxMoveFx.lengthOf(a);
+        double halfLengthB = MaxMoveFx.lengthOf(b);
+        double longest = 2 * Math.max(halfLengthA, halfLengthB);
+        if (halfLengthA < 1e-6 || halfLengthB < 1e-6) return;
+
+        int frame = getAnimatedCell(cell) & ~MaxMoveFx.STILL;
+        double pixelSize = longest / TEXEL <= MAX_SIZE * 1.15 ? TEXEL : 2 * TEXEL;
+        boolean isSquare = Math.max(halfLengthA, halfLengthB) / Math.min(halfLengthA, halfLengthB) < 1.15;
+        centre.set(position);
+        side.set(a);
+        top.set(b);
+        if (longest / pixelSize > (isSquare ? MAX_SIZE * 1.15 : 32.5)) {
+            setCorners(centre, side, 1, top, 1);
+            setUvs(frame % 8 * 32, frame / 8 * 32, 32, 32, 256, 1024);
+            sink.quad(CORNERS, UV, argb, add);
             return;
         }
-        int i = square ? nearest(side / px) : WHOLE;
-        int s = SIZES[i];
-        int cols = WIDE / s;
-        int nx = square ? s : Math.max(1, (int) Math.round(2 * la / px));
-        int ny = square ? s : Math.max(1, (int) Math.round(2 * lb / px));
-        double ka = nx * px * 0.5 / la;
-        double kb = ny * px * 0.5 / lb;
-        put(at, a[0] * ka, a[1] * ka, a[2] * ka, b[0] * kb, b[1] * kb, b[2] * kb);
-        int x = c % cols * s + (s - nx) / 2;
-        int y = TOP[i] + c / cols * s + (s - ny) / 2;
-        uvs(x, y, nx, ny, 1f / WIDE, 1f / HIGH);
-        cells.quad(p, uv, argb, add);
+
+        int sizeIndex = isSquare ? findNearestSize(longest / pixelSize) : 10;
+        int size = SIZES[sizeIndex];
+        int columns = SHEET_WIDTH / size;
+        int pixelsWide = size;
+        int pixelsHigh = size;
+        if (!isSquare) {
+            pixelsWide = Math.max(1, (int) Math.round(2 * halfLengthA / pixelSize));
+            pixelsHigh = Math.max(1, (int) Math.round(2 * halfLengthB / pixelSize));
+        }
+
+        setCorners(centre, side, pixelsWide * pixelSize * 0.5 / halfLengthA, top, pixelsHigh * pixelSize * 0.5 / halfLengthB);
+        setUvs(frame % columns * size + (size - pixelsWide) / 2, ROW_TOPS[sizeIndex] + frame / columns * size + (size - pixelsHigh) / 2,
+                pixelsWide, pixelsHigh, SHEET_WIDTH, SHEET_HEIGHT);
+        pixelSink.quad(CORNERS, UV, argb, add);
     }
 
-    private void whole(int cell, double[] at, double[] a, double[] b, int argb, boolean add) {
-        put(at, a[0], a[1], a[2], b[0], b[1], b[2]);
-        uvs(cell % ACROSS * CELL, cell / ACROSS * CELL, CELL, CELL, 1f / ATLAS_W, 1f / ATLAS_H);
-        out.quad(p, uv, argb, add);
-    }
-
-    private void put(double[] at, double ax, double ay, double az, double bx, double by, double bz) {
-        p[0] = at[0] - ax - bx;
-        p[1] = at[1] - ay - by;
-        p[2] = at[2] - az - bz;
-        p[3] = at[0] + ax - bx;
-        p[4] = at[1] + ay - by;
-        p[5] = at[2] + az - bz;
-        p[6] = at[0] + ax + bx;
-        p[7] = at[1] + ay + by;
-        p[8] = at[2] + az + bz;
-        p[9] = at[0] - ax + bx;
-        p[10] = at[1] - ay + by;
-        p[11] = at[2] - az + bz;
-    }
-
-    private void piece(FxScripts.Piece q, int k, int frame) {
-        FxScript.atlas = q.atlas;
-        uvs(q.x[k] + frame % q.cols[k] * q.stride[k], q.y[k] + frame / q.cols[k] * q.h[k], q.w[k], q.h[k], q.iw, q.ih);
-    }
-
-    private void uvs(int x, int y, int w, int h, float iw, float ih) {
-        float e = 0.01f;
-        uv[0] = uv[6] = (x + e) * iw;
-        uv[2] = uv[4] = (x + w - e) * iw;
-        uv[1] = uv[3] = (y + h - e) * ih;
-        uv[5] = uv[7] = (y + e) * ih;
+    private static void setUvs(int x, int y, int width, int height, int sheetWidth, int sheetHeight) {
+        float inset = 0.01f;
+        float scaleU = 1f / sheetWidth, scaleV = 1f / sheetHeight;
+        UV[0] = UV[6] = (x + inset) * scaleU;
+        UV[2] = UV[4] = (x + width - inset) * scaleU;
+        UV[1] = UV[3] = (y + height - inset) * scaleV;
+        UV[5] = UV[7] = (y + inset) * scaleV;
     }
 }

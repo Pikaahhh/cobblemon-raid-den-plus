@@ -14,232 +14,193 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collection;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.PriorityQueue;
+import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-/** The walls and rocks in an arena that aren't blocks in the world. */
 final class ArenaSolids {
-    private record Solid(AABB box, VoxelShape shape) {
-    }
+    private static final double CORNER_CLEARANCE = 0.35;
+    private static final List<ArenaSolids> ACTIVE = new CopyOnWriteArrayList<>();
+    private static volatile List<Solid> clientSolids = List.of();
 
-    private static final List<ArenaSolids> FIGHTS = new CopyOnWriteArrayList<>();
-    private static volatile List<Solid> seen = List.of();
-    private static final double CLEAR = 0.35;
+    private record Solid(AABB box, VoxelShape shape) {
+        Solid(AABB box) { this(box, Shapes.create(box)); }
+    }
 
     private final MegaFight fight;
-    private final Map<Integer, Solid> all = new LinkedHashMap<>();
-    private int ids;
-    private @Nullable Vec3 ring;
-    private double ringWide;
+    private final Map<Integer, Solid> solids = new LinkedHashMap<>();
+    private int lastId;
+    private @Nullable Vec3 ringCentre;
+    private double ringRadius;
 
-    ArenaSolids(MegaFight fight) {
-        this.fight = fight;
+    ArenaSolids(MegaFight fight) { this.fight = fight; }
+
+    void setRing(@Nullable Vec3 centre, double radius) {
+        ringCentre = centre;
+        ringRadius = radius;
+        if (centre == null && solids.isEmpty()) ACTIVE.remove(this);
+        else if (!ACTIVE.contains(this)) ACTIVE.add(this);
     }
 
-    void ring(@Nullable Vec3 middle, double wide) {
-        ring = middle;
-        ringWide = wide;
-        if (middle == null && all.isEmpty()) {
-            FIGHTS.remove(this);
-        } else if (!FIGHTS.contains(this)) {
-            FIGHTS.add(this);
-        }
+    private Vec3 keepOutOfRing(Entity entity, Vec3 movement) {
+        if (ringCentre == null) return movement;
+        double x = entity.getX() - ringCentre.x, z = entity.getZ() - ringCentre.z;
+        double newDistance = Math.hypot(x + movement.x, z + movement.z);
+        double minDistance = Math.min(ringRadius + entity.getBbWidth() / 2, Math.hypot(x, z));
+        if (newDistance >= minDistance || newDistance < 1.0E-4) return movement;
+        return new Vec3((x + movement.x) * minDistance / newDistance - x, movement.y, (z + movement.z) * minDistance / newDistance - z);
     }
 
-    private Vec3 outside(Entity e, Vec3 move) {
-        if (ring == null) return move;
-        double x = e.getX() - ring.x;
-        double z = e.getZ() - ring.z;
-        double was = Math.hypot(x, z);
-        double to = Math.hypot(x + move.x, z + move.z);
-        double least = Math.min(ringWide + e.getBbWidth() / 2, was);
-        if (to >= least || to < 1.0E-4) return move;
-        return new Vec3((x + move.x) * least / to - x, move.y, (z + move.z) * least / to - z);
-    }
-
-    boolean isEmpty() {
-        return all.isEmpty();
-    }
-
-    int add(AABB box) {
-        if (!FIGHTS.contains(this)) FIGHTS.add(this);
-        all.put(++ids, solid(box));
-        tell();
-        return ids;
-    }
+    boolean isEmpty() { return solids.isEmpty(); }
 
     List<Integer> add(List<AABB> boxes) {
-        List<Integer> out = new ArrayList<>();
-        if (boxes.isEmpty()) return out;
-        if (!FIGHTS.contains(this)) FIGHTS.add(this);
+        List<Integer> addedIds = new ArrayList<>();
+        if (boxes.isEmpty()) return addedIds;
+        if (!ACTIVE.contains(this)) ACTIVE.add(this);
         for (AABB box : boxes) {
-            all.put(++ids, solid(box));
-            out.add(ids);
+            solids.put(++lastId, new Solid(box));
+            addedIds.add(lastId);
         }
-        tell();
-        return out;
+        sendToAll();
+        return addedIds;
     }
 
-    int add(Vec3 foot, double half, double high) {
-        return add(new AABB(foot.x - half, foot.y, foot.z - half, foot.x + half, foot.y + high, foot.z + half));
+    int add(Vec3 foot, double halfWidth, double height) {
+        return add(List.of(new AABB(foot.x - halfWidth, foot.y, foot.z - halfWidth, foot.x + halfWidth, foot.y + height,
+                foot.z + halfWidth))).getFirst();
     }
 
-    void remove(int id) {
-        remove(List.of(id));
-    }
-
-    void remove(Collection<Integer> which) {
-        if (!all.keySet().removeAll(List.copyOf(which))) return;
-        if (all.isEmpty() && ring == null) FIGHTS.remove(this);
-        tell();
+    void remove(Collection<Integer> removedIds) {
+        if (!solids.keySet().removeAll(List.copyOf(removedIds))) return;
+        if (solids.isEmpty() && ringCentre == null) ACTIVE.remove(this);
+        sendToAll();
     }
 
     void clear() {
-        ring(null, 0);
-        remove(List.copyOf(all.keySet()));
-    }
-
-    boolean touches(AABB box) {
-        for (Solid s : all.values()) {
-            if (s.box.intersects(box)) return true;
-        }
-        return false;
+        setRing(null, 0);
+        remove(solids.keySet());
     }
 
     @Nullable
-    Vec3 meets(Vec3 from, Vec3 to) {
-        Vec3 out = null;
-        for (Solid s : all.values()) {
-            Vec3 at = s.box.contains(from) ? from : s.box.clip(from, to).orElse(null);
-            if (at != null && (out == null || at.distanceToSqr(from) < out.distanceToSqr(from))) out = at;
+    Vec3 findHit(Vec3 from, Vec3 to) {
+        Vec3 closest = null;
+        for (Solid solid : solids.values()) {
+            Vec3 pos = solid.box.contains(from) ? from : solid.box.clip(from, to).orElse(null);
+            if (pos != null && (closest == null || pos.distanceToSqr(from) < closest.distanceToSqr(from))) closest = pos;
         }
-        return out;
+        return closest;
     }
 
-    private void tell() {
-        for (ServerPlayer p : fight.players()) {
-            tell(p);
-        }
-    }
+    private void sendToAll() { fight.getPlayers().forEach(this::send); }
 
-    void tell(ServerPlayer p) {
-        if (ServerPlayNetworking.canSend(p, MegaFightNet.Solids.TYPE)) {
-            ServerPlayNetworking.send(p, new MegaFightNet.Solids(all.values().stream().map(Solid::box).toList()));
+    void send(ServerPlayer player) {
+        if (ServerPlayNetworking.canSend(player, MegaFightNet.Solids.TYPE)) {
+            ServerPlayNetworking.send(player, new MegaFightNet.Solids(solids.values().stream().map(Solid::box).toList()));
         }
     }
 
-    static void seen(List<AABB> boxes) {
-        seen = boxes.stream().map(ArenaSolids::solid).toList();
-    }
+    static void setClientSolids(List<AABB> boxes) { clientSolids = boxes.stream().map(Solid::new).toList(); }
 
-    private static Solid solid(AABB box) {
-        return new Solid(box, Shapes.create(box));
-    }
-
-    private static @Nullable ArenaSolids in(Level level) {
-        return level instanceof ServerLevel ? FIGHTS.stream().filter(f -> f.fight.level == level).findFirst().orElse(null) : null;
-    }
-
-    public static Vec3 held(Entity e, Vec3 move) {
-        if (e.level().isClientSide)
-            return seen.isEmpty() || !(e instanceof Player p) || !p.isLocalPlayer() ? move : held(e.getBoundingBox(), move, seen);
-        if (FIGHTS.isEmpty() || !(e instanceof PokemonEntity)) return move;
-        for (ArenaSolids f : FIGHTS) {
-            if (f.fight.level != e.level() || !f.fight.partner(e)) continue;
-            move = held(e.getBoundingBox(), f.outside(e, move), f.all.values());
+    public static Vec3 collide(Entity entity, Vec3 movement) {
+        if (entity.level().isClientSide) {
+            if (clientSolids.isEmpty() || !(entity instanceof Player player) || !player.isLocalPlayer()) return movement;
+            return collide(entity.getBoundingBox(), movement, clientSolids);
         }
-        return move;
+        if (ACTIVE.isEmpty() || !(entity instanceof PokemonEntity)) return movement;
+        for (ArenaSolids arena : ACTIVE) {
+            if (arena.fight.level == entity.level() && arena.fight.trainers.isPartner(entity)) {
+                movement = collide(entity.getBoundingBox(), arena.keepOutOfRing(entity, movement), arena.solids.values());
+            }
+        }
+        return movement;
     }
 
-    private static Vec3 held(AABB box, Vec3 move, Collection<Solid> all) {
-        AABB way = box.expandTowards(move);
-        List<VoxelShape> near = new ArrayList<>(4);
-        for (Solid s : all) {
-            if (s.box.intersects(way) && !s.box.intersects(box.deflate(1.0E-5))) near.add(s.shape);
-        }
-        if (near.isEmpty()) return move;
-        double x = move.x;
-        double y = move.y;
-        double z = move.z;
+    // Same order as the game's own collisions, which is up and down first and then whichever way is longer
+    private static Vec3 collide(AABB box, Vec3 movement, Collection<Solid> solids) {
+        AABB path = box.expandTowards(movement);
+        AABB inner = box.deflate(1.0E-5);
+        List<VoxelShape> near = solids.stream().filter(solid -> solid.box.intersects(path) && !solid.box.intersects(inner))
+                .map(Solid::shape).toList();
+        if (near.isEmpty()) return movement;
+
+        double x = movement.x, y = movement.y, z = movement.z;
         if (y != 0) {
             y = Shapes.collide(Direction.Axis.Y, box, near, y);
             box = box.move(0, y, 0);
         }
-        boolean first = Math.abs(x) < Math.abs(z);
-        if (first && z != 0) {
+        boolean zFirst = Math.abs(x) < Math.abs(z);
+        if (zFirst && z != 0) {
             z = Shapes.collide(Direction.Axis.Z, box, near, z);
             box = box.move(0, 0, z);
         }
+
         if (x != 0) {
             x = Shapes.collide(Direction.Axis.X, box, near, x);
             box = box.move(x, 0, 0);
         }
-        if (!first && z != 0) z = Shapes.collide(Direction.Axis.Z, box, near, z);
+        if (!zFirst && z != 0) z = Shapes.collide(Direction.Axis.Z, box, near, z);
         return new Vec3(x, y, z);
     }
 
-    static @Nullable Vec3 round(Level level, Vec3 from, Vec3 to, double half) {
-        ArenaSolids f = in(level);
-        return f == null ? null : f.round(from, to, half);
+    static @Nullable Vec3 findWayRound(Level level, Vec3 from, Vec3 to, double halfWidth) {
+        if (!(level instanceof ServerLevel)) return null;
+        for (ArenaSolids arena : ACTIVE) if (arena.fight.level == level) return arena.findWayRound(from, to, halfWidth);
+        return null;
     }
 
-    private @Nullable Vec3 round(Vec3 from, Vec3 to, double half) {
+    private @Nullable Vec3 findWayRound(Vec3 from, Vec3 to, double halfWidth) {
         List<AABB> walls = new ArrayList<>();
-        for (Solid s : all.values()) {
-            if (s.box.minY < from.y + 1 && s.box.maxY > from.y + 0.1) walls.add(s.box.inflate(half, 0, half));
+        for (Solid solid : solids.values()) {
+            if (solid.box.minY < from.y + 1 && solid.box.maxY > from.y + 0.1) walls.add(solid.box.inflate(halfWidth, 0, halfWidth));
         }
-        if (open(from, to, walls)) return null;
-        List<Vec3> at = new ArrayList<>(List.of(new Vec3(from.x, 0, from.z), new Vec3(to.x, 0, to.z)));
-        for (AABB w : walls) {
+        if (isOpen(from, to, walls)) return null;
+
+        List<Vec3> points = new ArrayList<>(List.of(new Vec3(from.x, 0, from.z), new Vec3(to.x, 0, to.z)));
+        for (AABB wall : walls) {
             for (int i = 0; i < 4; i++) {
-                Vec3 c = new Vec3((i & 1) == 0 ? w.minX - CLEAR : w.maxX + CLEAR, 0, (i & 2) == 0 ? w.minZ - CLEAR : w.maxZ + CLEAR);
-                boolean out = Math.hypot(c.x - fight.wallCentre.x, c.z - fight.wallCentre.z) > fight.wallRadius - half;
-                for (AABB o : walls) {
-                    out |= c.x > o.minX && c.x < o.maxX && c.z > o.minZ && c.z < o.maxZ;
+                double cornerX = (i & 1) == 0 ? wall.minX - CORNER_CLEARANCE : wall.maxX + CORNER_CLEARANCE;
+                double cornerZ = (i & 2) == 0 ? wall.minZ - CORNER_CLEARANCE : wall.maxZ + CORNER_CLEARANCE;
+                Vec3 corner = new Vec3(cornerX, 0, cornerZ);
+                if (BossAct.horizontalDistance(corner, fight.wallCentre) > fight.wallRadius - halfWidth) continue;
+                if (walls.stream().noneMatch(other -> corner.x > other.minX && corner.x < other.maxX && corner.z > other.minZ
+                        && corner.z < other.maxZ)) {
+                    points.add(corner);
                 }
-                if (!out) at.add(c);
             }
         }
-        double[] far = new double[at.size()];
-        int[] by = new int[far.length];
-        Arrays.fill(far, Double.MAX_VALUE);
-        far[0] = 0;
-        PriorityQueue<double[]> next = new PriorityQueue<>(Comparator.comparingDouble(a -> a[0]));
-        next.add(new double[]{0, 0});
-        while (!next.isEmpty()) {
-            double[] n = next.poll();
-            int i = (int) n[1];
-            if (n[0] > far[i]) continue;
+
+        double[] distances = new double[points.size()];
+        int[] previous = new int[distances.length];
+        Arrays.fill(distances, Double.MAX_VALUE);
+        distances[0] = 0;
+        PriorityQueue<double[]> queue = new PriorityQueue<>(Comparator.comparingDouble(entry -> entry[0]));
+        queue.add(new double[]{0, 0});
+        while (!queue.isEmpty()) {
+            double[] closest = queue.poll();
+            int i = (int) closest[1];
+            if (closest[0] > distances[i]) continue;
             if (i == 1) break;
-            for (int k = 1; k < far.length; k++) {
-                double d = far[i] + at.get(i).distanceTo(at.get(k));
-                if (k == i || d >= far[k] || !open(at.get(i), at.get(k), walls)) continue;
-                far[k] = d;
-                by[k] = i;
-                next.add(new double[]{d, k});
+            for (int neighbour = 1; neighbour < distances.length; neighbour++) {
+                double distance = distances[i] + points.get(i).distanceTo(points.get(neighbour));
+                if (neighbour == i || distance >= distances[neighbour] || !isOpen(points.get(i), points.get(neighbour), walls)) continue;
+                distances[neighbour] = distance;
+                previous[neighbour] = i;
+                queue.add(new double[]{distance, neighbour});
             }
         }
-        if (far[1] == Double.MAX_VALUE) return null;
+
+        if (distances[1] == Double.MAX_VALUE) return null;
         int step = 1;
-        while (by[step] != 0) {
-            step = by[step];
-        }
-        Vec3 way = at.get(step).subtract(at.get(0));
-        return way.lengthSqr() < 1.0E-6 ? null : way.normalize();
+        while (previous[step] != 0) step = previous[step];
+        Vec3 direction = points.get(step).subtract(points.get(0));
+        if (direction.lengthSqr() < 1.0E-6) return null;
+        return direction.normalize();
     }
 
-    private static boolean open(Vec3 a, Vec3 b, List<AABB> walls) {
-        for (AABB w : walls) {
-            double y = (w.minY + w.maxY) / 2;
-            Vec3 from = new Vec3(a.x, y, a.z);
-            if (!w.contains(from) && w.clip(from, new Vec3(b.x, y, b.z)).isPresent()) return false;
+    private static boolean isOpen(Vec3 start, Vec3 end, List<AABB> walls) {
+        for (AABB wall : walls) {
+            double y = (wall.minY + wall.maxY) / 2;
+            Vec3 from = new Vec3(start.x, y, start.z);
+            if (!wall.contains(from) && wall.clip(from, new Vec3(end.x, y, end.z)).isPresent()) return false;
         }
         return true;
     }

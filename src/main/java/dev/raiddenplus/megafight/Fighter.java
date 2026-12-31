@@ -4,118 +4,115 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayDeque;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
-/** A player in a Mega fight and everything the server keeps for them. */
 final class Fighter {
-    static final int AGGRO_TICKS = 200;
     static final double TRAINER_MAX = 100;
+    private static final int AGGRO_TICKS = 200;
 
-    private record Dealt(long tick, double amount) {
-    }
+    private record Dealt(long dealtAt, double amount) {}
 
     final UUID id;
     final Component name;
+    // Set once they press something or enough time has passed, and nobody can get hit before that
+    boolean loadedIn;
+    boolean leftFight;
+    boolean outOfFight;
+    boolean lockOn;
+
+    double trainerHp = TRAINER_MAX;
+    double maxTrainerHp = TRAINER_MAX;
+    long lastHurtAt = Long.MIN_VALUE / 2;
+    long invulnerableUntil;
+    long reviveSafeUntil;
+    long dodgeReadyAt;
+    long itemReadyAt;
+    long lastNearBossAt;
+    long chilledUntil;
+    int chilledDodgeDelay;
+    int timesNotTargeted;
+    int movingTicks;
+
+    final TrainerStatuses ailments = new TrainerStatuses(this);
+    @Nullable Vec3 lastPos;
+    Vec3 trainerVelocity = Vec3.ZERO;
+    boolean fallen;
+    boolean beingRevived;
+    int reviveTicks;
     @Nullable
-    Combatant partner;
+    UUID lastPokemonId;
+
+    @Nullable Combatant partner;
+    @Nullable Combatant fainting;
+    final Set<UUID> faintedIds = new HashSet<>();
+    final Set<String> usedTraits = new HashSet<>(); // Some items and abilities can only be used once a fight
+    final Map<UUID, String> choiceMoves = new HashMap<>(); // Locked in by a Choice item
+    boolean metBoss;
+    @Nullable
+    Combatant recalledPartner;
+    long faintEndsAt = -1;
     boolean sending;
-    @Nullable
-    UUID sendingId;
     boolean sendingBack;
-    long readyAt;
-    int queued = -1;
+    @Nullable UUID sendingId;
+    @Nullable UUID recalledId;
+    @Nullable UUID healingWishId;
+    long partnerReadyAt;
+    long switchReadyAt;
+    long recallReturnAt;
+    long recallReadyAt;
+    double shedTailHp;
+    boolean usedRevive;
+    int queuedSlot = -1;
+
     final long[] cooldownUntil = new long[4];
     final float[] cooldownSeconds = new float[4];
-    double mega;
-    @Nullable
-    UUID megaEvolved;
-    boolean canMega;
-    long dodgeReady, switchReady, invulnerableUntil;
 
-    boolean untouched(long tick) {
-        return tick < invulnerableUntil || tick < raisedUntil;
-    }
-
-    long itemReady;
-    long nearAt;
-    boolean out, lockOn;
-    long faintGoneAt = -1;
-    @Nullable
-    Combatant fainting;
-    final Set<UUID> fainted = new HashSet<>();
-    @Nullable
-    UUID wish;
-    double shed;
-    boolean revived;
-    private final ArrayDeque<Dealt> dealt = new ArrayDeque<>();
-    @Nullable
-    Vec3 lastPos;
-    Vec3 trainerVelocity = Vec3.ZERO;
     boolean following;
-    boolean holding;
+    boolean holdingPosition;
     float restYaw = Float.NaN;
-    int movingTicks;
-    double trainerHp = TRAINER_MAX;
-    final TrainerAils ails = new TrainerAils(this);
-    double most = TRAINER_MAX;
-    long chilledUntil;
-    int chillWait;
-    long lastHurt = Long.MIN_VALUE / 2;
-    boolean fallen;
-    boolean helped;
-    int risen;
-    long raisedUntil;
     @Nullable
-    UUID fellWith;
-    boolean here, gone;
-    int passedOver;
+    Vec3 restSpot;
+
+    double megaEnergy;
+    boolean canMega;
     @Nullable
-    Vec3 rest;
+    UUID megaEvolvedId;
     long megaDoneAt = -1;
     long megaSoundAt = -1;
-    @Nullable
-    UUID recalled;
-    long recallBackAt;
-    long recallReady;
+    long cryAt = -1;
+    private final Deque<Dealt> damageDealt = new ArrayDeque<>();
 
     Fighter(UUID id, Component name) {
         this.id = id;
         this.name = name;
     }
 
-    void track(Vec3 now) {
+    boolean isInvulnerable(long tick) { return tick < invulnerableUntil || tick < reviveSafeUntil; }
+
+    void trackMovement(Vec3 pos) {
         if (lastPos != null) {
-            Vec3 raw = new Vec3(now.x - lastPos.x, 0, now.z - lastPos.z);
-            if (raw.lengthSqr() > 4) raw = Vec3.ZERO;
-            trainerVelocity = trainerVelocity.scale(0.4).add(raw.scale(0.6));
+            Vec3 moved = new Vec3(pos.x - lastPos.x, 0, pos.z - lastPos.z);
+            // Going that far in one tick means they got teleported
+            if (moved.lengthSqr() > 4) moved = Vec3.ZERO;
+            trainerVelocity = trainerVelocity.scale(0.4).add(moved.scale(0.6));
         }
-        lastPos = now;
-        movingTicks = trainerVelocity.horizontalDistance() > MegaFight.TRAINER_STILL ? movingTicks + 1 : 0;
+        lastPos = pos;
+        if (trainerVelocity.horizontalDistance() > MegaFight.TRAINER_STILL_SPEED) movingTicks++;
+        else movingTicks = 0;
     }
 
-    void dealt(long tick, double amount) {
-        dealt.addLast(new Dealt(tick, amount));
-    }
+    void recordDamage(long tick, double amount) { damageDealt.addLast(new Dealt(tick, amount)); }
 
     double recentDamage(long now) {
-        double sum = 0;
-        for (Iterator<Dealt> it = dealt.iterator(); it.hasNext();) {
-            Dealt d = it.next();
-            if (now - d.tick > AGGRO_TICKS) {
-                it.remove();
-            } else {
-                sum += d.amount;
-            }
-        }
-        return sum;
+        damageDealt.removeIf(hit -> now - hit.dealtAt > AGGRO_TICKS);
+        double total = 0;
+        for (Dealt hit : damageDealt) total += hit.amount;
+        return total;
     }
 
     @Nullable
-    Combatant active() {
-        return partner != null && partner.alive() && fainting != partner ? partner : null;
+    Combatant activePartner() {
+        if (partner != null && partner.isAlive() && fainting != partner) return partner;
+        return null;
     }
 }

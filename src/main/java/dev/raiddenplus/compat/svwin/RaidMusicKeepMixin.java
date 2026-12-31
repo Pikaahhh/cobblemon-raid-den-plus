@@ -1,17 +1,16 @@
 package dev.raiddenplus.compat.svwin;
 
 import com.cobblemon.mod.common.client.sound.BattleMusicController;
-import dev.raiddenplus.compat.SvRaidFxClient;
+import dev.raiddenplus.compat.RaidMusicHold;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Keeps the raid's music going between its battles. */
 @Mixin(value = BattleMusicController.class, remap = false)
 public abstract class RaidMusicKeepMixin {
     @Inject(method = "endMusic", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$raidGap(CallbackInfo info) {
-        if (SvRaidFxClient.raidMusicHeld("the battle's end")) info.cancel();
+        if (RaidMusicHold.isRaidMusicHeld()) info.cancel();
     }
 }

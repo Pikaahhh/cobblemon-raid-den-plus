@@ -7,16 +7,11 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Adds the standard dens' bosses when they are wanted. */
 @Mixin(value = RaidGenerator.class, remap = false)
 public abstract class StandardPoolMixin {
     @Inject(method = "generate", at = @At("HEAD"))
-    private void raid_den_plus$prepare(CallbackInfo info) {
-        StandardDens.prepare();
-    }
+    private void raid_den_plus$readHeldBosses(CallbackInfo info) { StandardDens.readHeldBosses(); }
 
     @Inject(method = "registerRaids", at = @At("HEAD"))
-    private void raid_den_plus$generated(CallbackInfo info) {
-        StandardDens.generated();
-    }
+    private void raid_den_plus$addGeneratedTwins(CallbackInfo info) { StandardDens.addGeneratedTwins(); }
 }

@@ -4,216 +4,184 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 
-/** Runs a Rogue Mega's decision tree. */
 final class BossBrain {
-    private static final int STEPS = 200;
+    // A tree that goes in circles would freeze the server
+    private static final int MAX_STEPS_PER_TICK = 200;
 
     interface Body {
-        boolean busy();
-
-        boolean state(String what);
-
-        @Nullable
-        Boolean tag(String tag);
-
-        double distance(String to);
-
-        boolean move(int waza, String at);
-
-        boolean anim(int id);
-
-        boolean run(double keep, double speed);
-
+        boolean isBusy();
+        boolean isInState(String state);
+        // If the boss has this tag right now. Null means we don't know that one, then it checks the ones the tree set
+        @Nullable Boolean getTag(String tag);
+        double getDistance(String target);
+        boolean useMove(int moveNumber, String target);
+        boolean playAnimation(int animationId);
+        boolean runTo(double stopDistance, double speed);
         boolean goTo(String point, double speed);
-
-        boolean pause(double seconds);
-
-        void set(String tag);
-
-        double random();
-
-        default boolean keepsToPoints() {
-            return false;
-        }
+        boolean waitFor(double seconds);
+        void setTag(String tag);
+        double nextRandom();
+        default boolean keepsToPoints() { return false; }
     }
 
-    private record Step(@Nullable String node, @Nullable JsonArray group, String on) {
-    }
+    private record Step(@Nullable String node, @Nullable JsonArray group, String target) {}
 
     private final JsonArray trees;
     private final Body body;
-    private final Deque<Step> todo = new ArrayDeque<>();
-    private final Map<String, Long> tags = new HashMap<>();
+    private final Deque<Step> pendingSteps = new ArrayDeque<>();
+    private final Map<String, Long> tagExpiries = new HashMap<>();
 
     BossBrain(JsonArray trees, Body body) {
         this.trees = trees;
         this.body = body;
     }
 
-    void reset() {
-        todo.clear();
+    void reset() { pendingSteps.clear(); }
+
+    void setTag(String tag, long until) {
+        if (tag.endsWith("_Clear")) removeTags(tag.substring(0, tag.length() - 6), "");
+        else tagExpiries.put(tag, until);
     }
 
-    void set(String tag, long until) {
-        if (tag.endsWith("_Clear")) {
-            String group = tag.substring(0, tag.length() - 6);
-            tags.keySet().removeIf(t -> t.startsWith(group));
-        } else {
-            tags.put(tag, until);
-        }
+    void removeTag(String tag) { tagExpiries.remove(tag); }
+
+    void removeTags(String prefix, String exception) {
+        tagExpiries.keySet().removeIf(tag -> tag.startsWith(prefix) && !tag.equals(exception));
     }
 
-    void unset(String tag) {
-        tags.remove(tag);
-    }
-
-    void unsetAll(String begins, String but) {
-        tags.keySet().removeIf(t -> t.startsWith(begins) && !t.equals(but));
-    }
-
-    boolean has(String tag, long now) {
-        Boolean known = body.tag(tag);
+    boolean hasTag(String tag, long now) {
+        Boolean known = body.getTag(tag);
         if (known != null) return known;
-        Long until = tags.get(tag);
-        return until != null && now < until;
+        return now < tagExpiries.getOrDefault(tag, Long.MIN_VALUE);
     }
 
     void tick(long now) {
-        for (int i = 0; i < STEPS && !body.busy(); i++) {
-            if (todo.isEmpty()) {
-                if (i > 0 || !start()) return;
-            }
-            if (step(todo.pop(), now)) return;
+        for (int i = 0; i < MAX_STEPS_PER_TICK && !body.isBusy(); i++) {
+            if (pendingSteps.isEmpty() && (i > 0 || !startTree())) return;
+            if (runStep(pendingSteps.pop(), now)) return;
         }
     }
 
-    boolean fits() {
-        boolean any = start();
-        todo.clear();
-        return any;
+    boolean canStart() {
+        boolean started = startTree();
+        pendingSteps.clear();
+        return started;
     }
 
-    private boolean start() {
-        for (JsonElement e : trees) {
-            JsonArray root = e.getAsJsonArray();
-            boolean fits = true;
-            for (JsonElement s : root.get(1).getAsJsonArray()) {
-                String want = s.getAsString();
-                boolean not = want.startsWith("!");
-                if (body.state(not ? want.substring(1) : want) == not) fits = false;
-            }
-            if (!fits) continue;
-            todo.push(new Step(root.get(0).getAsString(), null, ""));
+    private boolean startTree() {
+        for (JsonElement element : trees) {
+            JsonArray root = element.getAsJsonArray();
+            if (!meetsNeeds(root.get(1).getAsJsonArray())) continue;
+            pendingSteps.push(new Step(root.get(0).getAsString(), null, ""));
             return true;
         }
         return false;
     }
 
-    private boolean step(Step s, long now) {
-        if (s.group != null) {
-            double total = 0;
-            for (JsonElement e : s.group) {
-                total += e.getAsJsonArray().get(0).getAsDouble();
-            }
-            double pick = body.random() * total;
-            for (JsonElement e : s.group) {
-                JsonArray one = e.getAsJsonArray();
-                if ((pick -= one.get(0).getAsDouble()) >= 0) continue;
-                todo.push(new Step(one.get(1).getAsString(), null, on(one.get(2).getAsString(), s.on)));
-                return false;
-            }
+    private boolean meetsNeeds(JsonArray needs) {
+        for (JsonElement element : needs) {
+            String state = element.getAsString();
+            boolean isNegated = state.startsWith("!");
+            if (body.isInState(isNegated ? state.substring(1) : state) == isNegated) return false;
+        }
+        return true;
+    }
+
+    // Does one step of what the boss has planned. Returns true if it was something that takes time
+    private boolean runStep(Step step, long now) {
+        if (step.group != null) {
+            JsonArray picked = pickRow(step.group);
+            if (picked != null) push(picked.get(1), picked.get(2), step.target);
             return false;
         }
-        JsonArray n = ZaBosses.node(s.node);
-        if (n == null) return false;
-        switch (n.get(0).getAsString()) {
+
+        JsonArray node = ZaBosses.getNode(step.node);
+        if (node == null) return false;
+
+        switch (node.get(0).getAsString()) {
             case "pick" -> {
-                JsonArray groups = n.get(1).getAsJsonArray();
-                for (int i = groups.size() - 1; i >= 0; i--) {
-                    todo.push(new Step(null, groups.get(i).getAsJsonArray(), s.on));
-                }
+                JsonArray groups = node.get(1).getAsJsonArray();
+                for (int i = groups.size() - 1; i >= 0; i--) pendingSteps.push(new Step(null, groups.get(i).getAsJsonArray(), step.target));
             }
             case "if" -> {
-                for (JsonElement e : n.get(1).getAsJsonArray()) {
-                    JsonArray row = e.getAsJsonArray();
-                    if (!check(row.get(0).getAsJsonArray(), on(row.get(1).getAsString(), s.on), now)) continue;
-                    JsonArray then = row.get(2).getAsJsonArray();
-                    JsonArray who = row.get(3).getAsJsonArray();
-                    for (int i = then.size() - 1; i >= 0; i--) {
-                        todo.push(new Step(then.get(i).getAsString(), null, on(who.get(i).getAsString(), s.on)));
-                    }
+                for (JsonElement element : node.get(1).getAsJsonArray()) {
+                    JsonArray row = element.getAsJsonArray();
+                    if (!isConditionMet(row.get(0).getAsJsonArray(), targetOr(row.get(1), step.target), now)) continue;
+                    pushAll(row.get(2).getAsJsonArray(), row.get(3).getAsJsonArray(), step.target);
                     break;
                 }
             }
             case "or" -> {
-                int at = check(n.get(1).getAsJsonArray(), on(n.get(2).getAsString(), s.on), now) ? 3 : 5;
-                if (at + 1 < n.size()) todo.push(new Step(n.get(at).getAsString(), null, on(n.get(at + 1).getAsString(), s.on)));
+                int nodeIndex = 5;
+                if (isConditionMet(node.get(1).getAsJsonArray(), targetOr(node.get(2), step.target), now)) nodeIndex = 3;
+                if (nodeIndex + 1 < node.size()) push(node.get(nodeIndex), node.get(nodeIndex + 1), step.target);
             }
             case "one" -> {
-                JsonArray rows = n.get(1).getAsJsonArray();
-                double total = 0;
-                for (JsonElement e : rows) {
-                    total += e.getAsJsonArray().get(0).getAsDouble();
-                }
-                double pick = body.random() * total;
-                for (JsonElement e : rows) {
-                    JsonArray row = e.getAsJsonArray();
-                    if ((pick -= row.get(0).getAsDouble()) >= 0) continue;
-                    JsonArray then = row.get(1).getAsJsonArray();
-                    JsonArray who = row.get(2).getAsJsonArray();
-                    for (int i = then.size() - 1; i >= 0; i--) {
-                        todo.push(new Step(then.get(i).getAsString(), null, on(who.get(i).getAsString(), s.on)));
-                    }
-                    break;
-                }
+                JsonArray row = pickRow(node.get(1).getAsJsonArray());
+                if (row != null) pushAll(row.get(1).getAsJsonArray(), row.get(2).getAsJsonArray(), step.target);
             }
-            case "drop" -> tags.remove(n.get(1).getAsString());
+            case "drop" -> tagExpiries.remove(node.get(1).getAsString());
+            case "tag" -> body.setTag(node.get(1).getAsString());
             case "waza" -> {
-                return body.move(n.get(1).getAsInt(), s.on);
-            }
-            case "tag" -> {
-                body.set(n.get(1).getAsString());
+                return body.useMove(node.get(1).getAsInt(), step.target);
             }
             case "wait" -> {
-                return body.pause(n.get(1).getAsDouble());
+                return body.waitFor(node.get(1).getAsDouble());
             }
             case "anim" -> {
-                return body.anim(n.get(1).getAsInt());
+                return body.playAnimation(node.get(1).getAsInt());
             }
             case "move" -> {
-                if (s.on.startsWith("@") && body.keepsToPoints()) return body.goTo(s.on, n.get(2).getAsDouble());
-                return body.run(n.get(1).getAsDouble(), n.get(2).getAsDouble());
+                if (step.target.startsWith("@") && body.keepsToPoints()) return body.goTo(step.target, node.get(2).getAsDouble());
+                return body.runTo(node.get(1).getAsDouble(), node.get(2).getAsDouble());
             }
             case "point" -> {
-                return body.goTo(s.on, n.get(1).getAsDouble());
-            }
-            default -> {
+                return body.goTo(step.target, node.get(1).getAsDouble());
             }
         }
         return false;
     }
 
-    private static String on(String own, String above) {
-        return own.isEmpty() ? above : own;
+    // Picks what to do next at random. Every row starts with how likely it is
+    private @Nullable JsonArray pickRow(JsonArray rows) {
+        double total = 0;
+        for (JsonElement element : rows) total += element.getAsJsonArray().get(0).getAsDouble();
+        double remaining = body.nextRandom() * total;
+        for (JsonElement element : rows) {
+            JsonArray row = element.getAsJsonArray();
+            if ((remaining -= row.get(0).getAsDouble()) >= 0) continue;
+            return row;
+        }
+        return null;
     }
 
-    private boolean check(JsonArray c, String on, long now) {
-        return switch (c.get(0).getAsString()) {
+    private void push(JsonElement node, JsonElement target, String parentTarget) {
+        pendingSteps.push(new Step(node.getAsString(), null, targetOr(target, parentTarget)));
+    }
+
+    // Goes backwards because the last one in is the first one out
+    private void pushAll(JsonArray nodes, JsonArray targets, String parentTarget) {
+        for (int i = nodes.size() - 1; i >= 0; i--) push(nodes.get(i), targets.get(i), parentTarget);
+    }
+
+    private static String targetOr(JsonElement target, String parentTarget) {
+        return target.getAsString().isEmpty() ? parentTarget : target.getAsString();
+    }
+
+    private boolean isConditionMet(JsonArray condition, String target, long now) {
+        return switch (condition.get(0).getAsString()) {
             case "yes" -> true;
-            case "rand" -> body.random() * 100 < c.get(1).getAsDouble();
-            case "tag" -> has(c.get(1).getAsString(), now) != (c.get(2).getAsInt() == 1);
-            case "dist" -> compare(body.distance(on), c.get(1).getAsDouble(), c.get(2).getAsInt());
+            case "rand" -> body.nextRandom() * 100 < condition.get(1).getAsDouble();
+            case "tag" -> hasTag(condition.get(1).getAsString(), now) != (condition.get(2).getAsInt() == 1);
+            case "dist" -> compare(body.getDistance(target), condition.get(1).getAsDouble(), condition.get(2).getAsInt());
             default -> false;
         };
     }
 
-    private static boolean compare(double a, double b, int op) {
-        return switch (op) {
+    private static boolean compare(double a, double b, int operator) {
+        return switch (operator) {
             case 1 -> a != b;
             case 2 -> a > b;
             case 3 -> a >= b;

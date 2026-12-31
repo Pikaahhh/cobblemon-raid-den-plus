@@ -5,114 +5,87 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Mega Chesnaught's Leech Seed, beside its attacks. */
 final class SeedAct extends GuardAct {
     static final int THROW = 1;
     static final int GROW = 2;
     static final int WITHER = 3;
-    static final int FEEDS = 4;
-    static final int FLIES = 28;
-    static final int STAYS = 320;
-    static final int WITHERS = 30;
-    static final int MANY = 11;
-    static final double WIDE = 3.8;
-    static final double APART = 1.2;
-    private static final double HEALS = 0.0008;
-    private static final double OF_LOST = 0.4;
-    private static final int EVERY = 10;
+    static final int FEED = 4;
+
+    static final int FLY_TICKS = 28;
+    static final int GROW_TICKS = 320;
+    static final int WITHER_TICKS = 30;
+    static final int SEED_COUNT = 11;
+    private static final int FEED_EVERY_TICKS = 10;
+
+    static final double RADIUS = 3.8;
+    static final double MIN_GAP = 1.2;
+    private static final double HEAL_PER_SECOND = 0.0008;
+    private static final double MAX_HEALED_SHARE = 0.4;
 
     private final List<Vec3> spots = new ArrayList<>();
-    private final double had;
+    private final double startHp = boss.hp;
     private double healed;
 
     SeedAct(MegaFight fight, ZaMoves.Move move) {
         super(fight, move, MoveAction.Placement.AT_TARGET);
-        had = boss.hp;
-        phase = THROW;
-        picks();
-        says(move);
-        releases(move, boss.centre());
-        poses("leechseed", MegaActs.THROWN, 0, 6);
-        shows(THROW, FLIES);
+        for (Fighter fighter : fight.fighters.values()) {
+            Combatant combatant = fighter.activePartner();
+            if (combatant != null && spots.size() < SEED_COUNT - 1) {
+                addSpot(combatant.entity.position().add(directionFromAngle(fight.random.nextDouble() * Math.PI * 2).scale(1.2)));
+            }
+        }
+        for (int tries = 0; tries < 600 && spots.size() < SEED_COUNT; tries++) addSpot(randomArenaPos(fight.wallRadius - RADIUS - 2));
+        logMove(move);
+        playReleaseSound(move);
+        playPose("leechseed", MegaActs.THROWN, 0, 6);
+        beginPhaseAtSpots(THROW, FLY_TICKS);
     }
 
-    private void picks() {
-        for (Fighter f : fight.fighters.values()) {
-            Combatant c = f.active();
-            if (c == null || spots.size() >= MANY - 1) continue;
-            double turn = fight.random.nextDouble() * Math.PI * 2;
-            fits(c.entity.position().add(Math.cos(turn) * 1.2, 0, Math.sin(turn) * 1.2));
-        }
-        for (int tries = 0; tries < 600 && spots.size() < MANY; tries++) {
-            double turn = fight.random.nextDouble() * Math.PI * 2;
-            double out = Math.sqrt(fight.random.nextDouble()) * (fight.wallRadius - WIDE - 2);
-            fits(fight.wallCentre.add(Math.cos(turn) * out, 0, Math.sin(turn) * out));
-        }
+    private void addSpot(Vec3 pos) {
+        addIfSpaced(spots, fight.arena.keepInArena(pos, RADIUS), 2 * RADIUS + MIN_GAP);
     }
 
-    private void fits(Vec3 at) {
-        Vec3 in = fight.inside(at, WIDE);
-        for (Vec3 o : spots) {
-            if (Math.hypot(o.x - in.x, o.z - in.z) < 2 * WIDE + APART) return;
-        }
-        spots.add(in);
-    }
-
-    private void shows(int step, int ticks) {
-        for (int i = 0; i < spots.size(); i++) {
-            tell(step, spots.get(i), boss.centre(), WIDE, ticks, i, 0);
-        }
+    private void beginPhaseAtSpots(int newPhase, int ticks) {
+        beginPhaseAtAll(newPhase, spots, RADIUS, ticks, 0);
     }
 
     @Override
     boolean step() {
-        age++;
         switch (phase) {
             case THROW -> {
-                if (age < FLIES) return false;
-                phase = GROW;
-                age = 0;
-                for (Vec3 at : spots) {
-                    sound(at, MegaFightSounds.impact(move, true), 0.5, 1);
-                }
-                shows(GROW, STAYS);
+                if (phaseTicks < FLY_TICKS) return false;
+                for (Vec3 pos : spots) playSound(pos, MegaFightSounds.getImpactSound(move, true), 0.5, 1);
+                beginPhaseAtSpots(GROW, GROW_TICKS);
             }
             case GROW -> {
-                if (age % EVERY == 0) feeds();
-                if (age < STAYS) return false;
-                phase = WITHER;
-                age = 0;
-                shows(WITHER, WITHERS);
-            }
-            default -> {
-                if (age < WITHERS) return false;
-                drop();
-                return true;
+                if (phaseTicks % FEED_EVERY_TICKS == 0) feed();
+                if (phaseTicks >= GROW_TICKS) beginPhaseAtSpots(WITHER, WITHER_TICKS);
             }
         }
-        return false;
+        return phase == WITHER && phaseTicks >= WITHER_TICKS && finish();
     }
 
-    private void feeds() {
-        double most = Math.max(0, (had - boss.hp + healed) / boss.maxHp) * OF_LOST - healed / boss.maxHp;
-        double share = Math.min(HEALS * EVERY / 20, most);
+    private void feed() {
+        double maxShare = Math.max(0, (startHp - boss.hp + healed) / boss.maxHp) * MAX_HEALED_SHARE - healed / boss.maxHp;
+        double share = Math.min(HEAL_PER_SECOND * FEED_EVERY_TICKS / 20, maxShare);
         if (share <= 0) return;
-        boolean any = false;
-        for (Fighter f : fight.fighters.values()) {
-            Combatant c = f.active();
-            if (c == null) continue;
-            Vec3 p = c.entity.position();
-            for (Vec3 at : spots) {
-                if (GuardShape.seeded(Math.hypot(p.x - at.x, p.z - at.z), c.halfWidth()) && p.y < at.y + 2.5) {
-                    any = true;
-                    tell(FEEDS, c.centre(), boss.centre(), 0, EVERY, 0, c.entity.getId());
-                    break;
-                }
+
+        boolean isFeeding = false;
+        for (Fighter fighter : fight.fighters.values()) {
+            Combatant combatant = fighter.activePartner();
+            if (combatant == null) continue;
+            Vec3 combatantPos = combatant.entity.position();
+            if (spots.stream().noneMatch(pos -> GuardShape.isInSeeds(horizontalDistance(combatantPos, pos), combatant.halfWidth())
+                    && combatantPos.y < pos.y + 2.5)) {
+                continue;
             }
+            isFeeding = true;
+            sendPhase(FEED, combatant.centre(), boss.centre(), 0, FEED_EVERY_TICKS, 0, combatant.entity.getId());
         }
-        if (!any) return;
-        double before = boss.hp;
-        fight.bossHeals(share);
-        healed += boss.hp - before;
+
+        if (!isFeeding) return;
+        double hpBefore = boss.hp;
+        fight.damage.healBoss(share);
+        healed += boss.hp - hpBefore;
     }
 }

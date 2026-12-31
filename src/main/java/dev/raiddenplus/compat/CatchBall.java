@@ -13,98 +13,81 @@ import com.github.yajatkaul.mega_showdown.render.renderTypes.MSDRenderTypes;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.raiddenplus.battleanim.SendOutFx;
+import dev.raiddenplus.compat.CatchCrystal.Layers;
+import dev.raiddenplus.compat.CatchCrystal.Quad;
+import dev.raiddenplus.compat.CatchCrystal.Tinted;
 import dev.raiddenplus.mega.TeraCrystal;
 import dev.raiddenplus.mega.TeraRim;
 import kotlin.Unit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
-/** The ball in the Tera Raid catch: Cobblemon's own EmptyPokeBallEntity, kept on this client and never added to the level. */
 final class CatchBall {
-    private final EmptyPokeBallEntity ball;
+    static final MultiBufferSource INVISIBLE_BUFFERS = type -> NoVertices.INSTANCE;
+    private static final Map<ResourceLocation, RenderType> RENDER_TYPES = new HashMap<>();
+
+    final EmptyPokeBallEntity entity;
     private final EmptyPokeBallClientDelegate state;
-    private final boolean ancient;
-    private List<CatchCrystal.Quad> quads = List.of();
-    private List<CatchCrystal.Quad> whole = List.of();
+    private List<Quad> currentQuads = List.of();
+    private List<Quad> unbrokenQuads = List.of();
     private @Nullable CatchCrystal.Shape shape;
 
-    CatchBall(ClientLevel level, PokeBall kind) {
-        ball = new EmptyPokeBallEntity(kind, level, CobblemonEntities.EMPTY_POKEBALL);
-        ball.setNoGravity(true);
-        ball.setCaptureState(CaptureState.FALL);
-        state = (EmptyPokeBallClientDelegate) ball.getDelegate();
-        ancient = kind.getAncient();
+    CatchBall(ClientLevel level, PokeBall ballType) {
+        entity = new EmptyPokeBallEntity(ballType, level, CobblemonEntities.EMPTY_POKEBALL);
+        entity.setNoGravity(true);
+        entity.setCaptureState(CaptureState.FALL);
+        state = (EmptyPokeBallClientDelegate) entity.getDelegate();
     }
 
     void tick() {
-        ball.tickCount++;
-        state.tick(ball);
-        ball.getSchedulingTracker().update(1 / 20f);
+        entity.tickCount++;
+        state.tick(entity);
+        entity.getSchedulingTracker().update(1 / 20f);
     }
 
-    void place(TeraCatchPlan.Ball at) {
-        ball.setPos(at.at().x, at.at().y - TeraCatchPlan.BALL, at.at().z);
-        ball.xo = ball.xOld = ball.getX();
-        ball.yo = ball.yOld = ball.getY();
-        ball.zo = ball.zOld = ball.getZ();
-        float yaw = (float) Math.toDegrees(Math.atan2(at.front().x, at.front().z));
-        ball.setYRot(yaw);
-        ball.yRotO = yaw;
+    void moveTo(TeraCatchPlan.Ball target) {
+        entity.setPos(target.pos().x, target.pos().y - TeraCatchPlan.BALL_RADIUS, target.pos().z);
+        entity.xo = entity.xOld = entity.getX();
+        entity.yo = entity.yOld = entity.getY();
+        entity.zo = entity.zOld = entity.getZ();
+        float yaw = (float) Math.toDegrees(Math.atan2(target.front().x, target.front().z));
+        entity.setYRot(yaw);
+        entity.yRotO = yaw;
     }
 
-    void open() {
-        to("open");
+    Vec3 getLidPos() {
+        MatrixWrapper beam = state.getLocatorStates().get("beam");
+        if (beam == null) return entity.position();
+        return beam.getOrigin();
     }
 
-    void beam() {
-        sound(CobblemonSounds.POKE_BALL_RECALL, 0.6f);
+    void playBeamSound() {
+        entity.level().playLocalSound(entity, CobblemonSounds.POKE_BALL_RECALL, entity.getSoundSource(), 0.6f, 1);
     }
 
-    EmptyPokeBallEntity entity() {
-        return ball;
+    void playEffect(String part) { playEffect(part, entity.position()); }
+
+    void playEffect(String part, Vec3 pos) {
+        String ballName = entity.getPokeBall().getName().getPath().replace("_", "");
+        if (!SendOutFx.playEffect(cobblemonId(ballName + "/" + part), pos)) SendOutFx.playEffect(cobblemonId("pokeball/" + part), pos);
     }
 
-    Vec3 lid() {
-        MatrixWrapper at = state.getLocatorStates().get("beam");
-        return at == null ? ball.position() : at.getOrigin();
-    }
-
-    void effect(String part, Vec3 at) {
-        if (!SendOutFx.effect(cobblemon(ball.getPokeBall().getName().getPath().replace("_", "") + "/" + part), at))
-            SendOutFx.effect(cobblemon("pokeball/" + part), at);
-    }
-
-    void effect(String part) {
-        effect(part, ball.position());
-    }
-
-    private static ResourceLocation cobblemon(String path) {
+    private static ResourceLocation cobblemonId(String path) {
         return ResourceLocation.fromNamespaceAndPath("cobblemon", path);
     }
 
-    void shut() {
-        to("shut");
-    }
-
-    private void to(String name) {
+    void setPose(String name) {
         state.doLater(() -> {
             PosableModel model = state.getCurrentModel();
             Pose pose = model == null ? null : model.getPoses().get(name);
@@ -113,182 +96,138 @@ final class CatchBall {
         });
     }
 
-    void land(boolean critical) {
-        ball.setCaptureState(critical ? CaptureState.CRITICAL : CaptureState.SHAKE);
-    }
-
     void shake(int shakes) {
-        if (ball.getCaptureState() != CaptureState.SHAKE) ball.setCaptureState(CaptureState.SHAKE);
-        if (!ancient) {
-            ball.getEntityData()
-                    .set(EmptyPokeBallEntity.Companion.getSHAKE(), !ball.getEntityData().get(EmptyPokeBallEntity.Companion.getSHAKE()));
+        if (entity.getCaptureState() != CaptureState.SHAKE) entity.setCaptureState(CaptureState.SHAKE);
+        if (!entity.getPokeBall().getAncient()) {
+            EntityDataAccessor<Boolean> shake = EmptyPokeBallEntity.Companion.getSHAKE();
+            entity.getEntityData().set(shake, !entity.getEntityData().get(shake));
             return;
         }
-        String hop = shakes <= 1 ? "weirdhop" : shakes == 2 ? "bighop" : "midhop1";
+        String hop;
+        if (shakes <= 1) hop = "weirdhop";
+        else if (shakes == 2) hop = "bighop";
+        else hop = "midhop1";
         state.doLater(() -> {
             state.addFirstAnimation(Set.of("q.bedrock_stateful('ancient_poke_ball', '" + hop + "')"));
             return Unit.INSTANCE;
         });
     }
 
-    void click() {
-        ball.setCaptureState(CaptureState.CAPTURED);
+    MultiBufferSource recordQuads(Vec3 camera) {
+        List<Quad> recorded = currentQuads = new ArrayList<>();
+        return type -> new QuadRecorder(NoVertices.INSTANCE, camera, recorded);
     }
 
-    void breakOpen() {
-        ball.setCaptureState(CaptureState.BROKEN_FREE);
-    }
-
-    void gone() {
-        ball.discard();
-    }
-
-    private void sound(SoundEvent sound, float volume) {
-        ball.level().playLocalSound(ball, sound, ball.getSoundSource(), volume, 1);
-    }
-
-    static final MultiBufferSource UNSEEN = type -> NoVertices.INSTANCE;
-    private static final Map<ResourceLocation, RenderType> IN_SPACE = new HashMap<>();
-
-    MultiBufferSource kept(Vec3 cam) {
-        List<CatchCrystal.Quad> drawn = quads = new ArrayList<>();
-        return type -> new Kept(NoVertices.INSTANCE, cam, drawn);
-    }
-
-    void submit(int order, Vec3 cam) {
-        List<CatchCrystal.Quad> all = quads;
-        int light = light();
-        RaidRender.submit(order,
-                IN_SPACE.computeIfAbsent(renderer().getTextureLocation(ball),
-                        t -> AfterPack.type(RenderType.entityCutoutNoCull(t), false, AfterPack.EARLY, false, null)),
-                out -> all.forEach(q -> {
-                    for (int k = 0; k < 4; k++) {
-                        corner(out, q, k, cam, 0xFFFFFFFF, light);
-                    }
-                }));
-    }
-
-    private int light() {
-        BlockPos in = BlockPos.containing(ball.getX(), ball.getY() + TeraCatchPlan.BALL, ball.getZ());
-        return LightTexture.pack(Math.max(10, ball.level().getBrightness(LightLayer.BLOCK, in)),
-                ball.level().getBrightness(LightLayer.SKY, in));
-    }
-
-    void draw(MultiBufferSource buffers, Vec3 cam, float partial) {
-        int light = light();
+    void draw(MultiBufferSource buffers, Vec3 camera, float partial) {
         PoseStack pose = new PoseStack();
-        pose.translate(ball.getX() - cam.x, ball.getY() - cam.y, ball.getZ() - cam.z);
-        List<CatchCrystal.Quad> drawn = new ArrayList<>();
-        renderer().render(ball, ball.getYRot(), partial, pose, type -> new Kept(buffers.getBuffer(type), cam, drawn), light);
-        quads = drawn;
+        pose.translate(entity.getX() - camera.x, entity.getY() - camera.y, entity.getZ() - camera.z);
+        List<Quad> recorded = new ArrayList<>();
+        getRenderer().render(entity, entity.getYRot(), partial, pose, type -> new QuadRecorder(buffers.getBuffer(type), camera, recorded),
+                getLight());
+        currentQuads = recorded;
     }
 
-    private EntityRenderer<? super EmptyPokeBallEntity> renderer() {
-        return Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(ball);
+    void submit(int order, Vec3 camera) {
+        List<Quad> quads = currentQuads;
+        int light = getLight();
+        RenderType type = RENDER_TYPES.computeIfAbsent(getRenderer().getTextureLocation(entity),
+                texture -> AfterPack.wrapType(RenderType.entityCutoutNoCull(texture), false, AfterPack.EARLY, false, null));
+        RaidRender.submit(order, type, consumer -> {
+            for (Quad quad : quads) for (int k = 0; k < 4; k++) addCorner(consumer, quad, k, camera, 0xFFFFFFFF, light);
+        });
     }
 
-    private static final class Kept extends RaidGlowConsumer {
-        private final Vec3 cam;
-        private final List<CatchCrystal.Quad> to;
+    private int getLight() {
+        BlockPos blockPos = BlockPos.containing(entity.getX(), entity.getY() + TeraCatchPlan.BALL_RADIUS, entity.getZ());
+        return LightTexture.pack(Math.max(10, entity.level().getBrightness(LightLayer.BLOCK, blockPos)),
+                entity.level().getBrightness(LightLayer.SKY, blockPos));
+    }
 
-        Kept(VertexConsumer base, Vec3 cam, List<CatchCrystal.Quad> to) {
-            super(base, base, NONE, NONE, 0xFFFFFF);
-            this.cam = cam;
-            this.to = to;
+    private EntityRenderer<? super EmptyPokeBallEntity> getRenderer() {
+        return Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(entity);
+    }
+
+    private static final class QuadRecorder extends RaidGlowConsumer {
+        private final Vec3 camera;
+        private final List<Quad> recorded;
+
+        QuadRecorder(VertexConsumer base, Vec3 camera, List<Quad> recorded) {
+            super(base, base, NO_LAYERS, NO_LAYERS, 0xFFFFFF);
+            this.camera = camera;
+            this.recorded = recorded;
         }
 
         @Override
-        protected void emit(float[] q) {
-            Vec3[] p = new Vec3[4];
-            float[] u = new float[4];
-            float[] v = new float[4];
+        protected void drawGlow(float[] vertices) {
+            Vec3[] corners = new Vec3[4];
+            float[] u = new float[4], v = new float[4];
             for (int k = 0; k < 4; k++) {
-                p[k] = cam.add(q[k * 8], q[k * 8 + 1], q[k * 8 + 2]);
-                u[k] = q[k * 8 + 3];
-                v[k] = q[k * 8 + 4];
+                corners[k] = camera.add(vertices[k * 8], vertices[k * 8 + 1], vertices[k * 8 + 2]);
+                u[k] = vertices[k * 8 + 3];
+                v[k] = vertices[k * 8 + 4];
             }
-            CatchCrystal.Quad quad = new CatchCrystal.Quad(p, u, v, new Vec3(q[5], q[6], q[7]).normalize());
-            for (int i = to.size() - 1; i >= Math.max(0, to.size() - 5); i--) {
-                CatchCrystal.Quad o = to.get(i);
-                if (o.n().dot(quad.n()) > -0.99 || o.middle().distanceToSqr(quad.middle()) > 1e-10) continue;
-                if (quad.n().dot(quad.middle().subtract(cam)) < 0) to.set(i, quad);
+
+            Quad quad = new Quad(corners, u, v, new Vec3(vertices[5], vertices[6], vertices[7]).normalize());
+            // Flat parts have a front and a back in the same spot and we only need one of them
+            for (int i = recorded.size() - 1; i >= Math.max(0, recorded.size() - 5); i--) {
+
+                Quad other = recorded.get(i);
+                if (other.normal().dot(quad.normal()) > -0.99 || other.getMiddle().distanceToSqr(quad.getMiddle()) > 1e-10) continue;
+                if (quad.normal().dot(quad.getMiddle().subtract(camera)) < 0) recorded.set(i, quad);
                 return;
             }
-            to.add(quad);
+            recorded.add(quad);
         }
     }
 
-    void crystal(TeraCatchPlan plan, double f, String tera, int colour, Vec3 cam, int order) {
-        if (f < TeraCatchPlan.BURST) whole = quads;
-        if (whole.isEmpty()) return;
-        if (shape == null) shape = new CatchCrystal.Shape(quads, plan.ball(f).front());
-        ResourceLocation texture = renderer().getTextureLocation(ball);
-        String aspect = "msd:tera_" + tera;
-        RenderType own = TeraCrystal.ballType(texture, aspect);
-        RenderType body = own != null ? own : MSDRenderTypes.pokemonShader(texture, aspect);
-        RenderType[] edge = TeraRim.types(texture, aspect);
-        List<CatchCrystal.Quad> skin = new ArrayList<>();
-        List<CatchCrystal.Quad> line = new ArrayList<>();
-        List<CatchCrystal.Quad> light = new ArrayList<>();
-        List<Integer> strength = new ArrayList<>();
-        Map<String, List<Painted>> painted = new LinkedHashMap<>();
-        CatchCrystal.draw(plan, f, shape, quads, whole, cam, colour, new CatchCrystal.Out() {
-            @Override
-            public void crystal(CatchCrystal.Quad q) {
-                skin.add(q);
-            }
+    void submitCrystal(TeraCatchPlan plan, double frame, String teraType, int colour, Vec3 camera, int order) {
+        if (frame < TeraCatchPlan.CRYSTAL_BURSTS) unbrokenQuads = currentQuads;
+        if (unbrokenQuads.isEmpty()) return;
 
-            @Override
-            public void line(CatchCrystal.Quad q) {
-                line.add(q);
-            }
-
-            @Override
-            public void light(CatchCrystal.Quad q, int s) {
-                light.add(q);
-                strength.add(s);
-            }
-
-            @Override
-            public void paint(String picture, CatchCrystal.Quad q, int argb) {
-                painted.computeIfAbsent(picture, k -> new ArrayList<>()).add(new Painted(q, argb));
-            }
-        });
-        if (body != null && !skin.isEmpty()) RaidRender.submit(order, body, out -> skin.forEach(q -> entity(out, q, cam, -1)));
-        if (edge != null && !line.isEmpty()) {
-            RaidRender.submit(order + 1, edge[0], out -> line.forEach(q -> entity(out, q, cam, 0xFFFFFFFF)));
-            RaidRender.submit(order + 2, edge[1], out -> {
-                for (int i = 0; i < light.size(); i++) {
-                    entity(out, light.get(i), cam, 0xFF000000 | strength.get(i) * 0x10101);
+        if (shape == null) shape = new CatchCrystal.Shape(currentQuads, plan.getBall(frame).front());
+        ResourceLocation texture = getRenderer().getTextureLocation(entity);
+        String aspect = "msd:tera_" + teraType;
+        RenderType ballType = TeraCrystal.getBallType(texture, aspect);
+        RenderType crystalType = ballType == null ? MSDRenderTypes.pokemonShader(texture, aspect) : ballType;
+        RenderType[] rimTypes = TeraRim.getRenderTypes(texture, aspect);
+        Layers layers = new Layers();
+        CatchCrystal.draw(plan, frame, shape, currentQuads, unbrokenQuads, camera, colour, layers);
+        if (crystalType != null && !layers.crystalQuads().isEmpty()) {
+            RaidRender.submit(order, crystalType, consumer -> addCrystalQuads(consumer, layers.crystalQuads(), camera));
+        }
+        if (rimTypes != null && !layers.outlineQuads().isEmpty()) {
+            RaidRender.submit(order + 1, rimTypes[0], consumer -> addCrystalQuads(consumer, layers.outlineQuads(), camera));
+            RaidRender.submit(order + 2, rimTypes[1], consumer -> {
+                for (Tinted tinted : layers.glowQuads()) {
+                    for (int k = 0; k < 4; k++) addCorner(consumer, tinted.quad(), k, camera, tinted.argb(), LightTexture.FULL_BRIGHT);
                 }
             });
         }
-        int[] next = {order + 3};
-        painted.forEach((picture, all) -> RaidRender.submit(next[0]++,
-                RaidRender.texColor("tera_catch_" + picture.substring(picture.indexOf('/') + 1), TeraCatchClient.texture(picture),
-                        RaidRender.Blend.TRANSLUCENT, true),
-                out -> {
-                    for (Painted a : all) {
-                        for (int k = 0; k < 4; k++) {
-                            Vec3 p = a.q.p()[k].subtract(cam);
-                            out.addVertex((float) p.x, (float) p.y, (float) p.z).setUv(a.q.u()[k], a.q.v()[k]).setColor(a.argb);
-                        }
-                    }
-                }));
+
+        if (layers.dotQuads().isEmpty()) return;
+        RenderType dotType = RaidRender.getTexColorType("tera_catch_dot", TeraCatchClient.getTexture("tera_catch/dot"),
+                RaidRender.Blend.TRANSLUCENT, true);
+        RaidRender.submit(order + 3, dotType, consumer -> {
+            for (Tinted tinted : layers.dotQuads()) {
+                for (int k = 0; k < 4; k++) {
+                    Vec3 corner = tinted.quad().corners()[k].subtract(camera);
+                    consumer.addVertex((float) corner.x, (float) corner.y, (float) corner.z)
+                            .setUv(tinted.quad().u()[k], tinted.quad().v()[k]).setColor(tinted.argb());
+                }
+            }
+        });
     }
 
-    private record Painted(CatchCrystal.Quad q, int argb) {
-    }
-
-    private static void entity(VertexConsumer out, CatchCrystal.Quad q, Vec3 cam, int argb) {
-        for (int k = 0; k < 4; k++) {
-            corner(out, q, k, cam, argb == -1 ? q.place(k) : argb, LightTexture.FULL_BRIGHT);
+    // Draws the crystal on the ball in the Tera catch. The shader reads the texture position out of the colour
+    private static void addCrystalQuads(VertexConsumer consumer, List<Quad> quads, Vec3 camera) {
+        for (Quad quad : quads) {
+            for (int k = 0; k < 4; k++) addCorner(consumer, quad, k, camera, quad.packTexturePos(k), LightTexture.FULL_BRIGHT);
         }
     }
 
-    private static void corner(VertexConsumer out, CatchCrystal.Quad q, int k, Vec3 cam, int argb, int light) {
-        Vec3 p = q.p()[k].subtract(cam);
-        out.addVertex((float) p.x, (float) p.y, (float) p.z, argb, q.u()[k], q.v()[k], OverlayTexture.NO_OVERLAY, light, (float) q.n().x,
-                (float) q.n().y, (float) q.n().z);
+    private static void addCorner(VertexConsumer consumer, Quad quad, int k, Vec3 camera, int argb, int light) {
+        Vec3 position = quad.corners()[k].subtract(camera);
+        consumer.addVertex((float) position.x, (float) position.y, (float) position.z, argb, quad.u()[k], quad.v()[k],
+                OverlayTexture.NO_OVERLAY, light, (float) quad.normal().x, (float) quad.normal().y, (float) quad.normal().z);
     }
 }

@@ -7,9 +7,7 @@ import net.minecraft.client.sounds.AudioStream;
 import net.minecraft.client.sounds.SoundBufferLibrary;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceProvider;
-import org.spongepowered.asm.mixin.Final;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -18,7 +16,6 @@ import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
-/** Plays raid themes that have loop points through LoopStream, so the intro plays once and then only the loop. */
 @Mixin(SoundBufferLibrary.class)
 public abstract class LoopStreamMixin {
     @Shadow
@@ -26,16 +23,16 @@ public abstract class LoopStreamMixin {
     private ResourceProvider resourceManager;
 
     @Inject(method = "getStream", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$loop(ResourceLocation location, boolean looping,
-            CallbackInfoReturnable<CompletableFuture<AudioStream>> cir) {
+    private void raid_den_plus$playLoop(ResourceLocation location, boolean looping,
+            CallbackInfoReturnable<CompletableFuture<AudioStream>> info) {
         if (!looping) return;
-        LoopStream.Loop loop = RaidMusic.loop(location);
+        LoopStream.Loop loop = RaidMusic.getLoop(location);
         if (loop == null) return;
-        RaidMusic.Opening opening = RaidMusic.opening(location);
-        cir.setReturnValue(CompletableFuture.supplyAsync(() -> {
+        RaidMusic.Opening opening = RaidMusic.takeOpening(location);
+        info.setReturnValue(CompletableFuture.supplyAsync(() -> {
             try {
                 LoopStream stream = new LoopStream(resourceManager.open(location), loop);
-                if (opening != null) stream.startAt(opening.frame(), opening.asked());
+                if (opening != null) stream.startAt(opening.startFrame(), opening.requestedAt());
                 return stream;
             } catch (IOException e) {
                 throw new CompletionException(e);

@@ -8,11 +8,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Runs MaxPace.turnRead when Showdown's "|turn|" line is read, before Cobblemon's own turn dispatch. */
 @Mixin(value = TurnInstruction.class, remap = false)
 public abstract class MaxPaceTurnMixin {
     @Inject(method = "invoke", at = @At("HEAD"), remap = false)
     private void raid_den_plus$turnEnd(PokemonBattle battle, CallbackInfo info) {
-        MaxPace.turnRead(battle);
+        MaxPace.onTurnRead(battle);
     }
 }

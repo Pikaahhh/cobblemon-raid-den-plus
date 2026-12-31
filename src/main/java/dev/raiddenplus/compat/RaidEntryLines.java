@@ -1,60 +1,44 @@
 package dev.raiddenplus.compat;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 
-/** Takes the boss's entry out of a battle's first message from Showdown, for a battle that only goes on after its raider was knocked
- * out. */
+// Getting back up starts a new battle and the boss would do its whole entrance again
 final class RaidEntryLines {
-    private static final Set<String> FIRST = Set.of("-ability", "-activate", "-weather", "-fieldstart", "-start");
-    private static final Set<String> AFTER = Set.of("-boost", "-unboost", "-fail", "-immune", "-block");
-    private static final String BOSS = "p2a: ";
-    private static final String RAIDER = "p1a: ";
+    private static final Set<String> FOLLOW_UP_KINDS = Set.of("-boost", "-unboost", "-fail", "-immune", "-block");
+    private static final String BOSS_PREFIX = "p2a: ";
+    private static final String RAIDER_PREFIX = "p1a: ";
 
-    private RaidEntryLines() {
-    }
-
-    static boolean starts(String raw) {
+    static boolean isBattleStart(String raw) {
         return raw.startsWith("update\n") && (raw + "\n").contains("\n|start\n");
     }
 
-    static String without(String raw, boolean weather, boolean terrain, List<String> out) {
+    static String removeBossEntry(String raw, boolean hideWeather, boolean hideTerrain, List<String> removed) {
         List<String> kept = new ArrayList<>();
         List<String> group = new ArrayList<>();
         boolean started = false;
         for (String line : raw.split("\n", -1)) {
             if (line.equals("|start")) started = true;
-            String kind = kind(line);
-            if (!group.isEmpty() && AFTER.contains(kind)) {
-                group.add(line);
-                continue;
-            }
-            settle(group, kept, out);
-            if (started && FIRST.contains(kind) && bosses(line, kind) && (!kind.equals("-weather") || weather)
-                    && (!kind.equals("-fieldstart") || terrain)) {
-                group.add(line);
-            } else {
-                kept.add(line);
-            }
+            String kind = line.startsWith("|") ? line.split("\\|", 3)[1] : "";
+            if (group.isEmpty() || !FOLLOW_UP_KINDS.contains(kind)) finishGroup(group, kept, removed);
+            boolean continuesGroup = !group.isEmpty();
+            (continuesGroup || started && isBossEntry(line, kind, hideWeather, hideTerrain) ? group : kept).add(line);
         }
-        settle(group, kept, out);
+        finishGroup(group, kept, removed);
         return String.join("\n", kept);
     }
 
-    private static void settle(List<String> group, List<String> kept, List<String> out) {
-        (group.stream().anyMatch(line -> line.contains(RAIDER)) ? kept : out).addAll(group);
+    // Anything that hits the raider's own Pokemon still gets shown, like Intimidate
+    private static void finishGroup(List<String> group, List<String> kept, List<String> removed) {
+        (group.stream().anyMatch(line -> line.contains(RAIDER_PREFIX)) ? kept : removed).addAll(group);
         group.clear();
     }
 
-    private static boolean bosses(String line, String kind) {
-        return kind.equals("-weather") || kind.equals("-fieldstart") ? line.contains("|[of] " + BOSS)
-                : line.startsWith("|" + kind + "|" + BOSS);
-    }
-
-    private static String kind(String line) {
-        if (!line.startsWith("|")) return "";
-        int end = line.indexOf('|', 1);
-        return end < 0 ? line.substring(1) : line.substring(1, end);
+    private static boolean isBossEntry(String line, String kind, boolean hideWeather, boolean hideTerrain) {
+        return switch (kind) {
+            case "-ability", "-activate", "-start" -> line.startsWith("|" + kind + "|" + BOSS_PREFIX);
+            case "-weather" -> hideWeather && line.contains("|[of] " + BOSS_PREFIX);
+            case "-fieldstart" -> hideTerrain && line.contains("|[of] " + BOSS_PREFIX);
+            default -> false;
+        };
     }
 }

@@ -10,215 +10,229 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
-/** Pokémon drawn away from their spots while they use a move in a battle. */
+import static dev.raiddenplus.maxmove.MaxMoveFx.smooth;
+
 final class UserMoves {
-    private static final double LONGEST = 300;
+    private static final double MAX_AWAY_SECONDS = 300;
+    private static final double MIN_HIT_SECONDS = 0.6;
+    private static final Map<Integer, MovingPokemon> MOVING = new HashMap<>();
 
-    private record Going(UserPath path, FxClock clock, Entity entity, boolean battling, int with, boolean leads, @Nullable Fight fight) {
-        Going(UserPath path, double start, Entity entity, boolean battling, int with, boolean leads) {
-            this(path, new FxClock(start), entity, battling, with, leads, null);
+    // The partner is whoever moves together with it, like the target of Sky Drop. The leader is the one that brings it back
+    private record MovingPokemon(UserPath path, FxClock clock, Entity entity, boolean isInBattle, int partnerId, boolean isLeader,
+            @Nullable FightMove fight) {}
+
+    // The user and target both walk around in a Mega fight so the path keeps getting worked out again until the user goes
+    private record FightMove(BattleMove move, int targetId, Vec3 startPos, double hitTime) {
+        @Nullable UserPath createPath(Entity user, @Nullable Entity target) {
+            Body body = EffectBodies.getBody(user, 1);
+            return UserPath.create(move, new Body(startPos.x, startPos.y, startPos.z, body.height(), body.width(), body.reach()),
+                    target == null ? null : EffectBodies.getBody(target, 1), hitTime, hitTime, UserPath.WHOLE_MOVE, true, true,
+                    move.hitCount);
+        }
+
+        double getOffsetShare(double time, double endTime) {
+            return 1 - smooth((time - hitTime - 0.1) / Math.max(0.1, endTime - hitTime - 0.1));
         }
     }
 
-    private record Fight(BattleMove move, int target, Vec3 from, double hit) {
-        UserPath path(Entity user, @Nullable Entity target) {
-            Body b = HandFxClient.body(user, 1);
-            return UserPath.of(move, new Body(from.x, from.y, from.z, b.h(), b.w(), b.reach()),
-                    target == null ? null : HandFxClient.body(target, 1), hit, hit, UserPath.WHOLE, true, true, move.n());
-        }
+    private UserMoves() {}
 
-        double holds(double t, double ends) {
-            double k = Math.max(0, Math.min(1, (t - hit - 0.1) / Math.max(0.1, ends - hit - 0.1)));
-            return 1 - k * k * (3 - 2 * k);
-        }
+    private static @Nullable MovingPokemon getMovingPokemon(Entity entity) {
+        if (MOVING.get(entity.getId()) instanceof MovingPokemon moving && moving.entity == entity) return moving;
+        return null;
     }
 
-    private static final double SOONEST = 0.6;
+    private static void startInFight(Entity entity, UserPath path, FxClock clock, @Nullable FightMove fight) {
+        MOVING.put(entity.getId(), new MovingPokemon(path, clock, entity, false, -1, false, fight));
+    }
 
-    static void fights(Entity e, HandFx.Use u, @Nullable Entity target, double lunge) {
-        BattleMove m = u.move.isEmpty() ? null : BattleMoveTable.get(u.move);
-        if (m == null || !m.aimed()
-                || !(m.user().leaves() || m.user() == BattleMove.Moves.LEAP || m.user() == BattleMove.Moves.BOLT
-                        || m.user() == BattleMove.Moves.BOUND || m.user() == BattleMove.Moves.VANISH
-                        || m.user() == BattleMove.Moves.SPIN && m.spin() != Math.rint(m.spin()))
-                || down(e) || DynamaxCloud.dynamaxed(e) || BodyActs.travels(e, u.move))
+    static void start(Entity entity, UserPath path, int partnerId, boolean isLeader) {
+        start(entity, path, partnerId, isLeader, HandFxClient.now());
+    }
+
+    static void start(Entity entity, UserPath path, int partnerId, boolean isLeader, double startTime) {
+        MOVING.put(entity.getId(), new MovingPokemon(path, new FxClock(startTime), entity, isInBattle(entity), partnerId, isLeader, null));
+    }
+
+    // Lunges from Z-A really do move the Pokemon. This is only for moves that go further
+    static void startZaMove(Entity entity, HandFx.Use use, @Nullable Entity target, double lunge) {
+        BattleMove move = null;
+        if (!use.move.isEmpty()) move = BattleMoveTable.get(use.move);
+        // Teleport has no target to go to, but the Pokemon still has to disappear and come back
+        if (move != null && move.userMovement == BattleMove.UserMovement.VANISH && !move.isAimed() && !isDown(entity)) {
+            UserPath path = UserPath.create(move, EffectBodies.getBody(entity, 1), null, use.chargeSeconds, use.chargeSeconds,
+                    UserPath.WHOLE_MOVE, true, true, move.hitCount);
+            startInFight(entity, path, HandFxClient.getClock(entity.getId()), null);
             return;
-        Fight fight = new Fight(m, target == null ? -1 : target.getId(), e.position(), Math.max(SOONEST, u.charge + lunge));
-        UserPath path = fight.path(e, target);
+        }
+        if (move == null || !move.isAimed() || isDown(entity) || DynamaxCloud.isDynamaxed(entity) || BodyActs.travels(entity, use.move)) {
+            return;
+        }
+
+        boolean goesFar = switch (move.userMovement) {
+            case FLY, DIG, SINK, SHROUD, LEAP, BOLT, BOUND, VANISH -> true;
+            case SPIN -> move.spinTurns != Math.rint(move.spinTurns);
+            default -> false;
+        };
+        FightMove fight = new FightMove(move, target == null ? -1 : target.getId(), entity.position(),
+                Math.max(MIN_HIT_SECONDS, use.chargeSeconds + lunge));
+        UserPath path = goesFar ? fight.createPath(entity, target) : null;
         if (path == null) return;
-        GOING.put(e.getId(), new Going(path, HandFxClient.clock(e.getId()), e, false, -1, false, fight));
-        u.stays = m.feet().equals("stay");
-        dashes(u, path);
+        startInFight(entity, path, HandFxClient.getClock(entity.getId()), fight);
+        use.userStays = move.feet.equals("stay");
+        use.setDash(path);
     }
 
-    static void fights(Entity e, BattleMove m, HandFx.Use u, UserPath path, @Nullable Entity target, double hit) {
-        if (down(e)) return;
-        boolean goes = m.aimed() && (path.dashAt >= 0 || m.user() == BattleMove.Moves.VANISH);
-        GOING.put(e.getId(), new Going(path, HandFxClient.clock(e.getId()), e, false, -1, false,
-                goes ? new Fight(m, target == null ? -1 : target.getId(), e.position(), hit) : null));
-        u.stays = m.feet().equals("stay");
+    static void startFightMove(Entity entity, BattleMove move, HandFx.Use use, UserPath path, @Nullable Entity target, double hitTime) {
+        if (isDown(entity)) return;
+        boolean keepsAiming = move.isAimed() && (path.dashStart >= 0 || move.userMovement == BattleMove.UserMovement.VANISH);
+        UserMoves.FightMove fight = null;
+        if (keepsAiming) fight = new FightMove(move, target == null ? -1 : target.getId(), entity.position(), hitTime);
+        startInFight(entity, path, HandFxClient.getClock(entity.getId()), fight);
+        use.userStays = move.feet.equals("stay");
     }
 
-    private static void dashes(HandFx.Use u, UserPath path) {
-        if (path.dashAt < 0) return;
-        u.dashAt = path.dashAt;
-        u.dashFor = path.dashFor;
-        u.dashFrom = path.dashFrom;
-        u.dashTo = path.dashTo;
-        u.dashVia = path.dashVia;
-    }
-
-    static void lunges(int id, HandFx.Use u, double hit) {
-        Going g = GOING.get(id);
-        if (g == null || g.fight == null || g.clock.at(HandFxClient.now()) > g.fight.hit + 0.1) return;
-        if (Math.abs(hit - g.fight.hit) < 0.2 || g.path.dashAt >= 0 && g.clock.at(HandFxClient.now()) >= g.path.dashAt) return;
-        Fight fight = new Fight(g.fight.move, g.fight.target, g.fight.from, hit);
-        UserPath path = fight.path(g.entity, g.entity.level().getEntity(fight.target));
+    // The server decides when a boss really lunges and that can still change until it's on its way
+    static void moveLunge(int id, HandFx.Use use, double hitTime) {
+        MovingPokemon moving = MOVING.get(id);
+        if (moving == null || moving.fight == null) return;
+        double time = moving.clock.effectTime(HandFxClient.now());
+        if (time > moving.fight.hitTime + 0.1 || Math.abs(hitTime - moving.fight.hitTime) < 0.2
+                || moving.path.dashStart >= 0 && time >= moving.path.dashStart) {
+            return;
+        }
+        FightMove fight = new FightMove(moving.fight.move, moving.fight.targetId, moving.fight.startPos, hitTime);
+        UserPath path = fight.createPath(moving.entity, moving.entity.level().getEntity(fight.targetId));
         if (path == null) return;
-        GOING.put(id, new Going(path, g.clock, g.entity, false, -1, false, fight));
-        dashes(u, path);
+        startInFight(moving.entity, path, moving.clock, fight);
+        use.setDash(path);
     }
 
-    static Vec3 at(Entity e, float partial) {
-        UserPath.Pose p = pose(e);
-        return p == null ? e.getPosition(partial) : e.getPosition(partial).add(p.x(), p.y(), p.z());
+    static void onStopped(int id) {
+        if (MOVING.get(id) instanceof MovingPokemon moving && moving.fight != null) sendHome(moving);
     }
 
-    static void stopped(int id) {
-        Going g = GOING.get(id);
-        if (g != null && g.fight != null) home(g);
+    static void bringBack(int id) {
+        MovingPokemon moving = MOVING.get(id);
+        if (moving == null) return;
+        sendHome(moving);
+        if (moving.isLeader && MOVING.get(moving.partnerId) instanceof MovingPokemon other) sendHome(other);
     }
 
-    private static final Map<Integer, Going> GOING = new HashMap<>();
-
-    private UserMoves() {
-    }
-
-    static void start(Entity e, UserPath path, int with, boolean leads) {
-        start(e, path, with, leads, HandFxClient.now());
-    }
-
-    static void start(Entity e, UserPath path, int with, boolean leads, double start) {
-        GOING.put(e.getId(), new Going(path, start, e, battling(e), with, leads));
-    }
-
-    static boolean stands(Entity e) {
-        return !going(e) && !down(e) && !e.isRemoved();
-    }
-
-    static boolean away(int id) {
-        Going g = GOING.get(id);
-        return g != null && g.path.away();
-    }
-
-    static void back(int id) {
-        Going g = GOING.get(id);
-        if (g == null) return;
-        home(g);
-        Going other = GOING.get(g.with);
-        if (g.leads && other != null) home(other);
-    }
-
-    private static void home(Going g) {
+    private static void sendHome(MovingPokemon moving) {
         double now = HandFxClient.now();
-        double t = g.clock.at(now);
-        if (g.path.away() || t < g.path.ends()) {
-            Vec3 off = off(g, t, 1);
-            GOING.put(g.entity.getId(), new Going(g.path.back(t, off.x, off.y, off.z), now, g.entity, false, -1, false));
+        double time = moving.clock.effectTime(now);
+        Vec3 walkedOffset = getWalkedOffset(moving, time, 1);
+        if (moving.path.isAway() || time < moving.path.getEndTime()) {
+            startInFight(moving.entity, moving.path.createWayBack(time, walkedOffset.x, walkedOffset.y, walkedOffset.z),
+                    new FxClock(now), null);
         } else {
-            GOING.remove(g.entity.getId());
+            MOVING.remove(moving.entity.getId());
         }
     }
 
     static void tick(Minecraft mc) {
-        if (GOING.isEmpty()) return;
+        if (MOVING.isEmpty()) return;
         if (mc.level == null) {
-            GOING.clear();
+            MOVING.clear();
             return;
         }
-        boolean fights = MegaFightClient.active();
-        if (fights) GOING.values().removeIf(g -> g.battling);
-        double now = HandFxClient.now();
-        for (Going g : List.copyOf(GOING.values())) {
-            int id = g.entity.getId();
-            if (GOING.get(id) != g) continue;
-            double t = g.clock.at(now);
-            if (mc.level.getEntity(id) != g.entity || g.entity.isRemoved() || down(g.entity) || !g.path.away() && t > g.path.ends()) {
-                GOING.remove(id);
-            } else if (g.fight != null) {
-                if (!fights) {
-                    back(id);
-                } else if (t < g.path.dashAt && mc.level.getEntity(g.fight.target) instanceof Entity target
-                        && g.fight.path(g.entity, target) instanceof UserPath path) {
-                    GOING.put(id, new Going(path, g.clock, g.entity, false, -1, false, g.fight));
-                    if (HandFxClient.latest(id) instanceof HandFx.Use u
-                            && (u.move.equals(g.fight.move.id()) || u.move.equals(g.fight.move.art())))
-                        dashes(u, path);
+
+        boolean isInFight = MegaFightClient.isActive();
+        if (isInFight) MOVING.values().removeIf(moving -> moving.isInBattle);
+        for (MovingPokemon moving : List.copyOf(MOVING.values())) {
+            int id = moving.entity.getId();
+            if (MOVING.get(id) != moving) continue;
+            double time = moving.clock.effectTime(HandFxClient.now());
+            boolean isGone = mc.level.getEntity(id) != moving.entity || moving.entity.isRemoved() || isDown(moving.entity);
+            if (isGone || !moving.path.isAway() && time > moving.path.getEndTime()) {
+
+                MOVING.remove(id);
+            } else if (moving.fight != null && isInFight) {
+                if (time < moving.path.dashStart && mc.level.getEntity(moving.fight.targetId) instanceof Entity target
+                        && moving.fight.createPath(moving.entity, target) instanceof UserPath path) {
+                    startInFight(moving.entity, path, moving.clock, moving.fight);
+                    HandFx.Use use = HandFxClient.getLatestUse(id);
+                    if (use != null && (use.move.equals(moving.fight.move.id) || use.move.equals(moving.fight.move.effectName))) {
+                        use.setDash(path);
+                    }
                 }
-            } else if (g.battling && !battling(g.entity)
-                    || g.path.away() && (t > LONGEST || g.with >= 0 && !g.leads && !GOING.containsKey(g.with))) {
-                back(id);
+            } else if (moving.fight != null || moving.isInBattle && !isInBattle(moving.entity) || moving.path.isAway()
+                    && (time > MAX_AWAY_SECONDS || moving.partnerId >= 0 && !moving.isLeader && !MOVING.containsKey(moving.partnerId))) {
+                bringBack(id);
             }
         }
     }
 
-    private static boolean battling(Entity e) {
-        return e instanceof PokemonEntity p && p.isBattling();
+    private static boolean isInBattle(Entity entity) {
+        return entity instanceof PokemonEntity pokemon && pokemon.isBattling();
     }
 
-    private static boolean down(Entity e) {
-        return e instanceof LivingEntity l && l.isDeadOrDying() || e instanceof PokemonEntity p
-                && (p.getBeamMode() != 0 || p.getEntityData().get(PokemonEntity.getDYING_EFFECTS_STARTED()));
+    private static boolean isDown(Entity entity) {
+        return entity instanceof LivingEntity living && living.isDeadOrDying() || entity instanceof PokemonEntity pokemon
+                && (pokemon.getBeamMode() != 0 || pokemon.getEntityData().get(PokemonEntity.getDYING_EFFECTS_STARTED()));
     }
 
-    static UserPath.@Nullable Pose pose(Entity e) {
-        if (GOING.isEmpty()) return null;
-        Going g = GOING.get(e.getId());
-        if (g == null || g.entity != e) return null;
-        double t = g.clock.at(HandFxClient.now());
-        UserPath.Pose p = g.path.at(t);
-        if (g.fight != null) {
-            Vec3 off = off(g, t, Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true));
-            p = new UserPath.Pose(p.x() + off.x, p.y() + off.y, p.z() + off.z, p.pitch(), p.turn(), p.wide(), p.tall(), p.deep(),
-                    p.hidden());
+    static UserPath.@Nullable Pose getPose(Entity entity) {
+        MovingPokemon moving = getMovingPokemon(entity);
+        if (moving == null) return null;
+        double time = moving.clock.effectTime(HandFxClient.now());
+        UserPath.Pose pose = moving.path.getPose(time);
+        if (moving.fight != null) {
+            Vec3 walkedOffset = getWalkedOffset(moving, time, Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true));
+            pose = new UserPath.Pose(pose.x() + walkedOffset.x, pose.y() + walkedOffset.y, pose.z() + walkedOffset.z, pose.pitch(),
+                    pose.turn(), pose.widthScale(), pose.heightScale(), pose.depthScale(), pose.hidden());
         }
-        return p.off() ? p : null;
+        if (pose.isMoved()) return pose;
+        return null;
     }
 
-    private static Vec3 off(Going g, double t, float partial) {
-        return g.fight == null ? Vec3.ZERO : g.fight.from.subtract(g.entity.getPosition(partial)).scale(g.fight.holds(t, g.path.ends()));
+    private static Vec3 getWalkedOffset(MovingPokemon moving, double time, float partial) {
+        if (moving.fight == null) return Vec3.ZERO;
+        return moving.fight.startPos.subtract(moving.entity.getPosition(partial))
+                .scale(moving.fight.getOffsetShare(time, moving.path.getEndTime()));
     }
 
-    static boolean flies(Entity e) {
-        Going g = GOING.isEmpty() ? null : GOING.get(e.getId());
-        if (g == null || g.entity != e || !g.path.flies) return false;
-        double t = g.clock.at(HandFxClient.now());
-        UserPath.Pose p = g.path.at(t);
-        return g.path.away() || p.hidden() || p.y() > 0.25 || t < 0.2;
+    static boolean isFlying(Entity entity) {
+        MovingPokemon moving = getMovingPokemon(entity);
+        if (moving == null || !moving.path.isFlying) return false;
+        double time = moving.clock.effectTime(HandFxClient.now());
+        UserPath.Pose pose = moving.path.getPose(time);
+        return moving.path.isAway() || pose.hidden() || pose.y() > 0.25 || time < 0.2;
     }
 
-    static boolean going(Entity e) {
-        Going g = GOING.isEmpty() ? null : GOING.get(e.getId());
-        return g != null && g.entity == e;
+    static boolean isMoving(Entity entity) { return getMovingPokemon(entity) != null; }
+
+    static boolean isAtItsSpot(Entity entity) {
+        return !isMoving(entity) && !isDown(entity) && !entity.isRemoved();
     }
 
-    static Body drawn(Entity e, Body real, boolean target) {
-        UserPath.Pose p = pose(e);
-        if (p == null || target && p.hidden()) return real;
-        return new Body(real.x() + p.x(), real.y() + p.y(), real.z() + p.z(), real.h(), real.w(), real.reach());
+    static boolean isAway(int id) {
+        return MOVING.get(id) instanceof MovingPokemon moving && moving.path.isAway();
     }
 
-    static Vec3 offset(Entity e) {
-        UserPath.Pose p = pose(e);
-        return p == null ? Vec3.ZERO : new Vec3(p.x(), p.y(), p.z());
+    static Vec3 getOffset(Entity entity) {
+        UserPath.Pose pose = getPose(entity);
+        if (pose == null) return Vec3.ZERO;
+        return new Vec3(pose.x(), pose.y(), pose.z());
     }
 
-    static double[] faces(Entity e) {
-        Going g = GOING.get(e.getId());
-        return g == null ? new double[]{0, 1} : new double[]{g.path.fx, g.path.fz};
+    static Vec3 getDrawnPos(Entity entity, float partial) {
+        return entity.getPosition(partial).add(getOffset(entity));
+    }
+
+    static Body getDrawnBody(Entity entity, Body realBody, boolean isTarget) {
+        UserPath.Pose pose = getPose(entity);
+        if (pose == null || isTarget && pose.hidden()) return realBody;
+        return new Body(realBody.x() + pose.x(), realBody.y() + pose.y(), realBody.z() + pose.z(), realBody.height(), realBody.width(),
+                realBody.reach());
+    }
+
+    static double[] getFacing(Entity entity) {
+        MovingPokemon moving = MOVING.get(entity.getId());
+        if (moving == null) return new double[]{0, 1};
+        return new double[]{moving.path.facingX, moving.path.facingZ};
     }
 }

@@ -6,191 +6,178 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Mega Emboar's Fire Spin. */
 final class FireSpinAct extends GuardAct {
-    static final int SEEK = 1;
-    static final int RAISES = 2;
-    static final int SLAMS = 3;
-    static final int SPINS = 4;
-    static final int ROLLS = 5;
-    static final int DIES = 6;
-    static final int HOOP_AT = 7;
-    static final int WALK = 80;
-    static final int AFTER = 14;
-    static final int SPIN = 30;
-    static final int ROLL = 230;
-    static final int GOES = 12;
-    private static final int[] WARNS = FieldShape.SLAM_WARNS;
-    private static final double[] WIDE = FieldShape.SLAMS;
-    static final int HITS = 3;
-    private static final double SLAM_HURTS = 28;
-    private static final double SLAM_PARTNER = 4;
-    static final int HOOPS = 6;
-    static final double HOOP = 1.7;
-    static final double THICK = 0.4;
-    static final double SPEED = 0.25;
-    static final double STARTS = 2.2;
-    private static final double HURTS = 16;
-    private static final double PARTNER = 2.5;
-    static final int AGAIN = 24;
-    private static final double TURNS = 1.5;
-    private static final double ASIDE = 10;
-    private static final int WORD = 3;
-    private static final int STILL = 8;
-    private static final double WALKS = 0.3;
+    static final int WALK_TO_MIDDLE = 1;
+    static final int RAISE_STAFF = 2;
+    static final int SLAM = 3;
+    static final int SPIN_UP = 4;
+    static final int ROLL_HOOPS = 5;
+    static final int DIE_DOWN = 6;
+    static final int HOOP_MOVED = 7;
+
+    static final int MAX_WALK_TICKS = 80;
+    static final int AFTER_SLAM_TICKS = 14;
+    static final int SPIN_UP_TICKS = 30;
+    static final int ROLL_TICKS = 230;
+    static final int DIE_DOWN_TICKS = 12;
+    static final int SLAM_HIT_TICKS = 3;
+
+    static final int HOOP_COUNT = 6;
+    static final int HOOP_HIT_INTERVAL = 24;
+    private static final int SYNC_INTERVAL = 3;
+    private static final int AIM_LOCKED_TICKS = 8;
+    private static final int[] SLAM_WARNING_TICKS = FieldShape.SLAM_WARNING_TICKS;
+    private static final double[] SLAM_RADII = FieldShape.SLAM_RADII;
+
+    static final double HOOP_RADIUS = 1.7;
+    static final double HOOP_THICKNESS = 0.4;
+    static final double HOOP_SPEED = 0.25;
+    static final double HOOP_START_MARGIN = 2.2;
+
+    private static final double SLAM_DAMAGE = 28;
+    private static final double SLAM_PARTNER_DAMAGE_SCALE = 4;
+    private static final double HOOP_DAMAGE = 16;
+    private static final double HOOP_PARTNER_DAMAGE_SCALE = 2.5;
+    private static final double MAX_TURN_DEGREES = 1.5;
+    private static final double SPREAD_DEGREES = 10;
+    private static final double WALK_SPEED = 0.3;
 
     private static final class Hoop {
-        Vec3 at, way;
+        Vec3 pos;
+        Vec3 direction;
         Shot shot;
     }
 
     private final List<Hoop> hoops = new ArrayList<>();
-    private int slam;
-    private Vec3 staff = Vec3.ZERO;
+    private int slamIndex;
+    private Vec3 staffPos = Vec3.ZERO;
 
     FireSpinAct(MegaFight fight, ZaMoves.Move move) {
         super(fight, move, MoveAction.Placement.AROUND_USER);
-        phase = SEEK;
+        phase = WALK_TO_MIDDLE;
     }
 
-    private void raises() {
-        phase = RAISES;
-        age = 0;
-        Vec3 near = nearest();
-        Vec3 way = near == null ? boss.forward() : near.subtract(boss.entity.position()).multiply(1, 0, 1);
-        if (way.lengthSqr() < 0.01) way = boss.forward();
-        staff = onFloor(boss.entity.position().add(way.normalize().scale(boss.halfWidth() + 0.8)));
-        charges(move);
-        poses(slam == 0 ? "staffslam" : "staffslam2", MegaActs.CLOSE, 0, WARNS[slam]);
-        tell(RAISES, staff, Vec3.ZERO, WIDE[slam], WARNS[slam], slam, 0);
+    private String slamAnimation() {
+        return slamIndex == 0 ? "staffslam" : "staffslam2";
+    }
+
+    private void raiseStaff() {
+        Vec3 nearest = findNearestTrainerPos();
+        Vec3 direction = nearest == null ? boss.forward() : horizontalOffset(bossPos(), nearest);
+        if (direction.lengthSqr() < 0.01) direction = boss.forward();
+        staffPos = onFloor(bossPos().add(direction.normalize().scale(boss.halfWidth() + 0.8)));
+        playChargeSound(move);
+        playPose(slamAnimation(), MegaActs.CLOSE, 0, SLAM_WARNING_TICKS[slamIndex]);
+        beginPhase(RAISE_STAFF, staffPos, Vec3.ZERO, SLAM_RADII[slamIndex], SLAM_WARNING_TICKS[slamIndex], slamIndex, 0);
     }
 
     @Override
     boolean step() {
-        age++;
-        if (phase == RAISES) {
-            boss.stand(null, 0.05, fight.tick);
-            if (age < WARNS[slam] - STILL) boss.turnTo(staff, 2);
-        } else if (phase == SLAMS) {
-            boss.stand(null, 0.05, fight.tick);
-        } else if (phase != SEEK) {
-            faces();
-        }
         switch (phase) {
-            case SEEK -> {
-                if (!walked(middle(), WALKS, WALK)) return false;
-                fight.bigStarted();
-                fight.bossRoars();
-                says(move);
-                raises();
+            case WALK_TO_MIDDLE -> {
+                if (!walkToOrGiveUp(getArenaCentre(), WALK_SPEED, MAX_WALK_TICKS)) return false;
+                startBigMove();
+                logMove(move);
+                raiseStaff();
             }
-            case RAISES -> {
-                if (age < WARNS[slam]) return false;
-                phase = SLAMS;
-                age = 0;
-                hit(use(move, SLAM_PARTNER), staff.add(0, 0.5, 0), Vec3.ZERO, WIDE[slam], HITS, SLAM_HURTS);
-                struck(slam == 0 ? "staffslam" : "staffslam2", MegaFightAnims.RELEASE_PHYSICAL);
-                sound(staff, MegaFightSounds.BOSS_BIG_RELEASE, 0.8, slam == 0 ? 1.1 : 0.95);
-                sound(staff, MegaFightSounds.impact(move, true), 1, 0.8);
-                tell(SLAMS, staff, Vec3.ZERO, WIDE[slam], AFTER, slam, 0);
+            case RAISE_STAFF -> {
+                standFacing(null);
+                if (phaseTicks < SLAM_WARNING_TICKS[slamIndex] - AIM_LOCKED_TICKS) boss.turnTo(staffPos, 2);
+                if (phaseTicks < SLAM_WARNING_TICKS[slamIndex]) return false;
+                addHit(createAction(move, SLAM_PARTNER_DAMAGE_SCALE), staffPos, SLAM_RADII[slamIndex], SLAM_HIT_TICKS, SLAM_DAMAGE);
+                playStrikePose(slamAnimation(), MegaFightAnims.RELEASE_PHYSICAL);
+                playSound(staffPos, MegaFightSounds.BOSS_BIG_RELEASE, 0.8, slamIndex == 0 ? 1.1 : 0.95);
+                playSound(staffPos, MegaFightSounds.getImpactSound(move, true), 1, 0.8);
+                beginPhase(SLAM, staffPos, Vec3.ZERO, SLAM_RADII[slamIndex], AFTER_SLAM_TICKS, slamIndex, 0);
             }
-            case SLAMS -> {
-                if (age < AFTER) return false;
-                if (++slam < WARNS.length) {
-                    raises();
-                } else {
-                    phase = SPINS;
-                    age = 0;
-                    charges(move);
-                    poses("firespin", MegaActs.FIRED, 0, SPIN);
-                    tell(SPINS, staff, Vec3.ZERO, HOOP, SPIN, 0, 0);
+            case SLAM -> {
+                standFacing(null);
+                if (phaseTicks < AFTER_SLAM_TICKS) return false;
+                if (++slamIndex < SLAM_WARNING_TICKS.length) {
+                    raiseStaff();
+                    return false;
                 }
+                playChargeSound(move);
+                playPose("firespin", MegaActs.FIRED, 0, SPIN_UP_TICKS);
+                beginPhase(SPIN_UP, staffPos, HOOP_RADIUS, SPIN_UP_TICKS);
             }
-            case SPINS -> {
-                if (age < SPIN) return false;
-                phase = ROLLS;
-                age = 0;
-                releases(move, boss.centre());
-                struck("firespin", MegaFightAnims.RELEASE_SPECIAL);
-                lets();
+            case SPIN_UP -> {
+                faceNearestTrainer();
+                if (phaseTicks < SPIN_UP_TICKS) return false;
+                enterPhase(ROLL_HOOPS);
+                playReleaseSound(move);
+                playStrikePose("firespin", MegaFightAnims.RELEASE_SPECIAL);
+                releaseHoops();
             }
-            case ROLLS -> {
-                if (age == 12) poses("firespinhold", -1, 0, 0);
-                rolls();
-                if (age % 40 == 0) sound(boss.centre(), MegaFightSounds.release(move, true), 0.4, 0.8);
-                if (age < ROLL) return false;
+            case ROLL_HOOPS -> {
+                faceNearestTrainer();
+                if (phaseTicks == 12) playPose("firespinhold", -1, 0, 0);
+                for (int i = 0; i < hoops.size(); i++) rollHoop(hoops.get(i), i);
+                if (phaseTicks % 40 == 0) playSound(boss.centre(), MegaFightSounds.getReleaseSound(move, true), 0.4, 0.8);
+                if (phaseTicks < ROLL_TICKS) return false;
                 stopHits();
-                phase = DIES;
-                age = 0;
-                tell(DIES, middle(), Vec3.ZERO, HOOP, GOES, 0, 0);
+                beginPhase(DIE_DOWN, getArenaCentre(), HOOP_RADIUS, DIE_DOWN_TICKS);
             }
-            default -> {
-                if (age < GOES) return false;
-                drop();
-                return true;
-            }
+            default -> faceNearestTrainer();
         }
-        return false;
+        return phase == DIE_DOWN && phaseTicks >= DIE_DOWN_TICKS && finish();
     }
 
-    private void lets() {
-        double turn = fight.random.nextDouble() * Math.PI * 2;
-        for (int i = 0; i < HOOPS; i++) {
-            Hoop h = new Hoop();
-            double a = turn + 2 * Math.PI * i / HOOPS;
-            h.way = new Vec3(Math.cos(a), 0, Math.sin(a));
-            h.at = onFloor(boss.entity.position().add(h.way.scale(boss.halfWidth() + STARTS)));
-            h.shot = hit(use(move, PARTNER), h.at.add(0, 0.5, 0), Vec3.ZERO, HOOP, ROLL, HURTS);
-            h.shot.repeatEvery = AGAIN;
-            h.shot.where = box -> FieldShape.hoop((box.minX + box.maxX) / 2 - h.at.x, box.minY - h.at.y, (box.minZ + box.maxZ) / 2 - h.at.z,
-                    h.way.x, h.way.z, box.getXsize() / 2);
-            hoops.add(h);
-            shows(i);
+    private void releaseHoops() {
+        double startAngle = fight.random.nextDouble() * Math.PI * 2;
+        for (int i = 0; i < HOOP_COUNT; i++) {
+            Hoop hoop = new Hoop();
+            hoop.direction = directionFromAngle(startAngle + 2 * Math.PI * i / HOOP_COUNT);
+            hoop.pos = onFloor(bossPos().add(hoop.direction.scale(boss.halfWidth() + HOOP_START_MARGIN)));
+            hoop.shot = addHit(createAction(move, HOOP_PARTNER_DAMAGE_SCALE), hoop.pos, HOOP_RADIUS, ROLL_TICKS, HOOP_DAMAGE);
+            hoop.shot.repeatEvery = HOOP_HIT_INTERVAL;
+            hoop.shot.hitTest = box -> {
+                Vec3 offset = bottomCentre(box).subtract(hoop.pos);
+                return FieldShape.isInsideHoop(offset.x, offset.y, offset.z, hoop.direction.x, hoop.direction.z, box.getXsize() / 2);
+            };
+            hoops.add(hoop);
+            showHoop(hoop, i);
         }
     }
 
-    private void shows(int i) {
-        Hoop h = hoops.get(i);
-        tell(HOOP_AT, h.at, h.way.scale(SPEED), HOOP, ROLL - age, i, 0);
+    private void showHoop(Hoop hoop, int i) {
+        sendPhase(HOOP_MOVED, hoop.pos, hoop.direction.scale(HOOP_SPEED), HOOP_RADIUS, ROLL_TICKS - phaseTicks, i, 0);
     }
 
-    private void rolls() {
-        for (int i = 0; i < hoops.size(); i++) {
-            Hoop h = hoops.get(i);
-            h.way = after(h, i);
-            Vec3 on = h.at.add(h.way.scale(SPEED));
-            Vec3 out = new Vec3(on.x - fight.wallCentre.x, 0, on.z - fight.wallCentre.z);
-            if (out.length() > fight.wallRadius - HOOP * 0.7 && out.dot(h.way) > 0) {
-                turnsBack(h, out.normalize());
-                shows(i);
-            } else {
-                h.at = onFloor(on);
-            }
-            h.shot.pos = h.at.add(0, 0.5, 0);
-            if ((age + i) % WORD == 0) shows(i);
+    private void rollHoop(Hoop hoop, int i) {
+        hoop.direction = turnTowardsTrainer(hoop, i);
+        Vec3 nextPos = hoop.pos.add(hoop.direction.scale(HOOP_SPEED));
+        Vec3 outwards = horizontalOffset(fight.wallCentre, nextPos);
+        if (outwards.length() > fight.wallRadius - HOOP_RADIUS * 0.7 && outwards.dot(hoop.direction) > 0) {
+            bounceBack(hoop, outwards.normalize());
+            showHoop(hoop, i);
+        } else {
+            hoop.pos = onFloor(nextPos);
         }
+        hoop.shot.pos = hoop.pos.add(0, 0.5, 0);
+        if ((phaseTicks + i) % SYNC_INTERVAL == 0) showHoop(hoop, i);
     }
 
-    private Vec3 after(Hoop h, int i) {
-        List<Vec3> on = new ArrayList<>();
-        for (Fighter f : fight.fighters.values()) {
-            if (fight.standing(f) instanceof Vec3 p) on.add(p);
+    private Vec3 turnTowardsTrainer(Hoop hoop, int i) {
+        List<Vec3> trainers = getTrainerPositions();
+        if (trainers.isEmpty()) return hoop.direction;
+        Vec3 toTrainer = trainers.get(i % trainers.size()).subtract(hoop.pos);
+        if (toTrainer.horizontalDistance() < 0.5) return hoop.direction;
+        double wantedAngle = Math.toDegrees(Math.atan2(toTrainer.z, toTrainer.x)) + SPREAD_DEGREES * (i % 3 - 1);
+        double currentAngle = Math.toDegrees(Math.atan2(hoop.direction.z, hoop.direction.x));
+        return directionFromAngle(Math.toRadians(currentAngle
+                + Mth.clamp(Mth.wrapDegrees(wantedAngle - currentAngle), -MAX_TURN_DEGREES, MAX_TURN_DEGREES)));
+    }
+
+    private void bounceBack(Hoop hoop, Vec3 outwards) {
+        Vec3 targetPos = positionOf(pickTarget());
+        Vec3 toTarget = (targetPos == null ? getArenaCentre() : targetPos).subtract(hoop.pos);
+        Vec3 direction = directionFromAngle(Math.atan2(toTarget.z, toTarget.x)
+                + Math.toRadians((fight.random.nextDouble() * 2 - 1) * SPREAD_DEGREES));
+        if (direction.dot(outwards) > -0.3) {
+            hoop.direction = direction.subtract(outwards.scale(direction.dot(outwards) + 0.5)).normalize();
+        } else {
+            hoop.direction = direction;
         }
-        if (on.isEmpty()) return h.way;
-        Vec3 to = on.get(i % on.size()).subtract(h.at);
-        if (to.horizontalDistance() < 0.5) return h.way;
-        double want = Math.toDegrees(Math.atan2(to.z, to.x)) + ASIDE * (i % 3 - 1);
-        double now = Math.toDegrees(Math.atan2(h.way.z, h.way.x));
-        double a = Math.toRadians(now + Mth.clamp(Mth.wrapDegrees(want - now), -TURNS, TURNS));
-        return new Vec3(Math.cos(a), 0, Math.sin(a));
-    }
-
-    private void turnsBack(Hoop h, Vec3 out) {
-        Fighter f = target();
-        Vec3 p = f == null ? null : fight.standing(f);
-        Vec3 to = (p == null ? middle() : p).subtract(h.at);
-        double a = Math.atan2(to.z, to.x) + Math.toRadians((fight.random.nextDouble() * 2 - 1) * ASIDE);
-        Vec3 way = new Vec3(Math.cos(a), 0, Math.sin(a));
-        h.way = way.dot(out) > -0.3 ? way.subtract(out.scale(way.dot(out) + 0.5)).normalize() : way;
     }
 }

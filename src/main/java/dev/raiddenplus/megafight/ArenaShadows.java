@@ -1,19 +1,16 @@
 package dev.raiddenplus.megafight;
 
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.*;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.compat.BakedMesh;
+import dev.raiddenplus.compat.NoVertices;
 import dev.raiddenplus.compat.RaidRender;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -22,82 +19,98 @@ import net.minecraft.world.phys.Vec3;
 import java.util.HashMap;
 import java.util.Map;
 
-/** The fighters' shadows on a Mega arena's floor, in place of Minecraft's round ones there. */
 final class ArenaShadows {
-    private static final long REFRESH = 33;
-    private static final int MOST = 12;
+    private static final long REFRESH_MS = 33;
+    private static final int MAX_SHADOWS = 12;
+    private static final int STAGGER_MS = 20; // Otherwise they'd all land on the same frame
     private static final double STRENGTH = 0.62;
 
     private static final class Cast {
         final ArenaShadow shape = new ArenaShadow();
-        long at;
-        long seen;
+        final BakedMesh mesh = new BakedMesh(true);
+        final int delay = STAGGER_MS * next++;
+        long lastRefresh;
+        long lastSeen;
     }
 
     private static final Map<Integer, Cast> CASTS = new HashMap<>();
-    private static boolean failed, hidden;
+    private static int next;
+    private static boolean failed;
+    private static boolean hidesVanilla;
 
-    private ArenaShadows() {
-    }
+    private ArenaShadows() {}
 
     static void register() {
-        WorldRenderEvents.START.register(ctx -> {
-            hidden = !failed && MegaArena.in(Minecraft.getInstance().level);
-            if (hidden) Minecraft.getInstance().getEntityRenderDispatcher().setRenderShadow(false);
+        WorldRenderEvents.START.register(context -> {
+            hidesVanilla = MegaArena.isInArena(Minecraft.getInstance().level);
+            // Give the next arena another go
+            failed &= hidesVanilla;
+            if (hidesVanilla && !failed) Minecraft.getInstance().getEntityRenderDispatcher().setRenderShadow(false);
         });
-        WorldRenderEvents.END.register(ctx -> {
-            if (hidden) Minecraft.getInstance().getEntityRenderDispatcher().setRenderShadow(true);
-            hidden = false;
+        WorldRenderEvents.END.register(context -> {
+            if (hidesVanilla) Minecraft.getInstance().getEntityRenderDispatcher().setRenderShadow(true);
+            hidesVanilla = false;
         });
     }
 
-    static void collect(WorldRenderContext ctx, MegaFlameWall.Place p) {
+    static void collect(WorldRenderContext context, ArenaCurtain.Place place) {
         Minecraft mc = Minecraft.getInstance();
         if (failed || mc.level == null) return;
+
         long now = Util.getMillis();
-        float part = ctx.tickCounter().getGameTimeDeltaPartialTick(false);
-        Vec3 cam = ctx.camera().getPosition();
-        Vec3 fall = MegaArena.spot(Vec3.ZERO, -0.5, -0.87).scale(ArenaShadow.LIGHT_FALL);
+        float partialTick = context.tickCounter().getGameTimeDeltaPartialTick(false);
+        Vec3 lightOffset = MegaArena.getSpot(Vec3.ZERO, -0.5, -0.87).scale(ArenaShadow.LIGHT_SLOPE);
         int count = 0;
-        for (Entity e : mc.level.entitiesForRendering()) {
-            if (!(e instanceof PokemonEntity || e instanceof Player) || e.isInvisible() || e.isSpectator() || count >= MOST) continue;
-            if (e == mc.getCameraEntity() && !ctx.camera().isDetached() || MegaEntranceClient.hides(e) || MegaDefeatClient.hides(e))
+        for (Entity entity : mc.level.entitiesForRendering()) {
+            if (!(entity instanceof PokemonEntity || entity instanceof Player) || entity.isInvisible() || entity.isSpectator()
+                    || count >= MAX_SHADOWS) {
                 continue;
-            if (e.distanceToSqr(p.x(), p.y(), p.z()) > 48 * 48) continue;
+            }
+            if (entity == mc.getCameraEntity() && !context.camera().isDetached() || MegaEntranceClient.shouldHide(entity)
+                    || MegaDefeatClient.shouldHide(entity)) {
+                continue;
+            }
+            if (entity.distanceToSqr(place.x(), place.y(), place.z()) > 48 * 48) continue;
             count++;
-            Cast cast = CASTS.computeIfAbsent(e.getId(), k -> new Cast());
-            cast.seen = now;
-            if (now - cast.at >= REFRESH) {
-                cast.at = now;
-                Vec3 at = e.getPosition(part).subtract(p.x(), p.y(), p.z());
+            Cast cast = CASTS.computeIfAbsent(entity.getId(), key -> new Cast());
+            cast.lastSeen = now;
+            long refreshIndex = (now + cast.delay) / REFRESH_MS;
+            boolean isDue = refreshIndex != cast.lastRefresh;
+            if (isDue) {
+                cast.lastRefresh = refreshIndex;
+                Vec3 pos = entity.getPosition(partialTick).subtract(place.x(), place.y(), place.z());
                 try {
-                    cast(mc.getEntityRenderDispatcher(), e, at, part, cast.shape, fall);
-                } catch (RuntimeException x) {
+                    castShadow(mc.getEntityRenderDispatcher(), entity, pos, partialTick, cast.shape, lightOffset);
+                } catch (RuntimeException e) {
                     failed = true;
-                    RaidDenPlus.LOGGER.warn("Couldn't work out a shadow in a Mega arena; leaving them out", x);
+                    RaidDenPlus.LOGGER.warn("Couldn't work out a shadow in a Mega arena; leaving them out", e);
                     return;
                 }
             }
-            RaidRender.submit(MegaFightFog.ORDER_SHADOW, MegaFlameWall.type(false),
-                    out -> cast.shape.draw(MegaFlameWall.sink(out), cam.x - p.x(), cam.y - p.y(), cam.z - p.z(), STRENGTH));
+            if (isDue || cast.mesh.isEmpty()) {
+                cast.mesh.rebuild(consumer -> cast.shape.draw(ArenaCurtain.createFixedSink(consumer), STRENGTH));
+            }
+            RaidRender.submit(MegaFightFog.ORDER_SHADOW, ArenaCurtain.getRenderType(false), cast.mesh, 0, 0, 0);
         }
-        CASTS.values().removeIf(c -> now - c.seen > 1000);
+        CASTS.values().removeIf(cast -> now - cast.lastSeen > 1000);
     }
 
-    private static void cast(EntityRenderDispatcher renderer, Entity e, Vec3 at, float part, ArenaShadow shape, Vec3 fall) {
-        shape.begin(at.x, 0, at.z, fall.x, fall.z);
+    private static void castShadow(EntityRenderDispatcher renderer, Entity entity, Vec3 pos, float partialTick, ArenaShadow shape,
+            Vec3 lightOffset) {
+        shape.begin(pos.x, 0, pos.z, lightOffset.x, lightOffset.z);
         Faces faces = new Faces(shape);
-        MultiBufferSource into = type -> body(type) ? faces : Nothing.INSTANCE;
-        RaidRender.aside = into;
+        MultiBufferSource buffers = type -> isBodyType(type) ? faces : NoVertices.INSTANCE;
+        RaidRender.glowOverride = buffers;
         try {
-            renderer.render(e, at.x, at.y, at.z, e.getViewYRot(part), part, new PoseStack(), into, LightTexture.FULL_BRIGHT);
+            renderer.render(entity, pos.x, pos.y, pos.z, entity.getViewYRot(partialTick), partialTick, new PoseStack(), buffers,
+                    LightTexture.FULL_BRIGHT);
         } finally {
-            RaidRender.aside = null;
+            RaidRender.glowOverride = null;
         }
-        shape.end();
+        shape.finish();
     }
 
-    private static boolean body(RenderType type) {
+    private static boolean isBodyType(RenderType type) {
         return type.format() == DefaultVertexFormat.NEW_ENTITY && type.mode() == VertexFormat.Mode.QUADS;
     }
 
@@ -106,9 +119,7 @@ final class ArenaShadows {
         private final double[] face = new double[12];
         private int corner;
 
-        Faces(ArenaShadow shape) {
-            this.shape = shape;
-        }
+        Faces(ArenaShadow shape) { this.shape = shape; }
 
         @Override
         public VertexConsumer addVertex(float x, float y, float z) {
@@ -117,68 +128,22 @@ final class ArenaShadows {
             face[corner * 3 + 2] = z;
             if (++corner == 4) {
                 corner = 0;
-                shape.face(face);
+                shape.addFace(face);
             }
             return this;
         }
 
+        // Models send whole corners at once but we only need the position
         @Override
-        public VertexConsumer setColor(int r, int g, int b, int a) {
-            return this;
+        public void addVertex(float x, float y, float z, int colour, float u, float v, int overlay, int light, float nx, float ny,
+                float nz) {
+            addVertex(x, y, z);
         }
 
-        @Override
-        public VertexConsumer setUv(float u, float v) {
-            return this;
-        }
-
-        @Override
-        public VertexConsumer setUv1(int u, int v) {
-            return this;
-        }
-
-        @Override
-        public VertexConsumer setUv2(int u, int v) {
-            return this;
-        }
-
-        @Override
-        public VertexConsumer setNormal(float x, float y, float z) {
-            return this;
-        }
-    }
-
-    private enum Nothing implements VertexConsumer {
-        INSTANCE;
-
-        @Override
-        public VertexConsumer addVertex(float x, float y, float z) {
-            return this;
-        }
-
-        @Override
-        public VertexConsumer setColor(int r, int g, int b, int a) {
-            return this;
-        }
-
-        @Override
-        public VertexConsumer setUv(float u, float v) {
-            return this;
-        }
-
-        @Override
-        public VertexConsumer setUv1(int u, int v) {
-            return this;
-        }
-
-        @Override
-        public VertexConsumer setUv2(int u, int v) {
-            return this;
-        }
-
-        @Override
-        public VertexConsumer setNormal(float x, float y, float z) {
-            return this;
-        }
+        @Override public VertexConsumer setColor(int r, int g, int b, int a) { return this; }
+        @Override public VertexConsumer setUv(float u, float v) { return this; }
+        @Override public VertexConsumer setUv1(int u, int v) { return this; }
+        @Override public VertexConsumer setUv2(int u, int v) { return this; }
+        @Override public VertexConsumer setNormal(float x, float y, float z) { return this; }
     }
 }

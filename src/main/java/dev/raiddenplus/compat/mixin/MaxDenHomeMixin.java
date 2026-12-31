@@ -10,12 +10,12 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import software.bernie.geckolib.renderer.GeoBlockRenderer;
 
-/** Skips Raid Dens' way-home crystal heap in a Max den, where Sword's battlefield is bare. */
 @Mixin(value = GeoBlockRenderer.class, remap = false)
 public abstract class MaxDenHomeMixin {
     @Inject(method = {"render", "method_3569"}, at = @At("HEAD"), cancellable = true, remap = false)
     private void raid_den_plus$bareDen(CallbackInfo info) {
-        if ((Object) this instanceof RaidHomeRenderer && (SvRaidDensClient.max() || MegaArena.in(Minecraft.getInstance().level)))
+        if ((Object) this instanceof RaidHomeRenderer && (SvRaidDensClient.isMax() || MegaArena.isInArena(Minecraft.getInstance().level))) {
             info.cancel();
+        }
     }
 }

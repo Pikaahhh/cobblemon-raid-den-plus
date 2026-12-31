@@ -1,169 +1,150 @@
 package dev.raiddenplus.megafight;
 
-import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.IntStream;
 
-/** Mega Pidgeot's Twister. */
 final class TwisterAct extends BossAct {
-    static final int SIGN = 1;
-    static final int STANDS = 2;
+    static final int WARNING = 1;
+    static final int ACTIVE = 2;
     static final int GONE = 3;
-    static final int WARN = 40;
-    private static final int LASTS = 400;
-    private static final int MANY = 9;
-    static final double WIDE = 1.6;
-    static final double PACE = 0.16;
-    private static final double TURN = 5;
-    private static final double APART = 6;
-    private static final double OFF_BOSS = 2.4;
-    private static final int OUTWARD = 50;
-    private static final double TRAINER = 30;
-    private static final double PARTNER = 0.7;
-    private static final int EVERY = 30;
-    private static final int WORD = 4;
+
+    static final int WARNING_TICKS = 40;
+    private static final int ACTIVE_TICKS = 400;
+    private static final int WHIRLWIND_COUNT = 9;
+
+    private static final int OUTWARD_TICKS = 50;
+    private static final int HIT_EVERY_TICKS = 30;
+    private static final int SYNC_INTERVAL = 4;
+
+    static final double RADIUS = 1.6;
+    static final double MOVE_SPEED = 0.16;
+    private static final double MAX_TURN_DEGREES = 5;
+    private static final double MIN_GAP = 6;
+    private static final double GAP_TO_BOSS = 2.4;
+    private static final double TRAINER_DAMAGE = 30;
+    private static final double PARTNER_DAMAGE_SCALE = 0.7;
 
     private static final class Wind {
-        Vec3 at;
-        double way, want;
-        long turns;
-        @Nullable
+        Vec3 pos;
+        double angle;
+        double wantedAngle;
+        long nextTurnAt;
         Shot shot;
-
-        Wind(Vec3 at, double way) {
-            this.at = at;
-            this.way = want = way;
-        }
     }
 
     private final List<Wind> winds = new ArrayList<>();
 
     TwisterAct(MegaFight fight, ZaMoves.Move move) {
         super(fight, move, MoveAction.Placement.AT_TARGET);
-        action.damageScale = PARTNER;
-        phase = SIGN;
-        int many = MANY + (fight.players().size() > 1 ? 1 : 0);
-        double start = fight.random.nextDouble() * 360;
-        for (int i = 0; i < many; i++) {
-            double way = start + 360.0 * i / many;
-            double a = Math.toRadians(way);
-            Vec3 at = fight.inside(boss.entity.position().add(new Vec3(Math.cos(a), 0, Math.sin(a)).scale(boss.halfWidth() + OFF_BOSS)),
-                    WIDE);
-            winds.add(new Wind(new Vec3(at.x, fight.floor(fight.wallCentre), at.z), way));
+        action.damageScale = PARTNER_DAMAGE_SCALE;
+        phase = WARNING;
+        int count = WHIRLWIND_COUNT + (fight.getPlayers().size() > 1 ? 1 : 0);
+        double startAngle = fight.random.nextDouble() * 360;
+        for (int i = 0; i < count; i++) {
+            Wind wind = new Wind();
+            wind.angle = wind.wantedAngle = startAngle + 360.0 * i / count;
+            wind.pos = onFloor(fight.arena.keepInArena(bossPos()
+                    .add(directionFromAngle(Math.toRadians(wind.angle)).scale(boss.halfWidth() + GAP_TO_BOSS)), RADIUS));
+            winds.add(wind);
         }
+
         if (boss.action == null) {
-            fight.bossRoars();
-            fight.pose(boss, "twister", -1);
+            fight.phases.bossRoar();
+            fight.packets.sendPose(boss, "twister", -1);
         } else {
             boss.entity.cry();
         }
-        fight.log(boss,
-                Component.translatable("raid_den_plus.megafight.log.used", boss.pokemon.getDisplayName(false), fight.moveName(move)), move);
+
+        logMove(move);
         for (int i = 0; i < winds.size(); i++) {
-            tell(SIGN, winds.get(i).at, Vec3.ZERO, WIDE, WARN, i, 0);
-            MegaFightSounds.play(fight.level, winds.get(i).at, MegaFightSounds.charge(move, true), SoundSource.HOSTILE,
-                    MegaFightSounds.MOVE_VOLUME, 0.9f);
+            Vec3 pos = winds.get(i).pos;
+            sendPhase(WARNING, pos, Vec3.ZERO, RADIUS, WARNING_TICKS, i, 0);
+            playSound(pos, MegaFightSounds.getChargeSound(move, true), 0.5, 0.9);
         }
     }
 
-    private static double flat(Vec3 a, Vec3 b) {
-        return Math.hypot(a.x - b.x, a.z - b.z);
-    }
+    private Vec3 onFloor(Vec3 pos) { return new Vec3(pos.x, fight.arena.getFloorY(fight.wallCentre), pos.z); }
 
     @Override
-    boolean tick() {
-        age++;
-        if (phase == SIGN) {
-            if (age < WARN) return winds.isEmpty();
-            phase = STANDS;
-            age = 0;
-            for (Wind w : winds) {
-                rise(w);
+    boolean step() {
+        if (phase == WARNING) {
+            if (phaseTicks < WARNING_TICKS) return winds.isEmpty();
+            enterPhase(ACTIVE);
+            for (Wind wind : winds) {
+                wind.shot = addShot(action, wind.pos.add(0, 1, 0), RADIUS, ACTIVE_TICKS + 20, TRAINER_DAMAGE, HIT_EVERY_TICKS);
+                wind.shot.quiet = true;
+                playSound(wind.pos, MegaFightSounds.getReleaseSound(move, true), 0.5, 1);
             }
         }
+
         for (int i = 0; i < winds.size(); i++) {
-            Wind w = winds.get(i);
-            wander(w);
-            if (w.shot != null) w.shot.pos = w.at.add(0, 1, 0);
-            if (age % WORD == 0) tell(STANDS, w.at.add(going(w).scale(WORD)), going(w), WIDE, LASTS - age, i, 0);
+            Wind wind = winds.get(i);
+            wander(wind);
+            wind.shot.pos = wind.pos.add(0, 1, 0);
+            if (phaseTicks % SYNC_INTERVAL == 0) {
+                sendPhase(ACTIVE, wind.pos.add(getMovement(wind).scale(SYNC_INTERVAL)), getMovement(wind), RADIUS,
+                        ACTIVE_TICKS - phaseTicks, i, 0);
+            }
         }
-        if (age < LASTS) return false;
-        drop();
-        return true;
+        return phaseTicks >= ACTIVE_TICKS && finish();
     }
 
-    private void rise(Wind w) {
-        ZaMoves.Attack attack = move.attacks().getFirst();
-        Shot s = new Shot(action, attack, attack.bullets().getFirst(), w.at.add(0, 1, 0), Vec3.ZERO, fight.tick + LASTS + 20, WIDE);
-        s.starts = fight.tick;
-        s.quiet = true;
-        s.repeatEvery = EVERY;
-        s.trainer = TRAINER;
-        w.shot = s;
-        fight.add(s);
-        MegaFightSounds.play(fight.level, w.at, MegaFightSounds.release(move, true), SoundSource.HOSTILE, MegaFightSounds.MOVE_VOLUME, 1f);
+    private static Vec3 getMovement(Wind wind) {
+        return directionFromAngle(Math.toRadians(wind.angle)).scale(MOVE_SPEED);
     }
 
-    private static Vec3 going(Wind w) {
-        double a = Math.toRadians(w.way);
-        return new Vec3(Math.cos(a) * PACE, 0, Math.sin(a) * PACE);
-    }
+    private void wander(Wind wind) {
+        if (wind.nextTurnAt == 0) wind.nextTurnAt = fight.tick + OUTWARD_TICKS;
+        if (fight.tick >= wind.nextTurnAt) {
+            wind.nextTurnAt = fight.tick + 50 + fight.random.nextInt(50);
+            wind.wantedAngle = wind.angle + (fight.random.nextDouble() - 0.5) * 200;
+        }
 
-    private void wander(Wind w) {
-        if (w.turns == 0) w.turns = fight.tick + OUTWARD;
-        if (fight.tick >= w.turns) {
-            w.turns = fight.tick + 50 + fight.random.nextInt(50);
-            w.want = w.way + (fight.random.nextDouble() - 0.5) * 200;
+        double pushX = 0, pushZ = 0;
+        Vec3 fromCentre = wind.pos.subtract(fight.wallCentre);
+        double centreDistance = fromCentre.horizontalDistance();
+        double maxDistance = fight.wallRadius - RADIUS - 1;
+        if (centreDistance > maxDistance - 3) {
+            pushX -= fromCentre.x / centreDistance * (centreDistance - maxDistance + 3);
+            pushZ -= fromCentre.z / centreDistance * (centreDistance - maxDistance + 3);
         }
-        double x = 0;
-        double z = 0;
-        Vec3 out = w.at.subtract(fight.wallCentre);
-        double far = out.horizontalDistance();
-        double most = fight.wallRadius - WIDE - 1;
-        if (far > most - 3) {
-            x -= out.x / far * (far - most + 3);
-            z -= out.z / far * (far - most + 3);
+
+        for (Wind other : winds) {
+            double gap;
+            if (other == wind || phaseTicks < OUTWARD_TICKS) gap = MIN_GAP;
+            else gap = horizontalDistance(other.pos, wind.pos);
+            if (gap >= MIN_GAP) continue;
+            pushX += (wind.pos.x - other.pos.x) / Math.max(0.1, gap) * (MIN_GAP - gap) * 0.5;
+            pushZ += (wind.pos.z - other.pos.z) / Math.max(0.1, gap) * (MIN_GAP - gap) * 0.5;
         }
-        for (Wind o : winds) {
-            double gap = o == w || age < OUTWARD ? APART : flat(o.at, w.at);
-            if (gap >= APART) continue;
-            x += (w.at.x - o.at.x) / Math.max(0.1, gap) * (APART - gap) * 0.5;
-            z += (w.at.z - o.at.z) / Math.max(0.1, gap) * (APART - gap) * 0.5;
+
+        if (pushX != 0 || pushZ != 0) wind.wantedAngle = Math.toDegrees(Math.atan2(pushZ, pushX));
+        wind.angle += Mth.clamp(Mth.wrapDegrees(wind.wantedAngle - wind.angle), -MAX_TURN_DEGREES, MAX_TURN_DEGREES);
+        Vec3 nextPos = wind.pos.add(getMovement(wind));
+        if (nextPos.subtract(fight.wallCentre).horizontalDistance() > maxDistance) {
+            nextPos = fight.wallCentre.add(horizontalOffset(fight.wallCentre, nextPos).normalize().scale(maxDistance));
         }
-        if (x != 0 || z != 0) w.want = Math.toDegrees(Math.atan2(z, x));
-        double left = Mth.wrapDegrees(w.want - w.way);
-        w.way += Mth.clamp(left, -TURN, TURN);
-        Vec3 to = w.at.add(going(w));
-        Vec3 off = to.subtract(fight.wallCentre);
-        if (off.horizontalDistance() > most) to = fight.wallCentre.add(new Vec3(off.x, 0, off.z).normalize().scale(most));
-        w.at = new Vec3(to.x, fight.floor(fight.wallCentre), to.z);
+        wind.pos = new Vec3(nextPos.x, wind.pos.y, nextPos.z);
     }
 
     @Override
-    List<MegaFightNet.Mark> marks() {
-        if (phase != SIGN) return List.of();
-        List<MegaFightNet.Mark> out = new ArrayList<>();
-        for (int i = 0; i < winds.size(); i++) {
-            Vec3 at = winds.get(i).at;
-            out.add(new MegaFightNet.Mark(-(action.id * 64 + i), MegaFightNet.MARK_RING, (float) at.x, (float) at.y, (float) at.z,
-                    (float) WIDE, 0, 0, 0, age, WARN));
-        }
-        return out;
+    List<MegaFightNet.Mark> getMarks() {
+        if (phase != WARNING) return List.of();
+        return IntStream.range(0, winds.size()).mapToObj(i -> createRingMark(-(action.id * 64 + i), winds.get(i).pos, winds.get(i).pos.y,
+                RADIUS, phaseTicks, WARNING_TICKS)).toList();
     }
 
     @Override
-    void drop() {
+    void cleanUp() {
         for (int i = 0; i < winds.size(); i++) {
-            Wind w = winds.get(i);
-            if (w.shot != null) w.shot.spent = true;
-            tell(GONE, w.at, Vec3.ZERO, WIDE, 0, i, 0);
+            endShot(winds.get(i).shot);
+            sendPhase(GONE, winds.get(i).pos, Vec3.ZERO, RADIUS, 0, i, 0);
         }
         winds.clear();
-        phase = 0;
+        phase = OFF;
     }
 }

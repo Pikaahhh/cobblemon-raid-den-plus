@@ -7,39 +7,35 @@ import com.necro.raid.dens.common.raids.RaidInstance;
 import dev.raiddenplus.RaidDenPlus;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-/** Restarts raid battles that have stalled, so a raider always gets their move menu back. */
+// Players get stuck with no move menu without this
 final class RaidBattleWatch {
-    private static final int EVERY = 10;
-    private static final int OVER = 60;
-    private static final int SILENT = 300;
-    private static final Map<PokemonBattle, Long> SINCE = new WeakHashMap<>();
-    private static long now;
-
-    private RaidBattleWatch() {
-    }
+    private static final int CHECK_TICKS = 10;
+    private static final int ENDED_WAIT_TICKS = 60;
+    private static final int SILENT_WAIT_TICKS = 300;
+    private static final Map<PokemonBattle, Long> STUCK_SINCE = new WeakHashMap<>();
+    private static long currentTick;
 
     static void register() {
-        ServerTickEvents.END_SERVER_TICK.register(RaidBattleWatch::tick);
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> SINCE.clear());
+        ServerTickEvents.END_SERVER_TICK.register(server -> tick());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> STUCK_SINCE.clear());
     }
 
-    private static void tick(MinecraftServer server) {
-        if (++now % EVERY != 0) return;
-        for (RaidInstance raid : new ArrayList<>(SvRaidAccess.raids())) {
-            if (!SvRaidAccess.ours(raid) || !SvRaidAccess.active(raid) || SvRaidAccess.finished(raid) || SvRaidAccess.hp(raid) <= 0
-                    || SvRaidTimer.outOfTime(raid))
+    private static void tick() {
+        if (++currentTick % CHECK_TICKS != 0) return;
+        for (RaidInstance raid : SvRaidAccess.getRaids()) {
+            if (!SvRaidAccess.isInOurDen(raid) || !SvRaidAccess.isActive(raid) || SvRaidAccess.getHealthShare(raid) <= 0
+                    || SvRaidTimer.isOutOfTime(raid)) {
                 continue;
-            for (PokemonBattle battle : new ArrayList<>(SvRaidAccess.battles(raid))) {
+            }
+            for (PokemonBattle battle : SvRaidAccess.getBattles(raid)) {
                 try {
-                    look(raid, battle);
+                    checkBattle(raid, battle);
                 } catch (RuntimeException e) {
                     RaidDenPlus.LOGGER.warn("Couldn't check a raid battle", e);
                 }
@@ -47,53 +43,52 @@ final class RaidBattleWatch {
         }
     }
 
-    private static void look(RaidInstance raid, PokemonBattle battle) {
+    private static void checkBattle(RaidInstance raid, PokemonBattle battle) {
         if (battle.getEnded()) return;
-        String lost = RaidShowdown.lost(battle.getBattleId().toString());
-        if (lost.startsWith("unread")) {
-            RaidDenPlus.LOGGER.warn("{}'s raid battle stopped being read from Showdown ({}), resuming it", who(battle), lost);
-            SINCE.remove(battle);
+
+        String showdownProblem = RaidShowdown.findProblem(battle.getBattleId().toString());
+        if (showdownProblem.startsWith("unread")) {
+            RaidDenPlus.LOGGER.warn("{}'s raid battle stopped being read from Showdown ({}), resuming it", getRaiderName(battle),
+                    showdownProblem);
+            STUCK_SINCE.remove(battle);
             return;
         }
-        PlayerBattleActor player = player(battle);
-        boolean over = !lost.isEmpty();
-        boolean silent = !over && player != null && battle.getTurn() >= 1 && !player.getMustChoose() && !RaidTurns.shared(battle);
-        boolean playing = !battle.getDispatches().isEmpty() || !battle.getDispatchResult().canProceed();
-        if (playing || !over && !silent) {
-            SINCE.remove(battle);
+
+        PlayerBattleActor player = getPlayerActor(battle);
+        boolean endedInShowdown = !showdownProblem.isEmpty();
+        boolean silent = player != null && battle.getTurn() >= 1 && !player.getMustChoose() && !RaidTurns.isShared(battle);
+        if (RaidTurns.isBusy(battle) || !endedInShowdown && !silent) {
+            STUCK_SINCE.remove(battle);
             return;
         }
-        Long since = SINCE.putIfAbsent(battle, now);
-        if (since == null || now - since < (over ? OVER : SILENT)) return;
-        SINCE.remove(battle);
-        startOver(raid, battle,
-                over ? "over in Showdown (" + lost + ") with its end never shown" : "no turn asked for in " + SILENT / 20 + " s");
+        Long stuckSince = STUCK_SINCE.putIfAbsent(battle, currentTick);
+        if (stuckSince == null || currentTick - stuckSince < (endedInShowdown ? ENDED_WAIT_TICKS : SILENT_WAIT_TICKS)) return;
+        STUCK_SINCE.remove(battle);
+        restartBattle(raid, battle, endedInShowdown ? "over in Showdown (" + showdownProblem + ") with its end never shown"
+                : "no turn asked for in " + SILENT_WAIT_TICKS / 20 + " s");
     }
 
-    static void startOver(RaidInstance raid, PokemonBattle battle, String why) {
-        SvRaidHelperBattle helper = SvRaidHelperBattle.of(battle);
+    static void restartBattle(RaidInstance raid, PokemonBattle battle, String reason) {
+        SvRaidHelperBattle helper = SvRaidHelperBattle.getHelperBattle(battle);
         if (helper != null) {
-            RaidDenPlus.LOGGER.warn("Restarting {}'s raid battle: {}", who(battle), why);
-            helper.stop(why);
+            RaidDenPlus.LOGGER.warn("Restarting {}'s raid battle: {}", getRaiderName(battle), reason);
+            helper.stop(reason);
             return;
         }
-        PlayerBattleActor actor = player(battle);
+        PlayerBattleActor actor = getPlayerActor(battle);
         ServerPlayer player = actor == null ? null : actor.getEntity();
-        if (player == null || player.hasDisconnected()) return;
-        SvRaidTimer.startOver(player, raid, battle, why);
+        if (player != null && !player.hasDisconnected()) SvRaidTimer.restartBattle(player, raid, battle, reason);
     }
 
-    private static @Nullable PlayerBattleActor player(PokemonBattle battle) {
-        for (BattleActor actor : battle.getSide1().getActors()) {
-            if (actor instanceof PlayerBattleActor player) return player;
-        }
+    private static @Nullable PlayerBattleActor getPlayerActor(PokemonBattle battle) {
+        for (BattleActor actor : battle.getSide1().getActors()) if (actor instanceof PlayerBattleActor player) return player;
         return null;
     }
 
-    private static String who(PokemonBattle battle) {
-        SvRaidHelperBattle helper = SvRaidHelperBattle.of(battle);
-        if (helper != null) return helper.side.getName().getString();
-        PlayerBattleActor player = player(battle);
-        return player == null ? battle.getBattleId().toString() : player.getName().getString();
+    private static String getRaiderName(PokemonBattle battle) {
+        SvRaidHelperBattle helper = SvRaidHelperBattle.getHelperBattle(battle);
+        BattleActor actor = helper == null ? getPlayerActor(battle) : helper.actor;
+        if (actor == null) return battle.getBattleId().toString();
+        return actor.getName().getString();
     }
 }

@@ -28,106 +28,83 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
-import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 
-/** Heals raiders at the start and gives their party back as it was at the end. */
 public final class BattleHeal {
-    public static final String KEY = "raid_den_plus.battle_heal";
-    static final int CHECK_TICKS = 5;
-    static final int JOIN_TICKS = 40;
-    static final int START_TICKS = 200;
-    static final int STUCK_TICKS = 2400;
-    private static final String DEN_NAMESPACE = "cobblemonraiddens";
+    public static final String SNAPSHOT_KEY = "raid_den_plus.battle_heal";
+    private static final int CHECK_TICKS = 5;
+    private static final int JOIN_DELAY_TICKS = 40;
+    private static final int START_TIMEOUT_TICKS = 200;
+    private static final int STUCK_TIMEOUT_TICKS = 2400;
+    private static final Map<UUID, Session> SESSIONS = new HashMap<>();
+    private static final Map<UUID, Long> JOIN_CHECKS = new HashMap<>();
+    private static long tick;
 
     private static final class Session {
-        final long started;
+        final long startedAt = tick;
         boolean entered;
-        int idle;
+        int idleTicks;
 
-        Session(long started) {
-            this.started = started;
-        }
+        Session(boolean entered) { this.entered = entered; }
     }
-
-    private static final Map<UUID, Session> SESSIONS = new HashMap<>();
-    private static final Map<UUID, Long> JOINED = new HashMap<>();
-    private static long tick;
 
     public static void register() {
         CobblemonEvents.BATTLE_STARTED_PRE.subscribe(Priority.LOWEST, event -> {
-            if (!event.isCanceled()) {
-                try {
-                    started(event.getBattle());
-                } catch (RuntimeException e) {
-                    RaidDenPlus.LOGGER.error("Couldn't snapshot and heal for battle {}", event.getBattle().getBattleId(), e);
-                }
+            if (event.isCanceled()) return Unit.INSTANCE;
+            try {
+                onBattleStarted(event.getBattle());
+            } catch (RuntimeException e) {
+                RaidDenPlus.LOGGER.error("Couldn't snapshot and heal for battle {}", event.getBattle().getBattleId(), e);
             }
             return Unit.INSTANCE;
         });
+
         ServerTickEvents.END_SERVER_TICK.register(BattleHeal::tick);
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> JOINED.put(handler.getPlayer().getUUID(), tick + JOIN_TICKS));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> JOIN_CHECKS.put(handler.getPlayer().getUUID(),
+                tick + JOIN_DELAY_TICKS));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-            UUID id = handler.getPlayer().getUUID();
-            JOINED.remove(id);
-            Session s = SESSIONS.remove(id);
-            if (s != null) {
-                RaidDenPlus.LOGGER.debug("{} logged out mid-raid, their party is put back when they next join",
-                        handler.getPlayer().getName().getString());
-            }
+            JOIN_CHECKS.remove(handler.getPlayer().getUUID());
+            SESSIONS.remove(handler.getPlayer().getUUID());
         });
+
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             for (UUID id : List.copyOf(SESSIONS.keySet())) {
                 ServerPlayer player = server.getPlayerList().getPlayer(id);
-                if (player == null) continue;
-                try {
-                    restore(player, "the server is stopping");
-                } catch (RuntimeException e) {
-                    RaidDenPlus.LOGGER.warn("Couldn't restore {}'s party as the server stopped, it will be restored when they next join",
-                            player.getName().getString(), e);
-                }
+                if (player != null) tryRestore(player);
             }
             SESSIONS.clear();
-            JOINED.clear();
+            JOIN_CHECKS.clear();
         });
     }
 
-    private static void started(PokemonBattle battle) {
+    private static void onBattleStarted(PokemonBattle battle) {
         for (BattleActor actor : battle.getActors()) {
-            if (!(actor instanceof PlayerBattleActor side) || side.getEntity() == null) continue;
-            ServerPlayer player = side.getEntity();
-            if (SvRaidAccess.raidOf(player) == null) continue;
-            UUID id = player.getUUID();
-            if (!SESSIONS.containsKey(id)) {
-                Session s = new Session(tick);
-                s.entered = true;
-                SESSIONS.put(id, s);
-                snapshot(player);
+            if (!(actor instanceof PlayerBattleActor playerActor) || playerActor.getEntity() == null) continue;
+            ServerPlayer player = playerActor.getEntity();
+            if (SvRaidAccess.getRaidOf(player) == null) continue;
+            startSession(player, true);
+            // Some battles use a copy of the party
+            for (BattlePokemon battlePokemon : playerActor.getPokemonList()) {
+                if (battlePokemon.getEffectedPokemon() != battlePokemon.getOriginalPokemon()) battlePokemon.getEffectedPokemon().heal();
             }
-            heal(player, side, "raid battle");
         }
     }
 
-    public static void raidStart(ServerPlayer player) {
+    private static void startSession(ServerPlayer player, boolean entered) {
+        if (SESSIONS.putIfAbsent(player.getUUID(), new Session(entered)) == null) snapshot(player);
+        healParty(player);
+    }
+
+    public static void onRaidStart(ServerPlayer player) {
         try {
-            UUID id = player.getUUID();
-            if (!SESSIONS.containsKey(id)) {
-                SESSIONS.put(id, new Session(tick));
-                snapshot(player);
-            }
-            heal(player, null, "raid (into the den)");
+            startSession(player, false);
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.error("Couldn't snapshot and heal {} for the raid", player.getName().getString(), e);
         }
     }
 
-    public static void snapshotOnly(ServerPlayer player) {
+    public static void trySnapshot(ServerPlayer player) {
         try {
             snapshot(player);
         } catch (RuntimeException e) {
@@ -135,27 +112,25 @@ public final class BattleHeal {
         }
     }
 
-    public static void healNow(ServerPlayer player) {
-        heal(player, null, "Mega raid's battle");
-    }
-
-    public static void restoreNow(ServerPlayer player, String why) {
+    public static void healParty(ServerPlayer player) { getParty(player).forEach(Pokemon::heal); }
+    public static void tryRestore(ServerPlayer player) {
         try {
-            restore(player, why);
+            restore(player);
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.error("Couldn't restore {}'s party, trying again when they next join", player.getName().getString(), e);
         }
     }
 
+    private static List<Pokemon> getParty(ServerPlayer player) {
+        List<Pokemon> party = new ArrayList<>();
+        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) if (pokemon != null) party.add(pokemon);
+        return party;
+    }
+
+    // Saved on the Pokemon so a crash doesn't lose it
     private static void snapshot(ServerPlayer player) {
-        List<String> names = new ArrayList<>();
-        int kept = 0;
-        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
-            if (pokemon == null) continue;
-            if (pokemon.getPersistentData().contains(KEY)) {
-                kept++;
-                continue;
-            }
+        for (Pokemon pokemon : getParty(player)) {
+            if (pokemon.getPersistentData().contains(SNAPSHOT_KEY)) continue;
             CompoundTag tag = new CompoundTag();
             tag.putInt("hp", pokemon.getCurrentHealth());
             tag.putInt("max", pokemon.getMaxHealth());
@@ -164,175 +139,111 @@ public final class BattleHeal {
             tag.putInt("statusSeconds", status == null ? 0 : status.getSecondsLeft());
             tag.putInt("faintedTimer", pokemon.getFaintedTimer());
             CompoundTag pp = new CompoundTag();
-            for (Move move : pokemon.getMoveSet().getMoves()) {
-                pp.putInt(move.getName(), move.getCurrentPp());
-            }
+            for (Move move : pokemon.getMoveSet().getMoves()) pp.putInt(move.getName(), move.getCurrentPp());
             tag.put("pp", pp);
             tag.putLong("at", System.currentTimeMillis());
-            pokemon.getPersistentData().put(KEY, tag);
+            pokemon.getPersistentData().put(SNAPSHOT_KEY, tag);
             pokemon.onChange(null);
-            names.add(describe(pokemon));
         }
-        RaidDenPlus.LOGGER.debug("Snapshot of {}'s party for the raid: {}{}", player.getName().getString(), names,
-                kept > 0 ? " (" + kept + " already had one, kept)" : "");
-    }
-
-    private static void heal(ServerPlayer player, @Nullable PlayerBattleActor side, String why) {
-        int healed = 0;
-        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
-            if (pokemon == null) continue;
-            pokemon.heal();
-            healed++;
-        }
-        if (side != null) {
-            for (BattlePokemon each : side.getPokemonList()) {
-                if (each.getEffectedPokemon() != each.getOriginalPokemon()) each.getEffectedPokemon().heal();
-            }
-        }
-        RaidDenPlus.LOGGER.debug("Healed {}'s party for the {} ({} Pokémon)", player.getName().getString(), why, healed);
     }
 
     private static void tick(MinecraftServer server) {
         tick++;
-        if (!JOINED.isEmpty()) {
-            for (Iterator<Map.Entry<UUID, Long>> it = JOINED.entrySet().iterator(); it.hasNext();) {
-                Map.Entry<UUID, Long> due = it.next();
-                if (due.getValue() > tick) continue;
-                it.remove();
-                ServerPlayer player = server.getPlayerList().getPlayer(due.getKey());
-                if (player == null || SESSIONS.containsKey(due.getKey())) continue;
-                joined(player);
-            }
+        for (UUID id : List.copyOf(JOIN_CHECKS.keySet())) {
+            if (JOIN_CHECKS.getOrDefault(id, Long.MAX_VALUE) > tick) continue;
+            JOIN_CHECKS.remove(id);
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            if (player != null && !SESSIONS.containsKey(id)) checkAfterJoin(player);
         }
-        if (tick % CHECK_TICKS != 0 || SESSIONS.isEmpty()) return;
-        for (Iterator<Map.Entry<UUID, Session>> it = SESSIONS.entrySet().iterator(); it.hasNext();) {
-            Map.Entry<UUID, Session> entry = it.next();
-            ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
-            if (player == null) {
-                it.remove();
-                continue;
-            }
-            String why;
-            try {
-                why = over(player, entry.getValue());
-            } catch (RuntimeException e) {
-                RaidDenPlus.LOGGER.warn("Couldn't check {}'s raid", player.getName().getString(), e);
-                why = null;
-            }
-            if (why == null) continue;
-            it.remove();
-            try {
-                restore(player, why);
-            } catch (RuntimeException e) {
-                RaidDenPlus.LOGGER.error("Couldn't restore {}'s party, trying again when they next join", player.getName().getString(), e);
-            }
+        if (tick % CHECK_TICKS != 0) return;
+        for (UUID id : List.copyOf(SESSIONS.keySet())) {
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            if (player != null && !isOver(player, SESSIONS.get(id))) continue;
+            SESSIONS.remove(id);
+            if (player != null) tryRestore(player);
         }
     }
 
-    private static @Nullable String over(ServerPlayer player, Session s) {
-        PokemonBattle now = BattleRegistry.getBattleByParticipatingPlayer(player);
-        if (now != null || SvRaidAccess.raidOf(player) != null) {
-            s.entered = true;
-            s.idle = 0;
-            return null;
-        }
-        s.idle += CHECK_TICKS;
-        boolean inDen = player.level().dimension().location().getNamespace().equals(DEN_NAMESPACE);
-        if (inDen) return s.idle >= STUCK_TICKS ? "in the den with no raid for " + STUCK_TICKS / 20 + " s" : null;
-        if (s.entered) return "left the raid";
-        return tick - s.started >= START_TICKS ? "the raid never started" : null;
+    private static boolean isRaiding(ServerPlayer player) {
+        return BattleRegistry.getBattleByParticipatingPlayer(player) != null || SvRaidAccess.getRaidOf(player) != null;
     }
 
-    private static void joined(ServerPlayer player) {
+    private static boolean isOver(ServerPlayer player, Session session) {
         try {
-            if (SvRaidAccess.raidOf(player) != null) {
-                Session s = new Session(tick);
-                s.entered = true;
-                SESSIONS.put(player.getUUID(), s);
-                RaidDenPlus.LOGGER.debug("{} joined while still in a raid, keeping their snapshot until it ends",
-                        player.getName().getString());
-                return;
+            if (isRaiding(player)) {
+                session.entered = true;
+                session.idleTicks = 0;
+                return false;
             }
-            if (BattleRegistry.getBattleByParticipatingPlayer(player) != null) {
-                JOINED.put(player.getUUID(), tick + JOIN_TICKS);
-                return;
-            }
-            restore(player, "back after a logout or crash mid-battle");
+        } catch (RuntimeException e) {
+            RaidDenPlus.LOGGER.warn("Couldn't check {}'s raid", player.getName().getString(), e);
+            return false;
+        }
+        session.idleTicks += CHECK_TICKS;
+        if (player.level().dimension().location().getNamespace().equals("cobblemonraiddens")) {
+            return session.idleTicks >= STUCK_TIMEOUT_TICKS;
+        }
+        return session.entered || tick - session.startedAt >= START_TIMEOUT_TICKS;
+    }
+
+    private static void checkAfterJoin(ServerPlayer player) {
+        try {
+            if (SvRaidAccess.getRaidOf(player) != null) SESSIONS.put(player.getUUID(), new Session(true));
+            else if (isRaiding(player)) JOIN_CHECKS.put(player.getUUID(), tick + JOIN_DELAY_TICKS);
+            else restore(player);
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.error("Couldn't check {}'s party on join", player.getName().getString(), e);
         }
     }
 
-    static void restore(ServerPlayer player, String why) {
-        List<String> names = new ArrayList<>();
-        List<Pokemon> all = new ArrayList<>();
-        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
-            if (pokemon != null) all.add(pokemon);
+    private static void restore(ServerPlayer player) {
+        List<Pokemon> allPokemon = getParty(player);
+        for (PCBox box : Cobblemon.INSTANCE.getStorage().getPC(player).getBoxes()) allPokemon.addAll(box.getNonEmptySlots().values());
+        for (Pokemon pokemon : allPokemon) {
+            if (!pokemon.getPersistentData().contains(SNAPSHOT_KEY)) continue;
+            CompoundTag tag = pokemon.getPersistentData().getCompound(SNAPSHOT_KEY);
+            pokemon.getPersistentData().remove(SNAPSHOT_KEY);
+            restore(pokemon, tag);
         }
-        for (PCBox box : Cobblemon.INSTANCE.getStorage().getPC(player).getBoxes()) {
-            all.addAll(box.getNonEmptySlots().values());
-        }
-        for (Pokemon pokemon : all) {
-            if (!pokemon.getPersistentData().contains(KEY)) continue;
-            CompoundTag tag = pokemon.getPersistentData().getCompound(KEY);
-            pokemon.getPersistentData().remove(KEY);
-            put(pokemon, tag);
-            names.add(describe(pokemon));
-        }
-        if (names.isEmpty()) return;
-        RaidDenPlus.LOGGER.debug("Restored {}'s party to before the raid ({}): {}", player.getName().getString(), why, names);
     }
 
-    private static void put(Pokemon pokemon, CompoundTag tag) {
-        int hp = num(tag, "hp", pokemon.getCurrentHealth());
+    private static void restore(Pokemon pokemon, CompoundTag tag) {
+        int hp = getInt(tag, "hp", pokemon.getCurrentHealth());
         if (hp <= 0) {
-            faint(pokemon, num(tag, "faintedTimer", pokemon.getFaintedTimer()));
+            faint(pokemon);
+            pokemon.setFaintedTimer(getInt(tag, "faintedTimer", pokemon.getFaintedTimer()));
         } else {
-            int max = pokemon.getMaxHealth();
-            int target = Mth.clamp(hp + (max - num(tag, "max", max)), 1, Math.max(1, max));
-            pokemon.setCurrentHealth(target);
-            String status = str(tag, "status", "");
-            PersistentStatus found = status.isEmpty() ? null
-                    : (Statuses.getStatus(ResourceLocation.parse(status)) instanceof PersistentStatus p ? p : null);
-            int seconds = num(tag, "statusSeconds", 0);
-            if (found == null) {
+            // Pokemon can level up while they're healing so this keeps the same amount of HP missing
+            int maxHealth = pokemon.getMaxHealth();
+            pokemon.setCurrentHealth(Mth.clamp(hp + (maxHealth - getInt(tag, "max", maxHealth)), 1, Math.max(1, maxHealth)));
+            String status = tag.getString("status");
+            int seconds = getInt(tag, "statusSeconds", 0);
+            if (status.isEmpty() || !(Statuses.getStatus(ResourceLocation.parse(status)) instanceof PersistentStatus savedStatus)) {
                 pokemon.setStatus(null);
-            } else if (seconds > 0) {
-                pokemon.setStatus(new PersistentStatusContainer(found, seconds));
-            } else {
-                pokemon.applyStatus(found);
-            }
+            } else if (seconds > 0) pokemon.setStatus(new PersistentStatusContainer(savedStatus, seconds));
+            else pokemon.applyStatus(savedStatus);
         }
+
         CompoundTag pp = tag.getCompound("pp");
         for (Move move : pokemon.getMoveSet().getMoves()) {
             if (pp.contains(move.getName())) {
-                move.setCurrentPp(Mth.clamp(num(pp, move.getName(), move.getCurrentPp()), 0, move.getMaxPp()));
+                move.setCurrentPp(Mth.clamp(getInt(pp, move.getName(), move.getCurrentPp()), 0, move.getMaxPp()));
             }
         }
         pokemon.onChange(null);
     }
 
-    private static void faint(Pokemon pokemon, int timer) {
-        if (pokemon.getCurrentHealth() > 0) {
-            if (pokemon.getEntity() != null) pokemon.recall();
-            pokemon.setStatus(null);
-            ((PokemonHealthAccessor) (Object) pokemon).raid_den_plus$setHealthField(0);
-            pokemon.onChange(new HealthUpdatePacket(() -> pokemon, 0));
-        }
-        pokemon.setFaintedTimer(timer);
+    // setCurrentHealth would count it as fainting again and lower friendship
+    private static void faint(Pokemon pokemon) {
+        if (pokemon.getCurrentHealth() <= 0) return;
+        if (pokemon.getEntity() != null) pokemon.recall();
+        pokemon.setStatus(null);
+        ((PokemonHealthAccessor) (Object) pokemon).raid_den_plus$setHealthField(0);
+        pokemon.onChange(new HealthUpdatePacket(() -> pokemon, 0));
     }
 
-    private static String describe(Pokemon pokemon) {
-        PersistentStatusContainer status = pokemon.getStatus();
-        return pokemon.getSpecies().getName() + " " + pokemon.getCurrentHealth() + "/" + pokemon.getMaxHealth() + " HP"
-                + (status == null ? "" : " " + status.getStatus().getName().getPath());
-    }
-
-    private static String str(CompoundTag tag, String key, String fallback) {
-        return tag.contains(key, Tag.TAG_STRING) ? tag.getString(key) : fallback;
-    }
-
-    private static int num(CompoundTag tag, String key, int fallback) {
-        return tag.contains(key, Tag.TAG_ANY_NUMERIC) ? tag.getInt(key) : fallback;
+    private static int getInt(CompoundTag tag, String key, int fallback) {
+        if (tag.contains(key, Tag.TAG_ANY_NUMERIC)) return tag.getInt(key);
+        return fallback;
     }
 }

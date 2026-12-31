@@ -7479,6 +7479,51 @@
       "raid_den_plus:battle_moves/beatup_strike"
     ]
   },
+  "battle_move.behemothbash.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/behemothbash_charge"
+    ]
+  },
+  "battle_move.behemothbash.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/behemothbash_hit"
+    ]
+  },
+  "battle_move.behemothbash.strike": {
+    "sounds": [
+      "raid_den_plus:battle_moves/behemothbash_strike"
+    ]
+  },
+  "battle_move.behemothbash_zamazentacrowned.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/behemothbash_zamazentacrowned_charge"
+    ]
+  },
+  "battle_move.behemothbash_zamazentacrowned.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/behemothbash_zamazentacrowned_hit"
+    ]
+  },
+  "battle_move.behemothblade.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/behemothblade_charge"
+    ]
+  },
+  "battle_move.behemothblade.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/behemothblade_hit"
+    ]
+  },
+  "battle_move.behemothblade_zaciancrowned.charge": {
+    "sounds": [
+      "raid_den_plus:battle_moves/behemothblade_zaciancrowned_charge"
+    ]
+  },
+  "battle_move.behemothblade_zaciancrowned.hit": {
+    "sounds": [
+      "raid_den_plus:battle_moves/behemothblade_zaciancrowned_hit"
+    ]
+  },
   "battle_move.belch.hit": {
     "sounds": [
       "raid_den_plus:battle_moves/belch_hit"

@@ -5,51 +5,46 @@ import com.cobblemon.mod.common.api.moves.animations.ActionEffectTimeline;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import net.minecraft.util.Mth;
 
+import java.util.Collections;
 import java.util.List;
 
-/** The move a boss ends a regular battle with at the last knock-out. */
 final class MegaFinisher {
-    static final double HIT = BattleMove.HIT;
-    private static final String NONE = "hyperbeam";
+    static final double HIT_SECONDS = BattleMove.DEFAULT_HIT_TIME;
 
-    private MegaFinisher() {
+    static String pickMove(MegaFight fight) {
+        ZaMoves.Move ownFinisher = fight.turns.getFinisher();
+        if (ownFinisher != null) return ownFinisher.id;
+        Move strongest = null;
+        for (Move move : fight.boss.entity.getPokemon().getMoveSet().getMoves()) {
+            if (move.getPower() > 0 && (strongest == null || move.getPower() > strongest.getPower())) strongest = move;
+        }
+        if (strongest == null) return "hyperbeam";
+        return strongest.getName();
     }
 
-    static String of(MegaFight fight) {
-        ZaMoves.Move own = fight.finisher();
-        if (own != null) return own.id();
-        Move best = null;
-        for (Move m : fight.boss.entity.getPokemon().getMoveSet().getMoves()) {
-            if (m.getPower() > 0 && (best == null || m.getPower() > best.getPower())) best = m;
-        }
-        return best == null ? NONE : best.getName();
-    }
+    static double playMove(PokemonEntity boss, String move, List<PokemonEntity> targets) {
+        if (targets.isEmpty()) return 0.5;
 
-    static double plays(PokemonEntity boss, String move, List<PokemonEntity> on) {
-        if (on.isEmpty()) return 0.5;
-        ActionEffectTimeline own = MoveFx.own(move, boss);
-        if (own != null) {
-            MoveFx.whole(own, move, boss, on);
-            return Mth.clamp(MoveFx.reaches(own, move, boss, on.getFirst()), 0.4, 4);
+        ActionEffectTimeline ownTimeline = MoveFx.getOwnAnimation(move, boss);
+        if (ownTimeline != null) {
+            MoveFx.playWhole(ownTimeline, move, boss, targets);
+            return Mth.clamp(MoveFx.getSecondsToTarget(ownTimeline, move, boss, targets.getFirst()), 0.4, 4);
         }
-        BattleMove look = BattleMoveTable.get(move);
-        double hit = HIT;
-        if (look != null) {
-            for (PokemonEntity each : on) {
-                hit = Math.max(hit, look.hitAt(BattleMoves.gap(boss, each)));
-            }
+        BattleMove battleMove = BattleMoveTable.get(move);
+        double hitSeconds = HIT_SECONDS;
+        if (battleMove != null) {
+            for (PokemonEntity target : targets) hitSeconds = Math.max(hitSeconds, battleMove.getHitTime(BattleMoves.getGap(boss, target)));
         }
-        ActionEffectTimeline plays = MoveFx.generic(move, hit - HIT, look);
-        boolean shown = BattleMoves.shown(move, boss);
-        if (plays != null) {
-            MoveFx.whole(shown && MoveSounds.hasHitSound(move, "") ? BattleMoves.withoutSounds(plays) : plays, move, boss, on);
+        ActionEffectTimeline timeline = MoveFx.createGeneric(move, hitSeconds - HIT_SECONDS, battleMove);
+        boolean isShown = BattleMoves.shouldShow(move, boss);
+        // Otherwise the hit sound would play twice
+        if (isShown && timeline != null && MoveSounds.hasHitSound(move, "")) timeline = BattleMoves.withoutSounds(timeline);
+        if (timeline != null) MoveFx.playWhole(timeline, move, boss, targets);
+        if (isShown) {
+            BattleMoves.send(boss, new BattleMoves.MoveUsedPacket(move, boss.getId(), targets.stream().map(PokemonEntity::getId).toList(),
+                    Collections.nCopies(targets.size(), BattleStage.Result.HIT.ordinal()), targets.getFirst().getId(), UserPath.WHOLE_MOVE,
+                    (float) hitSeconds, 0, ""));
         }
-        if (shown) {
-            BattleMoves.send(boss,
-                    new BattleMoves.Used(move, boss.getId(), on.stream().map(PokemonEntity::getId).toList(),
-                            on.stream().map(each -> BattleStage.Result.HIT.ordinal()).toList(), on.getFirst().getId(), UserPath.WHOLE,
-                            (float) hit, 0, ""));
-        }
-        return hit;
+        return hitSeconds;
     }
 }

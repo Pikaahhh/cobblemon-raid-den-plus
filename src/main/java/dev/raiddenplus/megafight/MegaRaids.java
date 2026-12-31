@@ -21,27 +21,20 @@ import com.necro.raid.dens.common.network.RaidDenNetworkMessages;
 import com.necro.raid.dens.common.party.RaidStoreFactory;
 import com.necro.raid.dens.common.raids.RaidInstance;
 import com.necro.raid.dens.common.raids.RaidSession;
-import com.necro.raid.dens.common.raids.helpers.RaidHelper;
-import com.necro.raid.dens.common.raids.helpers.RaidJoinHelper;
-import com.necro.raid.dens.common.raids.helpers.RaidRegionHelper;
+import com.necro.raid.dens.common.raids.helpers.*;
 import com.necro.raid.dens.common.util.IRaidAccessor;
+import com.necro.raid.dens.common.util.IShinyRate;
 import com.necro.raid.dens.common.util.RaidUtils;
 import dev.raiddenplus.RaidDenPlus;
-import dev.raiddenplus.compat.LevelCap;
-import dev.raiddenplus.compat.StandardDens;
-import dev.raiddenplus.compat.SvRaidIntro;
-import dev.raiddenplus.compat.SvRaidReturn;
-import dev.raiddenplus.compat.SvRaidTiers;
-import dev.raiddenplus.compat.SvRaidWin;
+import dev.raiddenplus.compat.*;
 import dev.raiddenplus.megaden.MegaDens;
+import dev.raiddenplus.megaden.UnsetMegas;
 import io.netty.buffer.ByteBuf;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.fabricmc.fabric.api.networking.v1.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.network.chat.Component;
@@ -59,48 +52,40 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Runs the raids at Mega Raid Dens as Mega fights. */
 public final class MegaRaids {
     public static final int MAX_PLAYERS = MegaFight.MAX_PLAYERS;
-    private static final double SIDE_STEP = 2.5;
-    private static final int SETTLE = 2;
+    private static final double PLAYER_SPACING = 2.5;
+    private static final int SETTLE_TICKS = 2;
 
     public record Inside(String arena) implements CustomPacketPayload {
         public static final Type<Inside> TYPE = new Type<>(RaidDenPlus.id("mega_arena"));
-        public static final StreamCodec<ByteBuf, Inside> CODEC = StreamCodec.composite(ByteBufCodecs.STRING_UTF8, Inside::arena,
+        public static final StreamCodec<ByteBuf, Inside> CODEC = StreamCodec.composite(
+                ByteBufCodecs.STRING_UTF8, Inside::arena,
                 Inside::new);
 
-        @Override
-        public Type<Inside> type() {
-            return TYPE;
-        }
+        @Override public Type<Inside> type() { return TYPE; }
     }
 
     private static final class Running {
         final RaidSession session;
-        final @Nullable MegaFight.Body body;
-        final List<UUID> people = new ArrayList<>();
-        int waited;
+        final @Nullable BossMaker.Body body;
+        final List<UUID> playerIds = new ArrayList<>();
+        int waitedTicks;
         @Nullable
         MegaFight fight;
         @Nullable
         MegaWin win;
-        boolean won;
-        boolean regular;
-        double health = 1;
-        BossFile file = BossFile.NOTHING;
-        boolean broken, closing;
+        boolean isWon;
+        boolean hasNormalBattles;
+        double healthMultiplier = 1;
+        BossFile bossFile = BossFile.NOTHING;
+        boolean isCancelled;
+        boolean isClosing;
 
-        Running(RaidSession session, @Nullable MegaFight.Body body) {
+        Running(RaidSession session, @Nullable BossMaker.Body body) {
             this.session = session;
             this.body = body;
         }
@@ -108,298 +93,312 @@ public final class MegaRaids {
 
     private static final Map<UUID, Running> RUNNING = new LinkedHashMap<>();
     private static final Map<UUID, BlockPos> CENTRES = new ConcurrentHashMap<>();
-    private static final Map<UUID, String> TOLD = new HashMap<>();
-    private static boolean quiet;
+    private static final Map<UUID, String> SENT_ARENAS = new HashMap<>();
+    private static boolean isEndingRaid;
 
-    private MegaRaids() {
-    }
+    private MegaRaids() {}
 
     public static void register() {
         PayloadTypeRegistry.playS2C().register(Inside.TYPE, Inside.CODEC);
         ServerTickEvents.END_SERVER_TICK.register(MegaRaids::tick);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
-            for (Running r : RUNNING.values()) {
-                if (r.won) close(r);
-            }
+            for (Running running : RUNNING.values()) if (running.isWon) closeWonRaid(running);
             RUNNING.clear();
         });
+
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             CENTRES.clear();
-            TOLD.clear();
+            SENT_ARENAS.clear();
         });
         ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, from, to) -> {
-            if (RaidUtils.isRaidDimension(from) && !RaidUtils.isRaidDimension(to)) tell(player, "");
+            if (RaidUtils.isRaidDimension(from) && !RaidUtils.isRaidDimension(to)) sendArena(player, "");
         });
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> TOLD.remove(handler.getPlayer().getUUID()));
-        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> !(entity instanceof ServerPlayer p)
-                || source.is(DamageTypeTags.BYPASSES_INVULNERABILITY) || !at(p) && !(inFight(p) && source.getEntity() instanceof Player));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> SENT_ARENAS.remove(handler.getPlayer().getUUID()));
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            if (!(entity instanceof ServerPlayer player) || source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) return true;
+            if (isInArena(player)) return false;
+            return !(isInFight(player) && source.getEntity() instanceof Player);
+        });
     }
 
-    public static boolean is(@Nullable RaidSession session) {
+    public static boolean isMegaRaid(@Nullable RaidSession session) {
         RaidRegion region = session == null ? null : RaidRegionHelper.getRegion(session.getRaid());
-        return region != null && MegaDens.is(session.boss()) && !StandardDens.is(session);
+        return region != null && MegaDens.isMega(session.boss()) && !StandardDens.isStandard(session);
     }
 
-    public static boolean is(@Nullable RaidInstance raid) {
-        return raid != null && is(raid.session());
+    public static boolean isMegaRaid(@Nullable RaidInstance raid) {
+        return raid != null && isMegaRaid(raid.session());
     }
 
-    public static boolean regular(@Nullable RaidInstance raid) {
-        Running r = raid == null ? null : RUNNING.get(raid.session().getRaid());
-        return r != null && r.regular && r.session == raid.session();
+    public static boolean hasNormalBattles(@Nullable RaidInstance raid) {
+        Running running = raid == null ? null : RUNNING.get(raid.session().getRaid());
+        return running != null && running.hasNormalBattles && running.session == raid.session();
     }
 
-    public static boolean regular(@Nullable Entity boss) {
-        for (Running r : RUNNING.values()) {
-            if (r.regular && !r.won && r.body != null && r.body.entity() == boss) return true;
-        }
-        return false;
+    public static boolean hasNormalBattles(@Nullable Entity boss) {
+        return RUNNING.values().stream().anyMatch(running -> running.hasNormalBattles && !running.isWon && running.body != null
+                && running.body.entity() == boss);
     }
 
-    public static boolean duelling(ServerPlayer player) {
+    public static boolean isInDuel(ServerPlayer player) {
         MegaFight fight = MegaFights.BY_PLAYER.get(player.getUUID());
-        return fight != null && fight.duel != null && !fight.over;
+        return fight != null && fight.duel != null && !fight.isOver;
     }
 
-    public static @Nullable RaidInstance duelOf(ServerPlayer player) {
-        return duelling(player) ? MegaFights.BY_PLAYER.get(player.getUUID()).duel.raid : null;
+    public static @Nullable RaidInstance getDuelRaid(ServerPlayer player) {
+        if (isInDuel(player)) return MegaFights.BY_PLAYER.get(player.getUUID()).duel.raid;
+        return null;
     }
 
-    public static boolean revives(@Nullable RaidInstance raid) {
-        if (!regular(raid)) return false;
+    public static boolean canRevive(@Nullable RaidInstance raid) {
+        if (!hasNormalBattles(raid)) return false;
         MegaFight fight = RUNNING.get(raid.session().getRaid()).fight;
-        return fight != null && fight.duel != null && !fight.over && !fight.duel.knockouts.ending();
+        return fight != null && fight.duel != null && !fight.isOver && !fight.duel.knockouts.isEnding();
     }
 
-    public static boolean duelFailed(ServerPlayer player) {
-        if (!duelling(player)) return false;
-        MegaFights.BY_PLAYER.get(player.getUUID()).duel.failed(player);
+    public static boolean failDuel(ServerPlayer player) {
+        if (!isInDuel(player)) return false;
+        MegaFights.BY_PLAYER.get(player.getUUID()).duel.onStartFailed(player);
         return true;
     }
 
-    public static boolean run(ServerPlayer player) {
-        if (!duelling(player)) return false;
-        MegaFights.BY_PLAYER.get(player.getUUID()).duel.run(player);
+    public static boolean runFromDuel(ServerPlayer player) {
+        if (!isInDuel(player)) return false;
+        MegaFights.BY_PLAYER.get(player.getUUID()).duel.runAway(player);
         return true;
     }
 
-    public static void moved(MoveInstruction move, PokemonBattle battle, @Nullable BattlePokemon target) {
-        for (ServerPlayer p : battle.getPlayers()) {
-            if (duelling(p)) {
+    public static void onMoveUsed(MoveInstruction move, PokemonBattle battle, @Nullable BattlePokemon target) {
+        for (ServerPlayer player : battle.getPlayers()) {
+            if (isInDuel(player)) {
                 BattlePokemon user = move.getUserPokemon();
                 if (user != null) {
-                    MegaFights.BY_PLAYER.get(p.getUUID()).duel.moved(user.getEntity(), target == null ? null : target.getEntity());
+                    MegaFights.BY_PLAYER.get(player.getUUID())
+                            .duel.onMoveUsed(user.getEntity(), target == null ? null : target.getEntity());
                 }
                 return;
             }
         }
     }
 
-    public static boolean holdsStop(RaidInstance raid, boolean success) {
-        if (quiet || !regular(raid)) return false;
-        Running r = RUNNING.get(raid.session().getRaid());
-        if (r.won) return false;
-        if (success && r.fight != null && r.fight.duel != null) r.fight.duel.won();
+    public static boolean shouldHoldStop(RaidInstance raid, boolean success) {
+        if (isEndingRaid || !hasNormalBattles(raid)) return false;
+        Running running = RUNNING.get(raid.session().getRaid());
+        if (running.isWon) return false;
+        if (success && running.fight != null && running.fight.duel != null) running.fight.duel.onBossBeaten();
         return true;
     }
 
-    public static boolean at(Level level, @Nullable Vec3 pos) {
-        if (level.isClientSide()) return MegaArena.in(level);
+    public static boolean isInArena(Level level, @Nullable Vec3 pos) {
+        if (level.isClientSide()) return MegaArena.isInArena(level);
         if (pos == null || CENTRES.isEmpty() || !RaidUtils.isRaidDimension(level)) return false;
-        Vec3 middle = MegaArena.middle(pos.x, pos.z);
-        for (Map.Entry<UUID, BlockPos> each : CENTRES.entrySet()) {
-            RaidRegion region = RaidRegionHelper.getRegion(each.getKey());
-            BlockPos centre = each.getValue();
-            if (region == null || !region.centre().equals(centre)) {
-                CENTRES.remove(each.getKey());
-            } else if (centre.getX() == (int) middle.x && centre.getZ() == (int) middle.z) {
-                return true;
-            }
+        Vec3 arenaCentre = MegaArena.getPlotCentre(pos.x, pos.z);
+        for (Map.Entry<UUID, BlockPos> entry : CENTRES.entrySet()) {
+            RaidRegion region = RaidRegionHelper.getRegion(entry.getKey());
+            BlockPos centre = entry.getValue();
+            if (region == null || !region.centre().equals(centre)) CENTRES.remove(entry.getKey());
+            else if (centre.getX() == (int) arenaCentre.x && centre.getZ() == (int) arenaCentre.z) return true;
         }
         return false;
     }
 
-    public static boolean at(Entity entity) {
-        return at(entity.level(), entity.position());
-    }
+    public static boolean isInArena(Entity entity) { return isInArena(entity.level(), entity.position()); }
 
-    public static boolean inFight(ServerPlayer player) {
+    public static boolean isInFight(ServerPlayer player) {
         return MegaFights.BY_PLAYER.containsKey(player.getUUID());
     }
 
-    public static boolean holds(ServerPlayer player) {
-        for (Running r : RUNNING.values()) {
-            if (r.people.contains(player.getUUID())) return true;
+    public static boolean isHeld(ServerPlayer player) {
+        if (RUNNING.values().stream().anyMatch(running -> running.playerIds.contains(player.getUUID()))) return true;
+        RaidJoinHelper.Participant participant = RaidJoinHelper.getParticipant(player);
+        return participant != null && isMegaRaid(RaidHelper.ACTIVE_RAIDS.get(participant.raid()));
+    }
+
+    public static boolean canJoin(ServerPlayer player) {
+        return RaidJoinHelper.getParticipant(player) == null && !SvRaidWin.hasWin(player.getUUID()) && canFight(player);
+    }
+
+    private static boolean canFight(ServerPlayer player) {
+        if (player.isDeadOrDying() || player.isSpectator() || isInFight(player)
+                || BattleRegistry.getBattleByParticipatingPlayer(player) != null) {
+            return false;
         }
-        RaidJoinHelper.Participant in = RaidJoinHelper.getParticipant(player);
-        return in != null && is(RaidHelper.ACTIVE_RAIDS.get(in.raid()));
-    }
-
-    public static boolean able(ServerPlayer p) {
-        return RaidJoinHelper.getParticipant(p) == null && !SvRaidWin.going(p.getUUID()) && fit(p);
-    }
-
-    private static boolean fit(ServerPlayer p) {
-        if (p.isDeadOrDying() || p.isSpectator() || inFight(p) || BattleRegistry.getBattleByParticipatingPlayer(p) != null) return false;
-        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(p)) {
-            if (pokemon != null && pokemon.getCurrentHealth() > 0 && !LevelCap.above(pokemon)) return true;
+        for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
+            if (pokemon != null && pokemon.getCurrentHealth() > 0 && !LevelCap.isAboveCap(pokemon)) return true;
         }
         return false;
     }
 
-    public static List<Species> megaSpecies() {
-        Map<String, Species> out = new LinkedHashMap<>();
+    public static List<Species> getMegaSpecies() {
+        Map<String, Species> speciesByPath = new LinkedHashMap<>();
         Registry<MegaGimmick> megas = MegaShowdownDatapackRegister.MEGA_REGISTRY;
         if (megas == null) return List.of();
-        for (MegaGimmick g : megas) {
-            for (String name : g.pokemons()) {
-                Species s = PokemonSpecies.getByName(name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", ""));
-                if (s != null && s.getImplemented() && MegaFight.megaAspect(s) != null)
-                    out.putIfAbsent(s.getResourceIdentifier().getPath(), s);
+        for (MegaGimmick mega : megas) {
+            for (String name : mega.pokemons()) {
+                Species species = PokemonSpecies.getByName(name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", ""));
+                if (species != null && species.getImplemented() && BossMaker.getMegaAspect(species) != null) {
+                    speciesByPath.putIfAbsent(species.getResourceIdentifier().getPath(), species);
+                }
             }
         }
-        return List.copyOf(out.values());
+        return List.copyOf(speciesByPath.values());
     }
 
-    public static @Nullable ResourceLocation stone(Species species, @Nullable String form) {
+    public static @Nullable ResourceLocation findMegaStone(Species species, @Nullable String form) {
         Registry<MegaGimmick> megas = MegaShowdownDatapackRegister.MEGA_REGISTRY;
-        String aspect = form != null ? form : MegaFight.megaAspect(species);
+        String aspect = form == null ? BossMaker.getMegaAspect(species) : form;
         if (megas == null || aspect == null) return null;
-        for (MegaGimmick g : megas) {
-            if (g.pokemons().contains(species.getName()) && g.aspect_conditions().aspectApply().aspects().contains(aspect))
-                return megas.getKey(g);
+        for (MegaGimmick mega : megas) {
+            if (mega.pokemons().contains(species.getName()) && mega.aspect_conditions().aspectApply().aspects().contains(aspect)) {
+                return megas.getKey(mega);
+            }
         }
         return null;
     }
 
-    public static void started(UUID raid, RaidRegion region) {
-        if (!is(RaidHelper.ACTIVE_RAIDS.get(raid))) return;
+    public static void onRaidStarted(UUID raid, RaidRegion region) {
+        if (!isMegaRaid(RaidHelper.ACTIVE_RAIDS.get(raid))) return;
         CENTRES.put(raid, region.centre().immutable());
-        RaidDenPlus.LOGGER.debug("A Mega raid starts in {} at {}, {}", region.structure(), region.centre().getX(), region.centre().getZ());
     }
 
-    public static void entering(ServerPlayer player, RaidRegion region) {
-        boolean mega = false;
-        for (UUID raid : CENTRES.keySet()) {
-            mega |= RaidRegionHelper.getRegion(raid) == region;
-        }
-        tell(player, mega ? MegaArena.in(player.server, region).told() : "");
+    public static void onPlayerEntering(ServerPlayer player, RaidRegion region) {
+        boolean isMegaRaid = false;
+        for (UUID raid : CENTRES.keySet()) isMegaRaid |= RaidRegionHelper.getRegion(raid) == region;
+        sendArena(player, isMegaRaid ? MegaArena.getForRegion(player.server, region).serialize() : "");
     }
 
-    private static void tell(ServerPlayer player, String arena) {
-        String was = arena.isEmpty() ? TOLD.remove(player.getUUID()) : TOLD.put(player.getUUID(), arena);
-        if (arena.equals(was == null ? "" : was)) return;
+    private static void sendArena(ServerPlayer player, String arena) {
+        String lastArena;
+        if (arena.isEmpty()) lastArena = SENT_ARENAS.remove(player.getUUID());
+        else lastArena = SENT_ARENAS.put(player.getUUID(), arena);
+        if (arena.equals(lastArena == null ? "" : lastArena)) return;
         if (ServerPlayNetworking.canSend(player, Inside.TYPE)) ServerPlayNetworking.send(player, new Inside(arena));
     }
 
-    public static @Nullable PokemonEntity boss(RaidSession session, RaidBoss file, ServerLevel level) {
-        if (!is(session)) return null;
-        MegaFight.Body body = null;
+    public static @Nullable PokemonEntity createBoss(RaidSession session, RaidBoss raidBoss, ServerLevel level) {
+        if (!isMegaRaid(session)) return null;
+
+        BossMaker.Body body = null;
         try {
-            PokemonProperties all = file.getBossProperties().copy();
-            PokemonProperties own = file.getBoss();
-            all.setAbility(own.getAbility());
-            all.setNature(own.getNature());
-            all.setEvs(own.getEvs());
-            all.setHeldItem(own.getHeldItem());
-            all.setMoves(own.getMoves());
-            all.setTeraType(own.getTeraType());
-            all.setMinPerfectIVs(own.getMinPerfectIVs());
-            if (all.getLevel() == null) all.setLevel(Math.max(1, SvRaidTiers.levelOf(file)));
-            Pokemon pokemon = all.create();
+            PokemonProperties properties = raidBoss.getBossProperties().copy();
+            PokemonProperties bossProperties = raidBoss.getBoss();
+            properties.setAbility(bossProperties.getAbility());
+            properties.setNature(bossProperties.getNature());
+            properties.setEvs(bossProperties.getEvs());
+            properties.setHeldItem(bossProperties.getHeldItem());
+            properties.setMoves(bossProperties.getMoves());
+            properties.setTeraType(bossProperties.getTeraType());
+            properties.setMinPerfectIVs(bossProperties.getMinPerfectIVs());
+            if (properties.getLevel() == null) properties.setLevel(Math.max(1, SvRaidTiers.getBossLevel(raidBoss)));
+            // The boss is never shiny if rewards aren't synced, each player's catch gets its own roll instead
+            if (properties.getShiny() == null && !CobblemonRaidDens.CONFIG.sync_rewards) properties.setShiny(false);
+            Pokemon pokemon = new Pokemon();
+            properties.apply(pokemon);
+            pokemon.initialize();
+            ((IShinyRate) pokemon).crd_setRaidShinyRate(raidBoss.getShinyRate());
+            properties.roll(pokemon);
             pokemon.setHeldItemVisible(false);
-            String form = aspect(pokemon);
-            String from = form == null ? "" : MegaFight.megaFrom(pokemon.getSpecies(), form);
-            if (!from.isEmpty()) PokemonProperties.Companion.parse(from.trim()).apply(pokemon);
-            body = MegaFight.body(level, pokemon, aspect(pokemon));
-            ((IRaidAccessor) body.entity()).crd_setRaidBoss(file.getId());
+            String form = getMegaAspect(pokemon);
+            boolean isUnsetMega = UnsetMegas.markBaseForm(pokemon, raidBoss.getId());
+            String baseFormProperties;
+            if (isUnsetMega || form == null) baseFormProperties = "";
+            else baseFormProperties = BossMaker.getBaseForm(pokemon.getSpecies(), form);
+            if (!baseFormProperties.isEmpty()) PokemonProperties.Companion.parse(baseFormProperties.trim()).apply(pokemon);
+            body = BossMaker.createBody(level, pokemon, getMegaAspect(pokemon));
+            ((IRaidAccessor) body.entity()).crd_setRaidBoss(raidBoss.getId());
         } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.error("Couldn't make the Mega raid boss {}", file.getId(), e);
+            RaidDenPlus.LOGGER.error("Couldn't make the Mega raid boss {}", raidBoss.getId(), e);
         }
-        Running r = new Running(session, body);
-        r.regular = body != null && !MegaChoice.za(session.getHost());
-        r.health = health(file);
-        r.file = BossFile.of(level.getServer(), file, body == null ? List.of() : BossActs.of(body.entity().getPokemon(), true));
-        RUNNING.put(session.getRaid(), r);
-        return body == null ? null : body.entity();
+
+        Running running = new Running(session, body);
+        running.hasNormalBattles = body != null && !MegaChoice.isRealTime(session.getHost());
+        running.healthMultiplier = getHealthMultiplier(raidBoss);
+        running.bossFile = BossFile.load(level.getServer(), raidBoss,
+                body == null ? List.of() : BossActs.getActs(body.entity().getPokemon(), true));
+        RUNNING.put(session.getRaid(), running);
+        if (body == null) return null;
+        return body.entity();
     }
 
-    private static double health(RaidBoss file) {
-        TierConfig stars = CobblemonRaidDens.TIER_CONFIG.get(file.getTier());
-        Integer own = file.getHealthMulti();
-        return own == null || stars == null || stars.healthMultiplier() <= 0 ? 1 : Math.max(0.1, own / (double) stars.healthMultiplier());
+    private static double getHealthMultiplier(RaidBoss raidBoss) {
+        TierConfig tier = CobblemonRaidDens.TIER_CONFIG.get(raidBoss.getTier());
+        Integer bossMultiplier = raidBoss.getHealthMulti();
+        if (bossMultiplier == null || tier == null || tier.healthMultiplier() <= 0) return 1;
+        return Math.max(0.1, bossMultiplier / (double) tier.healthMultiplier());
     }
 
-    private static @Nullable String aspect(Pokemon pokemon) {
+    private static @Nullable String getMegaAspect(Pokemon pokemon) {
         StringSpeciesFeature form = pokemon.getFeature("mega_evolution");
-        return form == null || form.getValue().isEmpty() || form.getValue().equals("none") ? null : "mega_evolution=" + form.getValue();
+        if (form == null || form.getValue().isEmpty() || form.getValue().equals("none")) return null;
+        return "mega_evolution=" + form.getValue();
     }
 
-    private static void begin(Running r) {
-        RaidInstance raid = r.session.getActive();
+    private static void startFight(Running running) {
+        RaidInstance raid = running.session.getActive();
         PokemonEntity boss = raid.getBossEntity();
-        List<ServerPlayer> all = new ArrayList<>();
-        List<ServerPlayer> going = new ArrayList<>();
-        for (ServerPlayer p : r.session.activePlayers()) {
-            if (!p.hasDisconnected() && !p.isRemoved() && p.level() == boss.level()) all.add(p);
+        List<ServerPlayer> present = new ArrayList<>();
+        List<ServerPlayer> fighters = new ArrayList<>();
+        for (ServerPlayer player : running.session.activePlayers()) {
+            if (!player.hasDisconnected() && !player.isRemoved() && player.level() == boss.level()) present.add(player);
         }
-        for (ServerPlayer p : all) {
-            r.people.add(p.getUUID());
-            if (!fit(p) || going.size() >= MAX_PLAYERS) continue;
-            if (p.getUUID().equals(r.session.getHost())) {
-                going.addFirst(p);
-            } else {
-                going.add(p);
-            }
+        for (ServerPlayer player : present) {
+            running.playerIds.add(player.getUUID());
+            if (!canFight(player) || fighters.size() >= MAX_PLAYERS) continue;
+            if (player.getUUID().equals(running.session.getHost())) fighters.addFirst(player);
+            else fighters.add(player);
         }
-        IRaidAccessor marks = (IRaidAccessor) boss;
-        if (!r.regular) {
-            marks.crd_setRaidId(null);
-            marks.crd_setRaidBoss(null);
+
+        IRaidAccessor raidAccessor = (IRaidAccessor) boss;
+        if (!running.hasNormalBattles) {
+            // Raid Dens would handle the boss as one of its own if it still had these
+            raidAccessor.crd_setRaidId(null);
+            raidAccessor.crd_setRaidBoss(null);
         }
-        List<String> said = new ArrayList<>();
-        if (r.body != null && r.body.entity() == boss && !going.isEmpty()) {
+        List<String> messages = new ArrayList<>();
+        if (running.body != null && running.body.entity() == boss && !fighters.isEmpty()) {
             try {
-                MegaArena arena = MegaArena.in(boss.level().getServer(), RaidRegionHelper.getRegion(r.session.getRaid()));
-                Vec3 middle = arena.middleBy(boss.getX(), boss.getZ());
-                for (int i = 0; i < going.size(); i++) {
-                    Vec3 at = MegaArena.spot(middle, -MegaArena.TRAINER, (i % 2 == 0 ? -i / 2 : i / 2 + 1) * SIDE_STEP);
-                    going.get(i).teleportTo((ServerLevel) boss.level(), at.x, at.y, at.z, MegaArena.YAW, 0f);
+                MegaArena arena = MegaArena.getForRegion(boss.level().getServer(), RaidRegionHelper.getRegion(running.session.getRaid()));
+                Vec3 arenaCentre = arena.getCentre(boss.getX(), boss.getZ());
+                for (int i = 0; i < fighters.size(); i++) {
+                    Vec3 pos = MegaArena.getSpot(arenaCentre, -MegaArena.TRAINER_DISTANCE,
+                            (i % 2 == 0 ? -i / 2 : i / 2 + 1) * PLAYER_SPACING);
+                    fighters.get(i).teleportTo((ServerLevel) boss.level(), pos.x, pos.y, pos.z, MegaArena.YAW, 0f);
                 }
-                r.fight = MegaFight.raid(r.body, going, said, middle, r.regular ? raid : null, r.health, arena.radius);
-                r.fight.fightsBy(r.file);
-                MegaFights.FIGHTS.add(r.fight);
-                r.win = new MegaWin(r.fight);
+                running.fight = MegaFight.startRaid(running.body, fighters, messages, arenaCentre, running.hasNormalBattles ? raid : null,
+                        running.healthMultiplier, arena.radius);
+                running.fight.setBossFile(running.bossFile);
+                MegaFights.FIGHTS.add(running.fight);
+                running.win = new MegaWin(running.fight);
             } catch (RuntimeException e) {
                 RaidDenPlus.LOGGER.error("Couldn't start a Mega raid's fight", e);
             }
         }
-        RaidDenPlus.LOGGER.debug("Mega raid {}: {}", r.session.boss().getId(), r.fight == null ? "no fight" : String.join("; ", said));
-        SvRaidIntro.handoffOff(all);
-        if (r.fight == null) {
-            for (ServerPlayer p : all) {
-                p.displayClientMessage(Component.translatable("raid_den_plus.raid_lobby.start_failed"), true);
+
+        SvRaidIntro.endHandoff(present);
+        if (running.fight == null) {
+            for (ServerPlayer player : present) {
+                player.displayClientMessage(Component.translatable("raid_den_plus.raid_lobby.start_failed"), true);
             }
             boss.discard();
-            lost(r);
+            loseRaid(running);
         }
     }
 
-    static boolean won(MegaFight fight) {
-        for (Running r : RUNNING.values()) {
-            if (r.fight != fight || r.won || !active(r)) continue;
-            r.won = true;
+    static boolean winRaid(MegaFight fight) {
+        for (Running running : RUNNING.values()) {
+            if (running.fight != fight || running.isWon || !isActive(running)) continue;
+            running.isWon = true;
             ((IRaidAccessor) fight.boss.entity).crd_setRaidId(null);
             ((IRaidAccessor) fight.boss.entity).crd_setRaidBoss(null);
             try {
-                RaidInstance raid = r.session.getActive();
-                r.session.activePlayers().removeIf(p -> p.hasDisconnected() || !r.people.contains(p.getUUID()));
-                for (ServerPlayer p : r.session.activePlayers()) {
-                    r.session.getDamageRecord(p).addDamage(1e9f);
-                }
+                RaidInstance raid = running.session.getActive();
+                running.session.activePlayers().removeIf(player -> player.hasDisconnected()
+                        || !running.playerIds.contains(player.getUUID()));
+                // Raid Dens goes off damage for the rewards but it doesn't see any of the damage in our fights. Give everyone the same amount
+                for (ServerPlayer player : running.session.activePlayers()) running.session.getDamageRecord(player).addDamage(1e9f);
                 raid.stopInstance(true);
-                release(r);
-                return r.win.won();
+                releasePlayers(running);
+                return running.win.startScene();
             } catch (RuntimeException e) {
                 RaidDenPlus.LOGGER.error("Couldn't end a Mega raid as won", e);
             }
@@ -407,84 +406,81 @@ public final class MegaRaids {
         return false;
     }
 
-    private static void release(Running r) {
-        for (ServerPlayer p : r.session.activePlayers()) {
-            RaidJoinHelper.removeParticipant(p);
-            RaidStoreFactory.removePlayerParty(p);
+    private static void releasePlayers(Running running) {
+        for (ServerPlayer player : running.session.activePlayers()) {
+            RaidJoinHelper.removeParticipant(player);
+            RaidStoreFactory.removePlayerParty(player);
         }
-        if (r.session.getHost() != null) RaidHelper.removeRequests(r.session.getHost());
+        if (running.session.getHost() != null) RaidHelper.removeRequests(running.session.getHost());
     }
 
-    public static boolean holds(RaidSession session) {
-        for (Running r : RUNNING.values()) {
-            if (r.won && r.session == session) return true;
-        }
-        return false;
+    public static boolean isHeld(RaidSession session) {
+        return RUNNING.values().stream().anyMatch(running -> running.isWon && running.session == session);
     }
 
-    public static boolean keeps(UUID raid) {
-        Running r = RUNNING.get(raid);
-        return r != null && r.won && !r.closing;
+    // Raid Dens clears the den as soon as the raid's over but we still need it for the catch and the rewards
+    public static boolean shouldKeepRegion(UUID raid) {
+        Running running = RUNNING.get(raid);
+        return running != null && running.isWon && !running.isClosing;
     }
 
-    public static void broken(UUID raid) {
-        Running r = RUNNING.get(raid);
-        if (r != null) r.broken = true;
+    public static void onRaidCancelled(UUID raid) {
+        Running running = RUNNING.get(raid);
+        if (running != null) running.isCancelled = true;
     }
 
-    private static void close(Running r) {
-        r.closing = true;
+    private static void closeWonRaid(Running running) {
+        running.isClosing = true;
         try {
-            r.win.over();
-            RaidSession session = r.session;
-            RaidSession now = RaidHelper.ACTIVE_RAIDS.get(session.getRaid());
-            if (now != null && now != session) return;
-            if (now != null) {
+            running.win.removeBoss();
+            RaidSession session = running.session;
+            RaidSession activeSession = RaidHelper.ACTIVE_RAIDS.get(session.getRaid());
+            if (activeSession != null && activeSession != session) return;
+            if (activeSession != null) {
                 RaidInstance raid = session.getActive();
                 if (raid != null) raid.closeInstance();
-                stop(session, true, r.fight.level.getServer());
+                stopRaid(session, true, running.fight.level.getServer());
             }
-            if (!r.broken && now != null) return;
+            if (!running.isCancelled && activeSession != null) return;
             RaidHelper.getRaidState(session.getRaid());
-            RaidRegionHelper.clearRegion(session.getRaid(), r.fight.level);
+            RaidRegionHelper.clearRegion(session.getRaid(), running.fight.level);
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.error("Couldn't close a won Mega raid", e);
         }
     }
 
-    private static void stop(RaidSession session, boolean won, MinecraftServer server) {
+    private static void stopRaid(RaidSession session, boolean isWon, MinecraftServer server) {
+        // Leave out anyone who's already in another raid or stopping this one would kick them out of it
         List<ServerPlayer> elsewhere = new ArrayList<>(session.activePlayers());
-        elsewhere.removeIf(p -> {
-            RaidJoinHelper.Participant in = RaidJoinHelper.getParticipant(p);
-            return in == null || in.raid().equals(session.getRaid());
+        elsewhere.removeIf(player -> {
+            RaidJoinHelper.Participant participant = RaidJoinHelper.getParticipant(player);
+            return participant == null || participant.raid().equals(session.getRaid());
         });
         session.activePlayers().removeAll(elsewhere);
         UUID host = session.getHost();
-        var requests = elsewhere.stream().anyMatch(p -> p.getUUID().equals(host)) ? RaidHelper.REQUEST_QUEUE.get(host) : null;
-        session.stopRaid(won);
+        var requests = elsewhere.stream().anyMatch(player -> player.getUUID().equals(host)) ? RaidHelper.REQUEST_QUEUE.get(host) : null;
+        session.stopRaid(isWon);
         if (session.activePlayers().isEmpty()) session.closeRaid(server);
         if (session.shouldClearRaid()) RaidHelper.clearRaid(session.getRaid(), elsewhere);
+        // stopRaid clears the host's join requests but those are for the new raid now
         if (requests != null) RaidHelper.REQUEST_QUEUE.put(host, requests);
     }
 
-    public static @Nullable SvRaidWin.Outside staging(RaidInstance raid) {
-        for (Running r : RUNNING.values()) {
-            if (r.won && r.session == raid.session()) return r.win;
+    public static @Nullable SvRaidWin.CustomWinScene getWinScene(RaidInstance raid) {
+        for (Running running : RUNNING.values()) {
+            if (running.isWon && running.session == raid.session()) return running.win;
         }
         return null;
     }
 
-    static boolean beaten(MegaFight fight) {
-        for (Running r : RUNNING.values()) {
-            if (r.fight == fight && r.won) return true;
-        }
-        return false;
+    static boolean isBeaten(MegaFight fight) {
+        return RUNNING.values().stream().anyMatch(running -> running.fight == fight && running.isWon);
     }
 
-    static boolean takes(MegaFight fight) {
+    static boolean startCatching(MegaFight fight) {
         try {
-            for (Running r : RUNNING.values()) {
-                if (r.fight == fight && r.won) return r.win.takes();
+            for (Running running : RUNNING.values()) {
+                if (running.fight == fight && running.isWon) return running.win.startCatching();
             }
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.error("Couldn't go on to the catch after a Mega fight", e);
@@ -492,92 +488,91 @@ public final class MegaRaids {
         return false;
     }
 
-    static void left(ServerPlayer p) {
-        if (at(p) && !p.isDeadOrDying()) return;
-        for (Running r : RUNNING.values()) {
-            if (r.fight != null && r.people.remove(p.getUUID())) {
-                RaidJoinHelper.removeParticipant(p);
-                RaidDenNetworkMessages.JOIN_RAID.accept(p, false);
+    static void onPlayerLeft(ServerPlayer player) {
+        if (isInArena(player) && !player.isDeadOrDying()) return;
+        for (Running running : RUNNING.values()) {
+            if (running.fight != null && running.playerIds.remove(player.getUUID())) {
+                RaidJoinHelper.removeParticipant(player);
+                RaidDenNetworkMessages.JOIN_RAID.accept(player, false);
             }
         }
     }
 
-    private static boolean active(Running r) {
-        return RaidHelper.ACTIVE_RAIDS.get(r.session.getRaid()) == r.session && !r.session.isFinished() && r.session.getActive() != null;
+    private static boolean isActive(Running running) {
+        return RaidHelper.ACTIVE_RAIDS.get(running.session.getRaid()) == running.session && !running.session.isFinished()
+                && running.session.getActive() != null;
     }
 
-    private static void lost(Running r) {
-        if (active(r)) {
-            RaidInstance raid = r.session.getActive();
-            quiet = true;
+    private static void loseRaid(Running running) {
+        if (isActive(running)) {
+            RaidInstance raid = running.session.getActive();
+            isEndingRaid = true;
             try {
                 if (!raid.isFinished()) raid.stopInstance(false);
                 raid.closeInstance();
-                stop(r.session, false, raid.getBossEntity().getServer());
+                stopRaid(running.session, false, raid.getBossEntity().getServer());
             } catch (RuntimeException e) {
                 RaidDenPlus.LOGGER.error("Couldn't end a Mega raid as lost", e);
             } finally {
-                quiet = false;
+                isEndingRaid = false;
             }
         }
-        for (ServerPlayer p : r.session.activePlayers()) {
-            if (r.people.contains(p.getUUID()) && !p.hasDisconnected()) home(p, "the Mega raid is over");
+
+        for (ServerPlayer player : running.session.activePlayers()) {
+            if (running.playerIds.contains(player.getUUID()) && !player.hasDisconnected()) sendHome(player, "the Mega raid is over");
         }
-        r.people.clear();
+        running.playerIds.clear();
     }
 
-    public static boolean quiet() {
-        return quiet;
-    }
+    public static boolean isQuiet() { return isEndingRaid; }
 
-    private static void home(ServerPlayer p, String why) {
-        if (p.isRemoved() || p.isDeadOrDying() || RaidJoinHelper.getParticipant(p) != null) return;
-        if (at(p)) SvRaidReturn.home(p, why);
-        RaidDenNetworkMessages.JOIN_RAID.accept(p, false);
+    private static void sendHome(ServerPlayer player, String reason) {
+        if (player.isRemoved() || player.isDeadOrDying() || RaidJoinHelper.getParticipant(player) != null) return;
+        if (isInArena(player)) SvRaidReturn.sendHome(player, reason);
+        RaidDenNetworkMessages.JOIN_RAID.accept(player, false);
     }
 
     private static void tick(MinecraftServer server) {
         if (RUNNING.isEmpty()) return;
-        for (Map.Entry<UUID, Running> each : List.copyOf(RUNNING.entrySet())) {
-            Running r = each.getValue();
+        for (Map.Entry<UUID, Running> entry : List.copyOf(RUNNING.entrySet())) {
+            Running running = entry.getValue();
             try {
-                if (over(server, r)) RUNNING.remove(each.getKey(), r);
+                if (tickRaid(server, running)) RUNNING.remove(entry.getKey(), running);
             } catch (RuntimeException e) {
                 RaidDenPlus.LOGGER.error("A Mega raid failed, ending it", e);
-                RUNNING.remove(each.getKey(), r);
-                if (r.won) {
-                    close(r);
-                } else {
-                    lost(r);
-                }
+                RUNNING.remove(entry.getKey(), running);
+                if (running.isWon) closeWonRaid(running);
+                else loseRaid(running);
             }
         }
     }
 
-    private static boolean over(MinecraftServer server, Running r) {
-        if (r.fight == null) {
-            if (!active(r)) return true;
-            if (++r.waited < SETTLE) return false;
-            begin(r);
-            return r.fight == null;
+    private static boolean tickRaid(MinecraftServer server, Running running) {
+        if (running.fight == null) {
+            if (!isActive(running)) return true;
+            if (++running.waitedTicks < SETTLE_TICKS) return false;
+            startFight(running);
+            return running.fight == null;
         }
-        if (r.won) r.win.tick();
-        if (!r.won && !r.fight.over && !active(r)) {
-            r.fight.end(Component.translatable("raid_den_plus.megafight.stopped"), false);
+
+        if (running.isWon) running.win.tick();
+        if (!running.isWon && !running.fight.isOver && !isActive(running)) {
+            running.fight.end(Component.translatable("raid_den_plus.megafight.stopped"), false);
         }
-        if (!r.fight.done) return false;
-        if (!r.won) {
-            lost(r);
+        if (!running.fight.isCleanedUp) return false;
+        if (!running.isWon) {
+            loseRaid(running);
             return true;
         }
-        r.people.removeIf(id -> {
-            if (r.win.waiting(id)) return false;
-            ServerPlayer p = server.getPlayerList().getPlayer(id);
-            if (p != null && !inFight(p)) home(p, "the Mega raid is over");
+        running.playerIds.removeIf(id -> {
+            if (running.win.isWaiting(id)) return false;
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            if (player != null && !isInFight(player)) sendHome(player, "the Mega raid is over");
             return true;
         });
-        if (!r.people.isEmpty()) return false;
-        close(r);
+
+        if (!running.playerIds.isEmpty()) return false;
+        closeWonRaid(running);
         return true;
     }
 }

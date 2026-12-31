@@ -6,20 +6,12 @@ import com.necro.raid.dens.common.blocks.block.RaidCrystalBlock;
 import com.necro.raid.dens.common.blocks.entity.RaidCrystalBlockEntity;
 import com.necro.raid.dens.common.data.raid.RaidType;
 import dev.raiddenplus.RaidDenPlus;
-import dev.raiddenplus.compat.MaxRaids;
-import dev.raiddenplus.compat.StandardDens;
-import dev.raiddenplus.compat.SvRaidAccess;
-import dev.raiddenplus.compat.SvRaidBossTypes;
-import dev.raiddenplus.compat.SvRaidCycle;
+import dev.raiddenplus.compat.*;
 import dev.raiddenplus.megaden.MegaDens;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerBlockEntityEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import io.netty.buffer.ByteBuf;
+import net.fabricmc.fabric.api.event.lifecycle.v1.*;
+import net.fabricmc.fabric.api.networking.v1.*;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.SectionPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -29,224 +21,186 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Queue;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
-/** Raid dens on the maps. */
 public final class MapDens {
-    private static final int SYNC_EVERY = 20;
-    private static final Queue<Found> FOUND = new ConcurrentLinkedQueue<>();
-    private static final Map<UUID, List<Den>> SENT = new HashMap<>();
-    private static boolean changed;
+    private static final int SYNC_INTERVAL = 20;
+    private static final Queue<Found> FOUND_CRYSTALS = new ConcurrentLinkedQueue<>();
+    private static final Map<UUID, List<Den>> SENT_DENS = new HashMap<>();
+    private static boolean needsSync;
 
-    private record Found(ServerLevel level, BlockPos pos, BlockState state, BlockEntity crystal) {
-    }
+    private record Found(ServerLevel level, BlockPos pos, BlockState state, BlockEntity crystal) {}
 
     public record Den(ResourceLocation dimension, BlockPos pos, int stars, String type, boolean active, List<String> bossTypes, boolean max,
-            String boss, List<String> bossAspects, long changes) {
-        public static final Codec<Den> CODEC = RecordCodecBuilder
-                .create(den -> den
-                        .group(ResourceLocation.CODEC.fieldOf("dimension").forGetter(Den::dimension),
-                                BlockPos.CODEC.fieldOf("pos").forGetter(Den::pos), Codec.INT.fieldOf("stars").forGetter(Den::stars),
-                                Codec.STRING.fieldOf("type").forGetter(Den::type), Codec.BOOL.fieldOf("active").forGetter(Den::active),
-                                Codec.STRING.listOf().optionalFieldOf("boss_types", List.of()).forGetter(Den::bossTypes),
-                                Codec.BOOL.optionalFieldOf("max", false).forGetter(Den::max),
-                                Codec.STRING.optionalFieldOf("boss", "").forGetter(Den::boss),
-                                Codec.STRING.listOf().optionalFieldOf("boss_aspects", List.of()).forGetter(Den::bossAspects),
-                                Codec.LONG.optionalFieldOf("changes", 0L).forGetter(Den::changes))
-                        .apply(den, Den::new));
+            String boss, List<String> bossAspects, long changesAt) {
+        public static final Codec<Den> CODEC = RecordCodecBuilder.create(den -> den.group(
+                ResourceLocation.CODEC.fieldOf("dimension").forGetter(Den::dimension), BlockPos.CODEC.fieldOf("pos").forGetter(Den::pos),
+                Codec.INT.fieldOf("stars").forGetter(Den::stars), Codec.STRING.fieldOf("type").forGetter(Den::type),
+                Codec.BOOL.fieldOf("active").forGetter(Den::active),
+                Codec.STRING.listOf().optionalFieldOf("boss_types", List.of()).forGetter(Den::bossTypes),
+                Codec.BOOL.optionalFieldOf("max", false).forGetter(Den::max), Codec.STRING.optionalFieldOf("boss", "").forGetter(Den::boss),
+                Codec.STRING.listOf().optionalFieldOf("boss_aspects", List.of()).forGetter(Den::bossAspects),
+                Codec.LONG.optionalFieldOf("changes", 0L).forGetter(Den::changesAt)).apply(den, Den::new));
+        private static final StreamCodec<ByteBuf, List<String>> STRINGS_CODEC = ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list());
         public static final StreamCodec<RegistryFriendlyByteBuf, Den> STREAM_CODEC = StreamCodec.of((buf, den) -> {
-            ResourceLocation.STREAM_CODEC.encode(buf, den.dimension());
-            BlockPos.STREAM_CODEC.encode(buf, den.pos());
-            ByteBufCodecs.VAR_INT.encode(buf, den.stars());
-            ByteBufCodecs.STRING_UTF8.encode(buf, den.type());
-            ByteBufCodecs.BOOL.encode(buf, den.active());
-            ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list()).encode(buf, den.bossTypes());
-            ByteBufCodecs.BOOL.encode(buf, den.max());
-            ByteBufCodecs.STRING_UTF8.encode(buf, den.boss());
-            ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list()).encode(buf, den.bossAspects());
-            ByteBufCodecs.VAR_LONG.encode(buf, den.changes());
-        }, buf -> new Den(ResourceLocation.STREAM_CODEC.decode(buf), BlockPos.STREAM_CODEC.decode(buf), ByteBufCodecs.VAR_INT.decode(buf),
-                ByteBufCodecs.STRING_UTF8.decode(buf), ByteBufCodecs.BOOL.decode(buf),
-                ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list()).decode(buf), ByteBufCodecs.BOOL.decode(buf),
-                ByteBufCodecs.STRING_UTF8.decode(buf), ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list()).decode(buf),
-                ByteBufCodecs.VAR_LONG.decode(buf)));
+            ResourceLocation.STREAM_CODEC.encode(buf, den.dimension);
+            BlockPos.STREAM_CODEC.encode(buf, den.pos);
+            buf.writeVarInt(den.stars);
+            buf.writeUtf(den.type);
+            buf.writeBoolean(den.active);
+            STRINGS_CODEC.encode(buf, den.bossTypes);
+            buf.writeBoolean(den.max);
+            buf.writeUtf(den.boss);
+            STRINGS_CODEC.encode(buf, den.bossAspects);
+            buf.writeVarLong(den.changesAt);
+        }, buf -> new Den(ResourceLocation.STREAM_CODEC.decode(buf), BlockPos.STREAM_CODEC.decode(buf), buf.readVarInt(), buf.readUtf(),
+                buf.readBoolean(), STRINGS_CODEC.decode(buf), buf.readBoolean(), buf.readUtf(), STRINGS_CODEC.decode(buf),
+                buf.readVarLong()));
 
         public Den {
             bossTypes = List.copyOf(bossTypes);
-            boss = boss == null ? "" : boss;
+            if (boss == null) boss = "";
             bossAspects = List.copyOf(bossAspects);
         }
 
-        public boolean in(ResourceKey<Level> shown) {
-            return shown != null && dimension.equals(shown.location());
+        public boolean isIn(ResourceKey<Level> levelKey) {
+            return levelKey != null && dimension.equals(levelKey.location());
         }
     }
 
     public record Dens(List<Den> dens) implements CustomPacketPayload {
         public static final Type<Dens> TYPE = new Type<>(RaidDenPlus.id("map_dens"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Dens> CODEC = StreamCodec
-                .composite(Den.STREAM_CODEC.apply(ByteBufCodecs.list()), Dens::dens, Dens::new);
+        public static final StreamCodec<RegistryFriendlyByteBuf, Dens> CODEC = StreamCodec.composite(
+                Den.STREAM_CODEC.apply(ByteBufCodecs.list()), Dens::dens,
+                Dens::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
-    }
-
-    private MapDens() {
+        @Override public Type<Dens> type() { return TYPE; }
     }
 
     public static void register() {
         PayloadTypeRegistry.playS2C().register(Dens.TYPE, Dens.CODEC);
-        ServerBlockEntityEvents.BLOCK_ENTITY_LOAD.register(MapDens::loaded);
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> SENT.remove(handler.getPlayer().getUUID()));
+        ServerBlockEntityEvents.BLOCK_ENTITY_LOAD.register(MapDens::onLoaded);
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> SENT_DENS.remove(handler.getPlayer().getUUID()));
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
-            FOUND.clear();
-            SENT.clear();
-            changed = false;
+            FOUND_CRYSTALS.clear();
+            SENT_DENS.clear();
+            needsSync = false;
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            if (server.getTickCount() % SYNC_EVERY == 0) sync(server);
+            if (server.getTickCount() % SYNC_INTERVAL == 0) sync(server);
         });
     }
 
-    private static void loaded(BlockEntity entity, ServerLevel level) {
-        if (crystal(entity.getBlockState())) {
-            FOUND.add(new Found(level, entity.getBlockPos().immutable(), entity.getBlockState(), entity));
+    private static void onLoaded(BlockEntity entity, ServerLevel level) {
+        if (isCrystal(entity.getBlockState())) {
+            FOUND_CRYSTALS.add(new Found(level, entity.getBlockPos().immutable(), entity.getBlockState(), entity));
         }
     }
 
-    private static boolean crystal(BlockState state) {
+    private static boolean isCrystal(BlockState state) {
         return state.getBlock() instanceof RaidCrystalBlock;
     }
 
     private static void sync(MinecraftServer server) {
-        for (Found found = FOUND.poll(); found != null; found = FOUND.poll()) {
-            if (StandardDens.is(found.crystal()) && found.crystal() instanceof RaidCrystalBlockEntity standard) {
-                StandardDens.standing(found.level(), standard);
-                continue;
-            }
-            if (StandardDens.turning(found.level(), found.pos(), found.crystal(), found.state())) {
-                leave(found.level(), found.pos());
-                continue;
-            }
-            record(DenRecords.get(found.level()), den(found.level(), found.pos(), found.state(), found.crystal()));
+        for (Found found = FOUND_CRYSTALS.poll(); found != null; found = FOUND_CRYSTALS.poll()) {
+            if (StandardDens.isStandard(found.crystal) && found.crystal instanceof RaidCrystalBlockEntity standardCrystal) {
+                StandardDens.recordDen(found.level, standardCrystal);
+            } else if (StandardDens.shouldTurnStandard(found.level, found.pos, found.crystal, found.state)) {
+                removeDen(found.level, found.pos);
+            } else if (DenRecords.get(found.level).putDen(createDen(found.level, found.pos, found.state, found.crystal))) needsSync = true;
         }
+
         for (ServerLevel level : server.getAllLevels()) {
             DenRecords records = DenRecords.get(level);
-            for (Den den : List.copyOf(records.dens())) {
-                if (refresh(level, records, den)) discover(level, records, den);
-            }
+            for (Den den : List.copyOf(records.getDens())) if (refreshDen(level, records, den)) discoverDen(level, records, den);
         }
-        boolean rebuild = changed;
-        changed = false;
+        boolean rebuild = needsSync;
+        needsSync = false;
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             UUID id = player.getUUID();
-            if (!ServerPlayNetworking.canSend(player, Dens.TYPE) || (!rebuild && SENT.containsKey(id))) continue;
+            if (!ServerPlayNetworking.canSend(player, Dens.TYPE) || !rebuild && SENT_DENS.containsKey(id)) continue;
             List<Den> dens = new ArrayList<>();
-            for (ServerLevel level : server.getAllLevels()) {
-                DenRecords.get(level).collect(id, dens);
-            }
-            if (dens.equals(SENT.get(id))) continue;
-            SENT.put(id, dens);
+            for (ServerLevel level : server.getAllLevels()) DenRecords.get(level).collectDens(id, dens);
+            if (dens.equals(SENT_DENS.get(id))) continue;
+            SENT_DENS.put(id, dens);
             ServerPlayNetworking.send(player, new Dens(dens));
         }
     }
 
-    public static void leave(ServerLevel level, BlockPos pos) {
+    public static void removeDen(ServerLevel level, BlockPos pos) {
         DenRecords records = DenRecords.get(level);
-        if (!records.has(pos)) return;
-        records.drop(pos);
-        changed = true;
-        RaidDenPlus.LOGGER.debug("Raid den at {} off the maps: a standard one", pos);
+        if (!records.hasDen(pos)) return;
+        records.removeDen(pos);
+        needsSync = true;
     }
 
-    public static void again(ServerLevel level, BlockEntity crystal) {
-        if (!DenRecords.get(level).has(crystal.getBlockPos())) loaded(crystal, level);
+    public static void addIfMissing(ServerLevel level, BlockEntity crystal) {
+        if (!DenRecords.get(level).hasDen(crystal.getBlockPos())) onLoaded(crystal, level);
     }
 
-    private static void record(DenRecords records, Den den) {
-        if (!records.put(den)) return;
-        changed = true;
-        RaidDenPlus.LOGGER.debug("Recorded raid den {}", den);
-    }
-
-    private static boolean refresh(ServerLevel level, DenRecords records, Den den) {
+    // Updates a den for the map. Returns false if it isn't there anymore
+    private static boolean refreshDen(ServerLevel level, DenRecords records, Den den) {
         BlockPos pos = den.pos();
-        LevelChunk chunk = level.getChunkSource()
-                .getChunkNow(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()));
+        LevelChunk chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
         if (chunk == null) {
-            if (StandardDens.turning(level, records, pos)) {
-                leave(level, pos);
+            if (StandardDens.shouldTurnStandard(level, records, pos)) {
+                removeDen(level, pos);
                 return false;
             }
-            boolean news = SvRaidCycle.unloaded(level, records, pos, den.stars(), den.type());
-            news |= SvRaidCycle.early(level, records, pos, den);
-            news |= records.fill(pos);
-            if (news) changed = true;
+            if (SvRaidCycle.updateUnloadedDen(level, records, pos, den.stars)) needsSync = true;
+            if (SvRaidCycle.pickEarlyBoss(level, records, pos, den)) needsSync = true;
+            if (records.fillMapCard(pos)) needsSync = true;
             return true;
         }
-        if (crystal(chunk.getBlockState(pos))) {
-            SvRaidCycle.loaded(level, records, pos, chunk.getBlockEntity(pos), chunk.getBlockState(pos));
+
+        if (isCrystal(chunk.getBlockState(pos))) {
+            SvRaidCycle.updateLoadedDen(level, records, pos, chunk.getBlockEntity(pos), chunk.getBlockState(pos));
         }
         BlockState state = chunk.getBlockState(pos);
-        if (crystal(state) && StandardDens.is(chunk.getBlockEntity(pos))) {
-            leave(level, pos);
+        if (!isCrystal(state)) {
+            records.removeDen(pos);
+            records.setPlacedKind(pos, null);
+            needsSync = true;
             return false;
         }
-        if (crystal(state)) {
-            records.placed(pos, !StandardDens.natural(state));
-            records.boss(pos, SvRaidBossTypes.id(chunk.getBlockEntity(pos)));
-            record(records, den(level, pos, state, chunk.getBlockEntity(pos)));
-            beaten(level, records, chunk.getBlockEntity(pos), pos);
-            return true;
-        }
-        records.drop(pos);
-        changed = true;
-        RaidDenPlus.LOGGER.debug("Dropped raid den {}, its crystal has gone", den);
-        return false;
-    }
 
-    private static void beaten(ServerLevel level, DenRecords records, BlockEntity crystal, BlockPos pos) {
-        if (crystal == null) return;
+        BlockEntity crystal = chunk.getBlockEntity(pos);
+        if (StandardDens.isStandard(crystal)) {
+            removeDen(level, pos);
+            return false;
+        }
+        records.setPlacedByPlayer(pos, !StandardDens.isNatural(state));
+        records.setBoss(pos, SvRaidBossTypes.getBossId(crystal));
+        if (records.putDen(createDen(level, pos, state, crystal))) needsSync = true;
+        if (crystal == null) return true;
         for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
-            boolean now = SvRaidAccess.cleared(player, crystal);
-            if (!records.beat(player.getUUID(), pos, now)) continue;
-            changed = true;
-            RaidDenPlus.LOGGER.debug("{} {} the raid den at {}", player.getName().getString(), now ? "has beaten" : "can battle again",
-                    pos);
+            if (records.setBeaten(player.getUUID(), pos, SvRaidAccess.hasCleared(player, crystal))) needsSync = true;
         }
+        return true;
     }
 
-    private static void discover(ServerLevel level, DenRecords records, Den den) {
+    private static void discoverDen(ServerLevel level, DenRecords records, Den den) {
+        ChunkPos chunkPos = new ChunkPos(den.pos);
         for (ServerPlayer player : level.players()) {
-            int x = SectionPos.blockToSectionCoord(den.pos().getX());
-            int z = SectionPos.blockToSectionCoord(den.pos().getZ());
-            if (!player.getChunkTrackingView().contains(x, z) || !records.see(player.getUUID(), den.pos())) continue;
-            changed = true;
-            RaidDenPlus.LOGGER.debug("{} discovered raid den {}", player.getName().getString(), den);
+            if (player.getChunkTrackingView().contains(chunkPos) && records.markSeen(player.getUUID(), den.pos)) needsSync = true;
         }
     }
 
-    private static Den den(ServerLevel level, BlockPos pos, BlockState state, BlockEntity crystal) {
+    private static Den createDen(ServerLevel level, BlockPos pos, BlockState state, BlockEntity crystal) {
         RaidType raidType = state.getValue(RaidCrystalBlock.RAID_TYPE);
-        String type = MegaDens.is(crystal) ? MegaDens.CARD : raidType.getSerializedName();
+        String type = MegaDens.isMega(crystal) ? MegaDens.MAP_CARD : raidType.getSerializedName();
         boolean active = state.getValue(RaidCrystalBlock.ACTIVE) && raidType != RaidType.NONE;
-        boolean planned = MaxRaids.planned(level, pos, state);
-        SvRaidBossTypes.Shape shape = SvRaidBossTypes.shape(crystal);
+        boolean isPlannedMax = MaxRaids.isNextBossMax(level, pos, state);
+        SvRaidBossTypes.Look shape = SvRaidBossTypes.getShape(crystal);
         return new Den(level.dimension().location(), pos, state.getValue(RaidCrystalBlock.RAID_TIER).ordinal() + 1, type, active,
-                SvRaidBossTypes.of(crystal), active ? type.equals(MaxRaids.STELLAR) : planned, shape.species(), shape.aspects(),
-                SvRaidCycle.changesAt(level, crystal, state));
+                SvRaidBossTypes.getTypes(crystal), active ? type.equals(MaxRaids.STELLAR) : isPlannedMax, shape.species(), shape.aspects(),
+                SvRaidCycle.getNextChangeTime(level, crystal, state));
     }
 }

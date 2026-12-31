@@ -11,11 +11,11 @@ import net.minecraft.client.renderer.RenderType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Sends the outer glow of Cobblemon's send-out and recall beams through AfterPack in a den with a shader pack. */
+// With a shader pack on the den's sky covers the glow unless it's drawn after
 @Mixin(value = RenderHelperKt.class, remap = false)
 public abstract class AfterPackBeamMixin {
     @WrapOperation(method = "renderBeaconBeam", at = @At(value = "INVOKE", ordinal = 1, remap = true, target = "Lnet/minecraft/client/renderer/MultiBufferSource;getBuffer(Lnet/minecraft/client/renderer/RenderType;)Lcom/mojang/blaze3d/vertex/VertexConsumer;"), remap = false)
     private static VertexConsumer raid_den_plus$overTheSky(MultiBufferSource buffers, RenderType type, Operation<VertexConsumer> original) {
-        return original.call(buffers, SvRaidDensClient.type() == null ? type : AfterPack.overlay(type, true));
+        return original.call(buffers, SvRaidDensClient.getDenType() == null ? type : AfterPack.wrapOverlay(type, true));
     }
 }

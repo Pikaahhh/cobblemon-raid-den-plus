@@ -2,13 +2,12 @@ package dev.raiddenplus.compat;
 
 import com.cobblemon.mod.common.client.sound.BattleMusicController;
 import com.necro.raid.dens.common.util.RaidUtils;
-import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.battle.RaidMusic;
 import dev.raiddenplus.megaden.MegaDens;
 import dev.raiddenplus.megafight.MegaDefeatClient;
 import dev.raiddenplus.screen.RaidRewardsScreen;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -23,212 +22,166 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.ref.WeakReference;
-import java.util.Locale;
 
-/** Client side of a won raid: the capture, the rewards screen and the white flash after Next. */
 public final class SvRaidWinClient {
-    private static final double WHITE_IN = 50 / 60.0;
-    private static final double SETTLE = 0.25;
-    private static final double HOLD_MAX = 5.0;
-    private static final double WHITE_OUT = 0.6;
-    private static final double ARRIVED = 8;
+    private static final double WHITE_IN_SECONDS = 50 / 60.0;
+    private static final double SETTLE_SECONDS = 0.25;
+    private static final double MAX_WHITE_SECONDS = 5.0;
+    private static final double WHITE_OUT_SECONDS = 0.6;
+
+    private static final double ARRIVED_DISTANCE = 8;
+    private static final double RESULT_MUSIC_SECONDS = 1170732 / 48000.0;
+    private static final double RESULT_FADE_SECONDS = 1.5;
+    private static final double WIN_MUSIC_FADE_SECONDS = 1.5;
+    private static final double WIN_MUSIC_START_DB = -30;
+
     private static boolean throwing;
+    private static boolean previewing;
+    private static boolean maxMusic;
+    private static boolean winMusicNext;
     private static long flashAt = -1;
     private static long whiteAt = -1;
     private static long arrivedAt = -1;
     private static long fadeAt = -1;
-    private static boolean sent, preview;
     private static WeakReference<ClientLevel> levelAtNext = new WeakReference<>(null);
     private static @Nullable Vec3 posAtNext;
-    private static SvRaidWin.@Nullable Rewards shown;
+    private static SvRaidWin.@Nullable Rewards shownRewards;
+    private static @Nullable ResultMusic resultMusic;
 
     public static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidWin.Catch.TYPE, (payload, context) -> {
-            RaidDenPlus.LOGGER.debug("Raid capture {}", payload.on() ? "started" : "over");
-            if (payload.on()) {
-                throwing = true;
-                SvRaidFxClient.release();
-                if (SvRaidFxClient.outsideWin()) SvRaidFxClient.ownEyes();
-                SvRaidFxClient.faceForThrow();
-            }
+        ClientPlayNetworking.registerGlobalReceiver(SvRaidWin.CatchPacket.TYPE, (payload, context) -> {
+            if (!payload.canThrow()) return;
+            throwing = true;
+            RaidCamera.releaseView();
+            if (SvRaidFxClient.hasWonOutside()) RaidCamera.switchToFirstPerson();
+            SvRaidFxClient.faceBoss();
         });
+
         ClientPlayNetworking.registerGlobalReceiver(SvRaidWin.Rewards.TYPE, (payload, context) -> {
             throwing = false;
-            MaxCatchClient.rewards();
-            TeraCatchClient.rewards();
-            SvRaidFxClient.release();
-            if (shown == null && !payload.preview() && SvRaidDensClient.max()) maxMusic(payload.caught());
-            shown = payload;
-            Minecraft.getInstance().setScreen(screen(payload));
-            RaidDenPlus.LOGGER.debug("Raid rewards screen: {} item row(s){}", payload.items().size(),
-                    payload.preview() ? " (preview)" : "");
+            MaxCatchClient.onRewardsShown();
+            TeraCatchClient.onRewards();
+            RaidCamera.releaseView();
+            if (shownRewards == null && !payload.preview() && SvRaidDensClient.isMax()) startMaxMusic(payload.caught());
+            shownRewards = payload;
+            Minecraft.getInstance().setScreen(createScreen(payload));
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> clear());
+
+        LeftWorld.onLeave(SvRaidWinClient::clear);
         ClientTickEvents.END_CLIENT_TICK.register(SvRaidWinClient::tick);
-        MaxCatchClient.init();
+        MaxCatchClient.register();
         TeraCatchClient.init();
     }
 
-    private static RaidRewardsScreen screen(SvRaidWin.Rewards payload) {
-        boolean max = payload.preview() ? MaxRaids.STELLAR.equalsIgnoreCase(payload.tera()) : SvRaidDensClient.max();
-        return new RaidRewardsScreen(payload.name(), payload.stars(), payload.tera(), payload.items(), payload.preview(), payload.caught(),
-                payload.species(), payload.aspects(), max);
+    private static RaidRewardsScreen createScreen(SvRaidWin.Rewards rewards) {
+        boolean isMax;
+        if (rewards.preview()) isMax = MaxRaids.STELLAR.equalsIgnoreCase(rewards.tera());
+        else isMax = SvRaidDensClient.isMax();
+        return new RaidRewardsScreen(rewards.name(), rewards.stars(), rewards.tera(), rewards.items(), rewards.preview(), rewards.caught(),
+                rewards.species(), rewards.aspects(), isMax);
     }
 
-    public static boolean showing() {
-        return shown != null;
-    }
+    public static boolean isShowing() { return shownRewards != null; }
+    static boolean isThrowing() { return throwing && SvRaidFxClient.isInDen(); }
+    public static boolean isFlashing() { return flashAt >= 0; }
+    static void previewFlash() { leaveRewards(true); }
 
-    static boolean throwing() {
-        return throwing && SvRaidFxClient.inDen();
-    }
-
-    public static void next(boolean isPreview) {
-        if (flashAt >= 0) return;
-        if (!isPreview && shown != null && shown.tera().equals(MegaDens.CARD)
-                && !RaidUtils.isRaidDimension(Minecraft.getInstance().level)) {
-            shown = null;
+    public static void leaveRewards(boolean isPreview) {
+        if (isFlashing()) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (!isPreview && shownRewards != null && shownRewards.tera().equals(MegaDens.MAP_CARD) && !RaidUtils.isRaidDimension(mc.level)) {
             clear();
             SvRaidFxClient.clearAll();
-            Minecraft.getInstance().setScreen(null);
-            if (ClientPlayNetworking.canSend(SvRaidWin.Next.TYPE)) ClientPlayNetworking.send(new SvRaidWin.Next());
-            RaidDenPlus.LOGGER.debug("Raid rewards: Next pressed, at home already");
+            mc.setScreen(null);
+            sendNext();
             return;
         }
         stopResultMusic();
-        winAt = 0;
-        shown = null;
+        winMusicNext = false;
+        shownRewards = null;
         flashAt = System.nanoTime();
-        whiteAt = arrivedAt = fadeAt = -1;
-        sent = false;
-        preview = isPreview;
-        RaidDenPlus.LOGGER.debug("Raid rewards: Next pressed{}", preview ? " (preview)" : "");
+        previewing = isPreview;
     }
 
-    public static boolean flashing() {
-        return flashAt >= 0;
+    private static void sendNext() {
+        if (ClientPlayNetworking.canSend(SvRaidWin.NextPacket.TYPE)) ClientPlayNetworking.send(new SvRaidWin.NextPacket());
     }
 
-    private static double since(long at) {
-        return (System.nanoTime() - at) / 1e9;
-    }
-
-    static void whiteOnly() {
-        next(true);
-    }
+    private static double secondsSince(long time) { return (System.nanoTime() - time) / 1e9; }
 
     private static void tick(Minecraft mc) {
-        if (winAt > 0 && System.nanoTime() >= winAt) {
-            winAt = 0;
-            RaidMusic.playScene(SvRaidIntroClient.MAX_WIN_MUSIC, WIN_FADE, WIN_FROM_DB);
-            RaidDenPlus.LOGGER.debug("Max raid win theme started");
+        if (winMusicNext) {
+            winMusicNext = false;
+            RaidMusic.playScene(SvRaidIntroClient.MAX_WIN_MUSIC, WIN_MUSIC_FADE_SECONDS, WIN_MUSIC_START_DB);
         }
-        if (throwing && !SvRaidFxClient.inDen()) throwing = false;
-        if (shown != null && flashAt < 0 && mc.screen == null && mc.level != null) mc.setScreen(screen(shown));
-        if (flashAt < 0) return;
-        double t = since(flashAt);
-        if (!sent && t >= WHITE_IN) {
-            sent = true;
+        if (throwing && !SvRaidFxClient.isInDen()) throwing = false;
+        boolean wasClosed = shownRewards != null && !isFlashing() && mc.screen == null && mc.level != null;
+        if (wasClosed) mc.setScreen(createScreen(shownRewards));
+
+        if (!isFlashing()) return;
+        if (whiteAt < 0) {
+            if (secondsSince(flashAt) < WHITE_IN_SECONDS) return;
             whiteAt = System.nanoTime();
             levelAtNext = new WeakReference<>(mc.level);
             posAtNext = mc.player == null ? null : mc.player.position();
             if (mc.screen instanceof RaidRewardsScreen) mc.setScreen(null);
-            if (!preview) SvRaidFxClient.clearAll();
-            if (ClientPlayNetworking.canSend(SvRaidWin.Next.TYPE)) ClientPlayNetworking.send(new SvRaidWin.Next());
-            if (preview) arrivedAt = System.nanoTime();
-            return;
-        }
-        if (!sent) return;
-        if (arrivedAt < 0) {
+            if (!previewing) SvRaidFxClient.clearAll();
+            sendNext();
+            if (previewing) arrivedAt = System.nanoTime();
+        } else if (arrivedAt < 0) {
             boolean moved = mc.level != levelAtNext.get()
-                    || mc.player != null && posAtNext != null && mc.player.position().distanceTo(posAtNext) > ARRIVED;
+                    || mc.player != null && posAtNext != null && mc.player.position().distanceTo(posAtNext) > ARRIVED_DISTANCE;
             boolean loading = mc.screen instanceof LevelLoadingScreen || mc.screen instanceof ReceivingLevelScreen;
-            if (moved && !loading || since(whiteAt) > HOLD_MAX) {
-                arrivedAt = System.nanoTime();
-                RaidDenPlus.LOGGER.debug("Raid rewards: {} after {} s of white", moved ? "home" : "not moved",
-                        String.format(Locale.ROOT, "%.2f", since(whiteAt)));
-            }
-            return;
+            if (moved && !loading || secondsSince(whiteAt) > MAX_WHITE_SECONDS) arrivedAt = System.nanoTime();
+        } else {
+            if (fadeAt < 0 && secondsSince(arrivedAt) >= SETTLE_SECONDS) fadeAt = System.nanoTime();
+            if (fadeAt >= 0 && secondsSince(fadeAt) >= WHITE_OUT_SECONDS) clear();
         }
-        if (fadeAt < 0 && since(arrivedAt) >= SETTLE) fadeAt = System.nanoTime();
-        if (fadeAt >= 0 && since(fadeAt) >= WHITE_OUT) clear();
     }
 
     public static void drawFlash(GuiGraphics graphics) {
-        SvRaidFxClient.drawOverlay(graphics);
-        if (flashAt < 0) return;
-        int w = graphics.guiWidth();
-        int h = graphics.guiHeight();
+        SvRaidFxClient.drawReviveTimer(graphics);
+        if (!isFlashing()) return;
         graphics.flush();
-        double t = since(flashAt);
         double white;
-        if (!sent) {
-            white = ease(Math.min(1, t / WHITE_IN));
-        } else if (fadeAt < 0) {
-            white = 1;
-        } else {
-            white = 1 - ease(Math.min(1, since(fadeAt) / WHITE_OUT));
-        }
-        int alpha = (int) Math.round(255 * Math.max(0, Math.min(1, white)));
-        if (alpha > 0) graphics.fill(0, 0, w, h, alpha << 24 | 0xFFFFFF);
+        if (whiteAt < 0) white = TeraCatchPlan.smooth(secondsSince(flashAt) / WHITE_IN_SECONDS);
+        else if (fadeAt < 0) white = 1;
+        else white = 1 - TeraCatchPlan.smooth(secondsSince(fadeAt) / WHITE_OUT_SECONDS);
+        int alpha = (int) Math.round(255 * white);
+        if (alpha > 0) graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), alpha << 24 | 0xFFFFFF);
     }
 
-    private static double ease(double x) {
-        x = Math.max(0, Math.min(1, x));
-        return x * x * (3 - 2 * x);
-    }
-
-    private static final double RESULT_END = 1170732 / 48000.0;
-    private static final double FADE_OUT = 1.5;
-    private static @Nullable ResultMusic result;
-
-    public static void resultMusic() {
-        if (SvRaidDensClient.max() && (maxMusic || shown != null && shown.preview())) return;
+    public static void playResultMusic() {
+        if (SvRaidDensClient.isMax() && (maxMusic || shownRewards != null && shownRewards.preview())) return;
         Minecraft mc = Minecraft.getInstance();
-        if (result != null && (mc.getSoundManager().isActive(result) || System.nanoTime() < result.start)) return;
+        if (resultMusic != null && (mc.getSoundManager().isActive(resultMusic) || System.nanoTime() < resultMusic.startsAt)) return;
         RaidMusic.stop();
         BattleMusicController.INSTANCE.endMusic();
-        double wait = MegaDefeatClient.stoneTune();
-        result = new ResultMusic(wait);
-        if (wait > 0) {
-            mc.getSoundManager().playDelayed(result, (int) Math.round(wait * 20));
-        } else {
-            mc.getSoundManager().play(result);
-        }
-        RaidDenPlus.LOGGER.debug("Raid rewards music: {} once through ({} s), then a {} s fade", SvRaidIntroClient.RESULT_MUSIC,
-                String.format(Locale.ROOT, "%.1f", RESULT_END), FADE_OUT);
+        double delaySeconds = MegaDefeatClient.getStoneTuneSeconds();
+        resultMusic = new ResultMusic(delaySeconds);
+        if (delaySeconds > 0) mc.getSoundManager().playDelayed(resultMusic, (int) Math.round(delaySeconds * 20));
+        else mc.getSoundManager().play(resultMusic);
     }
 
-    private static boolean maxMusic;
-    private static long winAt;
-    private static final double WIN_FADE = 1.5;
-    private static final double WIN_FROM_DB = -30;
-
-    private static void maxMusic(boolean caught) {
+    private static void startMaxMusic(boolean caught) {
         maxMusic = true;
-        if (!caught) {
-            if (!RaidMusic.keeps(SvRaidIntroClient.MAX_GET_MUSIC)) RaidMusic.playScene(SvRaidIntroClient.MAX_GET_MUSIC);
-            RaidDenPlus.LOGGER.debug("Max raid boss not caught: keeping the beaten boss's music");
-            return;
-        }
-        RaidMusic.stop();
-        BattleMusicController.INSTANCE.endMusic();
-        winAt = System.nanoTime();
-        RaidDenPlus.LOGGER.debug("Max raid boss caught: the win theme");
+        if (caught) {
+            RaidMusic.stop();
+            BattleMusicController.INSTANCE.endMusic();
+            winMusicNext = true;
+        } else if (!RaidMusic.shouldKeep(SvRaidIntroClient.MAX_GET_MUSIC)) RaidMusic.playScene(SvRaidIntroClient.MAX_GET_MUSIC);
     }
 
-    static void stopResultMusic() {
-        if (result != null) result.fadeOut();
-    }
+    static void stopResultMusic() { if (resultMusic != null) resultMusic.fadeOut(); }
 
     private static final class ResultMusic extends AbstractTickableSoundInstance {
-        private final long start;
-        private double outFrom = -1;
+        private final long startsAt;
+        private double fadeStart = -1;
 
-        ResultMusic(double wait) {
+        ResultMusic(double delaySeconds) {
             super(SoundEvent.createVariableRangeEvent(SvRaidIntroClient.RESULT_MUSIC), SoundSource.MUSIC,
                     SoundInstance.createUnseededRandom());
-            start = System.nanoTime() + (long) (wait * 1e9);
+            startsAt = System.nanoTime() + (long) (delaySeconds * 1e9);
             looping = false;
             delay = 0;
             relative = true;
@@ -236,37 +189,25 @@ public final class SvRaidWinClient {
             volume = 1f;
         }
 
-        void fadeOut() {
-            if (outFrom < 0) outFrom = Math.max(0, (System.nanoTime() - start) / 1e9);
-        }
-
-        @Override
-        public boolean canPlaySound() {
-            return outFrom != 0;
-        }
+        void fadeOut() { if (fadeStart < 0) fadeStart = Math.max(0, secondsSince(startsAt)); }
+        @Override public boolean canPlaySound() { return fadeStart != 0; }
 
         @Override
         public void tick() {
-            double t = (System.nanoTime() - start) / 1e9;
-            if (outFrom < 0 && t >= RESULT_END) outFrom = RESULT_END;
-            if (outFrom < 0) return;
-            double u = (t - outFrom) / FADE_OUT;
-            if (u >= 1) {
-                stop();
-                return;
-            }
-            volume = (float) Math.max(0.001, 1 - u);
+            double seconds = secondsSince(startsAt);
+            if (fadeStart < 0 && seconds >= RESULT_MUSIC_SECONDS) fadeStart = RESULT_MUSIC_SECONDS;
+            if (fadeStart < 0) return;
+            double fade = (seconds - fadeStart) / RESULT_FADE_SECONDS;
+            if (fade >= 1) stop();
+            else volume = (float) Math.max(0.001, 1 - fade);
         }
     }
 
     private static void clear() {
         stopResultMusic();
-        maxMusic = false;
-        winAt = 0;
-        throwing = false;
-        shown = null;
+        throwing = maxMusic = winMusicNext = false;
+        shownRewards = null;
         flashAt = whiteAt = arrivedAt = fadeAt = -1;
-        sent = false;
         levelAtNext = new WeakReference<>(null);
         posAtNext = null;
     }

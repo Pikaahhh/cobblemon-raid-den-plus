@@ -1,20 +1,13 @@
 package dev.raiddenplus.megafight;
 
-/** The shape of Rock Blast's rocks. */
 final class BoulderShape {
-    static final double ROCK = 1.9;
-    static final double MIDDLE = 0.6;
-    static final double HIGH = 1.44;
-    private static final double[][] TURNED = {{0.35, 0.08}, {1.9, -0.1}, {3.3, 0.1}, {4.4, 0.06}, {5.5, -0.08}, {2.6, 0.1}};
+    static final double WIDTH = 1.9;
+    static final double MIDDLE_HEIGHT = 0.6;
+    static final double HEIGHT = 1.44;
+    private static final double[][] ROTATIONS = {{0.35, 0.08}, {1.9, -0.1}, {3.3, 0.1}, {4.4, 0.06}, {5.5, -0.08}, {2.6, 0.1}};
 
-    private BoulderShape() {
-    }
+    private BoulderShape() {}
 
-    static int which(long seed) {
-        return (int) Math.floorMod(seed, (long) TURNED.length);
-    }
-
-    static double[] turned(long seed) {
-        return TURNED[which(seed)];
-    }
+    static int getRotationIndex(long seed) { return Math.floorMod(seed, ROTATIONS.length); }
+    static double[] getRotation(long seed) { return ROTATIONS[getRotationIndex(seed)]; }
 }

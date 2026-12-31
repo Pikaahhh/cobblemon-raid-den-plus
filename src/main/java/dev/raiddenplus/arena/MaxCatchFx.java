@@ -1,304 +1,78 @@
 package dev.raiddenplus.arena;
 
-import static dev.raiddenplus.battleanim.Motion.smooth;
+import net.minecraft.world.phys.Vec3;
 
-/** Effects for the Max raid capture, modelled on Sword and Shield's. */
+import static dev.raiddenplus.arena.DynamaxFx.getPosAround;
+import static dev.raiddenplus.arena.DynamaxFx.toQuarters;
+import static dev.raiddenplus.arena.TransformStreaks.*;
+import static dev.raiddenplus.battleanim.ModelParts.smooth;
+
 public final class MaxCatchFx {
-    static final int PINK = 0xFFFF9AD8;
-    static final int PINK_DEEP = 0xFFFF6FC0;
-    static final int RED = 0xFFFF2A78;
-    static final int RED_DEEP = 0xFFB8203A;
-    static final int WHITE = 0xFFFFFFFF;
-    static final int DUST = 0xFFB9A58E;
-    static final int STAR = 0xFFFFF3B0;
-    static final int[] ENERGY = {0xFFFF2A60, 0xFFFF4A80, 0xFFE8205A, 0xFFFF8AB4};
-    static final int[] FLASH_RINGS = {0xF2FFF0F6, 0xD9FF9EC0, 0xA6FF6A9A, 0x6BFF6A9A, 0x33E8466E};
-    static final int[] RED_RINGS = {0xD9FF4A80, 0xA6FF2A60, 0x6BE8205A, 0x33B8203A};
+    private static final int WHITE = 0xFFFFFF;
+    private static final int PINK = 0xFF9AD8;
+    private static final int RED = 0xFF2A78;
+    private static final int[] ENERGY_COLOURS = {0xFF2A60, 0xFF4A80, 0xE8205A, 0xFF8AB4};
+    private static final int[] FLASH_RINGS = {0xF2FFF0F6, 0xD9FF9EC0, 0xA6FF6A9A, 0x6BFF6A9A, 0x33E8466E};
 
-    private MaxCatchFx() {
-    }
-
-    public static void energy(TransformStreaks.Sink out, double[] at, double r, double strength, double t, long seed, double[] eyeRight,
-            double[] eyeUp) {
-        if (strength <= 0.01 || r <= 0) return;
-        double[] tilts = {18, 72, -42};
-        double[] turns = {0, 2.1, 4.0};
-        double[] spins = {1.4, -1.1, 0.8};
-        for (int ring = 0; ring < 3; ring++) {
-            double tilt = Math.toRadians(tilts[ring]);
-            double az = turns[ring];
-            double spin = t * spins[ring] + ring * 1.3;
-            double rad = r * (1.3 + 0.12 * ring);
-            int n = 32;
-            int gap = (int) Math.floor(t * 10 + ring * 7) % n;
-            for (int k = 0; k < n; k++) {
-                int d = Math.floorMod(k - gap, n);
-                if (d < 3) continue;
-                double a = 2 * Math.PI * k / n + spin;
-                double x = Math.cos(a);
-                double y = Math.sin(a) * Math.sin(tilt);
-                double z = Math.sin(a) * Math.cos(tilt);
-                double[] p = {at[0] + (x * Math.cos(az) + z * Math.sin(az)) * rad, at[1] + y * rad,
-                        at[2] + (-x * Math.sin(az) + z * Math.cos(az)) * rad};
-                sprite(out, TransformStreaks.SOLID, p, r * 0.11, TransformStreaks.alpha(PINK_DEEP, 0.28 * strength), eyeRight, eyeUp);
-                sprite(out, TransformStreaks.SOLID, p, r * 0.05, TransformStreaks.alpha(k % 4 == 0 ? WHITE : PINK, 0.95 * strength),
-                        eyeRight, eyeUp);
-            }
-        }
-        int beat = (int) Math.floor(t * 5) & 3;
-        double b = new double[]{1, 0.85, 0.7, 0.85}[beat] * strength;
-        DynamaxFx.pixelHalo(out, at, r * 2.0 / 12, 12, 8, new int[]{TransformStreaks.alpha(PINK, 0.3 * b),
-                TransformStreaks.alpha(RED, 0.2 * b), TransformStreaks.alpha(RED_DEEP, 0.1 * b)}, eyeRight, eyeUp);
-        for (int k = 0; k < 12; k++) {
-            double life = 0.5;
-            double phase = t / life + k / 12.0;
-            double step = Math.floor(phase);
-            double u = phase - step;
-            long id = seed * 13 + k * 271L + (long) step * 6007L;
-            double az2 = 2 * Math.PI * DynamaxFx.hash(id, 1);
-            double el = Math.asin(2 * DynamaxFx.hash(id, 2) - 1);
-            double dist = r * (1.15 + 0.6 * u);
-            double[] p = {at[0] + Math.cos(el) * Math.cos(az2) * dist, at[1] + Math.sin(el) * dist,
-                    at[2] + Math.cos(el) * Math.sin(az2) * dist};
-            sprite(out, TransformStreaks.SOLID, p, r * 0.05 * (u < 0.66 ? 1 : 0.5),
-                    TransformStreaks.alpha(k % 3 == 0 ? WHITE : PINK, 0.9 * strength), eyeRight, eyeUp);
-        }
-    }
-
-    public static void ring(TransformStreaks.Sink out, double[] at, double size, double since, double[] eyeRight, double[] eyeUp) {
-        double life = 0.45;
-        if (since < 0 || since > life) return;
-        double u = since / life;
-        double step = DynamaxFx.quarter(u);
-        int n = 12;
-        int hole = (int) Math.round(4 + 7 * step);
-        double px = size * (0.35 + 0.65 * smooth(u)) / (2 * n);
-        double a = 1 - step * 0.85;
-        DynamaxFx.pixelHalo(out, at, px, n, Math.min(n - 1, hole), new int[]{TransformStreaks.alpha(WHITE, a),
-                TransformStreaks.alpha(PINK, a * 0.85), TransformStreaks.alpha(PINK_DEEP, a * 0.6)}, eyeRight, eyeUp);
-    }
-
-    public static void gather(TransformStreaks.Sink out, double[] at, double reach, double t, double strength, long seed, double[] eyeRight,
-            double[] eyeUp) {
+    public static void drawStreams(Sink sink, double[][] starts, double[] end, double width, double t, double strength, long seed,
+            double[] cameraPos, double[] cameraRight, double[] cameraUp) {
         if (strength <= 0.01) return;
-        int n = 18;
-        for (int k = 0; k < n; k++) {
-            double life = 0.5;
-            double phase = t / life + k / (double) n;
-            double step = Math.floor(phase);
-            double u = phase - step;
-            long id = seed * 41 + k * 131L + (long) step * 7919L;
-            double az = 2 * Math.PI * DynamaxFx.hash(id, 1);
-            double el = (DynamaxFx.hash(id, 2) - 0.5) * 2.2;
-            double d = reach * (0.6 + 0.4 * DynamaxFx.hash(id, 3)) * (1 - u * u);
-            double[] dir = {Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)};
-            double[] p = add(at, mul(dir, d));
-            double half = reach * 0.035 * (u < 0.66 ? 1 : 0.5);
-            sprite(out, TransformStreaks.SOLID, p, half, TransformStreaks.alpha(k % 3 == 0 ? WHITE : PINK, 0.9 * strength), eyeRight,
-                    eyeUp);
-            sprite(out, TransformStreaks.SOLID, add(at, mul(dir, d + half * 3)), half * 0.6,
-                    TransformStreaks.alpha(PINK_DEEP, 0.6 * strength), eyeRight, eyeUp);
-        }
-    }
 
-    public static void aura(TransformStreaks.Sink out, double[] at, double r, double t, double strength, long seed, double[] eyeRight,
-            double[] eyeUp) {
-        if (strength <= 0.01) return;
-        int beat = (int) Math.floor(t * 5) & 3;
-        double b = new double[]{1, 0.8, 0.65, 0.8}[beat] * strength;
-        int[] rings = new int[RED_RINGS.length];
-        for (int k = 0; k < rings.length; k++) {
-            rings[k] = TransformStreaks.alpha(RED_RINGS[k], b * 0.7);
-        }
-        DynamaxFx.pixelHalo(out, at, r * 2.2 / 14, 14, 6, rings, eyeRight, eyeUp);
-        int n = 14;
-        for (int k = 0; k < n; k++) {
-            double life = 0.9;
-            double phase = t / life + k / (double) n;
-            double step = Math.floor(phase);
-            double u = phase - step;
-            long id = seed * 17 + k * 389L + (long) step * 104729L;
-            double az = 2 * Math.PI * DynamaxFx.hash(id, 1);
-            double d = r * (1.1 + 0.7 * DynamaxFx.hash(id, 2));
-            double[] p = {at[0] + Math.cos(az) * d, at[1] - r * 1.2 + r * 3.2 * u, at[2] + Math.sin(az) * d};
-            double half = r * (0.28 + 0.2 * DynamaxFx.hash(id, 3)) * Math.ceil((1 - u) * 4) / 4;
-            int colour = k % 2 == 0 ? RED : RED_DEEP;
-            sprite(out, TransformStreaks.PUFF, p, half, TransformStreaks.alpha(colour, 0.6 * strength * Math.min(1, (1 - u) * 3)), eyeRight,
-                    eyeUp);
-            if (k % 3 == 0) {
-                double[] s = {at[0] + Math.cos(az + 1) * r * 1.3, at[1] - r + r * 4 * u, at[2] + Math.sin(az + 1) * r * 1.3};
-                sprite(out, TransformStreaks.SOLID, s, r * 0.06, TransformStreaks.alpha(k % 2 == 0 ? WHITE : PINK, 0.9 * strength),
-                        eyeRight, eyeUp);
+        FxPen pen = new FxPen(sink, toVec3(cameraPos), toVec3(cameraRight), toVec3(cameraUp));
+        for (int stream = 0; stream < starts.length; stream++) {
+            Vec3 from = toVec3(starts[stream]);
+            Vec3 line = toVec3(end).subtract(from);
+            double length = line.length();
+            if (length < 1e-3) continue;
+            Vec3 direction = line.scale(1 / length);
+            double pieceWidth = width * (0.7 + 0.6 * hash(seed + 3, stream)) * strength;
+            int pieceCount = Math.max(2, (int) Math.ceil(length / (pieceWidth * 2.2)));
+            double scroll = t * 1.6 + hash(seed + 5, stream);
+            for (int i = 0; i < pieceCount; i++) {
+                double progress = (i + scroll * pieceCount % 1) / pieceCount;
+                Vec3 piecePos = from.add(line.scale(progress));
+                Vec3 side = direction.cross(pen.cameraPos().subtract(piecePos));
+                if (side.length() < 1e-6) continue;
+                side = side.scale(1 / side.length()).scale(pieceWidth / 2 * (0.6 + 0.4 * progress));
+                pen.drawStrip(piecePos, side, piecePos.add(direction.scale(pieceWidth * 1.2)), side, getFlatUv(SOLID),
+                        argb(ENERGY_COLOURS[(i + stream) % 4], (0.55 + 0.35 * progress) * strength));
             }
+            pen.drawSprite(SOLID, from.add(line.scale((t * 0.9 + hash(seed + 7, stream)) % 1)), width * 0.45,
+                    argb(stream % 2 == 0 ? WHITE : PINK, 0.9 * strength));
         }
     }
 
-    public static void trail(TransformStreaks.Sink out, double[] at, double[] from, double r, double strength, long seed, double[] eye) {
-        double[] d = sub(at, from);
-        double len = len(d);
-        if (len < 1e-3 || strength <= 0.01) return;
-        double[] dir = mul(d, 1 / len);
-        double[] side = cross(dir, sub(eye, at));
-        double sl = len(side);
-        if (sl < 1e-6) return;
-        side = mul(side, 1 / sl);
-        double[] up = cross(side, dir);
-        float[] uv = TransformStreaks.cellUv(TransformStreaks.SOLID);
-        for (int k = 0; k < 9; k++) {
-            double ang = 2 * Math.PI * k / 9 + DynamaxFx.hash(seed, k);
-            double[] off = add(mul(side, Math.cos(ang) * r * 1.15), mul(up, Math.sin(ang) * r * 1.15));
-            double back = len * (1.5 + 1.5 * DynamaxFx.hash(seed + 1, k));
-            double w = r * 0.07;
-            double[] a = add(at, off);
-            double[] b = sub(a, mul(dir, back));
-            double[] wv = mul(cross(dir, sub(eye, a)), 1);
-            double wl = len(wv);
-            if (wl < 1e-6) continue;
-            wv = mul(wv, w / wl);
-            out.quad(concat(sub(a, wv), add(a, wv), add(b, wv), sub(b, wv)),
-                    new float[]{uv[0], uv[1], uv[2], uv[1], uv[2], uv[3], uv[0], uv[3]},
-                    TransformStreaks.alpha(k % 3 == 0 ? WHITE : PINK, 0.75 * strength));
-        }
-    }
-
-    public static void flash(TransformStreaks.Sink out, double[] at, double size, double since, double life, double[] eyeRight,
-            double[] eyeUp) {
-        if (since < 0 || since > life) return;
-        double swell = smooth(since / (life * 0.25));
-        double fade = 1 - smooth((since - life * 0.2) / (life * 0.8));
-        if (fade <= 0) return;
-        sprite(out, TransformStreaks.GLOW, at, size * (0.35 + 0.65 * swell), TransformStreaks.alpha(0xFFFF6A9A, 0.85 * fade), eyeRight,
-                eyeUp);
-        sprite(out, TransformStreaks.CORE, at, size * (0.12 + 0.18 * swell), TransformStreaks.alpha(0xFFFFF0F6, 0.95 * fade), eyeRight,
-                eyeUp);
-        int[] rings = new int[FLASH_RINGS.length];
-        for (int k = 0; k < rings.length; k++) {
-            rings[k] = TransformStreaks.alpha(FLASH_RINGS[k], DynamaxFx.quarter(fade));
-        }
-        DynamaxFx.pixelHalo(out, at, size * (0.4 + 0.6 * swell) / 20, 10, 0, rings, eyeRight, eyeUp);
-    }
-
-    public static void stream(TransformStreaks.Sink out, double[][] starts, double[] to, double width, double t, double strength, long seed,
-            double[] eye, double[] eyeRight, double[] eyeUp) {
-        if (strength <= 0.01) return;
-        float[] uv = TransformStreaks.cellUv(TransformStreaks.SOLID);
-        float[] quv = {uv[0], uv[1], uv[2], uv[1], uv[2], uv[3], uv[0], uv[3]};
-        for (int s = 0; s < starts.length; s++) {
-            double[] from = starts[s];
-            double[] d = sub(to, from);
-            double len = len(d);
-            if (len < 1e-3) continue;
-            double[] dir = mul(d, 1 / len);
-            double w = width * (0.7 + 0.6 * DynamaxFx.hash(seed + 3, s)) * strength;
-            int n = Math.max(2, (int) Math.ceil(len / (w * 2.2)));
-            double run = t * 1.6 + DynamaxFx.hash(seed + 5, s);
-            for (int i = 0; i < n; i++) {
-                double a = (i + (run * n) % 1) / n;
-                if (a > 1) continue;
-                double[] pa = add(from, mul(d, a));
-                double[] side = cross(dir, sub(eye, pa));
-                double sl = len(side);
-                if (sl < 1e-6) continue;
-                side = mul(side, 1 / sl);
-                double half = w / 2 * (0.6 + 0.4 * a);
-                double[] pb = add(pa, mul(dir, w * 1.2));
-                int colour = ENERGY[(i + s) % ENERGY.length];
-                out.quad(concat(sub(pa, mul(side, half)), add(pa, mul(side, half)), add(pb, mul(side, half)), sub(pb, mul(side, half))),
-                        quv, TransformStreaks.alpha(colour, (0.55 + 0.35 * a) * strength));
-            }
-            double u = (t * 0.9 + DynamaxFx.hash(seed + 7, s)) % 1;
-            sprite(out, TransformStreaks.SOLID, add(from, mul(d, u)), width * 0.45,
-                    TransformStreaks.alpha(s % 2 == 0 ? WHITE : PINK, 0.9 * strength), eyeRight, eyeUp);
-        }
-    }
-
-    public static void core(TransformStreaks.Sink out, double[] at, double r, double fill, double t, double[] eyeRight, double[] eyeUp) {
-        if (fill <= 0.01) return;
-        double f = DynamaxFx.quarter(fill);
-        double beat = ((int) Math.floor(t * 8) & 1) == 0 ? 1 : 0.85;
-        int[] rings = {TransformStreaks.alpha(WHITE, 0.85 * f * beat), TransformStreaks.alpha(PINK, 0.7 * f * beat),
-                TransformStreaks.alpha(RED, 0.5 * f * beat), TransformStreaks.alpha(RED_DEEP, 0.3 * f * beat)};
-        DynamaxFx.pixelHalo(out, at, r * (1.2 + 1.6 * f) / 12, 12, 0, rings, eyeRight, eyeUp);
-    }
-
-    public static void dust(TransformStreaks.Sink out, double[] at, double r, double since, double life, int n, long seed,
-            double[] eyeRight, double[] eyeUp) {
-        if (since < 0 || since > life) return;
-        for (int k = 0; k < n; k++) {
-            double az = 2 * Math.PI * (k + 0.5 * DynamaxFx.hash(seed + 9, k)) / n;
-            double d = r * (1.0 + 1.6 * smooth(since / (life * 0.6)));
-            double[] p = {at[0] + Math.cos(az) * d, at[1] + r * 0.25 + r * 0.6 * since / life, at[2] + Math.sin(az) * d};
-            double half = r * (0.35 + 0.25 * DynamaxFx.hash(seed + 10, k)) * Math.ceil((1 - since / life) * 4) / 4;
-            sprite(out, TransformStreaks.PUFF, p, half, TransformStreaks.alpha(DUST, 0.7 * (1 - since / life)), eyeRight, eyeUp);
-        }
-    }
-
-    public static void glint(TransformStreaks.Sink out, double[] at, double size, double since, double[] eyeRight, double[] eyeUp) {
-        double life = 0.4;
-        if (since < 0 || since > life) return;
-        double u = since / life;
-        double k = u < 0.3 ? DynamaxFx.quarter(u / 0.3) : DynamaxFx.quarter((1 - u) / 0.7);
-        sprite(out, TransformStreaks.STAR, at, size * 0.5 * k, TransformStreaks.alpha(WHITE, 0.95), eyeRight, eyeUp);
-        sprite(out, TransformStreaks.GLOW, at, size * 0.6 * k, TransformStreaks.alpha(PINK, 0.5 * k), eyeRight, eyeUp);
-    }
-
-    public static void breakOut(TransformStreaks.Sink out, double[] at, double r, double since, long seed, double[] eyeRight,
-            double[] eyeUp) {
+    public static void drawBreakOut(Sink sink, double[] middle, double radius, double since, long seed, double[] cameraRight,
+            double[] cameraUp) {
         if (since < 0 || since > 1.8) return;
-        flash(out, at, r * 7, since, 0.7, eyeRight, eyeUp);
-        int n = 20;
-        for (int k = 0; k < n; k++) {
-            double az = 2 * Math.PI * (k + 0.4 * DynamaxFx.hash(seed, k)) / n;
-            double u = smooth(Math.min(1, since / 1.1));
-            double d = r * (1 + 3.5 * u * (0.6 + 0.4 * DynamaxFx.hash(seed + 1, k)));
-            double up = r * (0.5 + 9 * since * (0.5 + 0.5 * DynamaxFx.hash(seed + 2, k)));
-            double[] p = {at[0] + Math.cos(az) * d, at[1] + up, at[2] + Math.sin(az) * d};
-            double left = 1 - since / 1.8;
-            double half = r * (0.6 + 0.5 * DynamaxFx.hash(seed + 3, k)) * Math.ceil(left * 5) / 5;
-            sprite(out, TransformStreaks.PUFF, p, half, TransformStreaks.alpha(ENERGY[k % ENERGY.length], 0.8 * Math.min(1, left * 2.5)),
-                    eyeRight, eyeUp);
+
+        FxPen pen = new FxPen(sink, Vec3.ZERO, toVec3(cameraRight), toVec3(cameraUp));
+        Vec3 pos = toVec3(middle);
+        double swell = smooth(since / (0.7 * 0.25));
+        double opacity = 1 - smooth((since - 0.7 * 0.2) / (0.7 * 0.8));
+        if (opacity > 0) {
+            pen.drawSprite(GLOW, pos, radius * 7 * (0.35 + 0.65 * swell), argb(DynamaxFx.FLASH, 0.85 * opacity));
+            pen.drawSprite(CORE, pos, radius * 7 * (0.12 + 0.18 * swell), argb(DynamaxFx.FLASH_CORE, 0.95 * opacity));
+            pen.drawHalo(pos, radius * 7 * (0.4 + 0.6 * swell) / 20, 10, FLASH_RINGS, toQuarters(opacity));
         }
+
+        double spread = smooth(Math.min(1, since / 1.1));
+        double remaining = 1 - since / 1.8;
+        for (int k = 0; k < 20; k++) {
+            Vec3 piecePos = getPosAround(pos, 2 * Math.PI * (k + 0.4 * hash(seed, k)) / 20,
+                    radius * (1 + 3.5 * spread * (0.6 + 0.4 * hash(seed + 1, k))),
+                    radius * (0.5 + 9 * since * (0.5 + 0.5 * hash(seed + 2, k))));
+            pen.drawSprite(PUFF, piecePos, radius * (0.6 + 0.5 * hash(seed + 3, k)) * Math.ceil(remaining * 5) / 5,
+                    argb(ENERGY_COLOURS[k % 4], 0.8 * Math.min(1, remaining * 2.5)));
+        }
+
+        if (since >= 1.2) return;
         for (int k = 0; k < 24; k++) {
-            double az = 2 * Math.PI * DynamaxFx.hash(seed + 4, k);
-            double sp = r * (4 + 4 * DynamaxFx.hash(seed + 5, k));
-            double[] p = {at[0] + Math.cos(az) * sp * since * 0.5, at[1] + sp * since, at[2] + Math.sin(az) * sp * since * 0.5};
-            double half = r * 0.12 * (3 - Math.floor(Math.min(0.99, since / 1.2) * 3)) / 3;
-            if (since < 1.2) {
-                sprite(out, TransformStreaks.SOLID, p, half, TransformStreaks.alpha(k % 3 == 0 ? WHITE : RED, 0.9), eyeRight, eyeUp);
-            }
+            double speed = radius * (4 + 4 * hash(seed + 5, k));
+            pen.drawSprite(SOLID, getPosAround(pos, 2 * Math.PI * hash(seed + 4, k), speed * since * 0.5, speed * since),
+                    radius * 0.12 * (3 - Math.floor(since / 1.2 * 3)) / 3, argb(k % 3 == 0 ? WHITE : RED, 0.9));
         }
     }
 
-    private static void sprite(TransformStreaks.Sink out, int cell, double[] at, double half, int argb, double[] eyeRight, double[] eyeUp) {
-        if (half <= 0) return;
-        double[] x = mul(eyeRight, half);
-        double[] y = mul(eyeUp, half);
-        float[] c = TransformStreaks.cellUv(cell);
-        out.quad(concat(sub(sub(at, x), y), sub(add(at, x), y), add(add(at, x), y), add(sub(at, x), y)),
-                new float[]{c[0], c[3], c[2], c[3], c[2], c[1], c[0], c[1]}, argb);
-    }
-
-    private static double[] add(double[] a, double[] b) {
-        return new double[]{a[0] + b[0], a[1] + b[1], a[2] + b[2]};
-    }
-
-    private static double[] sub(double[] a, double[] b) {
-        return new double[]{a[0] - b[0], a[1] - b[1], a[2] - b[2]};
-    }
-
-    private static double[] mul(double[] a, double k) {
-        return new double[]{a[0] * k, a[1] * k, a[2] * k};
-    }
-
-    private static double len(double[] a) {
-        return Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-    }
-
-    private static double[] cross(double[] a, double[] b) {
-        return new double[]{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
-    }
-
-    private static double[] concat(double[] a, double[] b, double[] c, double[] d) {
-        return new double[]{a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]};
-    }
+    private static Vec3 toVec3(double[] xyz) { return new Vec3(xyz[0], xyz[1], xyz[2]); }
 }

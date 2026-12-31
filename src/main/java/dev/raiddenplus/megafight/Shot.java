@@ -4,144 +4,154 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 
-/** A live hit volume of a move, simulated on the server each tick. */
 final class Shot {
     static final double STEP = 0.5;
     static final double LINE_HEIGHT = 2;
     static final double LINE_HEIGHT_MIN = 2.5;
     static final double LINE_BELOW = 0.5;
-    boolean line;
-    boolean rolls;
-    Vec3 dir = Vec3.ZERO;
-    double length, fullLength;
-    long lineStart;
-    int lineTicks;
+    private static final AtomicInteger NEXT_ID = new AtomicInteger();
+
+    record Landing(ZaMoves.Attack attack, ZaMoves.Bullet bullet) {}
+
+    final int id = NEXT_ID.incrementAndGet();
     final MoveAction action;
     final ZaMoves.Attack attack;
     final ZaMoves.Bullet bullet;
+    @Nullable
+    ZaBosses.ShotDefinition bossDef;
     Vec3 pos;
     Vec3 velocity;
-    long starts;
-    long until;
-    boolean pierce;
-    final double fullRadius;
-    double radius;
-    double growFrom;
-    long growStart;
-    int growTicks, repeatEvery;
+    Vec3 direction = Vec3.ZERO;
+    Vec3 riderOffset = Vec3.ZERO;
+    @Nullable Vec3 rayEnd;
+    @Nullable Vec3 lastRiderPos;
+    @Nullable Vec3 iciclePos;
+    @Nullable
+    Predicate<AABB> hitTest;
+    @Nullable Combatant homing;
+    @Nullable Combatant rider;
+
+    final boolean isFlying;
+
+    boolean isLine;
+    boolean isRolling;
+    boolean pierces;
     boolean lingers;
-    private final Map<UUID, Long> lastHit = new HashMap<>();
-    final boolean flies;
-    @Nullable
-    Predicate<AABB> where;
-    double trainer;
-    int grace;
     boolean quiet;
-    boolean spares;
-    boolean soft;
-    double pushes = 1;
-    @Nullable
-    Combatant homing, rider;
-    Set<Combatant> hit = new HashSet<>();
+    boolean sparesTrainers;
+    boolean isSoft;
+    boolean isSpent;
+
+    final double fullRadius;
+
+    double radius;
+    double startRadius;
+    double growFrom;
+    double length;
+    double fullLength;
+    double trainerDamage;
+    double pushScale = 1;
+    long startsAt;
+    long endsAt;
+    long bornAt;
+    long growStartedAt;
+    long lineStartedAt;
+    long nextChildAt = Long.MAX_VALUE;
+    int growTicks;
+    int lineTicks;
+    int repeatEvery;
+    int graceTicks;
+    int fallenDrops;
+    int hitCount;
+    Set<Combatant> hitCombatants = new HashSet<>();
     Set<UUID> hitTrainers = new HashSet<>();
-    int fell;
-    boolean spent;
-    int hits;
+
+    private final Map<UUID, Long> lastHit = new HashMap<>();
     final List<Landing> landing = new ArrayList<>(0);
+    final ArrayDeque<Vec3> recentPositions = new ArrayDeque<>(0);
 
-    record Landing(ZaMoves.Attack attack, ZaMoves.Bullet bullet) {
-    }
-
-    @Nullable
-    Vec3 setsOff;
-    final ArrayDeque<Vec3> was = new ArrayDeque<>(0);
-    Vec3 ahead = Vec3.ZERO;
-
-    final int id = NEXT_ID.incrementAndGet();
-    @Nullable
-    ZaBosses.Def def;
-    long born;
-    long childAt = Long.MAX_VALUE;
-    @Nullable
-    Vec3 rayTo;
-    double first;
-    @Nullable
-    Vec3 fellAt;
-    private static final AtomicInteger NEXT_ID = new AtomicInteger();
-
-    Shot(MoveAction action, ZaMoves.Attack attack, ZaMoves.Bullet bullet, Vec3 pos, Vec3 velocity, long until, double radius) {
+    Shot(MoveAction action, ZaMoves.Attack attack, ZaMoves.Bullet bullet, Vec3 pos, Vec3 velocity, long endsAt, double radius) {
         this.action = action;
         this.attack = attack;
         this.bullet = bullet;
         this.pos = pos;
         this.velocity = velocity;
-        this.until = until;
+        this.endsAt = endsAt;
         this.radius = radius;
         this.fullRadius = radius;
-        this.flies = velocity.lengthSqr() > 1.0E-8;
+        this.isFlying = velocity.lengthSqr() > 1.0E-8;
     }
 
-    void grow(long now) {
-        if (rolls) {
-            length = Math.min(fullLength, RollingWave.on((now - lineStart + 1) / 20.0));
+    Shot(MoveAction action, ZaBosses.ShotDefinition bossDef, Vec3 pos, Vec3 velocity, long now, int ticks, double radius) {
+        this(action, MoveShape.DEFAULT_ATTACK, new ZaMoves.Bullet(bossDef.speed(), bossDef.life(), bossDef.distance(), bossDef.homing(),
+                bossDef.shape(), bossDef.radius(), bossDef.height(), bossDef.scalesWithBoss()), pos, velocity, now + ticks, radius);
+        this.bossDef = bossDef;
+        bornAt = now;
+        startRadius = radius;
+    }
+
+    Shot(MoveAction action, Vec3 pos, long endsAt, double radius) {
+        this(action, MoveShape.getFirstAttack(action.move), MoveShape.getFirstBullet(MoveShape.getFirstAttack(action.move)), pos, Vec3.ZERO,
+                endsAt, radius);
+    }
+
+    void updateSize(long now) {
+        if (isRolling) {
+            length = Math.min(fullLength, RollingWave.getDistance((now - lineStartedAt + 1) / 20.0));
             return;
         }
-        if (line) {
-            length = lineTicks <= 0 ? fullLength : fullLength * Math.clamp((now - lineStart + 1) / (double) lineTicks, 0, 1);
+        if (isLine) {
+            if (lineTicks <= 0) length = fullLength;
+            else length = fullLength * Math.clamp((now - lineStartedAt + 1) / (double) lineTicks, 0, 1);
             return;
         }
         if (growTicks <= 0) return;
-        double t = Math.clamp((now - growStart) / (double) growTicks, 0, 1);
-        radius = growFrom + (fullRadius - growFrom) * t;
+        double progress = Math.clamp((now - growStartedAt) / (double) growTicks, 0, 1);
+        radius = growFrom + (fullRadius - growFrom) * progress;
     }
 
-    boolean due(UUID who, long now) {
+    boolean stopsOnHit() { return (isFlying || isRolling) && !pierces; }
+
+    boolean tryHitAgain(UUID target, long now) {
         if (repeatEvery <= 0) return true;
-        Long last = lastHit.get(who);
-        if (last != null && now - last < repeatEvery) return false;
-        lastHit.put(who, now);
+        Long lastTime = lastHit.get(target);
+        if (lastTime != null && now - lastTime < repeatEvery) return false;
+        lastHit.put(target, now);
         return true;
     }
 
     boolean touches(AABB box) {
-        if (where != null) return where.test(box);
-        if (rayTo != null) {
-            AABB wide = box.inflate(radius);
-            return wide.contains(pos) || wide.clip(pos, rayTo).isPresent();
+        if (hitTest != null) return hitTest.test(box);
+        if (rayEnd != null) {
+            AABB widened = box.inflate(radius);
+            return widened.contains(pos) || widened.clip(pos, rayEnd).isPresent();
         }
-        if (line) {
+
+        if (isLine) {
             double top = pos.y + Math.max(LINE_HEIGHT_MIN, radius * LINE_HEIGHT);
             if (box.minY > top || box.maxY < pos.y - LINE_BELOW) return false;
-            double cx = (box.minX + box.maxX) / 2 - pos.x;
-            double cz = (box.minZ + box.maxZ) / 2 - pos.z;
-            if (rolls) {
-                double on = cx * dir.x + cz * dir.z;
-                double aside = Math.abs(cx * dir.z - cz * dir.x);
-                double wide = Math.max(box.getXsize(), box.getZsize()) / 2;
-                double out = Math.min(1, aside / radius);
-                double front = length + radius * (RollingWave.AHEAD - RollingWave.TRAILS * out * out);
-                return aside <= radius + wide && on - wide <= front && on + wide >= front - RollingWave.THICK;
-            }
-            double along = Math.clamp(cx * dir.x + cz * dir.z, 0, length);
-            double ox = cx - dir.x * along;
-            double oz = cz - dir.z * along;
+            double centreX = (box.minX + box.maxX) / 2 - pos.x;
+            double centreZ = (box.minZ + box.maxZ) / 2 - pos.z;
+            double alongLine = centreX * direction.x + centreZ * direction.z;
             double half = Math.max(box.getXsize(), box.getZsize()) / 2;
-            return ox * ox + oz * oz <= (radius + half) * (radius + half);
+            if (isRolling) {
+                double sideDistance = Math.abs(centreX * direction.z - centreZ * direction.x);
+                double sideShare = Math.min(1, sideDistance / radius);
+                double front = length + radius * (RollingWave.MIDDLE_AHEAD - RollingWave.SIDES_BEHIND * sideShare * sideShare);
+                return sideDistance <= radius + half && alongLine - half <= front && alongLine + half >= front - RollingWave.THICKNESS;
+            }
+            double along = Math.clamp(alongLine, 0, length);
+            double offX = centreX - direction.x * along, offZ = centreZ - direction.z * along;
+            return offX * offX + offZ * offZ <= (radius + half) * (radius + half);
         }
-        double cx = Math.clamp(pos.x, box.minX, box.maxX);
-        double cz = Math.clamp(pos.z, box.minZ, box.maxZ);
-        double flat = Math.hypot(pos.x - cx, pos.z - cz);
-        return flat <= radius && pos.y >= box.minY - radius && pos.y <= box.maxY + radius;
+
+        double closestX = Math.clamp(pos.x, box.minX, box.maxX);
+        double closestZ = Math.clamp(pos.z, box.minZ, box.maxZ);
+        double distance = Math.hypot(pos.x - closestX, pos.z - closestZ);
+        return distance <= radius && pos.y >= box.minY - radius && pos.y <= box.maxY + radius;
     }
 }

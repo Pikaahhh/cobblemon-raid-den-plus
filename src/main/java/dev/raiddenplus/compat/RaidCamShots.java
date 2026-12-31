@@ -2,144 +2,116 @@ package dev.raiddenplus.compat;
 
 import dev.raiddenplus.compat.RaidCamFrame.Body;
 import dev.raiddenplus.compat.RaidCamFrame.Style;
-import dev.raiddenplus.compat.RaidCamFrame.V;
+import dev.raiddenplus.compat.RaidCamFrame.Vec;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiFunction;
 
-/** The shots RaidCamClient picks from. */
-public final class RaidCamShots {
-    public static final double LENS_CALL = 42;
-    public static final double LENS_ATTACK = 48;
-    public static final double LENS_WIND = 55;
-    public static final double LENS_HIT = 45;
-    public static final double LENS_SHRINK = 52;
-    public static final double PUSH = 0.08;
+final class RaidCamShots {
+    private static final double LENS_CALL = 42;
+    private static final double LENS_ATTACK = 48;
+    private static final double LENS_WIND = 55;
+    private static final double LENS_HIT = 45;
+    private static final double LENS_SHRINK = 52;
+    private static final double PUSH_IN = 0.08;
 
-    private RaidCamShots() {
+    private static List<Style> createShots(int firstSide, BiFunction<Double, Integer, Style> shot, double... distances) {
+        List<Style> shots = new ArrayList<>();
+        for (double scale : distances) for (int side : new int[]{firstSide, -firstSide}) shots.add(shot.apply(scale, side));
+        return shots;
     }
 
-    private static String side(int side) {
-        return side > 0 ? "right" : "left";
+    static List<Style> getAttackShots(Body user, Body target, Vec facing, int firstSide) {
+        Vec userFeet = user.feet();
+        double userHeight = user.height(), userWidth = user.width();
+        Vec forward = target == null ? facing.flat() : target.feet().subtract(userFeet).flat();
+        double eyeHeight;
+        if (userHeight > 5) eyeHeight = userHeight * 0.4;
+        else eyeHeight = Math.min(4, Math.max(0.8, userHeight * 0.55 + 0.5));
+        Vec userMiddle = user.getPointAt(0.55);
+        Vec targetMiddle;
+        if (target == null) targetMiddle = userFeet.add(forward.scale(10)).add(0, userHeight * 0.5, 0);
+        else targetMiddle = target.getPointAt(0.45);
+        List<Body> subjects = target == null ? List.of(user) : List.of(user, target);
+        return createShots(firstSide, (scale, side) -> {
+            double back = Math.max(1.6 + userWidth * 0.5, (userHeight * 1.5 + userWidth * 0.5 + 2.6) * scale);
+            double sideways = (userWidth * 0.5 + 1.2 + userHeight * 0.35) * scale;
+            Vec eye = userFeet.subtract(forward.scale(back)).add(forward.right().scale(side * sideways)).add(0, eyeHeight, 0);
+            return new Style(eye, lookBetween(eye, userMiddle, targetMiddle, 0.42), userMiddle, PUSH_IN, LENS_ATTACK, subjects, userFeet);
+        }, 1.0, 0.8, 0.62, 0.48, 1.3);
     }
 
-    public static List<Style> attack(Body user, Body target, V facing, int first) {
-        List<Style> out = new ArrayList<>();
-        V up = user.feet();
-        double uh = user.h();
-        double uw = user.w();
-        V f = target == null ? facing.flat() : target.feet().sub(up).flat();
-        V r = new V(-f.z(), 0, f.x());
-        double rise = uh > 5 ? uh * 0.4 : Math.min(4, Math.max(0.8, uh * 0.55 + 0.5));
-        V uMid = user.at(0.55);
-        V tMid = target == null ? up.add(f.scale(10)).add(0, uh * 0.5, 0) : target.at(0.45);
-        List<Body> of = target == null ? List.of(user) : List.of(user, target);
-        for (double k : new double[]{1.0, 0.8, 0.62, 0.48, 1.3}) {
-            for (int side : new int[]{first, -first}) {
-                double back = Math.max(1.6 + uw * 0.5, (uh * 1.5 + uw * 0.5 + 2.6) * k);
-                double off = (uw * 0.5 + 1.2 + uh * 0.35) * k;
-                V cam = up.sub(f.scale(back)).add(r.scale(side * off)).add(0, rise, 0);
-                V look = between(cam, uMid, tMid, 0.42);
-                out.add(new Style(cam, look, uMid, PUSH, LENS_ATTACK, of, up, "behind the Pokémon, " + side(side) + " shoulder x" + k));
-            }
+    static List<Style> getShrinkShots(Body pokemon, Vec toBoss, int firstSide) {
+        Vec feet = pokemon.feet();
+        Vec forward = toBoss.flat();
+        double height = pokemon.height(), width = pokemon.width();
+        Vec look = feet.add(0, height * 0.42, 0);
+        return createShots(firstSide, (scale, side) -> {
+            double distance = (height * 0.95 + width * 0.5 + 3) * scale;
+            Vec eye = feet.add(forward.scale(distance)).add(forward.right().scale(side * distance * 0.45)).add(0, 1.4 + height * 0.08, 0);
+            return new Style(eye, look, look, PUSH_IN * 2, LENS_SHRINK, List.of(pokemon), feet);
+        }, 1.0, 0.85, 1.2, 0.7);
+    }
+
+    static List<Style> getCallShots(Body trainer, Body user, int firstSide) {
+        Vec forward = user.feet().subtract(trainer.feet()).flat();
+        double apart = Math.hypot(user.feet().x() - trainer.feet().x(), user.feet().z() - trainer.feet().z());
+        Vec middle = trainer.feet().lerp(user.feet(), 0.5);
+        double userHeight = user.height();
+        Vec look = middle.add(0, Math.max(1.0, userHeight * 0.45), 0);
+        return createShots(firstSide, (scale, side) -> {
+            double distance = Math.max(4, apart * 0.75 + userHeight * 0.8 + 1.5) * scale;
+            Vec eye = middle.add(forward.right().scale(side * distance)).add(forward.scale(distance * 0.45)).add(0, 1.5, 0);
+            return new Style(eye, look, look, PUSH_IN * 0.75, LENS_CALL, List.of(trainer, user), middle);
+        }, 1.0, 0.8, 1.25, 0.65);
+    }
+
+    static List<Style> getWindUpShots(Body boss, Vec targetsCentre, int firstSide) {
+        Vec feet = boss.feet();
+        Vec forward = feet.subtract(targetsCentre).flat();
+        double gap = Math.hypot(feet.x() - targetsCentre.x(), feet.z() - targetsCentre.z());
+        double bossWidth = boss.width();
+        Vec look = boss.getPointAt(0.6);
+        return createShots(firstSide, (scale, side) -> {
+            double distance = Math.max(bossWidth * 0.5 + 3, gap * scale);
+            Vec eye = feet.subtract(forward.scale(distance)).add(forward.right().scale(side * (bossWidth * 0.3 + 2 + gap * 0.15)))
+                    .add(0, 1.2, 0);
+            return new Style(eye, look, look, PUSH_IN * 0.5, LENS_WIND, List.of(boss), feet);
+        }, 0.7, 0.85, 1.0, 0.55);
+    }
+
+    static List<Style> getHitShots(Body boss, List<Body> targets, int firstSide) {
+        if (targets.isEmpty()) return List.of();
+
+        Vec targetsCentre = getCentre(targets);
+        Vec forward = boss.feet().subtract(targetsCentre).flat();
+        double tallest = 0, spread = 0;
+        for (Body target : targets) {
+            tallest = Math.max(tallest, target.height());
+            spread = Math.max(spread, Math.hypot(target.feet().x() - targetsCentre.x(), target.feet().z() - targetsCentre.z())
+                    + target.width() * 0.5);
         }
-        return out;
+
+        Vec look = targetsCentre.add(0, tallest * 0.5, 0);
+        double baseHeight = tallest * 0.55 + 0.7;
+        double eyeHeight = baseHeight > 5 ? 5 + (baseHeight - 5) * 0.55 : baseHeight;
+        double baseDistance = tallest * 1.3 + spread + 2.5;
+        return createShots(firstSide, (scale, side) -> {
+            double distance = baseDistance * scale;
+            Vec eye = targetsCentre.add(forward.scale(distance)).add(forward.right().scale(side * distance * 0.7)).add(0, eyeHeight, 0);
+            return new Style(eye, look, look, PUSH_IN, LENS_HIT, targets, targetsCentre);
+        }, 1.0, 0.8, 1.25, 0.62);
     }
 
-    public static List<Style> shrinking(Body mon, V toBoss, int first) {
-        List<Style> out = new ArrayList<>();
-        V mp = mon.feet();
-        V f = toBoss.flat();
-        V r = new V(-f.z(), 0, f.x());
-        double h = mon.h();
-        double w = mon.w();
-        V look = mp.add(0, h * 0.42, 0);
-        for (double k : new double[]{1.0, 0.85, 1.2, 0.7}) {
-            for (int side : new int[]{first, -first}) {
-                double d = (h * 0.95 + w * 0.5 + 3) * k;
-                V cam = mp.add(f.scale(d)).add(r.scale(side * d * 0.45)).add(0, 1.4 + h * 0.08, 0);
-                out.add(new Style(cam, look, look, PUSH * 2, LENS_SHRINK, List.of(mon), mp, "the giant whole, " + side(side) + " x" + k));
-            }
-        }
-        return out;
+    private static Vec lookBetween(Vec eye, Vec first, Vec second, double firstWeight) {
+        Vec direction = first.subtract(eye).normalize().scale(firstWeight).add(second.subtract(eye).normalize().scale(1 - firstWeight));
+        return eye.add((direction.lengthSqr() < 1e-6 ? second.subtract(eye) : direction).normalize().scale(10));
     }
 
-    public static List<Style> call(Body trainer, Body user, int first) {
-        List<Style> out = new ArrayList<>();
-        V a = user.feet().sub(trainer.feet()).flat();
-        double apart = Math.hypot(user.x() - trainer.x(), user.z() - trainer.z());
-        V p = new V(-a.z(), 0, a.x());
-        V middle = trainer.feet().lerp(user.feet(), 0.5);
-        double uh = user.h();
-        V look = middle.add(0, Math.max(1.0, uh * 0.45), 0);
-        for (double k : new double[]{1.0, 0.8, 1.25, 0.65}) {
-            for (int side : new int[]{first, -first}) {
-                double d = Math.max(4, apart * 0.75 + uh * 0.8 + 1.5) * k;
-                V cam = middle.add(p.scale(side * d)).add(a.scale(d * 0.45)).add(0, 1.5, 0);
-                out.add(new Style(cam, look, look, PUSH * 0.75, LENS_CALL, List.of(trainer, user), middle,
-                        "the trainer and the Pokémon, " + side(side) + " x" + k));
-            }
-        }
-        return out;
-    }
-
-    public static List<Style> windUp(Body boss, V targetsAt, int first) {
-        List<Style> out = new ArrayList<>();
-        V bp = boss.feet();
-        V tc = targetsAt;
-        V f = bp.sub(tc).flat();
-        V r = new V(-f.z(), 0, f.x());
-        double gap = Math.hypot(bp.x() - tc.x(), bp.z() - tc.z());
-        double bh = boss.h();
-        double bw = boss.w();
-        V look = boss.at(0.6);
-        for (double k : new double[]{0.7, 0.85, 1.0, 0.55}) {
-            for (int side : new int[]{first, -first}) {
-                double d = Math.max(bw * 0.5 + 3, gap * k);
-                V cam = bp.sub(f.scale(d)).add(r.scale(side * (bw * 0.3 + 2 + gap * 0.15))).add(0, 1.2, 0);
-                out.add(new Style(cam, look, look, PUSH * 0.5, LENS_WIND, List.of(boss), bp,
-                        "low up at the boss, " + side(side) + " x" + k));
-            }
-        }
-        return out;
-    }
-
-    public static List<Style> hit(Body boss, List<Body> targets, int first) {
-        List<Style> out = new ArrayList<>();
-        if (targets.isEmpty()) return out;
-        V tc = centre(targets);
-        V f = boss.feet().sub(tc).flat();
-        V r = new V(-f.z(), 0, f.x());
-        double th = 0;
-        double spread = 0;
-        for (Body e : targets) {
-            th = Math.max(th, e.h());
-            spread = Math.max(spread, Math.hypot(e.x() - tc.x(), e.z() - tc.z()) + e.w() * 0.5);
-        }
-        V look = tc.add(0, th * 0.5, 0);
-        double eyeUp = th * 0.55 + 0.7;
-        if (eyeUp > 5) eyeUp = 5 + (eyeUp - 5) * 0.55;
-        for (double k : new double[]{1.0, 0.8, 1.25, 0.62}) {
-            for (int side : new int[]{first, -first}) {
-                double d = (th * 1.3 + spread + 2.5) * k;
-                V cam = tc.add(f.scale(d)).add(r.scale(side * d * 0.7)).add(0, eyeUp, 0);
-                out.add(new Style(cam, look, look, PUSH, LENS_HIT, targets, tc, "on the Pokémon hit, " + side(side) + " x" + k));
-            }
-        }
-        return out;
-    }
-
-    static V between(V eye, V a, V b, double w) {
-        V d = a.sub(eye).normalize().scale(w).add(b.sub(eye).normalize().scale(1 - w));
-        return eye.add((d.lengthSqr() < 1e-6 ? b.sub(eye) : d).normalize().scale(10));
-    }
-
-    public static V centre(List<Body> es) {
-        if (es.isEmpty()) return V.ZERO;
-        V sum = V.ZERO;
-        for (Body e : es) {
-            sum = sum.add(e.feet());
-        }
-        return sum.scale(1.0 / es.size());
+    static Vec getCentre(List<Body> bodies) {
+        Vec sum = Vec.ZERO;
+        for (Body body : bodies) sum = sum.add(body.feet());
+        return sum.scale(1.0 / bodies.size());
     }
 }

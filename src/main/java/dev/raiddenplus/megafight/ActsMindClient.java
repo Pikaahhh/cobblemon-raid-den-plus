@@ -1,10 +1,8 @@
 package dev.raiddenplus.megafight;
 
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
-import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.compat.RaidRender;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
@@ -12,325 +10,286 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
-/** Client side of the acts that work on a trainer or the boss itself. */
+import static dev.raiddenplus.maxmove.MaxMoveFx.clamp01;
+import static dev.raiddenplus.maxmove.MaxMoveFx.smooth;
+
 public final class ActsMindClient {
-    private static final List<Shown> ALL = new ArrayList<>();
-    private static final PenPainter PAINTER = new PenPainter();
-    private static float partial;
-
-    private ActsMindClient() {
-    }
-
-    static void add() {
-        view("bulkup", new Raise(true));
-        view("calmmind", new Raise(false));
-        view("detect", DETECT);
-        view("teleport", new Teleport());
-        view("wish", new Wish());
-        view("charm", new Charm());
-        view("confuseray", new Confuse());
-        view("willowisp", new Wisps());
-        view("hypnosis", new Gaze());
-        view("dazzlinggleam", new Gleam());
-        view("psychic", new Lift());
-        view("freezedry", new Freeze());
-        RaidRender.collect(false, ActsMindClient::submit);
-        ClientTickEvents.START_CLIENT_TICK.register(ActsMindClient::tick);
-    }
-
-    private static void view(String move, Shown view) {
-        ALL.add(view);
-        BossActsClient.add(move, view);
-    }
-
-    private static @Nullable Entity entity(int id) {
-        Minecraft mc = Minecraft.getInstance();
-        return id < 0 || mc.level == null ? null : mc.level.getEntity(id);
-    }
-
-    private static double tall(Entity e) {
-        return e.getId() == MegaFightClient.state().boss() ? Math.max(MegaFight.BOSS_TALL * MegaFight.METRE, e.getBbHeight())
-                : e.getBbHeight();
-    }
-
-    private abstract static class Shown implements BossActsClient.View {
-        record On(int step, int who, Vec3 at, double since, double until) {
-        }
-
-        int step;
-        int user = -1;
-        double since, lasts;
-        Vec3 at = Vec3.ZERO;
-        Vec3 way = Vec3.ZERO;
-        final List<On> on = new ArrayList<>();
-
-        @Override
-        public final void handle(MegaFightNet.Fx fx) {
-            user = fx.user();
-            said(fx, fx.target(), new Vec3(fx.x(), fx.y(), fx.z()), new Vec3(fx.dx(), fx.dy(), fx.dz()), HandFxClient.now());
-        }
-
-        abstract void said(MegaFightNet.Fx fx, int step, Vec3 at, Vec3 way, double t);
-
-        final void goes(int next, MegaFightNet.Fx fx, Vec3 at, Vec3 way, double t) {
-            this.at = at;
-            this.way = way;
-            step = next;
-            since = t;
-            lasts = Math.max(1, fx.ticks()) / 20.0;
-        }
-
-        final void puts(MegaFightNet.Fx fx, int step, Vec3 at, double t) {
-            int who = (int) fx.grow();
-            on.removeIf(o -> o.step == step && o.who == who);
-            on.add(new On(step, who, at, t, t + fx.ticks() / 20.0));
-        }
-
-        final void takes(int step) {
-            on.removeIf(o -> o.step == step);
-        }
-
-        final double k(double t) {
-            return Mth.clamp((t - since) / lasts, 0, 1);
-        }
-
-        final @Nullable Vec3 boss() {
-            Entity e = entity(user);
-            return e == null ? null : e.getPosition(partial);
-        }
-
-        final double bossWide() {
-            Entity e = entity(user);
-            return e == null ? 1.5 : e.getBbWidth();
-        }
-
-        final double bossTall() {
-            Entity e = entity(user);
-            return e == null ? MegaFight.BOSS_TALL : tall(e);
-        }
-
-        final Vec3 mouth(double ahead) {
-            Entity e = entity(user);
-            if (e == null) return at;
-            Vec3 mouth = BodyPoints.muzzle(e);
-            Vec3 out = Vec3.directionFromRotation(0, e.getYRot());
-            return (mouth != null ? mouth : e.getPosition(partial).add(out.scale(e.getBbWidth() / 2)).add(0, tall(e) * 0.7, 0))
-                    .add(out.scale(ahead));
-        }
-
-        void draw(GuardPen p, double t) {
-            for (Iterator<On> it = on.iterator(); it.hasNext();) {
-                On o = it.next();
-                Entity e = entity(o.who);
-                if (t >= o.until || e == null || MegaFightRoll.isDown(e)) {
-                    it.remove();
-                } else if (!e.isSpectator()) {
-                    drawOn(p, o, e.getPosition(partial), e.getBbWidth(), e.getBbHeight(), Mth.clamp((o.until - t) / 0.6, 0, 1), t);
-                }
-            }
-        }
-
-        void drawOn(GuardPen p, On o, Vec3 at, double w, double h, double left, double t) {
-        }
-
-        @Override
-        public void clear() {
-            step = GuardAct.OFF;
-            on.clear();
-        }
-    }
-
-    private abstract static class Drifting extends Shown {
-        private static final class Out {
-            Vec3 from, to, way;
-            double saidAt;
-            double goneAt = -1;
-            double ends;
-            boolean met;
-        }
-
-        private static final double SAID = 0.1;
-        private static final double FADES = 0.5;
-        private static final double KEPT = 0.8;
-        private final Map<Integer, Out> out = new HashMap<>();
-        double wide;
-
-        final boolean drifts(MegaFightNet.Fx fx, int step, Vec3 at, Vec3 way, double t) {
-            if (step == MindDrifts.AT) {
-                Out o = out.get(fx.flags());
-                if (o == null || o.goneAt >= 0) {
-                    out.put(fx.flags(), o = new Out());
-                    o.from = at;
-                } else {
-                    o.from = where(o, t);
-                }
-                o.to = at;
-                o.way = way.scale(20);
-                o.saidAt = t;
-                o.ends = t + fx.ticks() / 20.0;
-                wide = fx.radius();
-                return true;
-            }
-            if (step != MindDrifts.GONE) return false;
-            Out o = out.get(fx.flags());
-            if (o != null) {
-                o.from = o.to = at;
-                o.goneAt = t;
-                o.met = way.y > 0;
-            }
-            return true;
-        }
-
-        private static Vec3 where(Out o, double t) {
-            double since = Math.min(t - o.saidAt, 3 * SAID);
-            return o.from.lerp(o.to, Mth.clamp(since / SAID, 0, 1)).add(o.way.scale(since));
-        }
-
-        final void all(double t) {
-            for (Out o : out.values()) {
-                if (o.goneAt < 0) {
-                    o.from = o.to = where(o, t);
-                    o.goneAt = t;
-                }
-            }
-        }
-
-        @Override
-        void draw(GuardPen p, double t) {
-            super.draw(p, t);
-            out.values().removeIf(o -> o.goneAt >= 0 && t - o.goneAt > KEPT);
-            for (Out o : out.values()) {
-                if (o.goneAt >= 0) {
-                    gone(p, o.from, o.met, t - o.goneAt);
-                } else {
-                    Vec3 at = where(o, t);
-                    drift(p, at, o.way, Mth.clamp((o.ends - t) / FADES, 0.1, 1), t);
-                }
-            }
-        }
-
-        abstract void drift(GuardPen p, Vec3 at, Vec3 way, double going, double t);
-
-        abstract void gone(GuardPen p, Vec3 at, boolean met, double age);
-
-        @Override
-        public void clear() {
-            super.clear();
-            out.clear();
-        }
-    }
-
-    private static final class Raise extends Shown {
-        private final boolean bulk;
-
-        Raise(boolean bulk) {
-            this.bulk = bulk;
-        }
-
-        @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            goes(next, fx, at, way, t);
-        }
-
-        @Override
-        void draw(GuardPen p, double t) {
-            Vec3 b = boss();
-            if (step == GuardAct.OFF || b == null) return;
-            double age = step == RaiseAct.RAISED ? t - since : 99;
-            double left = step == RaiseAct.RAISED ? 1 : 1 - k(t);
-            if (bulk) {
-                MindFx.bulk(p, b.x, b.y, b.z, bossWide(), bossTall(), age, left, t);
-            } else {
-                MindFx.calm(p, b.x, b.y, b.z, bossWide(), bossTall(), age, left, t);
-            }
-        }
-    }
-
+    private static final ActsPainter PAINTER = new ActsPainter(true);
     private static final Detect DETECT = new Detect();
+    private static final Lift LIFT = new Lift();
 
-    private static final class Detect extends Shown {
-        private int left;
-        private double slipAt = -99;
-        private double far;
-        private double side;
+    private ActsMindClient() {}
+
+    static void register() {
+        PAINTER.addView("bulkup", new Raise(true));
+        PAINTER.addView("calmmind", new Raise(false));
+        PAINTER.addView("detect", DETECT);
+        PAINTER.addView("teleport", new Teleport());
+        PAINTER.addView("wish", new Wish());
+        PAINTER.addView("charm", new Charm());
+        PAINTER.addView("confuseray", new Confuse());
+        PAINTER.addView("willowisp", new Wisps());
+        PAINTER.addView("hypnosis", new Gaze());
+        PAINTER.addView("dazzlinggleam", new Gleam());
+        PAINTER.addView("psychic", LIFT);
+        PAINTER.addView("freezedry", new Freeze());
+        RaidRender.addCollector(false, context -> PAINTER.draw(context, false));
+        ClientTickEvents.START_CLIENT_TICK.register(mc -> {
+            if (mc.player != null && MegaFightClient.isActive()) LIFT.movePlayer(mc.player);
+        });
+    }
+
+    public static float getDodgeOffset(PokemonEntity entity) {
+        return (float) DETECT.getDodgeOffset(entity.getId());
+    }
+
+    private static boolean isLocalPlayer(MegaFightNet.Fx fx) {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.player != null && mc.player.getId() == (int) fx.grow();
+    }
+
+    private abstract static class MindView extends ActView {
+        record PlayerEffect(int step, int targetId, Vec3 pos, double startedAt, double endsAt) {}
+
+        final List<PlayerEffect> playerEffects = new ArrayList<>();
+
+        final void addPlayerEffect(MegaFightNet.Fx fx, int step, Vec3 pos, double now) {
+            removePlayerEffect(step, (int) fx.grow());
+            playerEffects.add(new PlayerEffect(step, (int) fx.grow(), pos, now, now + fx.ticks() / 20.0));
+        }
+
+        final void removePlayerEffect(int step, int targetId) {
+            playerEffects.removeIf(effect -> effect.step == step && effect.targetId == targetId);
+        }
+
+        final double getBossWidth() {
+            return getEntity(userId) instanceof Entity entity ? entity.getBbWidth() : 1.5;
+        }
+
+        final double getBossHeight() {
+            if (getEntity(userId) instanceof Entity entity) return getHeight(entity);
+            return BossMaker.MIN_BOSS_METRES;
+        }
+
+        private static double getHeight(Entity entity) {
+            boolean isBoss = entity.getId() == MegaFightClient.getState().boss().entity();
+            if (isBoss) return Math.max(BossMaker.MIN_BOSS_METRES * BossMaker.BLOCKS_PER_METRE, entity.getBbHeight());
+            return entity.getBbHeight();
+        }
+
+        final Vec3 getMouthPos(double distance) {
+            if (!(getEntity(userId) instanceof Entity entity)) return pos;
+            Vec3 mouth = BodyPoints.findMuzzle(entity);
+            Vec3 direction = Vec3.directionFromRotation(0, entity.getYRot());
+            if (mouth == null) {
+                mouth = entity.getPosition(partialTick).add(direction.scale(entity.getBbWidth() / 2)).add(0, getHeight(entity) * 0.7, 0);
+            }
+            return mouth.add(direction.scale(distance));
+        }
+
+        void drawOnBoss(GuardPen pen, Vec3 bossPos, double now) {}
 
         @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            left = fx.flags();
-            if (next == DetectAct.SLIPS) {
-                slipAt = t;
-                far = fx.radius();
-                side = fx.grow();
+        void draw(GuardPen pen, double now) {
+            for (Iterator<PlayerEffect> iterator = playerEffects.iterator(); iterator.hasNext();) {
+                PlayerEffect effect = iterator.next();
+                Entity entity = getEntity(effect.targetId);
+                if (now >= effect.endsAt || entity == null || MegaFightRoll.isDown(entity)) iterator.remove();
+                else if (!entity.isSpectator()) {
+                    drawOnPlayer(pen, effect, entity.getPosition(partialTick), entity.getBbWidth(), entity.getBbHeight(),
+                            clamp01((effect.endsAt - now) / 0.6), now);
+                }
+            }
+            if (getEntity(userId) instanceof Entity entity) drawOnBoss(pen, entity.getPosition(partialTick), now);
+        }
+
+        void drawOnPlayer(GuardPen pen, PlayerEffect effect, Vec3 pos, double width, double height, double strength, double now) {}
+
+        @Override
+        public void clear() {
+            super.clear();
+            playerEffects.clear();
+        }
+    }
+
+    private abstract static class Drifting extends MindView {
+        private static final class Drifter {
+            Vec3 from, to;
+            Vec3 velocity;
+            double updatedAt;
+            double goneAt = -1;
+            double endsAt;
+            boolean hitPlayer;
+
+            Vec3 getPos(double now) {
+                double elapsed = Math.min(now - updatedAt, 3 * UPDATE_SECONDS);
+                return from.lerp(to, clamp01(elapsed / UPDATE_SECONDS)).add(velocity.scale(elapsed));
+            }
+
+            void stop(Vec3 pos, double now) {
+                from = to = pos;
+                goneAt = now;
+            }
+        }
+
+        private static final double UPDATE_SECONDS = 0.1;
+        private static final double FADE_SECONDS = 0.5;
+        private static final double GONE_SECONDS = 0.8;
+        private final Map<Integer, Drifter> drifters = new HashMap<>();
+        private final int formStep;
+        private final double mouthDistance;
+        private final Set<Integer> playerSteps;
+        double radius;
+
+        Drifting(int formStep, double mouthDistance, Integer... playerSteps) {
+            this.formStep = formStep;
+            this.mouthDistance = mouthDistance;
+            this.playerSteps = Set.of(playerSteps);
+        }
+
+        @Override
+        void onStep(MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            Drifter drifter = drifters.get(fx.flags());
+            if (nextStep == MindDrifts.DRIFT_MOVED) {
+                Vec3 from = pos;
+                if (drifter == null || drifter.goneAt >= 0) drifters.put(fx.flags(), drifter = new Drifter());
+                else from = drifter.getPos(now);
+                drifter.from = from;
+                drifter.to = pos;
+                drifter.velocity = direction.scale(20);
+                drifter.updatedAt = now;
+                drifter.endsAt = now + fx.ticks() / 20.0;
+                radius = fx.radius();
+            } else if (nextStep == MindDrifts.DRIFT_GONE) {
+                if (drifter == null) return;
+                drifter.stop(pos, now);
+                drifter.hitPlayer = direction.y > 0;
+            } else if (playerSteps.contains(nextStep)) {
+                addPlayerEffect(fx, nextStep, pos, now);
             } else {
-                goes(next, fx, at, way, t);
+                startStep(nextStep, fx, pos, direction, now);
+                if (nextStep != GuardAct.OFF) return;
+                for (Drifter other : drifters.values()) if (other.goneAt < 0) other.stop(other.getPos(now), now);
             }
-        }
-
-        double aside(int id) {
-            if (id != user) return 0;
-            double age = (HandFxClient.now() - slipAt) * 20 / DetectAct.SLIP;
-            if (age < 0 || age >= 1) return 0;
-            double k = age < 0.22 ? age / 0.22 : age < 0.5 ? 1 : 1 - (age - 0.5) / 0.5;
-            return side * far * k * k * (3 - 2 * k);
         }
 
         @Override
-        void draw(GuardPen p, double t) {
-            Vec3 b = boss();
-            if (b == null) return;
-            if (step == DetectAct.WATCHES) MindFx.watches(p, b.x, b.y, b.z, bossWide(), bossTall(), left, t - since, t);
-            Entity e = entity(user);
-            float yaw = (e instanceof PokemonEntity pokemon ? Mth.rotLerp(partial, pokemon.yBodyRotO, pokemon.yBodyRot) : e.getYRot())
-                    * Mth.DEG_TO_RAD;
-            if (t - slipAt < 0.5) {
-                MindFx.slips(p, b.x, b.y, b.z, bossWide(), bossTall(), Mth.cos(yaw) * side, Mth.sin(yaw) * side, far, t - slipAt);
+        void draw(GuardPen pen, double now) {
+            super.draw(pen, now);
+            drifters.values().removeIf(drifter -> drifter.goneAt >= 0 && now - drifter.goneAt > GONE_SECONDS);
+            for (Drifter drifter : drifters.values()) {
+                if (drifter.goneAt >= 0) drawGone(pen, drifter.from, drifter.hitPlayer, now - drifter.goneAt);
+                else drawDrifting(pen, drifter.getPos(now), drifter.velocity,
+                        Math.max(0.1, Math.min(1, (drifter.endsAt - now) / FADE_SECONDS)), now);
             }
+            if (step == formStep && now - startedAt <= duration) drawForming(pen, getMouthPos(mouthDistance), getProgress(now), now);
+        }
+
+        abstract void drawForming(GuardPen pen, Vec3 mouth, double progress, double now);
+
+        abstract void drawDrifting(GuardPen pen, Vec3 pos, Vec3 direction, double strength, double now);
+
+        abstract void drawGone(GuardPen pen, Vec3 pos, boolean hitPlayer, double age);
+
+        @Override
+        public void clear() {
+            super.clear();
+            drifters.clear();
+        }
+    }
+
+    private static final class Raise extends MindView {
+        private final boolean isBulkUp;
+
+        Raise(boolean isBulkUp) { this.isBulkUp = isBulkUp; }
+
+        @Override
+        void drawOnBoss(GuardPen pen, Vec3 bossPos, double now) {
+            if (step == GuardAct.OFF) return;
+            boolean isRaised = step == RaiseAct.RAISED;
+            double age = isRaised ? now - startedAt : 99;
+            double strength = isRaised ? 1 : 1 - getProgress(now);
+            if (isBulkUp) MindFx.drawBulkUp(pen, bossPos, getBossWidth(), getBossHeight(), age, strength, now);
+            else MindFx.drawCalmMind(pen, bossPos, getBossWidth(), getBossHeight(), age, strength, now);
+        }
+    }
+
+    private static final class Detect extends MindView {
+        private int dodgesLeft;
+        private double dodgedAt = -99;
+        private double dodgeDistance;
+        private double dodgeSide;
+
+        @Override
+        void onStep(MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            dodgesLeft = fx.flags();
+            if (nextStep == DetectAct.SIDESTEP) {
+                dodgedAt = now;
+                dodgeDistance = fx.radius();
+                dodgeSide = fx.grow();
+            } else {
+                startStep(nextStep, fx, pos, direction, now);
+            }
+        }
+
+        double getDodgeOffset(int id) {
+            double age = (HandFxClient.now() - dodgedAt) * 20 / DetectAct.SIDESTEP_TICKS;
+            if (id != userId || age < 0 || age >= 1) return 0;
+            double leanShare;
+            if (age < 0.22) leanShare = age / 0.22;
+            else if (age < 0.5) leanShare = 1;
+            else leanShare = 2 - age * 2;
+            return dodgeSide * dodgeDistance * smooth(leanShare);
+        }
+
+        @Override
+        void drawOnBoss(GuardPen pen, Vec3 bossPos, double now) {
+            if (step == DetectAct.WATCH) MindFx.drawDetect(pen, bossPos, getBossWidth(), getBossHeight(), dodgesLeft, now - startedAt, now);
+            if (now - dodgedAt >= 0.5) return;
+            Entity entity = getEntity(userId);
+            float yaw = Mth.DEG_TO_RAD * (entity instanceof PokemonEntity pokemon
+                    ? Mth.rotLerp(partialTick, pokemon.yBodyRotO, pokemon.yBodyRot) : entity.getYRot());
+            MindFx.drawDetectDodge(pen, bossPos, getBossWidth(), getBossHeight(), Mth.cos(yaw) * dodgeSide, Mth.sin(yaw) * dodgeSide,
+                    dodgeDistance, now - dodgedAt);
         }
 
         @Override
         public void clear() {
             super.clear();
-            slipAt = -99;
+            dodgedAt = -99;
         }
     }
 
-    public static float aside(PokemonEntity e) {
-        return (float) DETECT.aside(e.getId());
-    }
-
-    private static final class Teleport extends Shown {
-        private record Slit(Vec3 at, double h, boolean comes, double since) {
-        }
+    private static final class Teleport extends MindView {
+        private record Slit(Vec3 pos, double height, boolean isArriving, double startedAt) {}
 
         private final List<Slit> slits = new ArrayList<>();
 
         @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            if (next == TeleportAct.GOES || next == TeleportAct.COMES) {
-                slits.add(new Slit(at, Math.max(MegaFight.BOSS_TALL, fx.radius()), next == TeleportAct.COMES, t));
+        void onStep(MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            boolean isArriving = nextStep == TeleportAct.REAPPEAR;
+            if (isArriving || nextStep == TeleportAct.VANISH) {
+                slits.add(new Slit(pos, Math.max(BossMaker.MIN_BOSS_METRES, fx.radius()), isArriving, now));
             }
-            goes(next == TeleportAct.COMES ? TeleportAct.RESTS : next, fx, at, way, t);
+            startStep(isArriving ? TeleportAct.RESTING : nextStep, fx, pos, direction, now);
         }
 
         @Override
-        void draw(GuardPen p, double t) {
-            slits.removeIf(s -> t - s.since > 0.5);
-            for (Slit s : slits) {
-                MindFx.slit(p, s.at.x, s.at.y, s.at.z, s.h, s.comes, t - s.since);
+        void draw(GuardPen pen, double now) {
+            slits.removeIf(slit -> now - slit.startedAt > 0.5);
+            for (Slit slit : slits) {
+                Vec3 pos = slit.isArriving && getEntity(userId) instanceof Entity boss ? boss.getPosition(partialTick) : slit.pos;
+                MindFx.drawTeleportSlit(pen, pos, slit.height, slit.isArriving, now - slit.startedAt);
             }
-            Vec3 b = boss();
-            if (b == null) return;
-            if (step == TeleportAct.READY) {
-                MindFx.ready(p, b.x, b.y, b.z, bossWide(), bossTall(), t - since, t);
-            } else if (step == TeleportAct.RESTS) {
-                MindFx.rests(p, b.x, b.y, b.z, bossWide(), k(t));
-            }
+            super.draw(pen, now);
+        }
+
+        @Override
+        void drawOnBoss(GuardPen pen, Vec3 bossPos, double now) {
+            if (step == TeleportAct.READY) MindFx.drawTeleportReady(pen, bossPos, getBossWidth(), getBossHeight(), now - startedAt, now);
+            else if (step == TeleportAct.RESTING) MindFx.drawTeleportRest(pen, bossPos, getBossWidth(), getProgress(now));
         }
 
         @Override
@@ -340,222 +299,154 @@ public final class ActsMindClient {
         }
     }
 
-    private static final class Wish extends Shown {
-        private static final double OVER = 0.95;
-        private static final double WIDE = 1.3;
+    private static final class Wish extends MindView {
+        private static final double HEIGHT_ABOVE_BOSS = 0.95;
+        private static final double STAR_SIZE = 1.3;
+        private static final double DROP_START = 0.35;
 
         @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            goes(next, fx, at, way, t);
-        }
-
-        @Override
-        void draw(GuardPen p, double t) {
-            Vec3 b = boss();
-            if (b == null || step == GuardAct.OFF) return;
-            double h = bossTall();
-            double over = b.y + h + OVER + 0.08 * Math.sin(t * 1.7);
-            double k = k(t);
-            double up;
+        void drawOnBoss(GuardPen pen, Vec3 bossPos, double now) {
+            double bossHeight = getBossHeight();
+            double starHeight = bossHeight + HEIGHT_ABOVE_BOSS + 0.08 * Math.sin(now * 1.7);
+            double progress = getProgress(now);
+            double dropProgress = (progress - DROP_START) / (1 - DROP_START);
             switch (step) {
-                case WishAct.WISHES -> {
-                    up = k * k * (3 - 2 * k);
-                    Vec3 from = mouth(0.3);
-                    double y = Mth.lerp(up, from.y, over);
-                    MindFx.star(p, Mth.lerp(up, from.x, b.x), y, Mth.lerp(up, from.z, b.z), WIDE * (0.3 + 0.7 * k), t);
+                case GuardAct.OFF -> {
                 }
-                case WishAct.WAITS -> MindFx.star(p, b.x, over, b.z, WIDE, t);
-                case WishAct.FALLS -> {
-                    double y = k < 0.35 ? over + 1.2 * Math.sin(Math.PI / 2 * k / 0.35)
-                            : Mth.lerp((k - 0.35) / 0.65 * ((k - 0.35) / 0.65), over + 1.2, b.y + h * 0.6);
-                    MindFx.star(p, b.x, y, b.z, WIDE * (1.2 - 0.5 * k), t);
-                    if (k > 0.35) MindFx.starTrail(p, b.x, y, b.z, 2.2 * (k - 0.35), t);
+                case WishAct.WISH -> MindFx.drawWishStar(pen, getMouthPos(0.3).lerp(bossPos.add(0, starHeight, 0), smooth(progress)),
+                        STAR_SIZE * (0.3 + 0.7 * progress), now);
+                case WishAct.WAIT -> MindFx.drawWishStar(pen, bossPos.add(0, starHeight, 0), STAR_SIZE, now);
+                case WishAct.STAR_FALL -> {
+                    Vec3 starPos = bossPos.add(0, dropProgress < 0 ? starHeight + 1.2 * Math.sin(Math.PI / 2 * progress / DROP_START)
+                            : Mth.lerp(dropProgress * dropProgress, starHeight + 1.2, bossHeight * 0.6), 0);
+                    MindFx.drawWishStar(pen, starPos, STAR_SIZE * (1.2 - 0.5 * progress), now);
+                    if (dropProgress > 0) MindFx.drawWishStarTrail(pen, starPos, 2.2 * (progress - DROP_START), now);
                 }
-                default -> MindFx.healed(p, b.x, b.y, b.z, bossWide(), h, t - since, lasts, t);
+                default -> MindFx.drawWishHeal(pen, bossPos, getBossWidth(), bossHeight, now - startedAt, duration, now);
             }
         }
     }
 
     private static final class Charm extends Drifting {
-        @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            if (drifts(fx, next, at, way, t)) return;
-            if (next == CharmAct.CHARMED) {
-                puts(fx, next, at, t);
-            } else {
-                goes(next, fx, at, way, t);
-                if (next == GuardAct.OFF) all(t);
-            }
+        Charm() { super(CharmAct.BLOW, 0.5, CharmAct.CHARMED); }
+
+        @Override void drawForming(GuardPen pen, Vec3 mouth, double progress, double now) {
+            MindFx.drawCharmForming(pen, mouth, progress, now);
         }
 
-        @Override
-        void draw(GuardPen p, double t) {
-            super.draw(p, t);
-            if (step != CharmAct.BLOWS || t - since > lasts) return;
-            Vec3 m = mouth(0.5);
-            MindFx.kiss(p, m.x, m.y, m.z, k(t), t);
+        @Override void drawDrifting(GuardPen pen, Vec3 pos, Vec3 direction, double strength, double now) {
+            MindFx.drawHeart(pen, pos, direction, radius, strength, now);
         }
 
-        @Override
-        void drift(GuardPen p, Vec3 at, Vec3 way, double going, double t) {
-            MindFx.heart(p, at.x, at.y, at.z, way.x, way.z, at.y - CharmAct.HIGH, wide, going, t);
+        @Override void drawGone(GuardPen pen, Vec3 pos, boolean hitPlayer, double age) {
+            MindFx.drawHeartEnd(pen, pos, hitPlayer, age);
         }
 
-        @Override
-        void gone(GuardPen p, Vec3 at, boolean met, double age) {
-            MindFx.heartGone(p, at.x, at.y, at.z, met, age);
-        }
-
-        @Override
-        void drawOn(GuardPen p, On o, Vec3 at, double w, double h, double left, double t) {
-            MindFx.charmed(p, at.x, at.y, at.z, h, left, t);
+        @Override void drawOnPlayer(GuardPen pen, PlayerEffect effect, Vec3 pos, double width, double height, double strength, double now) {
+            MindFx.drawCharmed(pen, pos, height, strength, now);
         }
     }
 
     private static final class Confuse extends Drifting {
-        @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            if (drifts(fx, next, at, way, t)) return;
-            if (next == ConfuseAct.MUDDLED || next == ConfuseAct.TURNED) {
-                puts(fx, next, at, t);
-            } else {
-                goes(next, fx, at, way, t);
-                if (next == GuardAct.OFF) all(t);
-            }
+        Confuse() { super(ConfuseAct.GATHER, 0.7, ConfuseAct.MUDDLED, ConfuseAct.TURNED); }
+
+        @Override void drawForming(GuardPen pen, Vec3 mouth, double progress, double now) {
+            MindFx.drawConfuseForming(pen, mouth, progress, now);
         }
 
-        @Override
-        void draw(GuardPen p, double t) {
-            super.draw(p, t);
-            if (step != ConfuseAct.GATHERS || t - since > lasts) return;
-            Vec3 m = mouth(0.7);
-            MindFx.gathers(p, m.x, m.y, m.z, k(t), t);
+        @Override void drawDrifting(GuardPen pen, Vec3 pos, Vec3 direction, double strength, double now) {
+            MindFx.drawConfuseBall(pen, pos, direction, radius, strength, now);
         }
 
-        @Override
-        void drift(GuardPen p, Vec3 at, Vec3 way, double going, double t) {
-            MindFx.light(p, at.x, at.y, at.z, way.x, way.z, at.y - ConfuseAct.HIGH, wide, going, t);
+        @Override void drawGone(GuardPen pen, Vec3 pos, boolean hitPlayer, double age) {
+            MindFx.drawConfuseEnd(pen, pos, hitPlayer, age);
         }
 
-        @Override
-        void gone(GuardPen p, Vec3 at, boolean met, double age) {
-            MindFx.lightGone(p, at.x, at.y, at.z, met, age);
-        }
-
-        @Override
-        void drawOn(GuardPen p, On o, Vec3 at, double w, double h, double left, double t) {
-            MindFx.muddled(p, at.x, at.y, at.z, w, h, left, t);
+        @Override void drawOnPlayer(GuardPen pen, PlayerEffect effect, Vec3 pos, double width, double height, double strength, double now) {
+            MindFx.drawConfused(pen, pos, width, height, strength, now);
         }
     }
 
     private static final class Wisps extends Drifting {
-        @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            if (drifts(fx, next, at, way, t)) return;
-            if (next == WispAct.BURNS) {
-                puts(fx, next, at, t);
-            } else {
-                goes(next, fx, at, way, t);
-                if (next == GuardAct.OFF) all(t);
-            }
+        Wisps() { super(WillOWispAct.AIM, 0.8, WillOWispAct.BURNED); }
+
+        @Override void drawForming(GuardPen pen, Vec3 mouth, double progress, double now) {
+            MindFx.drawWispForming(pen, mouth, progress, now);
         }
 
-        @Override
-        void draw(GuardPen p, double t) {
-            super.draw(p, t);
-            if (step != WispAct.AIMS || t - since > lasts) return;
-            Vec3 m = mouth(0.8);
-            MindFx.wispForms(p, m.x, m.y, m.z, k(t), t);
+        @Override void drawDrifting(GuardPen pen, Vec3 pos, Vec3 direction, double strength, double now) {
+            MindFx.drawWisp(pen, pos, direction, radius, now);
         }
 
-        @Override
-        void drift(GuardPen p, Vec3 at, Vec3 way, double going, double t) {
-            MindFx.wisp(p, at.x, at.y, at.z, way.x, way.z, at.y - WispAct.HIGH, wide, t);
+        @Override void drawGone(GuardPen pen, Vec3 pos, boolean hitPlayer, double age) {
+            MindFx.drawWispEnd(pen, pos, hitPlayer, age);
         }
 
-        @Override
-        void gone(GuardPen p, Vec3 at, boolean met, double age) {
-            MindFx.wispGone(p, at.x, at.y, at.z, met, age);
-        }
-
-        @Override
-        void drawOn(GuardPen p, On o, Vec3 at, double w, double h, double left, double t) {
-            MindFx.burns(p, at.x, at.y, at.z, h, left, t);
+        @Override void drawOnPlayer(GuardPen pen, PlayerEffect effect, Vec3 pos, double width, double height, double strength, double now) {
+            MindFx.drawBurning(pen, pos, height, strength, now);
         }
     }
 
-    private static final class Gaze extends Shown {
-        private boolean set;
-        private double gotAt = -99;
+    private static final class Gaze extends MindView {
+        private boolean isLockedOn;
+        private double gazedAt = -99;
 
         @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            if (next == GazeAct.HELD || next == GazeAct.BALKS) {
-                puts(fx, next, at, t);
+        void onStep(MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            if (nextStep == HypnosisAct.CONTROLLED || nextStep == HypnosisAct.REFUSES) {
+                addPlayerEffect(fx, nextStep, pos, now);
                 return;
             }
-            if (next == GuardAct.OFF) takes(GazeAct.HELD);
-            if (next == GazeAct.COMMANDS || next == GazeAct.MISSED) gotAt = t;
-            goes(next, fx, at, way, t);
-            if (next != GazeAct.LOOKS) return;
-            set = fx.flags() == 1;
-            since = t - fx.grow() / 20.0;
+            if (nextStep == GuardAct.OFF) playerEffects.removeIf(effect -> effect.step == HypnosisAct.CONTROLLED);
+            if (nextStep == HypnosisAct.COMMAND || nextStep == HypnosisAct.MISSED) gazedAt = now;
+            startStep(nextStep, fx, pos, direction, now);
+            if (nextStep != HypnosisAct.GAZE) return;
+            isLockedOn = fx.flags() == 1;
+            startedAt = now - fx.grow() / 20.0;
         }
 
         @Override
-        void draw(GuardPen p, double t) {
-            super.draw(p, t);
-            double age = (t - since) * 20;
-            switch (step) {
-                case GazeAct.LOOKS -> MindFx.gaze(p, at.x, at.y, at.z, way.x, way.z, bossTall(), set,
-                        Mth.clamp((age - GazeAct.FOLLOWS) / GazeAct.STAYS, 0, 1), t);
-                case GazeAct.COMMANDS -> MindFx.commands(p, at.x, at.y, at.z, way.x, way.z, bossTall(), t);
-                default -> {
-                }
-            }
-            if (t - gotAt < 0.5) MindFx.gazed(p, at.x, at.y, at.z, way.x, way.z, t - gotAt);
+        void draw(GuardPen pen, double now) {
+            super.draw(pen, now);
+            double progress = clamp01(((now - startedAt) * 20 - HypnosisAct.AIM_TICKS) / HypnosisAct.AIM_LOCKED_TICKS);
+            if (step == HypnosisAct.GAZE) MindFx.drawGaze(pen, pos, direction, getBossHeight(), isLockedOn, progress, now);
+            else if (step == HypnosisAct.COMMAND) MindFx.drawCommanding(pen, pos, direction, getBossHeight(), now);
+            if (now - gazedAt < 0.5) MindFx.drawGazeFlash(pen, pos, direction, now - gazedAt);
         }
 
         @Override
-        void drawOn(GuardPen p, On o, Vec3 at, double w, double h, double left, double t) {
-            if (o.step == GazeAct.HELD) {
-                MindFx.held(p, at.x, at.y, at.z, w, h, left, t);
-            } else {
-                MindFx.balks(p, at.x, at.y + h * 0.6, at.z, w, t - o.since);
-            }
+        void drawOnPlayer(GuardPen pen, PlayerEffect effect, Vec3 pos, double width, double height, double strength, double now) {
+            if (effect.step == HypnosisAct.CONTROLLED) MindFx.drawEntranced(pen, pos, width, height, strength, now);
+            else MindFx.drawResisted(pen, pos.add(0, height * 0.6, 0), width, now - effect.startedAt);
         }
 
         @Override
         public void clear() {
             super.clear();
-            gotAt = -99;
+            gazedAt = -99;
         }
     }
 
-    private static final class Gleam extends Shown {
-        private double floor, wide;
+    private static final class Gleam extends MindView {
+        private double floorY;
+        private double radius;
 
         @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            if (next == GleamAct.BLINDS) {
-                Minecraft mc = Minecraft.getInstance();
-                if (mc.player != null && mc.player.getId() == (int) fx.grow()) MindFlash.start(fx.ticks());
+        void onStep(MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            if (nextStep == DazzlingGleamAct.BLINDED) {
+                if (isLocalPlayer(fx)) MindFlash.start(fx.ticks());
                 return;
             }
-            if (next == GuardAct.OFF && step == GleamAct.FLASH) return;
-            goes(next, fx, at, way, t);
-            floor = fx.grow();
-            wide = fx.radius();
+            if (nextStep == GuardAct.OFF && step == DazzlingGleamAct.FLASH) return;
+            startStep(nextStep, fx, pos, direction, now);
+            floorY = fx.grow();
+            radius = fx.radius();
         }
 
         @Override
-        void draw(GuardPen p, double t) {
-            MegaFightNet.State s = MegaFightClient.state();
-            if (step == GleamAct.GATHERS) {
-                MindFx.gleams(p, at.x, at.y, at.z, s.wallX(), s.wallZ(), floor, wide, k(t), t);
-            } else if (step == GleamAct.FLASH) {
-                MindFx.flash(p, at.x, at.y, at.z, s.wallX(), s.wallZ(), floor, wide, t - since, t);
-            }
+        void draw(GuardPen pen, double now) {
+            if (step == DazzlingGleamAct.GATHER) MindFx.drawGleamGathering(pen, pos, getArenaCentre(floorY), radius, getProgress(now), now);
+            else if (step == DazzlingGleamAct.FLASH) MindFx.drawGleamFlash(pen, pos, getArenaCentre(floorY), radius, now - startedAt, now);
         }
 
         @Override
@@ -565,139 +456,125 @@ public final class ActsMindClient {
         }
     }
 
-    private static final class Lift extends Shown {
-        private double wide;
+    private static final class Lift extends MindView {
+        private double radius;
         private double shutAt = -99;
-        private final List<Vec3> rings = new ArrayList<>();
-        private @Nullable Vec3 mine;
-        private int age;
+        private final List<Vec3> ringPositions = new ArrayList<>();
+        private @Nullable Vec3 liftedFrom;
+        private int liftTicks;
 
         @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            Minecraft mc = Minecraft.getInstance();
-            boolean me = mc.player != null && mc.player.getId() == (int) fx.grow();
-            switch (next) {
-                case LiftAct.TAKEN -> {
-                    puts(fx, next, at, t);
-                    if (me) {
-                        mine = mc.player.position();
-                        age = 0;
-                    }
+        void onStep(MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            switch (nextStep) {
+                case LiftAct.GRABBED -> {
+                    addPlayerEffect(fx, nextStep, pos, now);
+                    if (!isLocalPlayer(fx)) return;
+                    liftedFrom = Minecraft.getInstance().player.position();
+                    liftTicks = 0;
                 }
-                case LiftAct.SLAMMED -> {
-                    on.removeIf(o -> o.step == LiftAct.TAKEN && o.who == (int) fx.grow());
-                    puts(fx, next, at, t);
-                    if (me) mine = null;
-                }
-                case LiftAct.LET_GO -> {
-                    on.removeIf(o -> o.step == LiftAct.TAKEN && o.who == (int) fx.grow());
-                    if (me) mine = null;
+                case LiftAct.SLAMMED, LiftAct.LET_GO -> {
+                    removePlayerEffect(LiftAct.GRABBED, (int) fx.grow());
+                    if (nextStep == LiftAct.SLAMMED) addPlayerEffect(fx, nextStep, pos, now);
+                    if (isLocalPlayer(fx)) liftedFrom = null;
                 }
                 case GuardAct.OFF -> {
-                    takes(LiftAct.TAKEN);
-                    mine = null;
-                    step = next;
+                    playerEffects.removeIf(effect -> effect.step == LiftAct.GRABBED);
+                    liftedFrom = null;
+                    step = nextStep;
                 }
                 default -> {
-                    if (step == LiftAct.WARN && next != LiftAct.WARN) shutAt = t;
-                    if (next == LiftAct.WARN && fx.flags() == 0) rings.clear();
-                    if (next == LiftAct.WARN) rings.add(at);
-                    goes(next, fx, at, way, t);
-                    wide = fx.radius();
+                    if (nextStep != LiftAct.WARN && step == LiftAct.WARN) shutAt = now;
+                    if (nextStep == LiftAct.WARN) {
+                        if (fx.flags() == 0) ringPositions.clear();
+                        ringPositions.add(pos);
+                    }
+                    startStep(nextStep, fx, pos, direction, now);
+                    radius = fx.radius();
                 }
             }
         }
 
-        void moves(LocalPlayer player) {
-            if (mine == null) return;
-            if (++age > LiftAct.UP + LiftAct.HANGS + LiftAct.SLAM + 4 || player.isSpectator() || MegaFightRoll.isDown(player)) {
-                mine = null;
+        void movePlayer(LocalPlayer player) {
+            Vec3 from = liftedFrom;
+            if (from == null) return;
+            if (++liftTicks > LiftAct.LIFT_TICKS + LiftAct.HANG_TICKS + LiftAct.SLAM_TICKS + 4 || player.isSpectator()
+                    || MegaFightRoll.isDown(player)) {
+                liftedFrom = null;
                 return;
             }
-            double to = mine.y + MindShape.lifted(age);
-            boolean down = age > LiftAct.UP + LiftAct.HANGS;
-            player.setDeltaMovement((mine.x - player.getX()) * 0.3, to - player.getY() - (down ? 0.1 : 0), (mine.z - player.getZ()) * 0.3);
+            double targetY = from.y + MindShape.getLiftHeight(liftTicks);
+            double pull = liftTicks > LiftAct.LIFT_TICKS + LiftAct.HANG_TICKS ? 0.1 : 0;
+            player.setDeltaMovement((from.x - player.getX()) * 0.3, targetY - player.getY() - pull, (from.z - player.getZ()) * 0.3);
         }
 
         @Override
-        void draw(GuardPen p, double t) {
-            double over = 0;
-            for (Vec3 r : rings) {
-                if (step == LiftAct.WARN) {
-                    MindFx.mindRing(p, r.x, r.y + over, r.z, wide, k(t), t);
-                } else if (t - shutAt < 0.6) {
-                    MindFx.mindShut(p, r.x, r.y + over, r.z, wide, t - shutAt);
-                }
-                over += 0.05;
+        void draw(GuardPen pen, double now) {
+            for (int i = 0; i < ringPositions.size(); i++) {
+                Vec3 ringPos = ringPositions.get(i).add(0, 0.05 * i, 0);
+                if (step == LiftAct.WARN) MindFx.drawLiftRing(pen, ringPos, radius, getProgress(now), now);
+                else if (now - shutAt < 0.6) MindFx.drawLiftRingClosing(pen, ringPos, radius, now - shutAt);
             }
-            super.draw(p, t);
+            super.draw(pen, now);
         }
 
         @Override
-        void drawOn(GuardPen p, On o, Vec3 at, double w, double h, double left, double t) {
-            if (o.step == LiftAct.TAKEN) {
-                MindFx.grip(p, at.x, at.y, at.z, w, h, o.at.y, t);
-            } else {
-                MindFx.slam(p, o.at.x, this.at.y, o.at.z, t - o.since);
-            }
+        void drawOnPlayer(GuardPen pen, PlayerEffect effect, Vec3 pos, double width, double height, double strength, double now) {
+            if (effect.step == LiftAct.GRABBED) MindFx.drawLifted(pen, pos, width, height, effect.pos.y, now);
+            else MindFx.drawSlam(pen, new Vec3(effect.pos.x, this.pos.y, effect.pos.z), now - effect.startedAt);
         }
 
         @Override
         public void clear() {
             super.clear();
-            rings.clear();
-            mine = null;
+            ringPositions.clear();
+            liftedFrom = null;
             shutAt = -99;
         }
     }
 
-    private static final class Freeze extends Shown {
-        private double far;
+    private static final class Freeze extends MindView {
+        private double range;
         private double coldAt = -99;
 
         @Override
-        void said(MegaFightNet.Fx fx, int next, Vec3 at, Vec3 way, double t) {
-            if (next == FreezeAct.FROZEN) {
-                puts(fx, next, at, t);
-                return;
-            }
-            if (next == FreezeAct.BREAKS) {
-                on.removeIf(o -> o.step == FreezeAct.FROZEN && o.who == (int) fx.grow());
-                puts(fx, next, at, t);
-                return;
-            }
-            if (next == GuardAct.OFF) {
-                takes(FreezeAct.FROZEN);
-                step = next;
-                return;
-            }
-            goes(next, fx, at, way, t);
-            far = fx.radius();
-            if (next == FreezeAct.COLD) {
-                coldAt = t;
-            } else {
-                since = t - fx.grow() / 20.0;
+        void onStep(MegaFightNet.Fx fx, int nextStep, Vec3 pos, Vec3 direction, double now) {
+            switch (nextStep) {
+                case FreezeDryAct.FROZEN -> addPlayerEffect(fx, nextStep, pos, now);
+                case FreezeDryAct.ICE_BREAKS -> {
+                    removePlayerEffect(FreezeDryAct.FROZEN, (int) fx.grow());
+                    addPlayerEffect(fx, nextStep, pos, now);
+                }
+                case GuardAct.OFF -> {
+                    playerEffects.removeIf(effect -> effect.step == FreezeDryAct.FROZEN);
+                    step = nextStep;
+                }
+                default -> {
+                    startStep(nextStep, fx, pos, direction, now);
+                    range = fx.radius();
+                    if (nextStep == FreezeDryAct.AFTER_BREATH) coldAt = now;
+                    else startedAt = now - fx.grow() / 20.0;
+                }
             }
         }
 
         @Override
-        void draw(GuardPen p, double t) {
-            if (step == FreezeAct.BREATHES) {
-                double age = (t - since) * 20;
-                Vec3 m = mouth(0.3);
-                MindFx.breath(p, m.x, m.y, m.z, at.x, at.y, at.z, way.x, way.z, far,
-                        Mth.clamp((age - FreezeAct.FOLLOWS) / FreezeAct.STAYS, 0, 1), age > FreezeAct.FOLLOWS, t);
+        void draw(GuardPen pen, double now) {
+            double heldTicks = (now - startedAt) * 20 - FreezeDryAct.AIM_TICKS;
+            if (step == FreezeDryAct.BREATH) {
+                MindFx.drawFreezeBreath(pen, getMouthPos(0.3), pos, direction, range, clamp01(heldTicks / FreezeDryAct.AIM_LOCKED_TICKS),
+                        heldTicks > 0, now);
             }
-            if (t - coldAt < 1) MindFx.cold(p, at.x, at.y, at.z, way.x, way.z, far, t - coldAt, t);
-            super.draw(p, t);
+            if (now - coldAt < 1) MindFx.drawFreeze(pen, pos, direction, range, now - coldAt);
+            super.draw(pen, now);
         }
 
         @Override
-        void drawOn(GuardPen p, On o, Vec3 at, double w, double h, double left, double t) {
-            if (o.step == FreezeAct.FROZEN) {
-                MindFx.ice(p, at.x, at.y, at.z, w, h, t - o.since, Mth.clamp((t - o.since) / (o.until - o.since), 0, 1), t);
+        void drawOnPlayer(GuardPen pen, PlayerEffect effect, Vec3 pos, double width, double height, double strength, double now) {
+            double age = now - effect.startedAt;
+            if (effect.step == FreezeDryAct.FROZEN) {
+                MindFx.drawIceBlock(pen, pos, width, height, age, clamp01(age / (effect.endsAt - effect.startedAt)), now);
             } else {
-                MindFx.breaks(p, o.at.x, o.at.y, o.at.z, h, t - o.since, t);
+                MindFx.drawIceBreaking(pen, effect.pos, height, age, now);
             }
         }
 
@@ -706,28 +583,5 @@ public final class ActsMindClient {
             super.clear();
             coldAt = -99;
         }
-    }
-
-    private static void tick(Minecraft mc) {
-        if (mc.player == null || !MegaFightClient.active()) return;
-        for (Shown s : ALL) {
-            if (s instanceof Lift l) l.moves(mc.player);
-        }
-    }
-
-    private static void submit(WorldRenderContext ctx) {
-        if (!MegaFightClient.active()) return;
-        partial = ctx.tickCounter().getGameTimeDeltaPartialTick(false);
-        GuardPen pen = PAINTER.pen(ctx);
-        double t = HandFxClient.now();
-        for (Shown s : ALL) {
-            try {
-                s.draw(pen, t);
-            } catch (RuntimeException e) {
-                s.clear();
-                RaidDenPlus.LOGGER.error("Mega fight: drawing {} failed and was stopped", s.getClass().getSimpleName(), e);
-            }
-        }
-        PAINTER.submit();
     }
 }

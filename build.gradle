@@ -73,4 +73,7 @@ java {
 // The licences of what's copied in ask for their notices to go with the mod.
 jar {
     from('CREDITS.md') { into 'META-INF' }
+    // Release files leave out the dev and test classes. DevBuild stays because it's what everything checks first
+    if (share) exclude '**/*Dev.class', '**/*Dev$*.class', '**/dev/Dev*Commands*.class', '**/TestStep*.class', '**/MegaFightCheck*.class',
+            '**/TeraDisplayCommands*.class'
 }

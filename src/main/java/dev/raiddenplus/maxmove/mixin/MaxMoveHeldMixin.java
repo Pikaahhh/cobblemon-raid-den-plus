@@ -7,11 +7,11 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Hides the first-person hand during a Max Move with a shader pack on: Iris draws it without going through GameRenderer. */
+// With a shader pack on Iris draws the hand itself and MaxMoveHandMixin misses it
 @Mixin(ItemInHandRenderer.class)
 public abstract class MaxMoveHeldMixin {
     @Inject(method = "renderHandsWithItems", at = @At("HEAD"), cancellable = true)
     private void raid_den_plus$maxMoveNoHeldItem(CallbackInfo info) {
-        if (MaxMovesClient.cameraOn()) info.cancel();
+        if (MaxMovesClient.isCameraOn()) info.cancel();
     }
 }

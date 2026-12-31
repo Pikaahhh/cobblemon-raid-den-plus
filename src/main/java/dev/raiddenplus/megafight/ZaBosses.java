@@ -1,137 +1,101 @@
 package dev.raiddenplus.megafight;
 
 import com.cobblemon.mod.common.pokemon.Pokemon;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import dev.raiddenplus.RaidDenPlus;
+import com.google.gson.*;
+import dev.raiddenplus.megaden.UnsetMegas;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Stream;
 
-/** How each Rogue Mega fights in Legends Z-A. */
 final class ZaBosses {
-    record Def(int id, double speed, double life, double distance, int shape, double radius, double height, int moves, double homing,
-            boolean sized, int land, int child, double every, boolean now, double interval, int touches, int trainer, double grows,
-            double over, String thing, boolean looks, @Nullable Special special) {
+    record ShotDefinition(int id, double speed, double life, double distance, int shape, double radius, double height, int motion,
+            double homing, boolean scalesWithBoss, int landingShot, int childShot, double childDelay, boolean dropsChildAtOnce,
+            double hitInterval, int hitFlags, int trainerDamage, double growth, double growthSeconds, String arenaObject, boolean hasLook,
+            @Nullable Special special) {
         static final int RAY = 4;
 
-        Def(int id, double speed, double life, double distance, int shape, double radius, double height, int moves, double homing,
-                boolean sized, int land, int child, double every, boolean now, double interval, int touches, int trainer, double grows,
-                double over, String thing, boolean looks) {
-            this(id, speed, life, distance, shape, radius, height, moves, homing, sized, land, child, every, now, interval, touches,
-                    trainer, grows, over, thing, looks, null);
+        ShotDefinition(int id, double speed, double life, double distance, int shape, double radius, double height, int motion,
+                double homing, boolean scalesWithBoss, int landingShot, int childShot, double childDelay, boolean dropsChildAtOnce,
+                double hitInterval, int hitFlags, int trainerDamage, double growth, double growthSeconds, String arenaObject,
+                boolean hasLook) {
+            this(id, speed, life, distance, shape, radius, height, motion, homing, scalesWithBoss, landingShot, childShot, childDelay,
+                    dropsChildAtOnce, hitInterval, hitFlags, trainerDamage, growth, growthSeconds, arenaObject, hasLook, null);
         }
 
-        boolean hurts() {
-            return touches != 0;
+        boolean canHurt() { return hitFlags != 0; }
+        boolean hurtsPokemon() { return (hitFlags & 1) != 0; }
+        boolean hurtsTrainers() { return (hitFlags & 2) != 0; }
+
+        ShotDefinition withLife(double seconds) {
+            return new ShotDefinition(id, speed, seconds, distance, shape, radius, height, motion, homing, scalesWithBoss, landingShot,
+                    childShot, childDelay, dropsChildAtOnce, hitInterval, hitFlags, trainerDamage, growth, growthSeconds, arenaObject,
+                    hasLook, special);
         }
 
-        Def lasting(double seconds) {
-            return new Def(id, speed, seconds, distance, shape, radius, height, moves, homing, sized, land, child, every, now, interval,
-                    touches, trainer, grows, over, thing, looks, special);
-        }
-
-        Def hurting(double wide, int much) {
-            return new Def(id, speed, life, distance, shape, wide, height, moves, homing, sized, land, child, every, now, interval, 3, much,
-                    grows, over, thing, looks, special);
-        }
-
-        double seconds() {
-            return life > 0 ? life : speed > 0 && distance > 0 ? distance / speed : speed > 0 ? 3 : 0.3;
+        double getLifeSeconds() {
+            if (life > 0) return life;
+            if (speed > 0 && distance > 0) return distance / speed;
+            return speed > 0 ? 3 : 0.3;
         }
     }
 
-    record Special(int[] rainAt, int rain, double high, double spread, double[][] trace, int trail, int until, double @Nullable [] band) {
-        boolean rains() {
-            return rainAt.length > 0;
-        }
+    record Special(int[] rainFrames, int rainShot, double rainHeight, double rainSpread, double[][] path, int trailShot, int trailEndFrame,
+            double @Nullable [] bandDirection) {
+        boolean hasRain() { return rainFrames.length > 0; }
+        boolean hasPath() { return path.length > 0; }
 
-        boolean traces() {
-            return trace.length > 0;
-        }
-
-        double[] end(double frame) {
-            for (int i = 1; i < trace.length; i++) {
-                if (frame >= trace[i][0]) continue;
-                double[] a = trace[i - 1];
-                double[] b = trace[i];
-                double k = Math.clamp((frame - a[0]) / (b[0] - a[0]), 0, 1);
-                return new double[]{a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k};
+        double[] getPathPos(double frame) {
+            for (int i = 1; i < path.length; i++) {
+                if (frame >= path[i][0]) continue;
+                double[] before = path[i - 1];
+                double[] after = path[i];
+                double progress = Math.clamp((frame - before[0]) / (after[0] - before[0]), 0, 1);
+                return new double[]{before[1] + (after[1] - before[1]) * progress, before[2] + (after[2] - before[2]) * progress};
             }
-            return new double[]{trace[trace.length - 1][1], trace[trace.length - 1][2]};
+            return new double[]{path[path.length - 1][1], path[path.length - 1][2]};
         }
     }
 
-    record Shoot(int frame, int shot, int count, String from, Vec3 offset, Vec3 turn, Vec3 first, Vec3 step, String point, String when) {
-    }
-
-    record Health(double[][] hp, double @Nullable [] stats, double[] stagger, List<Integer> down, Map<String, Double> checks) {
-        double times(int level) {
-            if (level <= hp[0][0]) return hp[0][1];
-            for (int i = 1; i < hp.length; i++) {
-                if (level <= hp[i][0]) return hp[i - 1][1] + (hp[i][1] - hp[i - 1][1]) * (level - hp[i - 1][0]) / (hp[i][0] - hp[i - 1][0]);
-            }
-            return hp[hp.length - 1][1];
-        }
-    }
-
-    private static final Health PLAIN = new Health(new double[][]{{34, 12}, {70, 20}}, null,
-            new double[]{.06, .06, .06, .06, .06, .06, .06, .06, .06, .06}, List.of(3, 6, 10), Map.of());
-    private static final String HEALTH = "/data/" + RaidDenPlus.NAMESPACE + "/za/health.json";
-    private static final String SIZES = "/data/" + RaidDenPlus.NAMESPACE + "/za/sizes.json";
-    private static volatile Map<String, Health> healths;
-
-    static Health health(String dex) {
-        if (healths == null) {
-            Map<String, Health> read = new HashMap<>();
-            try (InputStream in = AddonFiles.openOurs(HEALTH)) {
-                if (in == null) throw new IOException("health.json is missing from the jar");
-                for (Map.Entry<String, JsonElement> e : AddonFiles
-                        .merge(HEALTH, JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject(), false)
-                        .entrySet()) {
-                    JsonObject o = e.getValue().getAsJsonObject();
-                    JsonArray hp = o.getAsJsonArray("hp");
-                    double[][] at = new double[hp.size()][];
-                    for (int i = 0; i < at.length; i++) {
-                        at[i] = doubles(hp.get(i).getAsJsonArray());
-                    }
-                    List<Integer> down = new ArrayList<>();
-                    for (JsonElement d : o.getAsJsonArray("down")) {
-                        down.add(d.getAsInt());
-                    }
-                    Map<String, Double> checks = new HashMap<>();
-                    for (Map.Entry<String, JsonElement> c : o.getAsJsonObject("checks").entrySet()) {
-                        checks.put(c.getKey(), c.getValue().getAsDouble());
-                    }
-                    read.put(e.getKey(), new Health(at, o.has("stats") ? doubles(o.getAsJsonArray("stats")) : null,
-                            doubles(o.getAsJsonArray("stagger")), List.copyOf(down), checks));
+    record Health(double[][] hpScales, double @Nullable [] statMultipliers, double[] staggerShares, List<Integer> stunningStaggers,
+            Map<String, Double> damageChecks) {
+        double getHpScale(int level) {
+            if (level <= hpScales[0][0]) return hpScales[0][1];
+            for (int i = 1; i < hpScales.length; i++) {
+                if (level <= hpScales[i][0]) {
+                    return hpScales[i - 1][1] + (hpScales[i][1] - hpScales[i - 1][1]) * (level - hpScales[i - 1][0])
+                            / (hpScales[i][0] - hpScales[i - 1][0]);
                 }
-            } catch (IOException | RuntimeException e) {
-                RaidDenPlus.LOGGER.warn("Mega fight: couldn't read the bosses' health", e);
             }
-            healths = read;
+            return hpScales[hpScales.length - 1][1];
         }
-        Health own = healths.get(dex);
-        return own != null ? own : healths.getOrDefault("", PLAIN);
     }
 
-    private static double[] doubles(JsonArray a) {
-        double[] out = new double[a.size()];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = a.get(i).getAsDouble();
+    record ShotCue(int frame, int shotId, int count, String source, Vec3 offset, Vec3 rotation, Vec3 firstRotation, Vec3 rotationStep,
+            String targetPoint, String requiredTags) {}
+
+    record Span(int from, int to, String requiredTags) {
+        boolean contains(int frame) { return frame >= from && frame < to; }
+    }
+
+    record Tag(int frame, String tag, boolean isAdded, String requiredTags) {}
+    record Jump(Span window, String tag, int targetFrame) {}
+    record AnimationCue(int frame, int id, String requiredTags) {}
+    record Hold(int frame, boolean isCharge, String requiredTags) {}
+    record Turn(int from, int to, double degrees, String requiredTags) {}
+    record Step(int from, int to, Vec3 offset, boolean isRelative, String requiredTags) {}
+
+    record Stage(int endFrame, List<ShotCue> shots, List<Span> facingSpans, List<Span> hiddenSpans, List<Tag> tags, List<Jump> jumps,
+            List<Hold> holds, List<AnimationCue> anims, List<Turn> turns, List<Step> steps, String arena) {
+        private boolean needsStage() {
+            return !hiddenSpans.isEmpty() || !shots.isEmpty()
+                    && (!jumps.isEmpty() || !turns.isEmpty()
+                    || tags.stream().anyMatch(tag -> tag.tag.startsWith("MegaWaza") || tag.tag.startsWith("DPSCheck"))
+                    || shots.stream().anyMatch(shoot -> DEFS.containsKey(shoot.shotId) && DEFS.get(shoot.shotId).special != null
+                    || !shoot.targetPoint.isEmpty() || !shoot.requiredTags.isEmpty() || shoot.frame != shots.getFirst().frame));
         }
-        return out;
     }
 
     static final String ZYGARDE = "zygarde";
@@ -141,304 +105,202 @@ final class ZaBosses {
     static final String ZYGARDE_MEGA = ZYGARDE + "mega";
     static final String ABSOL = "absol";
     static final String ABSOL_Z = ABSOL + "z";
+    private static final String FOLDER = "/data/raid_den_plus/za/";
+    private static final String FIGHTS_FILE = FOLDER + "bosses.json";
+    private static final String SIZES_FILE = FOLDER + "sizes.json";
+    private static final String BOUNCE_LANDING_SHOT = "1006";
+    private static final Map<String, Health> HEALTHS = BattleMoveFiles.readWithAddons(FOLDER + "health.json", json -> parseHealth(json));
+    private static final Map<String, double[]> SIZES = new HashMap<>();
+    private static final Map<Integer, ShotDefinition> DEFS = new HashMap<>();
+    private static final Map<Integer, Stage> STAGES = new HashMap<>();
+    private static final Map<String, Map<String, Vec3>> POINTS = new HashMap<>();
+    private static final Map<String, Map<String, List<String>>> GROUPS = new HashMap<>();
+    private static final Map<String, JsonArray> NODES = new HashMap<>();
+    private static final Map<String, JsonArray> ROOTS = new HashMap<>();
 
-    static String key(Pokemon pokemon) {
+    static {
+        AddonFiles.forEachEntry(SIZES_FILE, AddonFiles.read(SIZES_FILE, false), (id, size) -> SIZES.put(id, toDoubles(size)));
+        JsonObject all = AddonFiles.read(FIGHTS_FILE, true);
+        JsonObject shots = all.getAsJsonObject("shots");
+        JsonObject landing = shots.getAsJsonObject(BOUNCE_LANDING_SHOT);
+        // The game's data doesn't have any damage for landing after a bounce
+        landing.addProperty("r", 2.5);
+        landing.addProperty("hurts", 3);
+        landing.addProperty("pd", 80);
+        AddonFiles.forEachEntry(FIGHTS_FILE, shots,
+                (id, o) -> DEFS.put(Integer.parseInt(id), parseShot(Integer.parseInt(id), o.getAsJsonObject())));
+        AddonFiles.forEachEntry(FIGHTS_FILE, all.getAsJsonObject("moves"),
+                (id, o) -> STAGES.put(Integer.parseInt(id), parseStage(o.getAsJsonObject())));
+        STAGES.values().removeIf(stage -> !stage.needsStage());
+        AddonFiles.forEachEntry(FIGHTS_FILE, all.getAsJsonObject("points"), (arena, o) -> POINTS.put(arena, toMap(o, ZaBosses::toVec)));
+        AddonFiles.forEachEntry(FIGHTS_FILE, all.getAsJsonObject("groups"), (arena, o) -> GROUPS.put(arena,
+                toMap(o, names -> names.getAsJsonArray().asList().stream().map(JsonElement::getAsString).toList())));
+        JsonObject trees = all.getAsJsonObject("trees");
+        AddonFiles.forEachEntry(FIGHTS_FILE, trees.getAsJsonObject("nodes"), (id, element) -> NODES.put(id, element.getAsJsonArray()));
+        AddonFiles.forEachEntry(FIGHTS_FILE, trees.getAsJsonObject("roots"),
+                (species, element) -> ROOTS.put(species, element.getAsJsonArray()));
+        ROOTS.values().removeIf(JsonArray::isEmpty);
+    }
+
+    private ZaBosses() {}
+
+    static @Nullable Stage getStage(int move) { return STAGES.get(move); }
+    static @Nullable ShotDefinition getDef(int id) {
+        if (id == 0) return null;
+        return DEFS.get(id);
+    }
+
+    static @Nullable Vec3 getPoint(String arena, String name) {
+        return POINTS.getOrDefault(arena, Map.of()).get(name);
+    }
+
+    static List<String> getGroup(String arena, String name) {
+        return GROUPS.getOrDefault(arena, Map.of()).getOrDefault(name, List.of());
+    }
+
+    static @Nullable JsonArray getNode(String id) { return NODES.get(id); }
+    static @Nullable JsonArray getTrees(String species) { return ROOTS.get(species); }
+    static double @Nullable [] getSize(String species) { return SIZES.get(species); }
+
+    static Health getHealth(String key, String dex) {
+        return HEALTHS.getOrDefault(key, HEALTHS.getOrDefault(dex, HEALTHS.get("")));
+    }
+
+    static String getFormKey(Pokemon pokemon) {
+        // Unset Megas can't use any of this, it wasn't made for them
+        if (UnsetMegas.isMarked(pokemon)) return "";
         String species = pokemon.getSpecies().getResourceIdentifier().getPath();
         Set<String> aspects = pokemon.getAspects();
-        if (species.equals(ABSOL)) return aspects.stream().anyMatch(a -> a.startsWith("mega") && a.endsWith("_z")) ? ABSOL_Z : ABSOL;
+        if (species.equals(ABSOL)) {
+            if (aspects.stream().anyMatch(aspect -> aspect.startsWith("mega") && aspect.endsWith("_z"))) return ABSOL_Z;
+            return ABSOL;
+        }
         if (!species.equals(ZYGARDE)) return species;
-        return aspects.contains("10-percent") ? CELLS_10 : aspects.contains("complete-percent") || mega(pokemon) ? COMPLETE : CELLS_50;
+        if (aspects.contains("10-percent")) return CELLS_10;
+        if (aspects.contains("complete-percent") || isMega(pokemon)) return COMPLETE;
+        return CELLS_50;
     }
 
-    static boolean wholeFight(Pokemon pokemon) {
-        return mega(pokemon) && key(pokemon).equals(COMPLETE);
+    private static boolean isMega(Pokemon pokemon) {
+        return pokemon.getAspects().stream().anyMatch(aspect -> aspect.startsWith("mega"));
     }
 
-    static double partHp(Pokemon pokemon, String key) {
-        int base = !wholeFight(pokemon) ? 216 : key.equals(CELLS_10) ? 54 : key.equals(CELLS_50) ? 108 : 216;
+    static boolean isWholeZygardeFight(Pokemon pokemon) {
+        return isMega(pokemon) && getFormKey(pokemon).equals(COMPLETE);
+    }
+
+    static String getSizeKey(Pokemon pokemon) {
+        if (isWholeZygardeFight(pokemon)) return ZYGARDE_MEGA;
+        return getFormKey(pokemon);
+    }
+
+    // If a fight goes through all of Zygarde's forms then the smaller ones have their own HP
+    static double getFormHpShare(Pokemon pokemon, String key) {
+        int baseHp = 216;
+        if (isWholeZygardeFight(pokemon)) {
+            if (key.equals(CELLS_10)) baseHp = 54;
+            else if (key.equals(CELLS_50)) baseHp = 108;
+            else baseHp = 216;
+        }
+
         double level = pokemon.getLevel();
-        return ((base * 2 + 31) * level / 100 + level + 10) / ((216 * 2 + 31) * level / 100 + level + 10);
+        return ((baseHp * 2 + 31) * level / 100 + level + 10) / ((216 * 2 + 31) * level / 100 + level + 10);
     }
 
-    static String sizeKey(Pokemon pokemon) {
-        String key = key(pokemon);
-        return key.equals(COMPLETE) && mega(pokemon) ? ZYGARDE_MEGA : key;
+    private static Health parseHealth(JsonObject json) {
+        double[][] hp = json.getAsJsonArray("hp").asList().stream().map(ZaBosses::toDoubles).toArray(double[][]::new);
+        return new Health(hp, json.has("stats") ? toDoubles(json.get("stats")) : null, toDoubles(json.get("stagger")),
+                AddonFiles.streamList(json, "down").map(JsonElement::getAsInt).toList(),
+                toMap(json.get("checks"), JsonElement::getAsDouble));
     }
 
-    private static boolean mega(Pokemon pokemon) {
-        for (String a : pokemon.getAspects()) {
-            if (a.startsWith("mega")) return true;
+    private static ShotDefinition parseShot(int id, JsonObject json) {
+        JsonArray growth = json.getAsJsonArray("grow");
+        double growsTo = 1;
+        double growthSeconds = 0;
+        if (growth != null) {
+            growsTo = growth.get(0).getAsDouble();
+            growthSeconds = growth.get(1).getAsDouble() / 30;
         }
-        return false;
+        String arenaObject = json.has("thing") ? json.get("thing").getAsString() : "";
+        return new ShotDefinition(id, getNumber(json, "v"), getNumber(json, "life"), getNumber(json, "dist"), (int) getNumber(json, "shape"),
+                getNumber(json, "r"), getNumber(json, "h"), (int) getNumber(json, "move"), getNumber(json, "turn"),
+                getNumber(json, "size") != 0, (int) getNumber(json, "land"), (int) getNumber(json, "child"), getNumber(json, "every"),
+                getNumber(json, "now") != 0, getNumber(json, "iv"), (int) getNumber(json, "hurts"), (int) getNumber(json, "pd"), growsTo,
+                growthSeconds, arenaObject, json.has("look"), parseSpecial(json));
     }
 
-    static Health health(String key, String dex) {
-        Health any = health(dex);
-        Health own = healths.get(key);
-        return own != null ? own : any;
+    private static @Nullable Special parseSpecial(JsonObject json) {
+        if (!json.has("rain") && !json.has("trace") && !json.has("band")) return null;
+        JsonObject rain = json.has("rain") ? json.getAsJsonObject("rain") : new JsonObject();
+        return new Special(AddonFiles.streamList(rain, "at").mapToInt(JsonElement::getAsInt).toArray(), (int) getNumber(rain, "shot"),
+                getNumber(rain, "high"), getNumber(rain, "spread"), getRows(json, "trace").map(ZaBosses::toDoubles).toArray(double[][]::new),
+                (int) getNumber(json, "trail"), (int) getNumber(json, "until"), json.has("band") ? toDoubles(json.get("band")) : null);
     }
 
-    private static volatile Map<String, double[]> sizes;
-
-    static double @Nullable [] size(String species) {
-        if (sizes == null) {
-            Map<String, double[]> read = new HashMap<>();
-            try (InputStream in = AddonFiles.openOurs(SIZES)) {
-                if (in != null) {
-                    for (Map.Entry<String, JsonElement> e : AddonFiles
-                            .merge(SIZES, JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject(),
-                                    false)
-                            .entrySet()) {
-                        read.put(e.getKey(), doubles(e.getValue().getAsJsonArray()));
-                    }
-                }
-            } catch (IOException | RuntimeException e) {
-                RaidDenPlus.LOGGER.warn("Mega fight: couldn't read the bosses' sizes", e);
+    private static Stage parseStage(JsonObject json) {
+        List<ShotCue> shots = getRows(json, "shots")
+                .map(row -> new ShotCue(getInt(row, 0), getInt(row, 1), Math.max(1, getInt(row, 2)), row.get(3).getAsString(),
+                getVec(row, 4), getVec(row, 5), getVec(row, 6), getVec(row, 7), getText(row, 8).equals("0") ? "" : getText(row, 8),
+                getText(row, 9))).toList();
+        List<Tag> tags = getRows(json, "tags").flatMap(row -> {
+            Tag tag = new Tag(getInt(row, 0), row.get(2).getAsString(), getInt(row, 3) != 0, getText(row, 4));
+            if (tag.tag.equals(MegaFight.INVINCIBLE_TAG)) {
+                return Stream.of(tag, new Tag(getInt(row, 1), tag.tag, false, tag.requiredTags));
             }
-            sizes = read;
-        }
-        return sizes.get(species);
+            return Stream.of(tag);
+        }).toList();
+        return new Stage((int) getNumber(json, "end"), shots, parseSpans(json, "face"), parseSpans(json, "gone"), tags,
+                getRows(json, "jumps").map(row -> new Jump(new Span(getInt(row, 0), getInt(row, 1), getText(row, 4)),
+                row.get(2).getAsString(), getInt(row, 3))).toList(),
+                getRows(json, "holds").map(row -> new Hold(getInt(row, 0), row.get(1).getAsString().equals("charge"),
+                getText(row, 2))).toList(),
+
+                getRows(json, "anims").map(row -> new AnimationCue(getInt(row, 0), getInt(row, 1), getText(row, 2))).toList(),
+                getRows(json, "turns").map(row -> new Turn(getInt(row, 0), getInt(row, 1), row.get(2).getAsDouble(),
+                getText(row, 3))).toList(),
+                getRows(json, "steps").map(row -> new Step(getInt(row, 0), getInt(row, 1), getVec(row, 2), getInt(row, 3) != 0,
+                getText(row, 4))).toList(),
+                json.has("arena") ? json.get("arena").getAsString() : "");
     }
 
-    record Span(int from, int to, String when) {
-        boolean has(int frame) {
-            return frame >= from && frame < to;
-        }
+    private static List<Span> parseSpans(JsonObject json, String key) {
+        return getRows(json, key).map(row -> new Span(getInt(row, 0), getInt(row, 1), getText(row, 2))).toList();
     }
 
-    record Tag(int frame, String tag, boolean add, String when) {
+    private static Stream<JsonArray> getRows(JsonObject json, String key) {
+        return AddonFiles.streamList(json, key).map(JsonElement::getAsJsonArray);
     }
 
-    record Jump(Span in, String tag, int to) {
+    private static int getInt(JsonArray row, int i) { return row.get(i).getAsInt(); }
+
+    private static String getText(JsonArray row, int i) {
+        if (row.size() > i) return row.get(i).getAsString();
+        return "";
     }
 
-    record Anim(int frame, int id, String when) {
+    private static Vec3 getVec(JsonArray row, int i) {
+        if (row.size() > i) return toVec(row.get(i));
+        return Vec3.ZERO;
     }
 
-    record Hold(int frame, boolean charge, String when) {
+    private static double getNumber(JsonObject json, String key) {
+        return json.has(key) ? json.get(key).getAsDouble() : 0;
     }
 
-    record Turn(int from, int to, double degrees, String when) {
+    private static double[] toDoubles(JsonElement element) {
+        return element.getAsJsonArray().asList().stream().mapToDouble(JsonElement::getAsDouble).toArray();
     }
 
-    record Step(int from, int to, Vec3 by, boolean along, String when) {
+    private static Vec3 toVec(JsonElement element) {
+        if (!element.isJsonArray()) return Vec3.ZERO;
+        JsonArray coordinates = element.getAsJsonArray();
+        return new Vec3(coordinates.get(0).getAsDouble(), coordinates.get(1).getAsDouble(), coordinates.get(2).getAsDouble());
     }
 
-    record Stage(int end, List<Shoot> shots, List<Span> face, List<Span> gone, List<Tag> tags, List<Jump> jumps, List<Hold> holds,
-            List<Anim> anims, List<Turn> turns, List<Step> steps, String arena) {
-        boolean staged() {
-            if (!gone.isEmpty() || !jumps.isEmpty() || !turns.isEmpty()) return true;
-            for (Tag t : tags) {
-                if (t.tag.startsWith("MegaWaza") || t.tag.startsWith("DPSCheck")) return true;
-            }
-            for (Shoot s : shots) {
-                if (defs.get(s.shot) != null && defs.get(s.shot).special != null) return true;
-            }
-            for (Shoot s : shots) {
-                if (!s.point.isEmpty() || !s.when.isEmpty() || s.frame != shots.getFirst().frame) return true;
-            }
-            return false;
-        }
-    }
-
-    private static final int BOUNCE = 1006;
-    private static volatile Map<Integer, Stage> stages;
-    private static Map<Integer, Def> defs = Map.of();
-    private static Map<String, Map<String, Vec3>> points = Map.of();
-    private static Map<String, Map<String, List<String>>> groups = Map.of();
-    private static Map<String, JsonArray> nodes = Map.of();
-    private static Map<String, JsonArray> roots = Map.of();
-
-    private ZaBosses() {
-    }
-
-    static @Nullable Stage stage(int move) {
-        load();
-        Stage s = stages.get(move);
-        return s == null || s.shots.isEmpty() && s.gone.isEmpty() || !s.staged() ? null : s;
-    }
-
-    static @Nullable Def def(int id) {
-        load();
-        return id == 0 ? null : defs.get(id);
-    }
-
-    static @Nullable Vec3 point(String arena, String name) {
-        load();
-        return points.getOrDefault(arena, Map.of()).get(name);
-    }
-
-    static List<String> group(String arena, String name) {
-        load();
-        return groups.getOrDefault(arena, Map.of()).getOrDefault(name, List.of());
-    }
-
-    static @Nullable JsonArray node(String id) {
-        load();
-        return nodes.get(id);
-    }
-
-    static @Nullable JsonArray trees(String species) {
-        load();
-        return roots.get(species);
-    }
-
-    private static synchronized void load() {
-        if (stages != null) return;
-        Map<Integer, Stage> out = new HashMap<>();
-        Map<Integer, Def> shots = new HashMap<>();
-        Map<String, Map<String, Vec3>> where = new HashMap<>();
-        Map<String, Map<String, List<String>>> several = new HashMap<>();
-        Map<String, JsonArray> tree = new HashMap<>();
-        Map<String, JsonArray> first = new HashMap<>();
-        String path = "/data/" + RaidDenPlus.NAMESPACE + "/za/bosses.json";
-        try (InputStream in = AddonFiles.openOurs(path)) {
-            if (in == null) throw new IllegalStateException(path + " is missing from the jar");
-            JsonObject root = AddonFiles.merge(path,
-                    JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject(), true);
-            for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("moves").entrySet()) {
-                out.put(Integer.parseInt(e.getKey()), stage(e.getValue().getAsJsonObject()));
-            }
-            for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("shots").entrySet()) {
-                JsonObject o = e.getValue().getAsJsonObject();
-                int id = Integer.parseInt(e.getKey());
-                shots.put(id,
-                        new Def(id, num(o, "v"), num(o, "life"), num(o, "dist"), (int) num(o, "shape"), num(o, "r"), num(o, "h"),
-                                (int) num(o, "move"), num(o, "turn"), num(o, "size") != 0, (int) num(o, "land"), (int) num(o, "child"),
-                                num(o, "every"), num(o, "now") != 0, num(o, "iv"), (int) num(o, "hurts"), (int) num(o, "pd"),
-                                o.has("grow") ? o.getAsJsonArray("grow").get(0).getAsDouble() : 1,
-                                o.has("grow") ? o.getAsJsonArray("grow").get(1).getAsDouble() / 30 : 0,
-                                o.has("thing") ? o.get("thing").getAsString() : "", o.has("look"), special(o)));
-            }
-            for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("points").entrySet()) {
-                Map<String, Vec3> at = new HashMap<>();
-                for (Map.Entry<String, JsonElement> p : e.getValue().getAsJsonObject().entrySet()) {
-                    at.put(p.getKey(), vec(p.getValue()));
-                }
-                where.put(e.getKey(), at);
-            }
-            if (root.has("groups")) {
-                for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("groups").entrySet()) {
-                    Map<String, List<String>> set = new HashMap<>();
-                    for (Map.Entry<String, JsonElement> p : e.getValue().getAsJsonObject().entrySet()) {
-                        List<String> names = new ArrayList<>();
-                        for (JsonElement n : p.getValue().getAsJsonArray()) {
-                            names.add(n.getAsString());
-                        }
-                        set.put(p.getKey(), List.copyOf(names));
-                    }
-                    several.put(e.getKey(), set);
-                }
-            }
-            JsonObject trees = root.getAsJsonObject("trees");
-            for (Map.Entry<String, JsonElement> e : trees.getAsJsonObject("nodes").entrySet()) {
-                tree.put(e.getKey(), e.getValue().getAsJsonArray());
-            }
-            for (Map.Entry<String, JsonElement> e : trees.getAsJsonObject("roots").entrySet()) {
-                if (!e.getValue().getAsJsonArray().isEmpty()) first.put(e.getKey(), e.getValue().getAsJsonArray());
-            }
-        } catch (IOException | RuntimeException e) {
-            RaidDenPlus.LOGGER.error("Couldn't read how the Mega bosses fight, they pick their moves at random", e);
-            out.clear();
-            first.clear();
-        }
-        Def lands = shots.get(BOUNCE);
-        if (lands != null && !lands.hurts()) shots.put(BOUNCE, lands.hurting(2.5, 80));
-        defs = shots;
-        points = where;
-        groups = several;
-        nodes = tree;
-        roots = first;
-        stages = out;
-    }
-
-    private static @Nullable Special special(JsonObject o) {
-        if (!o.has("rain") && !o.has("trace") && !o.has("band")) return null;
-        JsonObject rain = o.has("rain") ? o.getAsJsonObject("rain") : new JsonObject();
-        int[] at = new int[rain.has("at") ? rain.getAsJsonArray("at").size() : 0];
-        for (int i = 0; i < at.length; i++) {
-            at[i] = rain.getAsJsonArray("at").get(i).getAsInt();
-        }
-        double[][] trace = new double[o.has("trace") ? o.getAsJsonArray("trace").size() : 0][];
-        for (int i = 0; i < trace.length; i++) {
-            trace[i] = doubles(o.getAsJsonArray("trace").get(i).getAsJsonArray());
-        }
-        return new Special(at, (int) num(rain, "shot"), num(rain, "high"), num(rain, "spread"), trace, (int) num(o, "trail"),
-                (int) num(o, "until"), o.has("band") ? doubles(o.getAsJsonArray("band")) : null);
-    }
-
-    private static Stage stage(JsonObject o) {
-        List<Shoot> shots = new ArrayList<>();
-        for (JsonArray r : rows(o, "shots")) {
-            shots.add(new Shoot(r.get(0).getAsInt(), r.get(1).getAsInt(), Math.max(1, r.get(2).getAsInt()), r.get(3).getAsString(),
-                    at(r, 4), at(r, 5), at(r, 6), at(r, 7),
-                    r.size() > 8 && !r.get(8).getAsString().equals("0") ? r.get(8).getAsString() : "", when(r, 9)));
-        }
-        List<Tag> tags = new ArrayList<>();
-        for (JsonArray r : rows(o, "tags")) {
-            tags.add(new Tag(r.get(0).getAsInt(), r.get(2).getAsString(), r.get(3).getAsInt() != 0, when(r, 4)));
-            if (r.get(2).getAsString().equals(MegaFight.UNTOUCHABLE))
-                tags.add(new Tag(r.get(1).getAsInt(), MegaFight.UNTOUCHABLE, false, when(r, 4)));
-        }
-        List<Jump> jumps = new ArrayList<>();
-        for (JsonArray r : rows(o, "jumps")) {
-            jumps.add(
-                    new Jump(new Span(r.get(0).getAsInt(), r.get(1).getAsInt(), when(r, 4)), r.get(2).getAsString(), r.get(3).getAsInt()));
-        }
-        List<Hold> holds = new ArrayList<>();
-        for (JsonArray r : rows(o, "holds")) {
-            holds.add(new Hold(r.get(0).getAsInt(), r.get(1).getAsString().equals("charge"), when(r, 2)));
-        }
-        List<Anim> anims = new ArrayList<>();
-        for (JsonArray r : rows(o, "anims")) {
-            anims.add(new Anim(r.get(0).getAsInt(), r.get(1).getAsInt(), when(r, 2)));
-        }
-        List<Turn> turns = new ArrayList<>();
-        for (JsonArray r : rows(o, "turns")) {
-            turns.add(new Turn(r.get(0).getAsInt(), r.get(1).getAsInt(), r.get(2).getAsDouble(), when(r, 3)));
-        }
-        List<Step> steps = new ArrayList<>();
-        for (JsonArray r : rows(o, "steps")) {
-            steps.add(new Step(r.get(0).getAsInt(), r.get(1).getAsInt(), at(r, 2), r.get(3).getAsInt() != 0, when(r, 4)));
-        }
-        return new Stage((int) num(o, "end"), List.copyOf(shots), spans(o, "face"), spans(o, "gone"), List.copyOf(tags), List.copyOf(jumps),
-                List.copyOf(holds), List.copyOf(anims), List.copyOf(turns), List.copyOf(steps),
-                o.has("arena") ? o.get("arena").getAsString() : "");
-    }
-
-    private static List<Span> spans(JsonObject o, String key) {
-        List<Span> out = new ArrayList<>();
-        for (JsonArray r : rows(o, key)) {
-            out.add(new Span(r.get(0).getAsInt(), r.get(1).getAsInt(), when(r, 2)));
-        }
-        return List.copyOf(out);
-    }
-
-    private static List<JsonArray> rows(JsonObject o, String key) {
-        List<JsonArray> out = new ArrayList<>();
-        if (o.has(key)) {
-            for (JsonElement e : o.getAsJsonArray(key)) {
-                out.add(e.getAsJsonArray());
-            }
-        }
-        return out;
-    }
-
-    private static String when(JsonArray row, int i) {
-        return row.size() > i ? row.get(i).getAsString() : "";
-    }
-
-    private static Vec3 at(JsonArray row, int i) {
-        return row.size() > i ? vec(row.get(i)) : Vec3.ZERO;
-    }
-
-    private static Vec3 vec(JsonElement e) {
-        if (!e.isJsonArray()) return Vec3.ZERO;
-        JsonArray a = e.getAsJsonArray();
-        return new Vec3(a.get(0).getAsDouble(), a.get(1).getAsDouble(), a.get(2).getAsDouble());
-    }
-
-    private static double num(JsonObject o, String key) {
-        return o.has(key) ? o.get(key).getAsDouble() : 0;
+    private static <T> Map<String, T> toMap(JsonElement all, Function<JsonElement, T> reader) {
+        Map<String, T> result = new HashMap<>();
+        all.getAsJsonObject().asMap().forEach((key, element) -> result.put(key, reader.apply(element)));
+        return result;
     }
 }

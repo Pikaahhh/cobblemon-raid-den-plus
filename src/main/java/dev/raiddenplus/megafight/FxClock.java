@@ -1,25 +1,22 @@
 package dev.raiddenplus.megafight;
 
-/** The time in a move's effect, stretched to fit how long it charges. */
-record FxClock(double start, double real, double look) {
-    FxClock(double start) {
-        this(start, 0, 0);
+// If it really charges for longer or shorter than the effect does then that part gets stretched to fit
+record FxClock(double start, double realCharge, double effectCharge) {
+    FxClock(double start) { this(start, 0, 0); }
+    boolean isStretched() { return realCharge > 0 && effectCharge > 0 && realCharge != effectCharge; }
+
+    double effectTime(double now) {
+        double elapsed = now - start;
+        if (!isStretched()) return elapsed;
+        if (elapsed < realCharge) return elapsed * effectCharge / realCharge;
+        return elapsed - realCharge + effectCharge;
     }
 
-    boolean paced() {
-        return real > 0 && look > 0 && real != look;
+    double realTime(double effectTime) {
+        if (!isStretched()) return effectTime;
+        if (effectTime < effectCharge) return effectTime * realCharge / effectCharge;
+        return effectTime - effectCharge + realCharge;
     }
 
-    double at(double now) {
-        double s = now - start;
-        return !paced() ? s : s < real ? s * look / real : s - real + look;
-    }
-
-    double when(double t) {
-        return !paced() ? t : t < look ? t * real / look : t - look + real;
-    }
-
-    double gains(double from, double to) {
-        return at(to) - at(from) - (to - from);
-    }
+    double extraTime(double from, double to) { return effectTime(to) - effectTime(from) - (to - from); }
 }

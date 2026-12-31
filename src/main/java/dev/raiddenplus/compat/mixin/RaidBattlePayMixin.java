@@ -10,12 +10,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
 
-/** Stops CobbleDollars paying out for a won battle in our raid dens: raids pay no money. */
+// Raids don't give any CobbleDollars
 @Pseudo
 @Mixin(targets = "fr.harmex.cobbledollars.common.utils.MiscUtilsKt", remap = false)
 public abstract class RaidBattlePayMixin {
     @Inject(method = "calculateAndAwardCobbleDollars", at = @At("HEAD"), cancellable = true, remap = false, require = 0)
     private static void raid_den_plus$raidPay(ServerPlayer player, List<Integer> levels, CallbackInfo info) {
-        if (SvRaidWin.raiding(player)) info.cancel();
+        if (SvRaidWin.isRaiding(player)) info.cancel();
     }
 }

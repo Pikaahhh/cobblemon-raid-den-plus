@@ -2,108 +2,87 @@ package dev.raiddenplus.compat;
 
 import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.client.battle.ClientBattle;
-import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.compat.mixin.BattleMessagesAccessor;
 import dev.raiddenplus.megafight.MegaDuelClient;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
+import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.UUID;
+import java.util.*;
 
-/** Client side of RaidKnockouts. */
 public final class RaidKeptBattle {
-    private static @Nullable UUID keep;
-    private static boolean kept;
-    private static @Nullable UUID wentOn;
-
-    private RaidKeptBattle() {
-    }
+    private static @Nullable UUID battleToKeep, continuedBattle;
+    private static boolean keptOpen;
 
     static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(RaidKnockouts.Keep.TYPE, (payload, context) -> {
-            if (payload.on()) {
-                keep = payload.battle();
-                kept = false;
-            } else if (payload.battle().equals(keep)) {
-                if (kept()) letGo(payload.why());
-                keep = null;
-            }
+        ClientPlayNetworking.registerGlobalReceiver(RaidKnockouts.KeepBattlePacket.TYPE, (payload, context) -> {
+            if (payload.keeping()) {
+                battleToKeep = payload.battle();
+                keptOpen = false;
+            } else if (payload.battle().equals(battleToKeep)) stopKeeping();
         });
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-            if (!kept()) return;
-            String why = SvRaidHudClient.endsKept();
-            if (why != null) letGo(why);
+            if (isKeptOpen() && SvRaidHudClient.getKeptBattleEnd() != null) stopKeeping();
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
-            if (kept()) letGo("disconnected");
-            keep = null;
-            kept = false;
-        }));
+        LeftWorld.onLeave(RaidKeptBattle::stopKeeping);
     }
 
-    public static boolean kept() {
-        ClientBattle battle = kept ? CobblemonClient.INSTANCE.getBattle() : null;
-        return battle != null && battle.getBattleId().equals(keep);
+    public static boolean isKeptOpen() {
+        ClientBattle battle = keptOpen ? CobblemonClient.INSTANCE.getBattle() : null;
+        return battle != null && battle.getBattleId().equals(battleToKeep);
     }
 
-    public static boolean wentOn(ClientBattle battle) {
-        return battle.getBattleId().equals(wentOn);
+    public static boolean isContinued(ClientBattle battle) {
+        return battle.getBattleId().equals(continuedBattle);
     }
 
-    public static @Nullable ClientBattle live() {
-        return kept() ? null : CobblemonClient.INSTANCE.getBattle();
+    public static @Nullable ClientBattle getLiveBattle() {
+        if (isKeptOpen()) return null;
+        return CobblemonClient.INSTANCE.getBattle();
     }
 
-    public static boolean fainted(String pnx) {
+    private static boolean isInRaid() {
+        return SvRaidDensClient.getDenType() != null || MegaDuelClient.isActive();
+    }
+
+    public static boolean showFainted(String pnx) {
         ClientBattle battle = CobblemonClient.INSTANCE.getBattle();
         Minecraft mc = Minecraft.getInstance();
-        if (battle == null || mc.player == null || SvRaidDensClient.type() == null && !MegaDuelClient.on()) return false;
+        if (battle == null || mc.player == null || !isInRaid()) return false;
         var slot = battle.getPokemonFromPNX(pnx);
         if (!slot.getFirst().getUuid().equals(mc.player.getUUID()) || slot.getSecond().getBattlePokemon() == null) return false;
         slot.getSecond().getBattlePokemon().setHpValue(0f);
         return true;
     }
 
-    public static boolean ends() {
+    public static boolean keepOpen() {
         ClientBattle battle = CobblemonClient.INSTANCE.getBattle();
-        if (battle == null || kept() || !battle.getBattleId().equals(keep) || SvRaidDensClient.type() == null && !MegaDuelClient.on())
-            return false;
-        kept = true;
+        if (battle == null || isKeptOpen() || !battle.getBattleId().equals(battleToKeep) || !isInRaid()) return false;
+        keptOpen = true;
         battle.setMustChoose(false);
         battle.setPendingActionRequests(new ArrayList<>());
-        RaidDenPlus.LOGGER.debug("Battle {} kept while knocked out, {} line(s) in its log", shortened(battle), lines(battle));
         return true;
     }
 
-    public static void starts(ClientBattle next) {
-        if (!kept()) return;
-        ClientBattle old = CobblemonClient.INSTANCE.getBattle();
-        ((BattleMessagesAccessor) (Object) next.getMessages()).raid_den_plus$messages()
-                .addAll(0, ((BattleMessagesAccessor) (Object) old.getMessages()).raid_den_plus$messages());
-        RaidDenPlus.LOGGER.debug("Kept battle {} goes on as {} with its {} line(s)", shortened(old), shortened(next), lines(old));
-        wentOn = next.getBattleId();
-        keep = null;
-        kept = false;
+    public static void continueIn(ClientBattle next) {
+        if (!isKeptOpen()) return;
+        getMessages(next).addAll(0, getMessages(CobblemonClient.INSTANCE.getBattle()));
+        continuedBattle = next.getBattleId();
+        battleToKeep = null;
+        keptOpen = false;
     }
 
-    private static void letGo(String why) {
-        ClientBattle battle = CobblemonClient.INSTANCE.getBattle();
-        kept = false;
-        keep = null;
-        if (battle == null) return;
-        RaidDenPlus.LOGGER.debug("Kept battle {} let go: {}", shortened(battle), why);
-        CobblemonClient.INSTANCE.endBattle();
+    private static List<FormattedCharSequence> getMessages(ClientBattle battle) {
+        return ((BattleMessagesAccessor) (Object) battle.getMessages()).raid_den_plus$messages();
     }
 
-    private static int lines(ClientBattle battle) {
-        return ((BattleMessagesAccessor) (Object) battle.getMessages()).raid_den_plus$messages().size();
-    }
-
-    private static String shortened(ClientBattle battle) {
-        return battle.getBattleId().toString().substring(0, 8);
+    private static void stopKeeping() {
+        boolean wasKeptOpen = isKeptOpen();
+        battleToKeep = null;
+        keptOpen = false;
+        if (wasKeptOpen) CobblemonClient.INSTANCE.endBattle();
     }
 }

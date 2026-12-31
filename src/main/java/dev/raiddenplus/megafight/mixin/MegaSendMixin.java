@@ -12,13 +12,15 @@ import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Lets players battle a Mega that hangs in the air. */
 @Mixin(value = PartySendBinding.class, remap = false)
 public abstract class MegaSendMixin {
     @WrapOperation(method = "processEntityTarget", at = @At(value = "INVOKE", remap = true, target = "Lnet/minecraft/world/phys/Vec3;distanceToSqr(Lnet/minecraft/world/phys/Vec3;)D"))
-    private double raid_den_plus$body(Vec3 theirs, Vec3 mine, Operation<Double> original, @Local(argsOnly = true) LocalPlayer player,
-            @Local(argsOnly = true) LivingEntity target) {
-        double far = original.call(theirs, mine);
-        return MegaBody.hangs(target) ? Math.min(far, MegaBody.nearest((PokemonEntity) target, player.getEyePosition())) : far;
+    private double raid_den_plus$measureToBody(Vec3 targetPos, Vec3 playerPos, Operation<Double> original,
+            @Local(argsOnly = true) LocalPlayer player, @Local(argsOnly = true) LivingEntity target) {
+        double distanceSqr = original.call(targetPos, playerPos);
+        if (MegaBody.isHanging(target)) {
+            return Math.min(distanceSqr, MegaBody.distanceToSqr((PokemonEntity) target, player.getEyePosition()));
+        }
+        return distanceSqr;
     }
 }

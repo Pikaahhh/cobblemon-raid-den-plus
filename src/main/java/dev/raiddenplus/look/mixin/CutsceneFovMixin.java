@@ -7,11 +7,11 @@ import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** The single hook for the world camera's FOV during cutscenes. */
 @Mixin(GameRenderer.class)
 public abstract class CutsceneFovMixin {
     @ModifyReturnValue(method = "getFov", at = @At("RETURN"))
     private double raid_den_plus$cutsceneFov(double fov, Camera camera, float partialTick, boolean useFovSetting) {
-        return useFovSetting ? CutsceneFov.apply(fov) : fov;
+        if (useFovSetting) return CutsceneFov.apply(fov);
+        return fov;
     }
 }

@@ -5,410 +5,294 @@ import com.cobblemon.mod.common.client.sound.BattleMusicController;
 import com.cobblemon.mod.common.client.sound.instances.BattleMusicInstance;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import dev.raiddenplus.RaidDenPlus;
-import dev.raiddenplus.battle.mixin.BattleMusicControllerAccessor;
-import dev.raiddenplus.battle.mixin.BattleMusicFadeAccessor;
-import dev.raiddenplus.battle.mixin.SoundEngineAccessor;
-import dev.raiddenplus.battle.mixin.SoundManagerAccessor;
-import dev.raiddenplus.battle.mixin.SoundVolumeAccessor;
+import dev.raiddenplus.battle.mixin.*;
+import dev.raiddenplus.dev.DevBuild;
 import dev.raiddenplus.dev.DevClientCommands;
 import dev.raiddenplus.look.LoopStream;
-import dev.raiddenplus.look.MusicStall;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.ChannelAccess;
+import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.RandomSource;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.locks.LockSupport;
 
-/** Plays a raid theme through Cobblemon's battle music so it carries on into the battle: a battle music packet for the same theme doesn't
- * restart it. */
+import static dev.raiddenplus.battleanim.ModelParts.smooth;
+
+// Takes over from Cobblemon's battle music so a theme can carry on from the intro into the battle
 public final class RaidMusic {
-    private static final double HOLD = 13.0;
-    private static final double NO_BATTLE = 10.0;
-    private static final Map<ResourceLocation, LoopStream.Loop> LOOPS = Map.of(RaidDenPlus.id("sounds/battle/sv_raid.ogg"),
-            new LoopStream.Loop(376471, 5872941, 2400, 48000), RaidDenPlus.id("sounds/battle/sv_raid_result.ogg"),
-            new LoopStream.Loop(960000, 1170732, 2400, 48000), RaidDenPlus.id("sounds/battle/max_raid.ogg"),
-            new LoopStream.Loop(1297185, 3606419, 2205, 44100), RaidDenPlus.id("sounds/battle/max_raid_get.ogg"),
-            new LoopStream.Loop(1345050, 1609650, 2205, 44100), RaidDenPlus.id("sounds/battle/max_raid_win.ogg"),
-            new LoopStream.Loop(65333, 588000, 2205, 44100), RaidDenPlus.id("sounds/battle/mega_raid.ogg"),
-            new LoopStream.Loop(1053257, 7311499, 2400, 48000), RaidDenPlus.id("sounds/battle/mega_raid_win.ogg"),
-            new LoopStream.Loop(276381, 300381, 480, 48000));
-    private static final double KEEP_AFTER = 5.0;
-    private static final double NOT_PLAYING = 1.0;
+    private static final Map<ResourceLocation, LoopStream.Loop> LOOPS = Map.of(
+            RaidDenPlus.id("sounds/battle/sv_raid.ogg"), new LoopStream.Loop(376471, 5872941, 2400, 48000),
+            RaidDenPlus.id("sounds/battle/sv_raid_result.ogg"), new LoopStream.Loop(960000, 1170732, 2400, 48000),
+            RaidDenPlus.id("sounds/battle/max_raid.ogg"), new LoopStream.Loop(1297185, 3606419, 2205, 44100),
+            RaidDenPlus.id("sounds/battle/max_raid_get.ogg"), new LoopStream.Loop(1345050, 1609650, 2205, 44100),
+            RaidDenPlus.id("sounds/battle/max_raid_win.ogg"), new LoopStream.Loop(65333, 588000, 2205, 44100),
+            RaidDenPlus.id("sounds/battle/mega_raid.ogg"), new LoopStream.Loop(1053257, 7311499, 2400, 48000),
+            RaidDenPlus.id("sounds/battle/mega_raid_win.ogg"), new LoopStream.Loop(276381, 300381, 480, 48000));
+    private static final double DEFAULT_BATTLE_START = 13.0;
+    private static final double NO_BATTLE_SECONDS = 10.0;
+    private static final double KEEP_SECONDS = 5.0;
+    private static final double START_TIMEOUT = 1.0;
+    private static final double RESUME_FADE_SECONDS = 1.0;
+    private static final double RESUME_DECIBELS = -24;
 
-    private static long requested;
-    private static volatile long playedAt;
-    @Nullable
-    private static volatile Object watched;
-    private static volatile int generation;
-    private static boolean startLogged, freeLogged, choiceLogged;
-    @Nullable
-    private static ResourceLocation theme;
-    private static boolean battleSeen;
-    private static boolean resumed;
-    private static boolean scene;
-    private static double sceneHold = Double.NaN;
-    @Nullable
-    private static BattleMusicInstance playing, fading;
-    private static double fadeSeconds, fadeFromDb;
-    @Nullable
-    private static ResourceLocation clockTheme;
-    private static long clockZero;
-    private static long resumedZero;
-    private static final double RESUME_FADE = 1.0;
-    private static final double RESUME_DB = -24;
-    @Nullable
-    private static volatile Opening opening;
-
-    public record Opening(ResourceLocation file, long frame, long asked) {
-    }
-
-    @Nullable
-    private static BattleMusicInstance leaving;
-    private static double leavingSeconds;
-    @Nullable
-    private static BattleMusicInstance carried;
-    private static boolean levelChanging;
-
-    private RaidMusic() {
-    }
-
-    public static void register() {
-        ClientTickEvents.END_CLIENT_TICK.register(client -> tick());
-        DevClientCommands.register((dispatcher, context) -> dispatcher.register(ClientCommandManager.literal("stall")
-                .then(ClientCommandManager.argument("seconds", DoubleArgumentType.doubleArg(0.1, 30)).executes(c -> {
-                    long until = System.nanoTime() + Math.round(DoubleArgumentType.getDouble(c, "seconds") * 1e9);
-                    while (System.nanoTime() < until) {
-                        LockSupport.parkNanos(until - System.nanoTime());
-                    }
-                    return 1;
-                }))));
-    }
-
-    public static @Nullable LoopStream.Loop loop(ResourceLocation file) {
-        return LOOPS.get(file);
-    }
-
-    public static @Nullable Opening opening(ResourceLocation file) {
-        Opening at = opening;
-        opening = null;
-        return at != null && at.file().equals(file) ? at : null;
-    }
-
-    private static double hold() {
-        if (scene) return Double.isNaN(sceneHold) ? Double.POSITIVE_INFINITY : sceneHold;
-        if (resumed) return 0;
-        return HOLD;
-    }
-
-    public static void play(ResourceLocation sound) {
-        play(sound, 1f);
-    }
-
-    public static void resume(ResourceLocation sound) {
-        BattleMusicInstance now = BattleMusicController.INSTANCE.getMusic();
-        if (now != null && sound.equals(now.getLocation()) && !now.isFading() && Minecraft.getInstance().getSoundManager().isActive(now))
-            return;
-        long at = System.nanoTime();
-        long zero = clockZero;
-        ResourceLocation file = file(sound);
-        LoopStream.Loop loop = file == null ? null : loop(file);
-        if (loop != null && sound.equals(clockTheme) && at > zero) {
-            long frame = MusicStall.frameAt(Math.round((at - zero) / 1e9 * loop.rate()), loop.start(), loop.end());
-            opening = new Opening(file, frame, at);
-            play(sound, (float) Math.pow(10, RESUME_DB / 20));
-            opening = null;
-            resumedZero = clockZero = zero;
-            fading = playing;
-            fadeSeconds = RESUME_FADE;
-            fadeFromDb = RESUME_DB;
-            RaidDenPlus.LOGGER.debug("{} resumes {} s into its file", sound,
-                    String.format(Locale.ROOT, "%.3f", frame / (double) loop.rate()));
-        } else {
-            play(sound, 1f);
-        }
-        resumed = true;
-        battleSeen = true;
-        RaidDenPlus.LOGGER.debug("Raid theme {} started again mid-battle, nothing held", sound);
-    }
-
-    public static void playFight(ResourceLocation sound) {
-        fight(sound, false);
-    }
-
-    public static void next(ResourceLocation sound, double seconds) {
-        BattleMusicInstance before = carried;
-        boolean under = before != null && before == BattleMusicController.INSTANCE.getMusic() && !before.isFading()
-                && Minecraft.getInstance().getSoundManager().isActive(before);
-        fight(sound, under);
-        if (!under) return;
-        leaving = before;
-        leavingSeconds = Math.max(0.05, seconds);
-    }
-
-    private static void fight(ResourceLocation sound, boolean under) {
-        play(sound, 1f, under);
-        resumed = true;
-        battleSeen = true;
-        carried = playing;
-    }
-
-    public static void end(double seconds) {
-        BattleMusicInstance music = carried;
-        if (music == null) return;
-        theme = null;
-        if (leaving != null) Minecraft.getInstance().getSoundManager().stop(leaving);
-        leaving = null;
-        if (music != BattleMusicController.INSTANCE.getMusic() || music.isFading()) return;
-        ((BattleMusicFadeAccessor) (Object) music).raid_den_plus$setFadeTime(Math.max(1, seconds * 20));
-        music.setFade();
-        RaidDenPlus.LOGGER.debug("{} fades out over {} s, {} s into it", music.getLocation(), seconds, s3(System.nanoTime()));
-    }
-
-    public static boolean fightPlays(ResourceLocation sound) {
-        BattleMusicInstance music = carried;
-        return music != null && music == BattleMusicController.INSTANCE.getMusic() && !music.isFading() && sound.equals(music.getLocation())
-                && Minecraft.getInstance().getSoundManager().isActive(music);
-    }
-
-    public static double at() {
-        return seconds();
-    }
-
-    public static double startDelay() {
-        return playedAt == 0 ? 0 : (playedAt - requested) / 1e9;
-    }
-
-    public static void levelChanging(boolean now) {
-        levelChanging = now;
-    }
-
-    public static @Nullable SoundInstance carried() {
-        return levelChanging && carried == BattleMusicController.INSTANCE.getMusic() ? carried : null;
-    }
-
-    private static void leave() {
-        BattleMusicInstance music = leaving;
-        if (music == null) return;
-        boolean sounding = playedAt != 0 || (System.nanoTime() - requested) / 1e9 > NOT_PLAYING;
-        double left = sounding ? 1 - seconds() / leavingSeconds : 1;
-        if (left > 0) {
-            ((SoundVolumeAccessor) (Object) music).raid_den_plus$setVolume((float) Math.min(1, left));
-            return;
-        }
-        Minecraft.getInstance().getSoundManager().stop(music);
-        leaving = null;
-    }
-
-    private static @Nullable ResourceLocation file(ResourceLocation sound) {
-        var events = Minecraft.getInstance().getSoundManager().getSoundEvent(sound);
-        return events == null ? null : events.getSound(RandomSource.create()).getPath();
-    }
-
-    public static void forgetClock() {
-        clockTheme = null;
-    }
-
-    private static void play(ResourceLocation sound, float volume) {
-        play(sound, volume, false);
-    }
-
-    private static void play(ResourceLocation sound, float volume, boolean under) {
-        fading = null;
-        if (leaving != null) Minecraft.getInstance().getSoundManager().stop(leaving);
-        leaving = null;
-        carried = null;
-        theme = sound;
-        requested = System.nanoTime();
-        playedAt = 0;
-        watched = null;
-        int request = ++generation;
-        startLogged = freeLogged = choiceLogged = false;
-        battleSeen = false;
-        resumed = false;
-        scene = false;
-        sceneHold = Double.NaN;
-        clockTheme = sound;
-        clockZero = requested;
-        resumedZero = 0;
-        BattleMusicInstance music = new BattleMusicInstance(SoundEvent.createVariableRangeEvent(sound), 1f, 1f);
-        if (volume != 1f) ((SoundVolumeAccessor) (Object) music).raid_den_plus$setVolume(volume);
-        playing = music;
-        BattleMusicInstance before = BattleMusicController.INSTANCE.getMusic();
-        if (!under && Minecraft.getInstance().getSoundManager().isActive(before)) {
-            RaidDenPlus.LOGGER.debug("{} was still playing, stopped for {}", before.getLocation(), sound);
-            Minecraft.getInstance().getSoundManager().stop(before);
-        }
-        if (under) {
-            BattleMusicControllerAccessor.raid_den_plus$setMusic(music);
-            Minecraft.getInstance().getSoundManager().play(music);
-        } else {
-            BattleMusicController.INSTANCE.initializeMusic(music);
-        }
-        RaidDenPlus.LOGGER.debug("Theme {} requested (battle mark {})", sound, markText());
-        ChannelAccess.ChannelHandle handle = ((SoundEngineAccessor) ((SoundManagerAccessor) Minecraft.getInstance().getSoundManager())
-                .raid_den_plus$soundEngine()).raid_den_plus$channels().get(music);
-        if (handle == null) {
-            startLogged = true;
-            RaidDenPlus.LOGGER.debug("Sound engine didn't start {} (master or music volume 0?), timing from the request", sound);
-            return;
-        }
-        long asked = requested;
-        handle.execute(channel -> {
-            if (request != generation) return;
-            watched = channel;
-            long at = ((ChannelStart) channel).raid_den_plus$playedAt();
-            if (at >= asked && at - asked <= NOT_PLAYING * 1e9) playedAt = at;
-        });
-    }
-
-    public static void channelPlayed(Object channel, long at) {
-        if (channel == watched && playedAt == 0 && at >= requested && at - requested <= NOT_PLAYING * 1e9) playedAt = at;
-    }
+    public record Opening(ResourceLocation file, long startFrame, long requestedAt) {}
 
     public interface ChannelStart {
         long raid_den_plus$playedAt();
     }
 
-    public static void playScene(ResourceLocation sound) {
-        play(sound);
-        scene = true;
+    private static @Nullable ResourceLocation currentTheme, clockTheme;
+    // A theme picks up where it would be if it had never stopped
+    private static long clockStart;
+    private static long resumedStart;
+    private static boolean hasSeenBattle;
+    private static boolean skipsIntro;
+    private static boolean isScene;
+    private static boolean isLevelChanging;
+    private static double sceneBattleStart;
+    private static @Nullable BattleMusicInstance fadingIn, fadingOut, fightMusic;
+    private static double fadeInSeconds;
+    private static double fadeInDecibels;
+    private static double fadeOutSeconds;
+    private static volatile @Nullable Opening opening;
+
+    private static long requestedAt;
+    private static volatile long playedAt;
+    private static volatile @Nullable Object watchedChannel;
+    private static volatile int lastRequest;
+
+    public static void register() {
+        ClientTickEvents.END_CLIENT_TICK.register(client -> tick());
+        if (DevBuild.isDevBuild()) DevClientCommands.register((dispatcher, context) -> dispatcher.register(ClientCommandManager.literal("stall")
+                .then(ClientCommandManager.argument("seconds", DoubleArgumentType.doubleArg(0.1, 30)).executes(command -> {
+                    long endTime = System.nanoTime() + Math.round(DoubleArgumentType.getDouble(command, "seconds") * 1e9);
+                    while (System.nanoTime() < endTime) LockSupport.parkNanos(endTime - System.nanoTime());
+                    return 1;
+                }))));
     }
 
-    public static void playScene(ResourceLocation sound, double seconds, double fromDb) {
-        play(sound, (float) Math.pow(10, fromDb / 20));
-        scene = true;
-        if (seconds > 0) {
-            fading = playing;
-            fadeSeconds = seconds;
-            fadeFromDb = fromDb;
-            RaidDenPlus.LOGGER.debug("{} fades in from {} dB over {} s", sound, fromDb, seconds);
-        }
-    }
+    private static SoundManager getSoundManager() { return Minecraft.getInstance().getSoundManager(); }
+    private static BattleMusicController getController() { return BattleMusicController.INSTANCE; }
+    private static float toVolume(double decibels) { return (float) Math.pow(10, decibels / 20); }
 
-    private static void fade() {
-        BattleMusicInstance music = fading;
-        if (music == null) return;
-        if (music != BattleMusicController.INSTANCE.getMusic() || music.isFading() || music.isStopped()) {
-            fading = null;
-            return;
-        }
-        double w = Math.max(0, Math.min(1, sincePlayed() / fadeSeconds));
-        w = w * w * (3 - 2 * w);
-        float volume = w >= 1 ? 1f : (float) Math.pow(10, fadeFromDb * (1 - w) / 20);
+    private static void setVolume(BattleMusicInstance music, float volume) {
         ((SoundVolumeAccessor) (Object) music).raid_den_plus$setVolume(volume);
-        if (w >= 1) {
-            fading = null;
-            RaidDenPlus.LOGGER.debug("{} faded in, {} s into it", theme, s3(System.nanoTime()));
-        }
     }
 
-    public static void battleAt(double seconds) {
-        if (scene) sceneHold = seconds;
+    private static boolean isPlaying(@Nullable BattleMusicInstance music) {
+        return music != null && music == getController().getMusic() && !music.isFading() && getSoundManager().isActive(music);
+    }
+
+    public static @Nullable LoopStream.Loop getLoop(ResourceLocation file) { return LOOPS.get(file); }
+
+    public static @Nullable Opening takeOpening(ResourceLocation file) {
+        Opening taken = opening;
+        opening = null;
+        if (taken != null && taken.file.equals(file)) return taken;
+        return null;
+    }
+
+    public static void playScene(ResourceLocation sound) {
+        play(sound, 1f, false);
+        isScene = true;
+    }
+
+    public static void playScene(ResourceLocation sound, double seconds, double fromDecibels) {
+        BattleMusicInstance music = play(sound, toVolume(fromDecibels), false);
+        isScene = true;
+        if (seconds > 0) startFadeIn(music, seconds, fromDecibels);
+    }
+
+    public static void resume(ResourceLocation sound) {
+        BattleMusicInstance current = getController().getMusic();
+        if (isPlaying(current) && sound.equals(current.getLocation())) return;
+        long now = System.nanoTime();
+        long start = clockStart;
+        ResourceLocation file = getFile(sound);
+        LoopStream.Loop loop = file == null ? null : getLoop(file);
+        if (loop != null && sound.equals(clockTheme) && now > start) {
+            opening = new Opening(file, loop.getFrameAfter(Math.round((now - start) / 1e9 * loop.sampleRate())), now);
+            startFadeIn(play(sound, toVolume(RESUME_DECIBELS), false), RESUME_FADE_SECONDS, RESUME_DECIBELS);
+            opening = null;
+            resumedStart = clockStart = start;
+        } else {
+            play(sound, 1f, false);
+        }
+        skipsIntro = hasSeenBattle = true;
+    }
+
+    public static void forgetClock() { clockTheme = null; }
+    public static void playFight(ResourceLocation sound) { startFight(sound, false); }
+
+    public static void switchFight(ResourceLocation sound, double seconds) {
+        BattleMusicInstance previous = fightMusic;
+        boolean keepsPrevious = isPlaying(previous);
+        startFight(sound, keepsPrevious);
+        if (!keepsPrevious) return;
+        fadingOut = previous;
+        fadeOutSeconds = Math.max(0.05, seconds);
+    }
+
+    private static void startFight(ResourceLocation sound, boolean keepsPrevious) {
+        fightMusic = play(sound, 1f, keepsPrevious);
+        skipsIntro = hasSeenBattle = true;
+    }
+
+    public static void endFight(double seconds) {
+        BattleMusicInstance music = fightMusic;
+        if (music == null) return;
+        currentTheme = null;
+        stopFadingOut();
+        if (music != getController().getMusic() || music.isFading()) return;
+        ((BattleMusicFadeAccessor) (Object) music).raid_den_plus$setFadeTime(Math.max(1, seconds * 20));
+        music.setFade();
     }
 
     public static void stop() {
-        if (theme == null) return;
-        BattleMusicController.INSTANCE.endMusic();
-        theme = null;
-        scene = false;
+        if (currentTheme == null) return;
+        getController().endMusic();
+        currentTheme = null;
+        isScene = false;
     }
 
-    private static long zero() {
-        if (resumedZero != 0) return resumedZero;
-        long at = playedAt;
-        return at != 0 ? at : requested;
+    public static boolean isFightPlaying(ResourceLocation sound) {
+        BattleMusicInstance music = fightMusic;
+        return isPlaying(music) && sound.equals(music.getLocation());
     }
 
-    private static double sincePlayed() {
-        long at = playedAt;
-        return (System.nanoTime() - (at != 0 ? at : requested)) / 1e9;
+    public static double getStartDelay() {
+        if (playedAt == 0) return 0;
+        return (playedAt - requestedAt) / 1e9;
+    }
+    public static void setLevelChanging(boolean isChanging) { isLevelChanging = isChanging; }
+
+    public static @Nullable SoundInstance getCarriedMusic() {
+        if (isLevelChanging && fightMusic == getController().getMusic()) return fightMusic;
+        return null;
     }
 
-    private static double seconds() {
-        return (System.nanoTime() - zero()) / 1e9;
+    private static @Nullable ResourceLocation getFile(ResourceLocation sound) {
+        var events = getSoundManager().getSoundEvent(sound);
+        if (events == null) return null;
+        return events.getSound(RandomSource.create()).getPath();
     }
 
-    private static long markNanos() {
-        double hold = hold();
-        return Double.isInfinite(hold) ? Long.MAX_VALUE : zero() + Math.round(hold * 1e9);
-    }
-
-    private static boolean holding() {
-        return theme != null && seconds() < hold();
-    }
-
-    public static boolean choice(boolean mustChoose) {
-        boolean hold = holding();
-        if (theme != null && !hold) {
-            long now = System.nanoTime();
-            if (!freeLogged) {
-                freeLogged = true;
-                sync("battle actions free (first battle frame past the hold)", now, true);
-            }
-            if (mustChoose && !choiceLogged) {
-                choiceLogged = true;
-                sync("action choice shown", now, true);
-            }
+    private static BattleMusicInstance play(ResourceLocation sound, float volume, boolean keepsPrevious) {
+        fadingIn = null;
+        stopFadingOut();
+        fightMusic = null;
+        currentTheme = clockTheme = sound;
+        requestedAt = clockStart = System.nanoTime();
+        playedAt = resumedStart = 0;
+        watchedChannel = null;
+        int request = ++lastRequest;
+        hasSeenBattle = skipsIntro = isScene = false;
+        sceneBattleStart = Double.POSITIVE_INFINITY;
+        BattleMusicInstance music = new BattleMusicInstance(SoundEvent.createVariableRangeEvent(sound), 1f, 1f);
+        if (volume != 1f) setVolume(music, volume);
+        if (keepsPrevious) {
+            BattleMusicControllerAccessor.raid_den_plus$setMusic(music);
+            getSoundManager().play(music);
+        } else {
+            BattleMusicInstance previous = getController().getMusic();
+            if (getSoundManager().isActive(previous)) getSoundManager().stop(previous);
+            getController().initializeMusic(music);
         }
-        return mustChoose && !hold;
+
+        ChannelAccess.ChannelHandle handle = ((SoundEngineAccessor) ((SoundManagerAccessor) getSoundManager()).raid_den_plus$soundEngine())
+                .raid_den_plus$channels().get(music);
+        if (handle != null) {
+            handle.execute(channel -> {
+                if (request != lastRequest) return;
+                watchedChannel = channel;
+                onChannelPlayed(channel, ((ChannelStart) channel).raid_den_plus$playedAt());
+            });
+        }
+        return music;
     }
 
-    private static void sync(String what, long at, boolean withMark) {
-        if (theme == null || !RaidDenPlus.LOGGER.isDebugEnabled()) return;
-        long mark = markNanos();
-        String off = withMark && mark != Long.MAX_VALUE
-                ? String.format(Locale.ROOT, " (battle mark %s, %+d ms)", markText(), Math.round((at - mark) / 1e6))
-                : "";
-        RaidDenPlus.LOGGER.debug("{} at {} ms, {} s into the theme{}", what, Math.round((at - requested) / 1e6), s3(at), off);
+    public static void onChannelPlayed(Object channel, long startedAt) {
+        if (channel == watchedChannel && playedAt == 0 && startedAt >= requestedAt && startedAt - requestedAt <= START_TIMEOUT * 1e9) {
+            playedAt = startedAt;
+        }
     }
 
-    private static String s3(long at) {
-        return String.format(Locale.ROOT, "%.3f", (at - zero()) / 1e9);
+    private static void startFadeIn(BattleMusicInstance music, double seconds, double fromDecibels) {
+        fadingIn = music;
+        fadeInSeconds = seconds;
+        fadeInDecibels = fromDecibels;
     }
 
-    private static String markText() {
-        double hold = hold();
-        return Double.isInfinite(hold) ? "not set yet" : String.format(Locale.ROOT, "%.3f s", hold);
+    private static void updateFadeIn() {
+        BattleMusicInstance music = fadingIn;
+        if (music == null) return;
+        boolean isOver = music != getController().getMusic() || music.isFading() || music.isStopped();
+        double progress = smooth(getSecondsSincePlayed() / fadeInSeconds);
+        if (!isOver) setVolume(music, progress >= 1 ? 1f : toVolume(fadeInDecibels * (1 - progress)));
+        if (isOver || progress >= 1) fadingIn = null;
     }
 
-    public static boolean keeps(@Nullable ResourceLocation music) {
-        return theme != null && theme.equals(music)
-                && Minecraft.getInstance().getSoundManager().isActive(BattleMusicController.INSTANCE.getMusic());
+    private static void updateFadeOut() {
+        BattleMusicInstance music = fadingOut;
+        if (music == null) return;
+        boolean hasStarted = playedAt != 0 || (System.nanoTime() - requestedAt) / 1e9 > START_TIMEOUT;
+        double volume = hasStarted ? 1 - getThemeSeconds() / fadeOutSeconds : 1;
+        if (volume > 0) setVolume(music, (float) Math.min(1, volume));
+        else stopFadingOut();
+    }
+
+    private static void stopFadingOut() {
+        if (fadingOut != null) getSoundManager().stop(fadingOut);
+        fadingOut = null;
+    }
+
+    private static double getBattleStart() {
+        if (isScene) return sceneBattleStart;
+        return skipsIntro ? 0 : DEFAULT_BATTLE_START;
+    }
+
+    public static void setSceneBattleStart(double seconds) { if (isScene) sceneBattleStart = seconds; }
+
+    public static boolean canChoose(boolean mustChoose) {
+        return mustChoose && (currentTheme == null || getThemeSeconds() >= getBattleStart());
+    }
+
+    private static double getSecondsSincePlayed() {
+        return (System.nanoTime() - (playedAt != 0 ? playedAt : requestedAt)) / 1e9;
+    }
+
+    private static long getThemeStart() {
+        if (resumedStart != 0) return resumedStart;
+        return playedAt != 0 ? playedAt : requestedAt;
+    }
+
+    public static double getThemeSeconds() { return (System.nanoTime() - getThemeStart()) / 1e9; }
+
+    public static boolean shouldKeep(@Nullable ResourceLocation music) {
+        return currentTheme != null && currentTheme.equals(music) && getSoundManager().isActive(getController().getMusic());
     }
 
     private static void tick() {
-        leave();
-        if (theme == null) {
-            fading = null;
+        updateFadeOut();
+        if (currentTheme == null) {
+            fadingIn = null;
             return;
         }
-        if (theme.equals(clockTheme)) clockZero = zero();
-        fade();
-        long played = playedAt;
-        if (!startLogged && played != 0) {
-            startLogged = true;
-            RaidDenPlus.LOGGER.debug("Theme playing {} ms after its request, timing from here", Math.round((played - requested) / 1e6));
-        } else if (!startLogged && (System.nanoTime() - requested) / 1e9 > NOT_PLAYING) {
-            startLogged = true;
-            RaidDenPlus.LOGGER.debug("No channel start seen for {} within {} s, timing from the request", theme, NOT_PLAYING);
-        }
-        if (CobblemonClient.INSTANCE.getBattle() != null) battleSeen = true;
-        double at = seconds();
-        if (!battleSeen && at > hold() + NO_BATTLE) {
-            BattleMusicController.INSTANCE.endMusic();
-            theme = null;
-            scene = false;
-        } else if (battleSeen && (resumed ? sincePlayed() : at) > hold() + KEEP_AFTER) {
-            theme = null;
-            scene = false;
+        if (currentTheme.equals(clockTheme)) clockStart = getThemeStart();
+        updateFadeIn();
+        if (CobblemonClient.INSTANCE.getBattle() != null) hasSeenBattle = true;
+        if (!hasSeenBattle && getThemeSeconds() > getBattleStart() + NO_BATTLE_SECONDS) {
+            stop();
+        } else if (hasSeenBattle && (skipsIntro ? getSecondsSincePlayed() : getThemeSeconds()) > getBattleStart() + KEEP_SECONDS) {
+            currentTheme = null;
+            isScene = false;
         }
     }
 }

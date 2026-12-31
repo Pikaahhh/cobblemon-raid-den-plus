@@ -5,61 +5,60 @@ import net.minecraft.world.entity.Entity;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 
-/** What UserMovesMixin draws a moved Pokémon with. */
 public final class UserMovesDraw {
-    private static final double SHADOW_GONE = 8;
+    private static final double SHADOW_FADE_HEIGHT = 8;
     public static double shadowX, shadowZ;
 
-    private UserMovesDraw() {
+    private UserMovesDraw() {}
+
+    public static @Nullable Boolean getVisibility(Entity entity) {
+        UserPath.Pose pose = UserMoves.getPose(entity);
+        if (pose == null) return null;
+        return !pose.hidden();
     }
 
-    public static @Nullable Boolean seen(Entity e) {
-        UserPath.Pose p = UserMoves.pose(e);
-        return p == null ? null : !p.hidden();
-    }
+    public static boolean isMoved(Entity entity) { return UserMoves.getPose(entity) != null; }
 
-    public static boolean moved(Entity e) {
-        return UserMoves.pose(e) != null;
-    }
+    public static void applyPose(Entity entity, PoseStack poseStack) {
+        UserPath.Pose pose = UserMoves.getPose(entity);
+        if (pose == null) return;
 
-    static void move(UserPath.Pose p, double[] faces, float high, PoseStack pose) {
-        pose.translate(p.x(), p.y(), p.z());
-        if (p.pitch() != 0 || p.turn() != 0) {
-            pose.translate(0, high / 2, 0);
-            if (p.pitch() != 0) {
-                pose.mulPose(new Quaternionf().rotationAxis((float) p.pitch(), (float) faces[1], 0, (float) -faces[0]));
+        double[] facing = UserMoves.getFacing(entity);
+        float height = entity.getBbHeight();
+        poseStack.translate(pose.x(), pose.y(), pose.z());
+        if (pose.pitch() != 0 || pose.turn() != 0) {
+            poseStack.translate(0, height / 2, 0);
+            if (pose.pitch() != 0) {
+                poseStack.mulPose(new Quaternionf().rotationAxis((float) pose.pitch(), (float) facing[1], 0, (float) -facing[0]));
             }
-            if (p.turn() != 0) pose.mulPose(new Quaternionf().rotationY((float) p.turn()));
-            pose.translate(0, -high / 2, 0);
+            if (pose.turn() != 0) poseStack.mulPose(new Quaternionf().rotationY((float) pose.turn()));
+            poseStack.translate(0, -height / 2, 0);
         }
-        if (p.wide() == 1 && p.tall() == 1 && p.deep() == 1) return;
-        float way = p.deep() == p.wide() ? 0 : (float) Math.atan2(faces[0], faces[1]);
-        if (way != 0) pose.mulPose(new Quaternionf().rotationY(way));
-        pose.scale((float) p.wide(), (float) p.tall(), (float) p.deep());
-        if (way != 0) pose.mulPose(new Quaternionf().rotationY(-way));
+
+        if (pose.widthScale() == 1 && pose.heightScale() == 1 && pose.depthScale() == 1) return;
+        float facingAngle = pose.depthScale() == pose.widthScale() ? 0 : (float) Math.atan2(facing[0], facing[1]);
+        if (facingAngle != 0) poseStack.mulPose(new Quaternionf().rotationY(facingAngle));
+        poseStack.scale((float) pose.widthScale(), (float) pose.heightScale(), (float) pose.depthScale());
+        if (facingAngle != 0) poseStack.mulPose(new Quaternionf().rotationY(-facingAngle));
     }
 
-    public static void move(Entity e, PoseStack pose) {
-        UserPath.Pose p = UserMoves.pose(e);
-        if (p != null) move(p, UserMoves.faces(e), e.getBbHeight(), pose);
+    public static float getShadowStrength(Entity entity) {
+        UserPath.Pose pose = UserMoves.getPose(entity);
+        if (pose == null) return 1;
+        if (pose.hidden()) return 0;
+        double strength;
+        if (pose.y() < 0) strength = 1 + pose.y() / Math.max(0.3, entity.getBbHeight() * 0.5);
+        else strength = 1 - pose.y() / SHADOW_FADE_HEIGHT;
+        return (float) (Math.clamp(strength, 0, 1) * Math.min(1, pose.widthScale()));
     }
 
-    public static float shadow(Entity e) {
-        UserPath.Pose p = UserMoves.pose(e);
-        if (p == null) return 1;
-        double deep = p.y() < 0 ? 1 + p.y() / Math.max(0.3, e.getBbHeight() * 0.5) : 1 - p.y() / SHADOW_GONE;
-        return p.hidden() ? 0 : (float) (Math.max(0, Math.min(1, deep)) * Math.min(1, p.wide()));
+    public static void moveShadow(Entity entity, PoseStack poseStack) {
+        UserPath.Pose pose = UserMoves.getPose(entity);
+        if (pose == null) return;
+        shadowX = pose.x();
+        shadowZ = pose.z();
+        poseStack.translate(pose.x(), 0, pose.z());
     }
 
-    public static void under(Entity e, PoseStack pose) {
-        UserPath.Pose p = UserMoves.pose(e);
-        if (p == null) return;
-        shadowX = p.x();
-        shadowZ = p.z();
-        pose.translate(p.x(), 0, p.z());
-    }
-
-    public static void done() {
-        shadowX = shadowZ = 0;
-    }
+    public static void resetShadow() { shadowX = shadowZ = 0; }
 }

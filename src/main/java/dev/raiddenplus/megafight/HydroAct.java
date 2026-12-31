@@ -6,162 +6,141 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-/** Mega Blastoise's Hydro Pump. */
 final class HydroAct extends BeamAct {
-    static final int OUT = 1;
+    static final int JUMP_OUT = 1;
     static final int AIM = 2;
     static final int FIRE = 3;
-    static final int BACK = 4;
-    private static final int SHOTS = 3;
-    private static final double BEYOND = 6.5;
-    private static final double LEAP = 7;
-    private static final int LEAPS = 28;
-    private static final int FIRST = 48;
-    private static final int AGAIN = 38;
-    private static final int FIXED = 24;
-    private static final int FIRES = 26;
-    private static final int REST = 8;
-    static final double WIDE = 1.7;
-    private static final int LATE = 2;
-    private static final double TRAINER = 32;
-    private static final double PARTNER = 0.8;
+    static final int JUMP_BACK = 4;
 
-    private Vec3 from;
-    private Vec3 to;
-    private Vec3 enters = Vec3.ZERO;
-    private Vec3 way = Vec3.ZERO;
-    private double across;
-    private int fired, aims;
+    private static final int SHOT_COUNT = 3;
+    private static final int JUMP_TICKS = 28;
+    private static final int FIRST_AIM_TICKS = 48;
+    private static final int NEXT_AIM_TICKS = 38;
+    private static final int AIM_LOCKED_TICKS = 24;
+    private static final int FIRE_TICKS = 26;
+    private static final int REST_TICKS = 8;
+    private static final int HIT_DELAY_TICKS = 2;
+
+    static final double HALF_WIDTH = 1.7;
+    private static final double DISTANCE_OUTSIDE = 6.5;
+    private static final double JUMP_HEIGHT = 7;
+    private static final double TRAINER_DAMAGE = 32;
+    private static final double PARTNER_DAMAGE_SCALE = 0.8;
+
+    private Vec3 jumpStart;
+    private Vec3 jumpEnd;
+    private Vec3 entryPoint = Vec3.ZERO;
+    private Vec3 beamDirection = Vec3.ZERO;
+    private double beamLength;
+    private int shotsFired;
+    private int aimTicks;
     private @Nullable Fighter target;
-    private @Nullable Shot jet;
 
     HydroAct(MegaFight fight, ZaMoves.Move move) {
-        super(fight, move, PARTNER);
-        fight.bigStarted();
-        fight.bossRoars();
-        from = boss.entity.position();
-        Vec3 out = way(aim(), from);
-        Vec3 edge = onFloor(from).add(out.scale(reach(onFloor(from), out)));
-        out = new Vec3(edge.x - fight.wallCentre.x, 0, edge.z - fight.wallCentre.z).normalize();
-        to = stands(fight.wallCentre.add(out.scale(fight.wallRadius + BEYOND)));
-        leap(OUT, "hydropump_out");
+        super(fight, move, PARTNER_DAMAGE_SCALE);
+        startBigMove();
+        jumpStart = bossPos();
+        Vec3 outwards = directionTo(findTargetPos(), jumpStart);
+        Vec3 edgePos = onFloor(jumpStart).add(outwards.scale(distanceToWall(onFloor(jumpStart), outwards)));
+        jumpEnd = findStandingSpot(fight.wallCentre.add(horizontalOffset(fight.wallCentre, edgePos).normalize()
+                .scale(fight.wallRadius + DISTANCE_OUTSIDE)));
+        startJump(JUMP_OUT, "hydropump_out");
     }
 
-    private Vec3 stands(Vec3 at) {
-        double y = fight.floor(at);
-        double floor = floor();
-        return new Vec3(at.x, Math.abs(y - floor) <= 1.5 ? y : floor, at.z);
+    private Vec3 findStandingSpot(Vec3 pos) {
+        double y = fight.arena.getFloorY(pos);
+        return new Vec3(pos.x, Math.abs(y - floorY) <= 1.5 ? y : floorY, pos.z);
     }
 
-    private void leap(int which, String pose) {
-        phase = which;
-        age = 0;
+    private void startJump(int newPhase, String pose) {
         boss.stopSlide();
-        fight.pose(boss, pose, MegaFightAnims.RELEASE_PHYSICAL);
-        tell(which, to, Vec3.ZERO, 0, LEAPS, 0, 0);
+        fight.packets.sendPose(boss, pose, MegaFightAnims.RELEASE_PHYSICAL);
+        beginPhase(newPhase, jumpEnd, 0, JUMP_TICKS);
+    }
+
+    @Override boolean isAway() {
+        return phase != OFF && horizontalDistance(bossPos(), fight.wallCentre) > fight.wallRadius - 1;
     }
 
     @Override
-    boolean away() {
-        return phase != OFF
-                && Math.hypot(boss.entity.getX() - fight.wallCentre.x, boss.entity.getZ() - fight.wallCentre.z) > fight.wallRadius - 1;
-    }
-
-    @Override
-    boolean tick() {
-        age++;
+    boolean step() {
         switch (phase) {
-            case OUT, BACK -> {
-                double k = Mth.clamp((age - 6) / (double) (LEAPS - 6), 0, 1);
-                fight.stepTo(boss, from.lerp(to, k).add(0, LEAP * 4 * k * (1 - k), 0));
-                boss.aloft = true;
-                boss.turnTo(phase == OUT ? fight.wallCentre : to.add(to.subtract(from)), 6);
-                if (age < LEAPS) return false;
-                if (phase == BACK) {
-                    drop();
-                    return true;
-                }
+            case JUMP_OUT, JUMP_BACK -> {
+                double progress = Mth.clamp((phaseTicks - 6) / (double) (JUMP_TICKS - 6), 0, 1);
+                holdAt(jumpStart.lerp(jumpEnd, progress).add(0, JUMP_HEIGHT * 4 * progress * (1 - progress), 0));
+                boss.turnTo(phase == JUMP_OUT ? fight.wallCentre : jumpEnd.add(jumpEnd.subtract(jumpStart)), 6);
+                if (phaseTicks < JUMP_TICKS) return false;
+                if (phase == JUMP_BACK) return finish();
                 takeAim();
             }
             case AIM -> {
-                hold();
-                if (age < aims - FIXED) lay();
-                boss.turnTo(boss.entity.position().add(way.scale(10)), 5);
-                if (age >= aims) fire();
+                holdAt(jumpEnd);
+                if (phaseTicks < aimTicks - AIM_LOCKED_TICKS) updateAim();
+                boss.turnTo(bossPos().add(beamDirection.scale(10)), 5);
+                if (phaseTicks >= aimTicks) fireShot();
             }
             default -> {
-                hold();
-                if (age == FIRES) stop();
-                if (age < FIRES + REST) return false;
-                if (fired < SHOTS && fight.pickFocus() != null) {
+                holdAt(jumpEnd);
+                if (phaseTicks == FIRE_TICKS) stop();
+                if (phaseTicks < FIRE_TICKS + REST_TICKS) return false;
+                if (shotsFired < SHOT_COUNT && fight.turns.pickFocus() != null) {
                     takeAim();
-                } else {
-                    from = boss.entity.position();
-                    Vec3 in = from.subtract(fight.wallCentre);
-                    to = onFloor(fight.wallCentre.add(new Vec3(in.x, 0, in.z).normalize().scale(fight.wallRadius * 0.45)));
-                    leap(BACK, "hydropump_back");
+                    return false;
                 }
+                jumpStart = bossPos();
+                jumpEnd = onFloor(fight.wallCentre.add(horizontalOffset(fight.wallCentre, jumpStart).normalize()
+                        .scale(fight.wallRadius * 0.45)));
+                startJump(JUMP_BACK, "hydropump_back");
             }
         }
         return false;
     }
 
-    private void hold() {
-        fight.stepTo(boss, to);
+    private void holdAt(Vec3 pos) {
+        fight.arena.moveTo(boss, pos);
         boss.aloft = true;
     }
 
     private void takeAim() {
-        phase = AIM;
-        age = 0;
-        aims = fired == 0 ? FIRST : AGAIN;
-        target = fight.pickFocus();
-        lay();
-        fight.pose(boss, "hydropump_aim", -1);
-        charges(move);
-        tell(AIM, enters, way, WIDE, aims, 0, across);
+        aimTicks = shotsFired == 0 ? FIRST_AIM_TICKS : NEXT_AIM_TICKS;
+        target = fight.turns.pickFocus();
+        updateAim();
+        fight.packets.sendPose(boss, "hydropump_aim", -1);
+        playChargeSound(move);
+        beginPhase(AIM, entryPoint, beamDirection, HALF_WIDTH, aimTicks, 0, beamLength);
     }
 
-    private void lay() {
-        Vec3 at = target == null ? null : fight.standing(target);
-        Vec3 mine = boss.entity.position();
-        Vec3 through = onFloor(at == null ? fight.wallCentre : at);
-        way = way(mine, through);
-        enters = through.subtract(way.scale(reach(through, way.scale(-1))));
-        across = reach(enters.add(way.scale(0.01)), way);
+    private void updateAim() {
+        Vec3 targetPos = positionOf(target);
+        Vec3 beamTarget = onFloor(targetPos == null ? fight.wallCentre : targetPos);
+        beamDirection = directionTo(bossPos(), beamTarget);
+        entryPoint = beamTarget.subtract(beamDirection.scale(distanceToWall(beamTarget, beamDirection.scale(-1))));
+        beamLength = distanceToWall(entryPoint.add(beamDirection.scale(0.01)), beamDirection);
     }
 
-    private void fire() {
-        phase = FIRE;
-        age = 0;
-        if (fired++ == 0) says(move);
-        fight.pose(boss, "hydropump_fire", MegaFightAnims.RELEASE_SPECIAL);
-        releases(move);
-        Vec3 at = enters;
-        Vec3 along = way;
-        double far = across;
-        jet = covers(action, at, WIDE, TRAINER, FIRES, 10000, box -> in(box, at, along, 0, far, WIDE));
-        jet.starts += LATE;
-        jet.pos = boss.entity.position();
-        tell(FIRE, enters, way, WIDE, FIRES, 0, across);
-    }
-
-    private void stop() {
-        over(jet);
-        jet = null;
+    private void fireShot() {
+        if (shotsFired++ == 0) logMove(move);
+        fight.packets.sendPose(boss, "hydropump_fire", MegaFightAnims.RELEASE_SPECIAL);
+        playReleaseSound(move);
+        activeShot = addAreaShot(action, entryPoint, HALF_WIDTH, TRAINER_DAMAGE, FIRE_TICKS, HIT_ONCE_TICKS,
+                box -> isInLane(box, entryPoint, beamDirection, 0, beamLength, HALF_WIDTH));
+        activeShot.startsAt += HIT_DELAY_TICKS;
+        activeShot.pos = bossPos();
+        beginPhase(FIRE, entryPoint, beamDirection, HALF_WIDTH, FIRE_TICKS, 0, beamLength);
     }
 
     @Override
-    List<MegaFightNet.Mark> marks() {
+    List<MegaFightNet.Mark> getMarks() {
+        int lockedTicks = phaseTicks - aimTicks + AIM_LOCKED_TICKS;
         if (phase != AIM) return List.of();
-        return List.of(age < aims - FIXED ? lane(0, enters, way, across, WIDE, 0, 100000)
-                : lane(0, enters, way, across, WIDE, age - aims + FIXED, FIXED));
+        return List.of(createLaneMark(0, entryPoint, beamDirection, beamLength, HALF_WIDTH, lockedTicks,
+                lockedTicks < 0 ? NEVER_TICKS : AIM_LOCKED_TICKS));
     }
 
     @Override
-    void drop() {
+    void cleanUp() {
         stop();
-        ActsShot.down(fight, boss);
-        off();
+        ActsShot.landBoss(fight, boss);
+        sendOff();
     }
 }

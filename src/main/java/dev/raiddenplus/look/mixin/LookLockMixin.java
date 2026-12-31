@@ -9,7 +9,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Drops mouse turning during a forced animation and under the raid battle camera. */
 @Mixin(MouseHandler.class)
 public abstract class LookLockMixin {
     @Shadow
@@ -19,7 +18,7 @@ public abstract class LookLockMixin {
 
     @Inject(method = "turnPlayer", at = @At("HEAD"))
     private void raid_den_plus$lockLook(double movementTime, CallbackInfo info) {
-        if (!SvRaidIntroClient.battleCamOn() && !CutsceneHud.locksLook()) return;
+        if (!SvRaidIntroClient.isBattleCameraOn() && !CutsceneHud.shouldLockLook()) return;
         accumulatedDX = 0;
         accumulatedDY = 0;
     }

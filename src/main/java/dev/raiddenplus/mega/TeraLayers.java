@@ -3,76 +3,66 @@ package dev.raiddenplus.mega;
 import com.cobblemon.mod.common.client.entity.PokemonClientDelegate;
 import com.cobblemon.mod.common.client.render.ModelLayer;
 import com.cobblemon.mod.common.client.render.ModelTextureSupplier;
-import com.cobblemon.mod.common.client.render.models.blockbench.FloatingState;
-import com.cobblemon.mod.common.client.render.models.blockbench.PosableModel;
-import com.cobblemon.mod.common.client.render.models.blockbench.PosableState;
+import com.cobblemon.mod.common.client.render.models.blockbench.*;
 import com.github.yajatkaul.mega_showdown.config.MegaShowdownConfig;
 import com.github.yajatkaul.mega_showdown.render.renderTypes.MSDRenderTypes;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.raiddenplus.RaidDenPlus;
-import dev.raiddenplus.compat.SvRaidFxClient;
-import dev.raiddenplus.compat.SvRaidIntroClient;
-import net.minecraft.client.Minecraft;
+import dev.raiddenplus.compat.BossGlow;
+import dev.raiddenplus.compat.IntroTextures;
+import dev.raiddenplus.screen.PokemonIcons;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.world.entity.Entity;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Puts the Tera crystal look on a Pokémon's model layers as well as its body. */
 public final class TeraLayers {
-    private static @Nullable ResourceLocation crystalTexture;
-    private static @Nullable Entity lit;
-    private static final PosableState BLANK = new FloatingState();
-    static final float FAINT_SHARE = 0.25f;
-    private static final Map<ResourceLocation, Boolean> SOLID = new ConcurrentHashMap<>();
-    private static volatile boolean broken;
+    private static final PosableState DEFAULT_STATE = new FloatingState();
+    private static final float MAX_FAINT_SHARE = 0.25f;
+    public static final Map<ResourceLocation, Boolean> SOLID_TEXTURES = new ConcurrentHashMap<>();
+    public static volatile boolean broken;
+    private static @Nullable Entity rimEntity;
+    private static @Nullable ResourceLocation rimTexture;
 
-    private TeraLayers() {
+    public static VertexConsumer addRim(PoseStack pose, VertexConsumer consumer) {
+        if (rimEntity == null) return consumer;
+        return TeraRim.addRim(rimEntity, pose, consumer, rimTexture);
     }
 
-    public static @Nullable ResourceLocation crystalTexture() {
-        return crystalTexture;
-    }
-
-    public static @Nullable Entity lit() {
-        return lit;
-    }
-
-    public static @Nullable RenderType swap(PosableModel model, @Nullable ModelLayer layer) {
-        crystalTexture = null;
-        lit = null;
+    public static @Nullable RenderType getCrystalLayer(PosableModel model, @Nullable ModelLayer layer) {
+        rimEntity = null;
         if (broken || layer == null || layer.getScrolling() != null) return null;
+
         PosableState state = model.getCurrentState();
-        boolean crown = !(state instanceof PokemonClientDelegate);
-        Entity entity = crown ? TeraCrown.crownEntity : ((PokemonClientDelegate) state).currentEntity;
-        if (entity == null || crown && !layer.getTranslucent()) return null;
-        if (state == null) state = BLANK;
-        String aspect = TeraCrown.aspect(entity);
-        if (aspect == null) return null;
+        boolean isCrown = !(state instanceof PokemonClientDelegate);
+        Entity entity = isCrown ? TeraCrown.crownEntity : ((PokemonClientDelegate) state).currentEntity;
+        if (entity == null || isCrown && !layer.getTranslucent()) return null;
+        String aspect = TeraCrown.getTeraAspect(entity);
         ModelTextureSupplier supplier = layer.getTexture();
-        if (supplier == null) return null;
+        if (aspect == null || supplier == null) return null;
         try {
             if (MegaShowdownConfig.legacyTeraEffect) return null;
-            ResourceLocation texture = supplier.invoke(state);
+            ResourceLocation texture = supplier.invoke(state == null ? DEFAULT_STATE : state);
             if (texture == null) return null;
-            if (SvRaidFxClient.crownWhite(entity) > 0.4f) return RenderType.entityCutout(SvRaidIntroClient.whiteTexture(texture));
-            if (TeraCrystal.on()) {
-                RenderType crystal = TeraCrystal.layerType(texture, aspect);
-                if (crystal != null) {
-                    crystalTexture = texture;
-                    if (crown || layer.getTranslucent() && TeraCrown.species(entity, TeraCrown.TERAPAGOS)) lit = entity;
-                    return crystal;
+            if (BossGlow.getCrownWhiteness(entity) > 0.4f) return RenderType.entityCutout(IntroTextures.getWhiteTexture(texture));
+            RenderType crystal = TeraCrystal.getLayerType(texture, aspect);
+            if (crystal == null) {
+                if (SOLID_TEXTURES.computeIfAbsent(texture, TeraLayers::isMostlySolid)) {
+                    return MSDRenderTypes.pokemonShader(texture, aspect);
                 }
+                return null;
             }
-            if (!SOLID.computeIfAbsent(texture, TeraLayers::solid)) return null;
-            return MSDRenderTypes.pokemonShader(texture, aspect);
+            if (isCrown || layer.getTranslucent() && TeraCrown.isSpecies(entity, TeraCrown.TERAPAGOS)) {
+                rimEntity = entity;
+                rimTexture = texture;
+            }
+            return crystal;
         } catch (RuntimeException e) {
             broken = true;
             RaidDenPlus.LOGGER.warn("Couldn't get the Tera crystal for a model layer, layers keep their own look: {}", e.toString());
@@ -80,24 +70,18 @@ public final class TeraLayers {
         }
     }
 
-    private static boolean solid(ResourceLocation texture) {
-        Optional<Resource> found = Minecraft.getInstance().getResourceManager().getResource(texture);
-        if (found.isEmpty()) return false;
-        try (InputStream in = found.get().open(); NativeImage image = NativeImage.read(in)) {
-            long seen = 0;
-            long faint = 0;
+    private static boolean isMostlySolid(ResourceLocation texture) {
+        try (NativeImage image = PokemonIcons.readImage(texture)) {
+            if (image == null) return false;
+            long visiblePixels = 0, faintPixels = 0;
             for (int y = 0; y < image.getHeight(); y++) {
                 for (int x = 0; x < image.getWidth(); x++) {
                     int alpha = image.getPixelRGBA(x, y) >>> 24;
-                    if (alpha == 0) continue;
-                    seen++;
-                    if (alpha < 128) faint++;
+                    if (alpha > 0) visiblePixels++;
+                    if (alpha > 0 && alpha < 128) faintPixels++;
                 }
             }
-            boolean solid = seen > 0 && faint <= FAINT_SHARE * seen;
-            RaidDenPlus.LOGGER.debug("Tera layer {}: {} of {} visible texels faint, {}", texture, faint, seen,
-                    solid ? "drawn as Tera crystal" : "left as it is");
-            return solid;
+            return visiblePixels > 0 && faintPixels <= MAX_FAINT_SHARE * visiblePixels;
         } catch (IOException | RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't read Tera layer texture {}: {}", texture, e.toString());
             return false;

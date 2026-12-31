@@ -8,17 +8,13 @@ import com.cobblemon.mod.common.client.render.SnowstormParticle;
 import com.cobblemon.mod.common.entity.PoseType;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battleanim.BattleAnims;
-import dev.raiddenplus.battleanim.BattleMotions;
-import dev.raiddenplus.compat.RaidRender;
-import dev.raiddenplus.compat.SvRaidFxClient;
-import dev.raiddenplus.compat.SvRaidIntroClient;
-import dev.raiddenplus.compat.SvRaidWinClient;
+import dev.raiddenplus.compat.*;
 import dev.raiddenplus.look.CutsceneFov;
+import dev.raiddenplus.megaden.MegaStones;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
@@ -30,14 +26,10 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.PlayerSkin;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -49,775 +41,705 @@ import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 
-import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.function.Supplier;
 
-/** The end of a Mega den's fight on this client. */
+import static dev.raiddenplus.megafight.MegaEntranceClient.findPokemon;
+import static dev.raiddenplus.megafight.ScenePen.toArray;
+
 public final class MegaDefeatClient {
-    private static final double HOME_WAIT = 20;
-    private static final double DRAWN_WAIT = 6;
-    private static final int SETTLE = 3;
-    private static final int CHUNKS = 2;
-    private static final double REWARDS_WAIT = 300;
-    private static final double READ_EVERY = 1.4;
-    private static final double CLOSE = 0.62;
+    private static final double OUTSIDE_TIMEOUT_SECONDS = 20;
+    private static final double RENDER_TIMEOUT_SECONDS = 6;
+    private static final double REWARDS_TIMEOUT_FRAMES = 300;
+    private static final double MEASURE_INTERVAL_FRAMES = 1.4;
+    private static final double HIDE_SELF_DISTANCE = 0.62;
+    private static final double BUILDUP_END_FRAME = 101;
+    private static final int RENDERED_TICKS_NEEDED = 3;
+    private static final int CHUNK_RADIUS = 2;
 
     private enum Stage {
         NONE, ARENA, CATCH, FADE, BLACK, OUTSIDE, BACK
     }
 
     private static Stage stage = Stage.NONE;
-    private static MegaWin.@Nullable Scene scene;
-    private static DefeatScene.@Nullable Spot spot;
-    private static @Nullable ClientLevel level;
-    private static long began, last;
-    private static double heard;
-    private static boolean plain;
-    private static int copy = -1;
-    private static double[] stand = {0, 0};
-    private static DefeatScene.@Nullable Body mega, normal, megaNow, normalNow;
-    private static double read, eased;
-    private static boolean lies;
-    private static MegaWin.@Nullable Outside out;
-    private static DefeatScene.@Nullable Stage place;
-    private static ItemStack stone = ItemStack.EMPTY;
-    private static boolean taken;
-    private static @Nullable DefeatActor actor;
-    private static @Nullable Cue cue;
-    private static int drawn;
-    private static boolean told, rewarded;
-    private static int way;
-    private static @Nullable CameraType before;
-    private static @Nullable Vec3 eye;
-    private static final Map<String, ParticleStorm> PARTS = new HashMap<>();
-    private static final DefeatFx FX = new DefeatFx();
-    private static final ResourceLocation[] TEXTURES = Arrays.stream(DefeatFx.TEXTURES)
-            .map(ResourceLocation::parse)
-            .toArray(ResourceLocation[]::new);
+    private static @Nullable ClientLevel sceneLevel;
+    private static long startedAtNanos;
+    private static int timesStarted;
+    private static double lastFrame;
+    private static boolean sceneFailed;
+    private static @Nullable CameraType previousCameraType;
+    private static @Nullable Vec3 lastCameraPos;
 
-    private MegaDefeatClient() {
-    }
+    private static MegaWin.@Nullable WinScenePacket scene;
+    private static DefeatScene.@Nullable Spot bossSpot;
+    private static DefeatScene.StandSpot standSpot = new DefeatScene.StandSpot(0, 0);
+    private static int normalFormId = -1;
+    private static DefeatScene.@Nullable Body megaBody;
+    private static DefeatScene.@Nullable Body normalBody;
+    private static DefeatScene.@Nullable Body measuredMegaBody;
+    private static DefeatScene.@Nullable Body measuredNormalBody;
+    private static double lastMeasuredFrame;
+    private static double lastEasedFrame;
+    private static boolean hasBeatenAnimation;
+    private static @Nullable ParticleStorm buildupEffect;
+
+    private static MegaWin.@Nullable OutsidePacket outsideInfo;
+    private static DefeatScene.@Nullable TrainerSpot outsideStage;
+    private static ItemStack megaStone = ItemStack.EMPTY;
+    private static @Nullable DefeatActor trainerActor;
+    private static SceneActor.@Nullable Cue trainerCue;
+    private static int ticksRendered;
+    private static int turnDirection;
+    private static boolean stoneTaken;
+    private static boolean toldServerOver;
+    private static boolean rewardsShown;
+    private static final DefeatFx FX = new DefeatFx();
 
     static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(MegaWin.Scene.TYPE,
+        ClientPlayNetworking.registerGlobalReceiver(MegaWin.WinScenePacket.TYPE,
                 (payload, context) -> context.client().execute(() -> begin(payload)));
         ClientPlayNetworking.registerGlobalReceiver(MegaWin.Leave.TYPE,
-                (payload, context) -> context.client().execute(MegaDefeatClient::leave));
-        ClientPlayNetworking.registerGlobalReceiver(MegaWin.Outside.TYPE,
-                (payload, context) -> context.client().execute(() -> home(payload)));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(MegaDefeatClient::drop));
+                (payload, context) -> context.client().execute(MegaDefeatClient::startFade));
+        ClientPlayNetworking.registerGlobalReceiver(MegaWin.OutsidePacket.TYPE,
+                (payload, context) -> context.client().execute(() -> arriveOutside(payload)));
+        LeftWorld.onLeave(MegaDefeatClient::reset);
         ClientTickEvents.END_CLIENT_TICK.register(mc -> guard("tick", () -> tick(mc)));
-        WorldRenderEvents.AFTER_ENTITIES.register(ctx -> guard("stone", () -> stone(ctx)));
-        WorldRenderEvents.LAST.register(ctx -> guard("light", () -> light(ctx)));
-        CutsceneFov.register("mega defeat", CutsceneFov.ORDER_OTHER - 9, game -> {
-            double[] lens = {CutsceneFov.OFF};
-            guard("lens", () -> {
-                double[] v = camera();
-                if (v != null) lens[0] = v[5];
-            });
-            return lens[0];
+        WorldRenderEvents.AFTER_ENTITIES.register(context -> guard("stone", () -> renderStone(context)));
+        WorldRenderEvents.LAST.register(context -> guard("light", () -> renderLight(context)));
+        CutsceneFov.register("mega defeat", CutsceneFov.BASE_ORDER - 9, gameFov -> {
+            SceneCamera camera = guard("lens", MegaDefeatClient::getCamera);
+            if (camera == null) return CutsceneFov.OFF;
+            return camera.fov();
         });
     }
 
-    private static void guard(String what, Runnable job) {
-        if (stage == Stage.NONE) return;
+    private static <T> @Nullable T guard(String part, Supplier<T> job) {
+        if (stage == Stage.NONE) return null;
         try {
-            job.run();
+            return job.get();
         } catch (RuntimeException | LinkageError e) {
-            RaidDenPlus.LOGGER.warn("The Mega raid's defeat scene failed ({}), going on without it", what, e);
-            plain = true;
+            RaidDenPlus.LOGGER.warn("The Mega raid's defeat scene failed ({}), going on without it", part, e);
+            sceneFailed = true;
             switch (stage) {
-                case ARENA -> asked(null);
-                case FADE -> goesBlack();
-                case CATCH -> {
-                }
+                case ARENA -> askToCatch(null);
+                case FADE -> startBlackScreen();
+                case CATCH -> {}
                 default -> finish();
             }
+            return null;
         }
     }
 
-    private static void begin(MegaWin.Scene word) {
+    private static void guard(String part, Runnable job) {
+        guard(part, () -> {
+            job.run();
+            return null;
+        });
+    }
+
+    private static void begin(MegaWin.WinScenePacket payload) {
         Minecraft mc = Minecraft.getInstance();
-        drop();
-        if (word.boss() < 0) {
+        reset();
+        if (payload.bossId() < 0) {
             SvRaidFxClient.clearAll();
             return;
         }
         if (mc.level == null || mc.player == null) return;
-        scene = word;
-        level = mc.level;
+
+        scene = payload;
+        sceneLevel = mc.level;
         stage = Stage.ARENA;
         start(0);
         guard("start", () -> {
-            Vec3 at = word.at();
-            Vec3 to = word.stand().subtract(at);
-            double[] f = DefeatScene.facing(to.x, to.z);
-            stand = new double[]{Math.hypot(to.x, to.z), to.y};
-            spot = new DefeatScene.Spot(at.x, at.y, at.z, f[0], f[1]);
-            SvRaidFxClient.outsideWon(at, new Vec3(f[0], 0, f[1]));
-            keepView();
-            play(MegaFightSounds.BOSS_DOWN);
-            PokemonEntity boss = entity(word.boss());
+            Vec3 bossPos = payload.bossPos();
+            Vec3 toPlayer = payload.standPos().subtract(bossPos);
+            Vec3 facing = DefeatScene.toFacing(toPlayer.x, toPlayer.z);
+            standSpot = new DefeatScene.StandSpot(Math.hypot(toPlayer.x, toPlayer.z), toPlayer.y);
+            bossSpot = new DefeatScene.Spot(bossPos, facing.x, facing.z);
+            SvRaidFxClient.onWonOutside(bossPos, facing);
+            useThirdPerson();
+            playSound(MegaFightSounds.BOSS_DOWN);
+            PokemonEntity boss = findPokemon(payload.bossId());
             if (boss != null) {
-                MegaFightFreeze.clear();
-                RaidDenPlus.LOGGER.debug(
-                        "Mega defeat: {} begins it with {} HP, dead for {}, invisible {}, beam {}, hidden by a shot {}, by a scene {}",
-                        boss.getPokemon().getSpecies().getName(), boss.getHealth(), boss.deathTime, boss.isInvisible(),
-                        boss.getEntityData().get(PokemonEntity.getBEAM_MODE()), SvRaidIntroClient.hides(boss), SvRaidFxClient.hides(boss));
+                HitStop.clear();
+                // The boss would also die the normal way in the middle of the scene
                 if (boss.getHealth() <= 0) boss.setHealth(1);
                 boss.deathTime = 0;
                 boss.setInvisible(false);
                 boss.getEntityData().set(PokemonEntity.getMOVING(), false);
                 boss.getEntityData().set(PokemonEntity.getPOSE_TYPE(), PoseType.STAND);
-                stand(boss);
-                mega = megaNow = body(boss, boss.yBodyRot);
-                lies = MegaFightAnims.beaten(boss);
+                holdInPlace(boss);
+                megaBody = measureBody(boss, boss.yBodyRot);
+                hasBeatenAnimation = MegaFightAnims.playFaint(boss);
             }
-            if (mega == null) mega = megaNow = new DefeatScene.Body(1.5, 1.5, 1.5, 1.5, 3);
+            if (megaBody == null) megaBody = new DefeatScene.Body(1.5, 1.5, 1.5, 1.5, 3);
+            measuredMegaBody = megaBody;
         });
     }
 
-    private static void start(double frame) {
-        parts++;
-        last = System.nanoTime();
-        began = last - (long) (frame / DefeatScene.FPS * 1e9);
-        heard = frame - 1;
-        read = eased = frame;
+    private static void start(double startFrame) {
+        timesStarted++;
+        startedAtNanos = SceneClock.nanos() - (long) (startFrame / EntranceScene.FPS * 1e9);
+        lastFrame = startFrame - 1;
+        lastMeasuredFrame = lastEasedFrame = startFrame;
     }
 
-    private static void asked(double @Nullable [] v) {
-        stopParts(false);
-        MegaFightMusic.won();
-        CameraType was = before;
-        before = null;
+    private static double getFrame() {
+        return (SceneClock.nanos() - startedAtNanos) / 1e9 * EntranceScene.FPS;
+    }
+
+    private static void askToCatch(@Nullable SceneCamera camera) {
+        stopBuildup();
+        MegaFightMusic.startWinTheme();
+        CameraType previousCamera = previousCameraType;
+        previousCameraType = null;
         stage = Stage.CATCH;
-        SvRaidFxClient.holdOutside(v == null ? null : new SvRaidIntroClient.View(new Vec3(v[0], v[1], v[2]), (float) v[3], (float) v[4]),
-                was);
-        say(MegaWin.IS_ASKED);
+        RaidCamera.holdOutsideView(camera == null ? null : camera.toView(), previousCamera);
+        sendStep(MegaWin.STEP_ASKED);
     }
 
-    private static void leave() {
+    private static void startFade() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || stage == Stage.FADE || stage == Stage.BLACK) return;
-        CameraType was = before;
-        if (stage != Stage.CATCH) drop();
-        before = was;
-        level = mc.level;
+        CameraType previousCamera = previousCameraType;
+        if (stage != Stage.CATCH) reset();
+        previousCameraType = previousCamera;
+        sceneLevel = mc.level;
         stage = Stage.FADE;
         start(0);
     }
 
-    private static void goesBlack() {
+    private static void startBlackScreen() {
         stage = Stage.BLACK;
         start(0);
         SvRaidFxClient.clearAll();
-        keepView();
-        say(MegaWin.IS_BLACK);
+        useThirdPerson();
+        sendStep(MegaWin.STEP_BLACK);
     }
 
-    private static void say(int what) {
-        if (ClientPlayNetworking.canSend(MegaWin.Step.TYPE)) ClientPlayNetworking.send(new MegaWin.Step(what));
+    private static void sendStep(int step) {
+        if (ClientPlayNetworking.canSend(MegaWin.Step.TYPE)) ClientPlayNetworking.send(new MegaWin.Step(step));
     }
 
-    private static void home(MegaWin.Outside word) {
+    private static void arriveOutside(MegaWin.OutsidePacket payload) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
         if (stage != Stage.BLACK) {
-            drop();
+            reset();
             SvRaidFxClient.clearAll();
-            plain = true;
+            sceneFailed = true;
             stage = Stage.BLACK;
-            keepView();
+            useThirdPerson();
         }
         start(0);
-        out = word;
-        level = mc.level;
-        copy = -1;
-        drawn = 0;
-        guard("home", () -> {
-            ResourceLocation item = word.stone().isEmpty() ? null : ResourceLocation.tryParse(word.stone());
-            stone = item == null ? ItemStack.EMPTY : new ItemStack(BuiltInRegistries.ITEM.get(item));
-        });
+        outsideInfo = payload;
+        sceneLevel = mc.level;
+        normalFormId = -1;
+        ticksRendered = 0;
+        guard("home", () -> megaStone = MegaStones.deserialize(payload.stone(), mc.level.registryAccess()));
     }
 
-    private static float yaw(double x, double z) {
+    private static float getYawTowards(double x, double z) {
         return (float) Math.toDegrees(Math.atan2(-x, z));
     }
 
-    private static void turn(LocalPlayer p, float yaw) {
-        p.setYRot(yaw);
-        p.yRotO = yaw;
-        p.setXRot(0);
-        p.xRotO = 0;
-        p.setYHeadRot(yaw);
-        p.yHeadRotO = yaw;
-        p.setYBodyRot(yaw);
-        p.yBodyRotO = yaw;
+    // The old angles get set too or it would take a tick to turn there
+    private static void faceYaw(LivingEntity entity, float yaw) {
+        entity.setYRot(yaw);
+        entity.yRotO = yaw;
+        entity.setXRot(0);
+        entity.xRotO = 0;
+        entity.setYHeadRot(yaw);
+        entity.yHeadRotO = yaw;
+        entity.setYBodyRot(yaw);
+        entity.yBodyRotO = yaw;
     }
 
-    private static void look(Minecraft mc) {
-        Vec3 feet = mc.player.position();
-        Vec3 den = out.den();
-        boolean right = mc.player.getMainArm() == HumanoidArm.RIGHT;
-        place = DefeatPlace.stage(new DefeatAround(mc.level), new double[]{feet.x, feet.y, feet.z},
-                den == null ? null : new double[]{den.x, den.y, den.z}, right);
-        if (stone.isEmpty() || plain) {
-            place = new DefeatScene.Stage(place.feet(), place.fx(), place.fz(), null, null, 0, 0, 0, 0);
-        } else {
-            turn(mc.player, yaw(place.fx(), place.fz()));
-        }
-        actor = new DefeatActor(mc.player.getSkin().model() == PlayerSkin.Model.SLIM, right);
-        FX.height = place.fall();
-        RaidDenPlus.LOGGER.debug("Mega defeat: by the den, the light {}, the trainer from {} blocks and {} degrees",
-                place.point() == null ? "left out" : "in the air", place.close(), place.side());
+    private static void holdInPlace(@Nullable PokemonEntity entity) {
+        if (entity == null) return;
+        entity.setPos(bossSpot.pos());
+        entity.xo = entity.xOld = bossSpot.pos().x;
+        entity.yo = entity.yOld = bossSpot.pos().y;
+        entity.zo = entity.zOld = bossSpot.pos().z;
+        faceYaw(entity, getYawTowards(bossSpot.facingX(), bossSpot.facingZ()));
     }
 
-    private static void drop() {
+    private static void reset() {
         stage = Stage.NONE;
-        MegaFightMusic.stop();
+        MegaFightMusic.stopSoon();
         scene = null;
-        spot = null;
-        level = null;
-        copy = -1;
-        plain = lies = told = taken = rewarded = false;
-        way = 0;
-        stand = new double[]{0, 0};
-        mega = normal = megaNow = normalNow = null;
-        out = null;
-        place = null;
-        stone = ItemStack.EMPTY;
-        eye = null;
-        endAct();
-        actor = null;
-        stopParts(false);
-        if (before != null) Minecraft.getInstance().options.setCameraType(before);
-        before = null;
+        bossSpot = null;
+        sceneLevel = null;
+        normalFormId = -1;
+        sceneFailed = hasBeatenAnimation = toldServerOver = stoneTaken = rewardsShown = false;
+        turnDirection = 0;
+        standSpot = new DefeatScene.StandSpot(0, 0);
+        megaBody = normalBody = measuredMegaBody = measuredNormalBody = null;
+        outsideInfo = null;
+        outsideStage = null;
+        megaStone = ItemStack.EMPTY;
+        lastCameraPos = null;
+        stopTrainerAnimation();
+        trainerActor = null;
+        stopBuildup();
+        restoreCamera();
     }
 
-    private static void endAct() {
-        if (cue != null && Minecraft.getInstance().player != null) BattleAnims.endAct(Minecraft.getInstance().player.getId());
-        cue = null;
+    private static void restoreCamera() {
+        if (previousCameraType != null) Minecraft.getInstance().options.setCameraType(previousCameraType);
+        previousCameraType = null;
     }
 
-    private static void stopParts(boolean atOnce) {
-        for (ParticleStorm storm : PARTS.values()) {
-            storm.setStopped(true);
-            if (atOnce) {
-                for (SnowstormParticle p : List.copyOf(storm.getParticles())) {
-                    p.remove();
-                }
-            }
-        }
-        PARTS.clear();
+    private static void stopTrainerAnimation() {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (trainerCue != null && player != null) BattleAnims.endAct(player.getId());
+        trainerCue = null;
+    }
+
+    private static void stopBuildup() {
+        if (buildupEffect != null) buildupEffect.setStopped(true);
+        buildupEffect = null;
     }
 
     private static void finish() {
-        say(MegaWin.IS_BLACK);
-        say(MegaWin.IS_OVER);
-        drop();
+        sendStep(MegaWin.STEP_BLACK);
+        sendStep(MegaWin.STEP_OVER);
+        reset();
     }
 
-    private static int parts;
-
-    public static double stoneTune() {
-        return stage == Stage.OUTSIDE && !stone.isEmpty() ? MegaFightMusic.STONE_TUNE : 0;
-    }
-
-    private static double frame() {
-        long now = System.nanoTime();
-        if (Minecraft.getInstance().isPaused()) began += now - last;
-        last = now;
-        return (now - began) / 1e9 * DefeatScene.FPS;
+    public static double getStoneTuneSeconds() {
+        if (stage == Stage.OUTSIDE && !megaStone.isEmpty()) return MegaFightMusic.STONE_TUNE_SECONDS;
+        return 0;
     }
 
     private static void tick(Minecraft mc) {
-        if (mc.player == null || mc.level == null || mc.level != level && (stage != Stage.BLACK || out != null)) {
-            drop();
+        if (mc.player == null || mc.level == null || mc.level != sceneLevel && (stage != Stage.BLACK || outsideInfo != null)) {
+            reset();
             return;
         }
-        keepView();
-        double f = frame();
-        int part = parts;
+
+        useThirdPerson();
+        double frame = getFrame();
+        int startsBefore = timesStarted;
         switch (stage) {
             case ARENA -> {
-                arena(mc, f);
-                if (f >= DefeatScene.ASKED) asked(spot == null || mega == null ? null : DefeatScene.asked(spot, normal(), stand));
+                tickArena(mc, frame);
+                if (frame >= DefeatScene.ASKED) {
+                    askToCatch(bossSpot == null || megaBody == null ? null
+                            : DefeatScene.getAskedCamera(bossSpot, getNormalBody(), standSpot));
+                }
             }
-            case CATCH -> lying(mc);
+            case CATCH -> putNormalFormToSleep(mc);
             case FADE -> {
-                lying(mc);
-                if (f >= DefeatScene.BLACK) goesBlack();
+                putNormalFormToSleep(mc);
+                if (frame >= DefeatScene.BLACK_ENDS) startBlackScreen();
             }
-            case BLACK -> black(mc, f / DefeatScene.FPS);
-            case OUTSIDE -> outside(mc, f);
+            case BLACK -> tickBlackScreen(mc, frame / EntranceScene.FPS);
+            case OUTSIDE -> tickOutside(mc, frame);
             case BACK -> {
-                if (f >= (way == 0 ? 2 * DefeatScene.DIP : DefeatScene.BACK)) finish();
+                if (frame >= (turnDirection == 0 ? 2 * DefeatScene.DIP_FRAMES : DefeatScene.RETURN_FRAMES)) finish();
             }
-            default -> {
-            }
+            default -> {}
         }
-        if (part == parts) heard = f;
+        if (startsBefore == timesStarted) lastFrame = frame;
     }
 
-    private static void arena(Minecraft mc, double f) {
-        PokemonEntity boss = entity(scene.boss());
-        if (boss != null && lies) {
-            MegaFightAnims.hold(boss);
-        } else if (boss != null && f >= 30) {
-            MegaFightAnims.asleep(boss);
-        }
-        if (f > DefeatScene.LIT - 20) lying(mc);
-        if (crossed(f, DefeatScene.CHANGE - DefeatScene.SWELL)) play(MegaFightSounds.BOSS_DEFEAT);
-        if (crossed(f, DefeatScene.TUNE)) MegaFightMusic.won();
-        for (DefeatScene.Part part : DefeatScene.PARTS) {
-            ParticleStorm storm = PARTS.get(part.name());
-            if (storm == null && f >= part.from() && f < Math.max(part.to(), part.from() + 5)) {
-                start(mc, part.name(), f);
-            } else if (storm != null && f >= part.to()) {
-                storm.setStopped(true);
+    private static void tickArena(Minecraft mc, double frame) {
+        PokemonEntity boss = findPokemon(scene.bossId());
+        if (boss != null && hasBeatenAnimation) MegaFightAnims.stayDown(boss);
+        else if (boss != null && frame >= 30) MegaFightAnims.playAsleep(boss);
+        if (frame > DefeatScene.LIGHT_STARTS - 20) putNormalFormToSleep(mc);
+        if (hasJustReached(frame, DefeatScene.CHANGE - DefeatScene.SOUND_LEAD)) playSound(MegaFightSounds.BOSS_DEFEAT);
+        if (hasJustReached(frame, DefeatScene.TUNE_STARTS)) MegaFightMusic.startWinTheme();
+        if (buildupEffect == null && frame >= DefeatScene.CHARGE_STARTS && frame < BUILDUP_END_FRAME) startBuildup(mc);
+        else if (buildupEffect != null && frame >= BUILDUP_END_FRAME) buildupEffect.setStopped(true);
+    }
+
+    private static void putNormalFormToSleep(Minecraft mc) {
+        if (sceneFailed || scene == null) return;
+        if (findPokemon(normalFormId) == null) {
+            for (PokemonEntity entity : mc.level.getEntitiesOfClass(PokemonEntity.class,
+                    new AABB(scene.bossPos(), scene.bossPos()).inflate(2.5))) {
+                if (entity.getId() == scene.bossId() || entity.getOwnerUUID() != null || entity.isRemoved()) continue;
+                normalFormId = entity.getId();
+                break;
             }
         }
+        PokemonEntity entity = findPokemon(normalFormId);
+        if (entity != null) MegaFightAnims.playAsleep(entity);
     }
 
-    private static void lying(Minecraft mc) {
-        if (plain || scene == null) return;
-        if (entity(copy) == null) find(mc);
-        PokemonEntity e = entity(copy);
-        if (e != null) MegaFightAnims.asleep(e);
-    }
-
-    private static void black(Minecraft mc, double seconds) {
-        if (out == null) {
-            if (seconds > HOME_WAIT) finish();
+    private static void tickBlackScreen(Minecraft mc, double seconds) {
+        if (outsideInfo == null) {
+            if (seconds > OUTSIDE_TIMEOUT_SECONDS) finish();
             return;
         }
-        if (place == null) {
-            boolean here = true;
-            for (int x = -CHUNKS; x <= CHUNKS && here; x++) {
-                for (int z = -CHUNKS; z <= CHUNKS; z++) {
-                    here &= mc.level.hasChunk((mc.player.getBlockX() >> 4) + x, (mc.player.getBlockZ() >> 4) + z);
-                }
+        if (outsideStage == null) {
+            if (seconds > RENDER_TIMEOUT_SECONDS || MegaEntranceClient.areChunksLoaded(mc.level, mc.player, CHUNK_RADIUS)) {
+                findOutsideStage(mc);
             }
-            if (here || seconds > DRAWN_WAIT) look(mc);
             return;
         }
-        drawn = mc.levelRenderer.hasRenderedAllSections() ? drawn + 1 : 0;
-        if (drawn < SETTLE && seconds < DRAWN_WAIT) return;
+        if (mc.levelRenderer.hasRenderedAllSections()) ticksRendered++;
+        else ticksRendered = 0;
+        if (ticksRendered < RENDERED_TICKS_NEEDED && seconds < RENDER_TIMEOUT_SECONDS) return;
         stage = Stage.OUTSIDE;
-        start(place.start());
+        start(outsideStage.getStartFrame());
     }
 
-    private static void outside(Minecraft mc, double g) {
-        if (g >= DefeatScene.EASED) endAct();
-        if (!stone.isEmpty()) {
-            if (place.point() != null) {
-                if (crossed(g, Math.max(0, place.start()))) {
-                    play(MegaFightSounds.STONE_LIGHT);
-                    MegaFightMusic.stoneForms();
+    private static void findOutsideStage(Minecraft mc) {
+        Vec3 denPos = outsideInfo.denPos();
+        boolean isRightHanded = mc.player.getMainArm() == HumanoidArm.RIGHT;
+        outsideStage = new DefeatPlace(mc.level).createStage(mc.player.position(), denPos,
+                isRightHanded);
+        if (megaStone.isEmpty() || sceneFailed) {
+            outsideStage = new DefeatScene.TrainerSpot(outsideStage.feet(), outsideStage.facingX(), outsideStage.facingZ(), null, null,
+                    0, 0, 0, 0);
+        } else {
+            faceYaw(mc.player, getYawTowards(outsideStage.facingX(), outsideStage.facingZ()));
+        }
+        trainerActor = new DefeatActor(mc.player.getSkin().model() == PlayerSkin.Model.SLIM, isRightHanded);
+        FX.stoneFall = outsideStage.stoneFall();
+    }
+
+    private static void tickOutside(Minecraft mc, double frame) {
+        if (frame >= DefeatScene.ARM_LOWERED) stopTrainerAnimation();
+        if (!megaStone.isEmpty()) {
+            if (outsideStage.stonePoint() != null) {
+                if (hasJustReached(frame, Math.max(0, outsideStage.getStartFrame()))) {
+                    playSound(MegaFightSounds.STONE_LIGHT);
+                    MegaFightMusic.playStoneFormsTune();
                 }
-                if (crossed(g, DefeatScene.FLASH - 1)) play(MegaFightSounds.STONE_FORMS);
+                if (hasJustReached(frame, DefeatScene.FLASH - 1)) playSound(MegaFightSounds.STONE_FORMS);
             }
-            if (place.close() > 0 && crossed(g, DefeatScene.TRAINER - 9)) play(MegaFightSounds.STONE_COMES);
-            if (crossed(g, Math.min(DefeatScene.HELD, place.over()))) MegaFightMusic.stone();
+            if (outsideStage.cameraDistance() > 0 && hasJustReached(frame, DefeatScene.TRAINER_SHOWN - 9)) {
+                playSound(MegaFightSounds.STONE_COMES);
+            }
+            if (hasJustReached(frame, Math.min(DefeatScene.STONE_HELD, outsideStage.getEndFrame()))) MegaFightMusic.playStoneTune();
+            if (!stoneTaken && frame >= Math.min(DefeatScene.FIST_CLOSED, outsideStage.getEndFrame())) {
+                stoneTaken = true;
+                sendStep(MegaWin.STEP_TAKEN);
+            }
         }
-        if (!taken && !stone.isEmpty() && g >= Math.min(DefeatScene.FIST, place.over())) {
-            taken = true;
-            say(MegaWin.IS_TAKEN);
+
+        if (frame < outsideStage.getEndFrame()) return;
+
+        if (!toldServerOver) {
+            toldServerOver = true;
+            sendStep(MegaWin.STEP_OVER);
         }
-        if (g < place.over()) return;
-        if (!told) {
-            told = true;
-            say(MegaWin.IS_OVER);
-        }
-        if (SvRaidWinClient.showing()) {
-            rewarded = true;
-        } else if (rewarded || g > place.over() + REWARDS_WAIT) {
-            endAct();
-            double[] own = own(mc);
-            way = own == null ? 0 : DefeatPlace.home(new DefeatAround(mc.level), place, own);
+        if (SvRaidWinClient.isShowing()) {
+            rewardsShown = true;
+        } else if (rewardsShown || frame > outsideStage.getEndFrame() + REWARDS_TIMEOUT_FRAMES) {
+            stopTrainerAnimation();
+            SceneCamera ownCamera = getOwnCamera(mc);
+            if (ownCamera == null) turnDirection = 0;
+            else turnDirection = new DefeatPlace(mc.level).findWayBack(outsideStage, ownCamera);
             stage = Stage.BACK;
             start(0);
-            if (DefeatScene.outside(g, place) == null) finish();
+            if (DefeatScene.getOutsideCamera(frame, outsideStage) == null) finish();
         }
     }
 
-    private static double @Nullable [] own(Minecraft mc) {
-        LocalPlayer p = mc.player;
-        if (before == CameraType.THIRD_PERSON_FRONT) return null;
-        Vec3 at = p.getEyePosition();
-        if (before == null || before == CameraType.THIRD_PERSON_BACK) {
-            Vec3 back = at.subtract(p.getViewVector(1).scale(4 * p.getScale()));
-            double far = new DefeatAround(mc.level).way(new double[]{at.x, at.y, at.z}, new double[]{back.x, back.y, back.z});
-            at = at.lerp(back, far < 1 ? Math.max(0, far - 0.03) : 1);
+    private static @Nullable SceneCamera getOwnCamera(Minecraft mc) {
+        LocalPlayer player = mc.player;
+        if (previousCameraType == CameraType.THIRD_PERSON_FRONT) return null;
+        Vec3 pos = player.getEyePosition();
+        if (previousCameraType != CameraType.FIRST_PERSON) {
+            Vec3 posBehind = pos.subtract(player.getViewVector(1).scale(4 * player.getScale()));
+            double clearFraction = new DefeatPlace(mc.level).getClearAmount(pos, posBehind);
+            pos = pos.lerp(posBehind, clearFraction < 1 ? Math.max(0, clearFraction - 0.03) : 1);
         }
-        return new double[]{at.x, at.y, at.z, p.getYRot(), p.getXRot(), mc.options.fov().get()};
+        return new SceneCamera(pos, player.getYRot(), player.getXRot(), mc.options.fov().get());
     }
 
-    private static boolean crossed(double f, double at) {
-        return heard < at && f >= at;
+    private static boolean hasJustReached(double frame, double targetFrame) {
+        return lastFrame < targetFrame && frame >= targetFrame;
     }
 
-    private static void play(SoundEvent sound) {
-        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, 1f, 1f));
+    private static void playSound(SoundEvent sound) { MegaEntranceClient.playSound(sound, 1, 1); }
+
+    private static DefeatScene.@Nullable Body measureBody(PokemonEntity entity, float yaw) {
+        double[] extents = MegaEntranceClient.measureExtents(entity, yaw);
+        if (extents == null) return null;
+        double height = Math.max(0.3, entity.getBbHeight());
+        double limit = 5 * height + Math.max(0.3, entity.getBbWidth());
+        return new DefeatScene.Body(Mth.clamp(extents[0], 0.1, limit), Mth.clamp(extents[1], 0.1, limit), Mth.clamp(extents[4], 0.1, limit),
+                Mth.clamp(extents[5], 0.1, limit), Mth.clamp(extents[3], 0.2, 5 * height));
     }
 
-    private static @Nullable PokemonEntity entity(int id) {
-        ClientLevel now = Minecraft.getInstance().level;
-        return now != null && id >= 0 && now.getEntity(id) instanceof PokemonEntity e ? e : null;
-    }
-
-    private static void find(Minecraft mc) {
-        for (PokemonEntity e : mc.level.getEntitiesOfClass(PokemonEntity.class, new AABB(scene.at(), scene.at()).inflate(2.5))) {
-            if (e.getId() == scene.boss() || e.getOwnerUUID() != null || e.isRemoved()) continue;
-            copy = e.getId();
-            return;
-        }
-    }
-
-    private static DefeatScene.@Nullable Body body(PokemonEntity e, float yaw) {
-        double[] most = MegaEntranceClient.extents(e, yaw);
-        if (most == null) return null;
-        double h = Math.max(0.3, e.getBbHeight());
-        double w = Math.max(0.3, e.getBbWidth());
-        double far = 5 * h + w;
-        return new DefeatScene.Body(Mth.clamp(most[0], 0.1, far), Mth.clamp(most[1], 0.1, far), Mth.clamp(most[4], 0.1, far),
-                Mth.clamp(most[5], 0.1, far), Mth.clamp(most[3], 0.2, 5 * h));
-    }
-
-    private static void follow(double f) {
-        boolean first = DefeatScene.megaShows(f);
-        PokemonEntity e = entity(first ? scene.boss() : copy);
-        if (e != null && f - read >= READ_EVERY) {
-            read = f;
-            DefeatScene.Body b = body(e, yaw(spot.fx(), spot.fz()));
-            if (b != null && first) {
-                megaNow = b;
-            } else if (b != null) {
-                if (normal == null || f < DefeatScene.CHANGE + 4) normal = b;
-                normalNow = b;
+    private static void updateBodies(double frame) {
+        boolean isMega = DefeatScene.isMegaShown(frame);
+        PokemonEntity entity = findPokemon(isMega ? scene.bossId() : normalFormId);
+        if (entity != null && frame - lastMeasuredFrame >= MEASURE_INTERVAL_FRAMES) {
+            lastMeasuredFrame = frame;
+            DefeatScene.Body body = measureBody(entity, getYawTowards(bossSpot.facingX(), bossSpot.facingZ()));
+            if (body != null && isMega) {
+                measuredMegaBody = body;
+            } else if (body != null) {
+                if (normalBody == null || frame < DefeatScene.CHANGE + 4) normalBody = body;
+                measuredNormalBody = body;
             }
         }
-        double on = f - eased;
-        eased = f;
-        mega = mega.to(megaNow, on);
-        if (normal != null) normal = normal.to(normalNow, on);
+        megaBody = megaBody.easeTo(measuredMegaBody, frame - lastEasedFrame);
+        if (normalBody != null) normalBody = normalBody.easeTo(measuredNormalBody, frame - lastEasedFrame);
+        lastEasedFrame = frame;
     }
 
-    private static DefeatScene.Body normal() {
-        return normal == null ? mega : normal;
+    private static DefeatScene.Body getNormalBody() {
+        if (normalBody == null) return megaBody;
+        return normalBody;
     }
+    public static boolean isActive() { return stage != Stage.NONE && stage != Stage.CATCH; }
+    public static boolean isCoveringScreen() { return stage == Stage.BLACK; }
 
-    private static void stand(@Nullable PokemonEntity e) {
-        if (e == null) return;
-        e.setPos(spot.x(), spot.y(), spot.z());
-        e.xo = e.xOld = spot.x();
-        e.yo = e.yOld = spot.y();
-        e.zo = e.zOld = spot.z();
-        float yaw = yaw(spot.fx(), spot.fz());
-        e.setYRot(yaw);
-        e.yRotO = yaw;
-        e.setXRot(0);
-        e.xRotO = 0;
-        e.setYHeadRot(yaw);
-        e.yHeadRotO = yaw;
-        e.setYBodyRot(yaw);
-        e.yBodyRotO = yaw;
-    }
-
-    public static boolean active() {
-        return stage != Stage.NONE && stage != Stage.CATCH;
-    }
-
-    public static boolean covering() {
-        return stage == Stage.BLACK;
-    }
-
-    public static double black() {
+    public static double getBlackOpacity() {
         return switch (stage) {
             case NONE, ARENA, CATCH -> 0;
-            case FADE -> DefeatScene.black(frame());
+            case FADE -> DefeatScene.getBlackness(getFrame());
             case BLACK -> 1;
-            case OUTSIDE -> DefeatScene.lifting(frame() - place.start());
-            case BACK -> way != 0 ? 0 : 1 - DefeatScene.ease(Math.abs(frame() - DefeatScene.DIP), 0.5, DefeatScene.DIP);
+            case OUTSIDE -> DefeatScene.getFadeIn(getFrame() - outsideStage.getStartFrame());
+            case BACK -> turnDirection != 0 ? 0 : 1 - EntranceScene.ease(Math.abs(getFrame() - DefeatScene.DIP_FRAMES), 0.5,
+                    DefeatScene.DIP_FRAMES);
         };
     }
 
-    public static void bar(GuiGraphics graphics) {
+    public static void renderBossBar(GuiGraphics graphics) {
         if (stage != Stage.ARENA) return;
-        double f = frame();
-        if (f < DefeatScene.BAR) {
-            guard("bar", () -> MegaFightHud.bossOnly(graphics, DefeatScene.ease(f, DefeatScene.BAR - 6, DefeatScene.BAR)));
+        double frame = getFrame();
+        if (frame < DefeatScene.BAR_GONE) {
+            guard("bar", () -> MegaBossBar.renderBossBar(graphics,
+                    EntranceScene.ease(frame, DefeatScene.BAR_GONE - 6, DefeatScene.BAR_GONE)));
         }
     }
 
-    public static float dark() {
-        return stage == Stage.ARENA ? (float) DefeatScene.dark(frame()) : 0;
+    public static float getDarkness() {
+        if (stage == Stage.ARENA) return (float) DefeatScene.getDarkness(getFrame());
+        return 0;
     }
 
-    static void keepView() {
-        if (stage == Stage.NONE || stage == Stage.CATCH || stage == Stage.FADE || stage == Stage.BACK && camera() == null) return;
+    static void useThirdPerson() {
+        if (stage == Stage.NONE || stage == Stage.CATCH || stage == Stage.FADE || stage == Stage.BACK && getCamera() == null) return;
         Minecraft mc = Minecraft.getInstance();
-        CameraType now = mc.options.getCameraType();
-        if (now == CameraType.THIRD_PERSON_BACK) return;
-        if (before == null) before = now;
+        CameraType cameraType = mc.options.getCameraType();
+        if (cameraType == CameraType.THIRD_PERSON_BACK) return;
+        if (previousCameraType == null) previousCameraType = cameraType;
         mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
     }
 
-    private static double @Nullable [] camera() {
+    private static @Nullable SceneCamera getCamera() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.level != level) return null;
-        switch (stage) {
-            case ARENA -> {
-                if (spot == null || mega == null) return null;
-                double aspect = mc.getWindow().getWidth() / (double) Math.max(1, mc.getWindow().getHeight());
-                return DefeatScene.camera(frame(), spot, mega, normal(), stand, aspect);
-            }
-            case BLACK, OUTSIDE -> {
-                return place == null ? null : DefeatScene.outside(stage == Stage.OUTSIDE ? frame() : place.start(), place);
-            }
+        if (mc.level == null || mc.level != sceneLevel) return null;
+
+        double frame = getFrame();
+        return switch (stage) {
+            case ARENA -> bossSpot == null || megaBody == null ? null
+                    : DefeatScene.getArenaCamera(frame, bossSpot, megaBody, getNormalBody(), standSpot,
+                    mc.getWindow().getWidth() / (double) Math.max(1, mc.getWindow().getHeight()));
+            case BLACK, OUTSIDE -> outsideStage == null ? null
+                    : DefeatScene.getOutsideCamera(stage == Stage.OUTSIDE ? frame : outsideStage.getStartFrame(), outsideStage);
             case BACK -> {
-                double f = frame();
-                double[] own = way == 0 ? null : own(mc);
-                if (own != null) return DefeatScene.home(Math.min(1, f / DefeatScene.BACK), place, own, way);
-                return f < DefeatScene.DIP ? DefeatScene.outside(DefeatScene.HELD, place) : null;
+                SceneCamera ownCamera = turnDirection == 0 ? null : getOwnCamera(mc);
+                if (ownCamera != null) {
+                    yield DefeatScene.getReturnCamera(Math.min(1, frame / DefeatScene.RETURN_FRAMES), outsideStage, ownCamera,
+                            turnDirection);
+                }
+                yield frame < DefeatScene.DIP_FRAMES ? DefeatScene.getOutsideCamera(DefeatScene.STONE_HELD, outsideStage) : null;
             }
-            default -> {
-                return null;
-            }
-        }
+            default -> null;
+        };
     }
 
-    public static SvRaidIntroClient.@Nullable View view() {
-        if (stage == Stage.NONE) return null;
-        SvRaidIntroClient.View[] now = new SvRaidIntroClient.View[1];
-        guard("camera", () -> {
-            boolean arena = stage == Stage.ARENA && Minecraft.getInstance().level == level && spot != null && mega != null;
-            if (arena) {
-                stand(entity(scene.boss()));
-                stand(entity(copy));
-                follow(frame());
+    public static SvRaidIntroClient.@Nullable View getView() {
+        return guard("camera", () -> {
+            boolean isInArena = stage == Stage.ARENA && Minecraft.getInstance().level == sceneLevel && bossSpot != null && megaBody != null;
+            if (isInArena) {
+                holdInPlace(findPokemon(scene.bossId()));
+                holdInPlace(findPokemon(normalFormId));
+                updateBodies(getFrame());
             }
-            double[] v = camera();
-            eye = v == null ? null : new Vec3(v[0], v[1], v[2]);
-            if (arena && eye != null) parts(eye);
-            if (stage == Stage.OUTSIDE) acts(frame());
-            if (stage == Stage.BACK && v == null && before != null) {
-                Minecraft.getInstance().options.setCameraType(before);
-                before = null;
-            }
-            if (v != null) now[0] = new SvRaidIntroClient.View(eye, (float) v[3], (float) v[4]);
+            SceneCamera camera = getCamera();
+            SvRaidIntroClient.View view = camera == null ? null : camera.toView();
+            lastCameraPos = view == null ? null : view.position();
+            if (isInArena && lastCameraPos != null && buildupEffect != null) moveBuildup();
+            if (stage == Stage.OUTSIDE) animateTrainer(getFrame());
+            if (stage == Stage.BACK && view == null) restoreCamera();
+            return view;
         });
-        return now[0];
     }
 
-    public static boolean hides(Entity e) {
-        if (stage == Stage.NONE || MegaEntranceClient.measuring()) return false;
-        if (out == null) {
+    public static boolean shouldHide(Entity entity) {
+        if (stage == Stage.NONE || MegaEntranceClient.isMeasuring()) return false;
+
+        if (outsideInfo == null) {
             if (scene == null) return false;
-            double f = stage == Stage.ARENA ? frame() : DefeatScene.ASKED;
-            if (e.getId() == scene.boss()) return !DefeatScene.megaShows(f);
+            double frame = stage == Stage.ARENA ? getFrame() : DefeatScene.ASKED;
+            if (entity.getId() == scene.bossId()) return !DefeatScene.isMegaShown(frame);
             if (stage != Stage.ARENA) return false;
-            if (e.getId() == copy) return DefeatScene.megaShows(f);
-            return e instanceof PokemonEntity || e instanceof Player && f < DefeatScene.TURNS;
+            if (entity.getId() == normalFormId) return DefeatScene.isMegaShown(frame);
+            return entity instanceof PokemonEntity || entity instanceof Player && frame < DefeatScene.CAMERA_TURNS;
         }
-        if (place == null || eye == null) return false;
-        boolean own = e == Minecraft.getInstance().player;
-        if (stage == Stage.BACK && own) return eye.distanceToSqr(e.getEyePosition()) < CLOSE * CLOSE;
-        boolean air = place
-                .shown(stage == Stage.OUTSIDE ? frame() : stage == Stage.BACK ? DefeatScene.HELD : place.start()) < DefeatScene.TRAINER
-                && place.point() != null;
-        if (own) return air;
-        double[] to = air ? place.point() : new double[]{place.feet()[0], place.feet()[1] + 1.2, place.feet()[2]};
-        Vec3 way = new Vec3(to[0], to[1], to[2]).subtract(eye);
-        Vec3 at = e.position().add(0, e.getBbHeight() / 2, 0).subtract(eye);
-        double k = Mth.clamp(at.dot(way) / Math.max(1e-6, way.lengthSqr()), 0, 1);
-        return at.subtract(way.scale(k)).length() < 0.5 + 0.6 * Math.max(e.getBbWidth(), e.getBbHeight());
+
+        if (outsideStage == null || lastCameraPos == null) return false;
+        boolean isSelf = entity == Minecraft.getInstance().player;
+        if (stage == Stage.BACK && isSelf) {
+            return lastCameraPos.distanceToSqr(entity.getEyePosition()) < HIDE_SELF_DISTANCE * HIDE_SELF_DISTANCE;
+        }
+        double sceneFrame;
+        if (stage == Stage.OUTSIDE) sceneFrame = getFrame();
+        else if (stage == Stage.BACK) sceneFrame = DefeatScene.STONE_HELD;
+        else sceneFrame = outsideStage.getStartFrame();
+        double frame = outsideStage.getShownFrame(sceneFrame);
+        boolean showsOnlyStone = frame < DefeatScene.TRAINER_SHOWN && outsideStage.stonePoint() != null;
+        if (isSelf) return showsOnlyStone;
+        Vec3 target = showsOnlyStone ? outsideStage.stonePoint() : outsideStage.pointAt(0, 0, 1.2);
+        Vec3 toTarget = target.subtract(lastCameraPos);
+        Vec3 pos = entity.position().add(0, entity.getBbHeight() / 2, 0).subtract(lastCameraPos);
+        double progress = Mth.clamp(pos.dot(toTarget) / Math.max(1e-6, toTarget.lengthSqr()), 0, 1);
+        return pos.subtract(toTarget.scale(progress)).length() < 0.5 + 0.6 * Math.max(entity.getBbWidth(), entity.getBbHeight());
     }
 
-    private static boolean ours(Entity e) {
-        return stage == Stage.ARENA && !MegaEntranceClient.measuring() && scene != null && (e.getId() == scene.boss() || e.getId() == copy);
+    private static boolean isBeatenBoss(Entity entity) {
+        return stage == Stage.ARENA && !MegaEntranceClient.isMeasuring() && scene != null
+                && (entity.getId() == scene.bossId() || entity.getId() == normalFormId);
     }
 
-    public static float light(Entity e) {
-        return ours(e) ? (float) DefeatScene.light(frame()) : 0;
+    public static float getLight(Entity entity) {
+        if (isBeatenBoss(entity)) return (float) DefeatScene.getLight(getFrame());
+        return 0;
     }
 
-    public static float edge(Entity e) {
-        return ours(e) ? (float) DefeatScene.edge(frame()) : 0;
+    public static float getEdgeLight(Entity entity) {
+        if (isBeatenBoss(entity)) return (float) DefeatScene.getEdgeLight(getFrame());
+        return 0;
     }
 
-    static @Nullable Entity hazed() {
+    static @Nullable Entity getHazedEntity() {
         if (stage != Stage.ARENA || scene == null) return null;
-        PokemonEntity e = entity(scene.boss());
-        return e != null ? e : entity(copy);
+        PokemonEntity entity = findPokemon(scene.bossId());
+        if (entity != null) return entity;
+        return findPokemon(normalFormId);
     }
 
-    static double haze() {
-        return stage == Stage.ARENA ? DefeatScene.haze(frame()) : 0;
+    static double getHaze() {
+        if (stage == Stage.ARENA) return DefeatScene.getHaze(getFrame());
+        return 0;
     }
 
-    private static final class Cue implements BattleAnims.Act {
-        final DefeatActor who;
-        double at, yaw, pitch;
-        long given;
-        float facing;
-
-        Cue(DefeatActor who) {
-            this.who = who;
+    private static void animateTrainer(double frame) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (trainerActor == null || player == null || outsideStage.cameraDistance() <= 0 || frame < DefeatScene.TRAINER_SHOWN - 8
+                || frame >= DefeatScene.ARM_LOWERED) {
+            return;
         }
-
-        private double now() {
-            return at + Math.min(1, (System.nanoTime() - given) / 1e9) * DefeatScene.FPS;
-        }
-
-        @Override
-        public BattleMotions.Body body() {
-            return who.body(now(), yaw, pitch);
-        }
-
-        @Override
-        public float facing() {
-            return facing;
-        }
-
-        @Override
-        public double[] cape() {
-            return who.cape(now());
-        }
+        if (trainerCue == null) trainerCue = new SceneActor.Cue(trainerActor);
+        Vec3 toStone = getStone(frame).pos().subtract(outsideStage.feet());
+        double ahead = toStone.x * outsideStage.facingX() + toStone.z * outsideStage.facingZ();
+        double right = toStone.z * outsideStage.facingX() - toStone.x * outsideStage.facingZ();
+        double up = toStone.y - DefeatScene.EYE_HEIGHT;
+        float facing = getYawTowards(outsideStage.facingX(), outsideStage.facingZ());
+        trainerCue.update(Math.max(DefeatScene.TRAINER_SHOWN, frame), Math.toDegrees(Math.atan2(right, Math.max(0.1, ahead))),
+                -Math.toDegrees(Math.atan2(up, Math.max(0.1, Math.hypot(ahead, right)))), facing);
+        faceYaw(player, facing);
+        BattleAnims.playAct(player.getId(), trainerCue);
     }
 
-    private static void acts(double g) {
+    private static Vec3 getPalmPos(double frame) {
+        Vec3 palm = trainerActor.getStoneTarget(Math.max(DefeatScene.TRAINER_SHOWN, frame));
+        return outsideStage.pointAt(palm.z, palm.x, palm.y);
+    }
+
+    private static DefeatFx.Stone getStone(double frame) {
+        Vec3 palm = getPalmPos(frame);
+        return DefeatFx.getStone(frame, outsideStage.stonePoint() == null ? palm : outsideStage.stonePoint(), palm,
+                outsideStage.stoneFall());
+    }
+
+    private static boolean isStoneVisible(double frame) {
+        return stage == Stage.OUTSIDE && trainerActor != null && !megaStone.isEmpty()
+                && (frame < DefeatScene.TRAINER_SHOWN ? outsideStage.stonePoint() != null : outsideStage.cameraDistance() > 0);
+    }
+
+    private static void renderStone(WorldRenderContext context) {
+        if (stage != Stage.OUTSIDE || context.consumers() == null || context.matrixStack() == null) return;
+
         Minecraft mc = Minecraft.getInstance();
-        if (actor == null || mc.player == null || place.close() <= 0 || g < DefeatScene.TRAINER - 8 || g >= DefeatScene.EASED) return;
-        if (cue == null) cue = new Cue(actor);
-        double[] s = stoneAt(g);
-        double[] p = place.feet();
-        double x = s[0] - p[0];
-        double y = s[1] - p[1] - DefeatScene.HEAD;
-        double z = s[2] - p[2];
-        double ahead = x * place.fx() + z * place.fz();
-        double right = z * place.fx() - x * place.fz();
-        cue.at = Math.max(DefeatScene.TRAINER, g);
-        cue.given = System.nanoTime();
-        cue.yaw = Math.toDegrees(Math.atan2(right, Math.max(0.1, ahead)));
-        cue.pitch = -Math.toDegrees(Math.atan2(y, Math.max(0.1, Math.hypot(ahead, right))));
-        cue.facing = yaw(place.fx(), place.fz());
-        turn(mc.player, cue.facing);
-        BattleAnims.act(mc.player.getId(), cue);
-    }
-
-    private static double[] palm(double g) {
-        double[] p = actor.palm(Math.max(DefeatScene.TRAINER, g));
-        return place.at(p[2], p[0], p[1]);
-    }
-
-    private static double[] stoneAt(double g) {
-        double[] palm = palm(g);
-        return DefeatFx.stoneAt(g, place.point() == null ? palm : place.point(), palm, place.fall());
-    }
-
-    private static boolean stoneShot(double g) {
-        return stage == Stage.OUTSIDE && actor != null && !stone.isEmpty()
-                && (g < DefeatScene.TRAINER ? place.point() != null : place.close() > 0);
-    }
-
-    private static void stone(WorldRenderContext ctx) {
-        if (stage != Stage.OUTSIDE || ctx.consumers() == null || ctx.matrixStack() == null) return;
-        Minecraft mc = Minecraft.getInstance();
-        double g = place.shown(frame());
-        if (!stoneShot(g) || g >= DefeatScene.EASED || mc.player == null || inHand(mc.player)) return;
-        double[] s = stoneAt(g);
-        if (s[4] <= 0) return;
-        Vec3 cam = ctx.camera().getPosition();
-        double[][] a = actor.item(g, place, s, new double[]{cam.x, cam.y, cam.z});
-        BlockPos on = BlockPos.containing(mc.player.getEyePosition());
-        float dim = (float) DefeatScene.ease(g, DefeatScene.FIST - 6, DefeatScene.FIST);
-        int light = LightTexture.pack(Math.round(Mth.lerp(dim, 15, mc.level.getBrightness(LightLayer.BLOCK, on))),
-                Math.round(Mth.lerp(dim, 15, mc.level.getBrightness(LightLayer.SKY, on))));
-        PoseStack pose = ctx.matrixStack();
+        double frame = outsideStage.getShownFrame(getFrame());
+        if (!isStoneVisible(frame) || frame >= DefeatScene.ARM_LOWERED || mc.player == null || hasStoneInHand(mc.player)) return;
+        DefeatFx.Stone stone = getStone(frame);
+        if (stone.opacity() <= 0) return;
+        Vec3 cameraPos = context.camera().getPosition();
+        Vec3 offset = stone.pos().subtract(cameraPos);
+        Matrix3f rotation = trainerActor.getStoneRotation(frame, outsideStage, stone.pos(), cameraPos);
+        PoseStack pose = context.matrixStack();
         pose.pushPose();
-        pose.translate(s[0] - cam.x, s[1] - cam.y, s[2] - cam.z);
-        pose.mulPose(new Quaternionf().setFromNormalized(new Matrix3f((float) a[0][0], (float) a[0][1], (float) a[0][2], (float) a[1][0],
-                (float) a[1][1], (float) a[1][2], (float) a[2][0], (float) a[2][1], (float) a[2][2])));
-        pose.scale((float) s[3], (float) s[3], (float) s[3]);
-        mc.getItemRenderer()
-                .renderStatic(stone, ItemDisplayContext.NONE, light, OverlayTexture.NO_OVERLAY, pose, ctx.consumers(), mc.level, 0);
+        pose.translate(offset.x, offset.y, offset.z);
+        pose.mulPose(new Quaternionf().setFromNormalized(rotation));
+        pose.scale((float) stone.size(), (float) stone.size(), (float) stone.size());
+        mc.getItemRenderer().renderStatic(megaStone, ItemDisplayContext.NONE, getStoneLight(mc, frame), OverlayTexture.NO_OVERLAY, pose,
+                context.consumers(), mc.level, 0);
         pose.popPose();
     }
 
-    public static boolean emptyHanded(Entity e) {
-        return stage == Stage.OUTSIDE && !stone.isEmpty() && e == Minecraft.getInstance().player && !inHand(e);
+    private static int getStoneLight(Minecraft mc, double frame) {
+        BlockPos eyePos = BlockPos.containing(mc.player.getEyePosition());
+        float fade = (float) EntranceScene.ease(frame, DefeatScene.FIST_CLOSED - 6, DefeatScene.FIST_CLOSED);
+        return LightTexture.pack(Math.round(Mth.lerp(fade, 15, mc.level.getBrightness(LightLayer.BLOCK, eyePos))),
+                Math.round(Mth.lerp(fade, 15, mc.level.getBrightness(LightLayer.SKY, eyePos))));
     }
 
-    public static boolean inHand(Entity e) {
-        Minecraft mc = Minecraft.getInstance();
-        return (stage == Stage.OUTSIDE || stage == Stage.BACK) && taken && !stone.isEmpty() && e == mc.player
-                && mc.player.getMainHandItem().is(stone.getItem());
+    public static boolean hasEmptyHand(Entity entity) {
+        return stage == Stage.OUTSIDE && !megaStone.isEmpty() && entity == Minecraft.getInstance().player && !hasStoneInHand(entity);
     }
 
-    private static void corners(EntranceFx.Batch b, double left, VertexConsumer to) {
-        for (int k = 0; k < b.n; k++) {
-            to.addVertex(b.at[k * 5], b.at[k * 5 + 1], b.at[k * 5 + 2])
-                    .setUv(b.at[k * 5 + 3], b.at[k * 5 + 4])
-                    .setColor((int) ((b.colour[k] >>> 24) * left) << 24 | b.colour[k] & 0xFFFFFF);
-        }
+    public static boolean hasStoneInHand(Entity entity) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        return (stage == Stage.OUTSIDE || stage == Stage.BACK) && stoneTaken && !megaStone.isEmpty() && entity == player
+                && player.getMainHandItem().is(megaStone.getItem());
     }
 
-    private static void light(WorldRenderContext ctx) {
+    private static void renderLight(WorldRenderContext context) {
         if (stage != Stage.ARENA && stage != Stage.OUTSIDE) return;
-        Vec3 cam = ctx.camera().getPosition();
-        double[] from = {cam.x, cam.y, cam.z};
-        double f = frame();
+
+        double[] cameraPos = toArray(context.camera().getPosition());
+        double frame = getFrame();
+        double strength = 1;
         if (stage == Stage.ARENA) {
-            if (spot == null || mega == null || f < DefeatFx.CHARGE) return;
-            FX.arena(f, DefeatScene.lit(spot, mega, normal()), from);
+            if (bossSpot == null || megaBody == null || frame < DefeatScene.CHARGE_STARTS) return;
+            FX.drawArena(frame, DefeatScene.createLitBoss(bossSpot, megaBody, getNormalBody()), cameraPos);
+            strength = DefeatScene.getEffectsLeft(frame);
         } else {
-            f = place.shown(f);
-            if (!stoneShot(f)) return;
-            double[] palm = palm(f);
-            FX.stone(f, place.point() == null ? palm : place.point(), palm, place.fx(), place.fz(), from);
+            frame = outsideStage.getShownFrame(frame);
+            if (!isStoneVisible(frame)) return;
+            Vec3 palm = getPalmPos(frame);
+            FX.drawStoneLight(frame, outsideStage.stonePoint() == null ? palm : outsideStage.stonePoint(), palm, outsideStage.facingX(),
+                    outsideStage.facingZ(), cameraPos);
         }
-        double left = stage == Stage.ARENA ? DefeatScene.left(f) : 1;
-        for (int i = 0; i < DefeatFx.BATCHES; i++) {
-            EntranceFx.Batch b = FX.batches[i];
-            if (b.n > 0) {
-                RaidRender.over(
-                        RaidRender.texColor("mega_defeat_light", TEXTURES[i],
-                                DefeatFx.ADDED[i] ? RaidRender.Blend.LIGHTNING : RaidRender.Blend.TRANSLUCENT, false),
-                        to -> corners(b, left, to));
-            }
-        }
+
+        FX.smokeBatch.draw("mega_defeat_light", ScenePen.TEXTURE, RaidRender.Blend.TRANSLUCENT, strength);
+        FX.glow.draw("mega_defeat_light", ScenePen.TEXTURE, RaidRender.Blend.LIGHTNING, strength);
+        FX.pixels.draw("mega_defeat_light", ScenePen.TEXTURE, RaidRender.Blend.TRANSLUCENT, strength);
     }
 
-    private static Vec3 at(String part) {
-        double[] at = DefeatScene.partAt(part, spot, mega);
-        return new Vec3(at[0], at[1], at[2]);
+    private static void startBuildup(Minecraft mc) {
+        BedrockParticleOptions effect = BedrockParticleOptionsRepository.INSTANCE.getEffect(MegaEvolveFx.getEffectId("buildup"));
+        if (effect == null) return;
+        double size = Math.max(1, 0.6 * Math.max(megaBody.height(), Math.max(megaBody.getWidth(), megaBody.getDepth())));
+        buildupEffect = ParticleStorm.Companion.createAtPosition(mc.level, effect, getBossMiddle());
+        buildupEffect.getRuntime().getEnvironment().query.addFunction("entity_size", params -> new DoubleValue(size));
+        buildupEffect.getEmitterSpaceMatrix().updateMatrix(new Matrix4f());
+        buildupEffect.getEmitterSpaceMatrix().updatePosition(getBossMiddle());
+        buildupEffect.spawn();
     }
 
-    private static void start(Minecraft mc, String part, double f) {
-        ResourceLocation id = MegaEvolveFx.id(part);
-        BedrockParticleOptions effect = BedrockParticleOptionsRepository.INSTANCE.getEffect(id);
-        if (effect == null) {
-            RaidDenPlus.LOGGER.debug("Mega defeat: Mega Showdown's {} isn't loaded", id);
-            return;
-        }
-        ParticleStorm storm = ParticleStorm.Companion.createAtPosition(mc.level, effect, at(part));
-        double size = DefeatScene.partSize(mega);
-        storm.getRuntime().getEnvironment().query.addFunction("entity_size", params -> new DoubleValue(size));
-        storm.getEmitterSpaceMatrix().updateMatrix(new Matrix4f());
-        PARTS.put(part, storm);
-        storm.getEmitterSpaceMatrix().updatePosition(at(part));
-        storm.spawn();
+    private static Vec3 getBossMiddle() {
+        return bossSpot.getMiddle(megaBody, 0.5 * megaBody.height() - 1);
     }
 
-    private static void parts(Vec3 from) {
-        for (Map.Entry<String, ParticleStorm> e : PARTS.entrySet()) {
-            e.getValue().getEmitterSpaceMatrix().updatePosition(at(e.getKey()));
-            for (SnowstormParticle p : List.copyOf(e.getValue().getParticles())) {
-                if (from.distanceToSqr(p.getX(), p.getY(), p.getZ()) < DefeatScene.CLOSE * DefeatScene.CLOSE) p.remove();
-            }
+    private static void moveBuildup() {
+        buildupEffect.getEmitterSpaceMatrix().updatePosition(getBossMiddle());
+        for (SnowstormParticle particle : List.copyOf(buildupEffect.getParticles())) {
+            if (lastCameraPos.distanceToSqr(particle.getX(), particle.getY(), particle.getZ()) < 9) particle.remove();
         }
     }
 }

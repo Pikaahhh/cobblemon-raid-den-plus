@@ -1,159 +1,139 @@
 package dev.raiddenplus.megafight;
 
-import net.minecraft.util.Mth;
+import com.cobblemon.mod.common.entity.PoseType;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-/** Mega Pinsir's Close Combat. */
 final class CloseCombatAct extends LeapAct {
     static final int WARN = 1;
     static final int FLIGHT = 2;
     static final int FLURRY = 3;
     static final int REST = 4;
     static final int TURN = 5;
-    private static final double ROOM = 2.5;
-    private static final int TURNS = 24;
-    private static final int COVERED = 6;
-    static final int WARNS = 34;
-    static final int FIXED = 14;
-    static final int RESTS = 30;
-    static final double FAST = 1.8;
-    static final double OVER = 0.5;
-    private static final int EASE = 2;
-    static final double LANE = 1.4;
-    static final double WIDE = 2.6;
-    static final double FLOWN = 20;
-    static final double BLOW = 18;
-    private static final double PARTNER = 0.45;
-    static final int FIRST = 3;
-    static final int EVERY = 7;
-    static final int LASTS = 22;
-    private static final int STRIKES = 21;
-    private static final double TRAINERS = 0.6;
 
-    private final boolean trainer;
-    private Vec3 way = Vec3.ZERO;
-    private Vec3 spot = Vec3.ZERO;
-    private double whole, gone;
+    static final int WARN_TICKS = 34;
+    static final int LOCKED_TICKS = 14;
+    static final int REST_TICKS = 30;
+    static final int FIRST_HIT_TICK = 3;
+
+    static final int HIT_EVERY_TICKS = 7;
+    static final int FLURRY_TICKS = 22;
+    private static final int MAX_TURN_TICKS = 24;
+    private static final int LIFT_OFF_TICKS = 6;
+    private static final int SPEED_UP_TICKS = 2;
+    private static final int ANIMATION_STRIKE_TICK = 21;
+
+    static final double FLY_SPEED = 1.8;
+    static final double FLY_HEIGHT = 0.5;
+    static final double LANE_HALF_WIDTH = 1.4;
+    static final double FLURRY_RADIUS = 2.6;
+    static final double FLIGHT_DAMAGE = 20;
+    static final double BLOW_DAMAGE = 18;
+    private static final double ROOM_TO_TARGET = 2.5;
+    private static final double TRAINER_CHANCE = 0.6;
+    private static final double PARTNER_DAMAGE_SCALE = 0.45;
+
+    private final boolean targetsTrainer;
 
     CloseCombatAct(MegaFight fight, ZaMoves.Move move) {
-        super(fight, move, PARTNER);
-        trainer = target == null || target.active() == null || fight.random.nextDouble() < TRAINERS;
+        super(fight, move, PARTNER_DAMAGE_SCALE);
+        targetsTrainer = target == null || target.activePartner() == null || fight.random.nextDouble() < TRAINER_CHANCE;
         phase = TURN;
     }
 
-    private @Nullable Vec3 goal() {
-        Vec3 at = where();
-        Combatant c = trainer || target == null ? null : target.active();
-        return c == null ? at : c.entity.position();
+    private @Nullable Vec3 getTargetPos() {
+        Vec3 trainerPos = findTargetPos();
+        Combatant partner;
+        if (targetsTrainer || target == null) partner = null;
+        else partner = target.activePartner();
+        if (partner == null) return trainerPos;
+        return partner.entity.position();
     }
 
     @Override
-    void begun() {
+    void onPhaseStart() {
         switch (phase) {
             case WARN -> {
                 boss.stopSlide();
                 boss.entity.cry();
-                fight.pose(boss, "closecombat_wind", -1);
-                aim();
-                looks(true, -1, spot, WIDE, WARNS);
-                charges();
-                tell(WARN, from, way, WIDE, WARNS, 0, 0);
+                fight.packets.sendPose(boss, "closecombat_wind", -1);
+                aimAtTarget();
+                showCharge(true, -1, strikePos, FLURRY_RADIUS, WARN_TICKS);
+                playChargeSound(move);
+                sendPhase(WARN, phaseStartPos, dashDirection, FLURRY_RADIUS, WARN_TICKS, 0, 0);
             }
             case FLIGHT -> {
-                says();
-                fight.pose(boss, "closecombat_dash", -1);
-                int takes = (int) Math.ceil(whole / FAST) + EASE;
-                boss.faceYaw((float) (Mth.atan2(way.z, way.x) * Mth.RAD_TO_DEG) - 90f);
-                shows(MegaFightNet.FX_DASH, true, -1, spot, WIDE, takes);
-                releases(boss.centre());
-                sweep(LANE, FLOWN, 4 * takes);
-                tell(FLIGHT, from, way, WIDE, takes, 0, 0);
+                logMove(move);
+                fight.packets.sendPose(boss, "closecombat_dash", -1);
+                int flightTicks = (int) Math.ceil(dashLength / FLY_SPEED) + SPEED_UP_TICKS;
+                boss.faceYaw(Combatant.yawOf(dashDirection));
+                releaseDash(true, -1, strikePos, FLURRY_RADIUS, flightTicks, 0);
+                startSweep(LANE_HALF_WIDTH, FLIGHT_DAMAGE, 4 * flightTicks);
             }
             case FLURRY -> {
-                fight.pose(boss, "closecombat", -1);
-                strike(spot, WIDE, BLOW, FIRST, LASTS - FIRST, EVERY);
-                shows(MegaFightNet.FX_SHOT, true, 0, spot.add(0, 0.5, 0), WIDE, LASTS);
-                tell(FLURRY, spot, way, WIDE, LASTS, 0, 0);
+                fight.packets.sendPose(boss, "closecombat", -1);
+                addStrike(strikePos, FLURRY_RADIUS, BLOW_DAMAGE, FIRST_HIT_TICK, FLURRY_TICKS - FIRST_HIT_TICK, HIT_EVERY_TICKS);
+                showBurst(true, strikePos, FLURRY_RADIUS, FLURRY_TICKS);
+                sendPhase(FLURRY, strikePos, dashDirection, FLURRY_RADIUS, FLURRY_TICKS, 0, 0);
             }
-            default -> tell(phase, from, Vec3.ZERO, WIDE, RESTS, 0, 0);
+            default -> sendPhase(phase, phaseStartPos, FLURRY_RADIUS, REST_TICKS);
         }
     }
 
     @Override
-    boolean tick() {
-        age++;
+    boolean step() {
         switch (phase) {
             case TURN -> {
-                if (ready(goal(), ROOM, TURNS)) begin(WARN);
+                if (walkIntoRange(getTargetPos(), ROOM_TO_TARGET, MAX_TURN_TICKS)) startPhase(WARN);
             }
             case WARN -> {
-                if (age < WARNS - FIXED) aim();
-                double up = eased(age / 12.0);
-                Vec3 on = new Vec3(from.x, fight.floor(from) + OVER * up, from.z)
-                        .add(way.scale(-0.8 * eased((age - WARNS + FIXED) / (double) FIXED)));
-                if (age > COVERED) {
-                    fly(on);
-                } else {
-                    fight.stepTo(boss, on);
-                    boss.aloft = true;
+                if (phaseTicks < WARN_TICKS - LOCKED_TICKS) aimAtTarget();
+                Vec3 hoverPos = new Vec3(phaseStartPos.x, fight.arena.getFloorY(phaseStartPos) + FLY_HEIGHT * easeInOut(phaseTicks / 12.0),
+                        phaseStartPos.z).add(dashDirection.scale(-0.8 * easeInOut((phaseTicks - WARN_TICKS
+                        + LOCKED_TICKS) / (double) LOCKED_TICKS)));
+                fight.arena.moveTo(boss, hoverPos);
+                boss.aloft = true;
+                if (phaseTicks > LIFT_OFF_TICKS) setMovingPose(PoseType.FLY);
+                boss.turnTo(strikePos, 3);
+                if (phaseTicks == Math.max(1, WARN_TICKS + (int) (dashLength / FLY_SPEED) + FIRST_HIT_TICK - ANIMATION_STRIKE_TICK)) {
+                    fight.packets.sendPose(boss, "closecombat", MegaFightAnims.RELEASE_PHYSICAL, -1);
                 }
-                boss.turnTo(spot, 3);
-                if (age == Math.max(1, WARNS + (int) (whole / FAST) + FIRST - STRIKES))
-                    fight.pose(boss, "closecombat", MegaFightAnims.RELEASE_PHYSICAL, -1);
-                if (age >= WARNS) begin(FLIGHT);
+                if (phaseTicks >= WARN_TICKS) startPhase(FLIGHT);
             }
             case FLIGHT -> {
-                gone = Math.min(whole, gone + FAST * Math.min(1, age / (double) EASE));
-                Vec3 on = from.add(way.scale(gone));
-                fly(new Vec3(on.x, fight.floor(on) + OVER, on.z));
-                swept();
-                if (gone >= whole) begin(FLURRY);
+                flyOver(advanceDash(FLY_SPEED, SPEED_UP_TICKS), FLY_HEIGHT);
+                updateSweep();
+                if (dashedDistance >= dashLength) startPhase(FLURRY);
             }
             case FLURRY -> {
-                if (age > 1 && (age - FIRST) % EVERY == 0) sound(spot.add(0, 1, 0), MegaFightSounds.impact(move, true));
-                if (age >= LASTS) {
-                    stopShot();
-                    begin(REST);
+                if (phaseTicks > 1 && (phaseTicks - FIRST_HIT_TICK) % HIT_EVERY_TICKS == 0) {
+                    playSound(strikePos.add(0, 1, 0), MegaFightSounds.getImpactSound(move, true));
                 }
+                if (phaseTicks < FLURRY_TICKS) return false;
+                stopShot();
+                startPhase(REST);
             }
-            default -> {
-                double down = eased(age / 8.0);
-                if (down < 1) {
-                    fly(new Vec3(from.x, fight.floor(from) + OVER * (1 - down), from.z));
-                } else {
-                    if (age == 8) land(from);
-                    stand(where());
-                }
-                if (age >= RESTS) {
-                    drop();
-                    return true;
-                }
-            }
+            default -> descend(FLY_HEIGHT, 8);
         }
-        return false;
+        return phase == REST && phaseTicks >= REST_TICKS && finish();
     }
 
-    private void aim() {
-        Vec3 here = from;
-        Vec3 at = goal();
-        spot = onFloor(at == null ? here.add(boss.forward().scale(6)) : at);
-        Vec3 off = new Vec3(spot.x - here.x, 0, spot.z - here.z);
-        double far = off.length();
-        way = far < 0.1 ? boss.forward() : off.scale(1 / far);
-        whole = Math.max(0, far - boss.halfWidth() - 0.9);
+    private void aimAtTarget() {
+        aimDash(phaseStartPos, getTargetPos(), 6);
+        dashLength = Math.max(0, dashLength - boss.halfWidth() - 0.9);
     }
 
     @Override
-    List<MegaFightNet.Mark> marks() {
-        int left = WARNS - age;
-        int over = phase == WARN && left > FIXED ? 0 : FIXED;
-        int on = phase == WARN ? FIXED - left : FIXED;
+    List<MegaFightNet.Mark> getMarks() {
+        int lockedTicks = LOCKED_TICKS;
+        if (phase == WARN) lockedTicks = phaseTicks - WARN_TICKS + LOCKED_TICKS;
+        int totalTicks = lockedTicks < 0 ? 0 : LOCKED_TICKS;
         return switch (phase) {
-            case WARN, FLIGHT -> List.of(lane(from, way, whole, LANE, on, over), ring(spot, WIDE, on, over));
-            case FLURRY -> List.of(ring(spot, WIDE, 1, 1));
+            case WARN, FLIGHT -> List.of(createLaneMark(phaseStartPos, dashDirection, dashLength, LANE_HALF_WIDTH, lockedTicks, totalTicks),
+                    createRingMark(strikePos, FLURRY_RADIUS, lockedTicks, totalTicks));
+            case FLURRY -> List.of(createRingMark(strikePos, FLURRY_RADIUS, 1, 1));
             default -> List.of();
         };
     }

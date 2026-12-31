@@ -2,139 +2,113 @@ package dev.raiddenplus.arena;
 
 import com.cobblemon.mod.common.api.battles.interpreter.BattleMessage;
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
-import com.cobblemon.mod.common.api.battles.model.actor.EntityBackedBattleActor;
 import com.cobblemon.mod.common.battles.pokemon.BattlePokemon;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
-import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.megafight.MegaFightSounds;
 import dev.raiddenplus.megafight.MegaFightTags;
+import kotlin.Unit;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
-import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Plays the Mega fight's Mega Evolution animation in regular battles too, unless the player has the old one turned on. */
 public final class BattleMega {
-    static final float REVEAL = MegaFightTags.MEGA_REVEAL_TICKS / 20f;
-    static final float PAUSE = 3.4f;
-    private static final int SOUND = 9;
-    private static final double SEEN = 64;
-    private static final double SOON = 1.0;
+    static final float REVEAL_DELAY = MegaFightTags.MEGA_REVEAL_TICKS / 20f;
+    static final float PAUSE_SECONDS = 3.4f;
+    private static final int SOUND_TICK = 9;
+    private static final double VIEW_RANGE = 64;
+    private static final double RECENT_SECONDS = 1.0;
+    private static final List<ActiveMega> ACTIVE_MEGAS = new ArrayList<>();
+    private static final Set<UUID> OLD_STYLE_PLAYERS = ConcurrentHashMap.newKeySet();
 
-    private static final class Going {
-        final PokemonEntity mon;
-        final long began = System.nanoTime();
-        final int soundAt;
+    private static final class ActiveMega {
+        final PokemonEntity entity;
+        final long startedAt = System.nanoTime();
+        final int soundTick;
         int ticks;
-        boolean paused;
+        int shownTick = -1;
+        boolean hasPaused;
 
-        Going(PokemonEntity mon, int soundAt) {
-            this.mon = mon;
-            this.soundAt = soundAt;
+        ActiveMega(PokemonEntity entity, int soundTick) {
+            this.entity = entity;
+            this.soundTick = soundTick;
         }
 
-        boolean soon() {
-            return System.nanoTime() - began < SOON * 1e9;
-        }
-    }
-
-    private static final List<Going> GOING = new ArrayList<>();
-    private static final Set<UUID> OLD = ConcurrentHashMap.newKeySet();
-
-    private BattleMega() {
+        boolean isRecent() { return System.nanoTime() - startedAt < RECENT_SECONDS * 1e9; }
     }
 
     static void register() {
-        ServerPlayNetworking.registerGlobalReceiver(ArenaNet.MegaStyle.TYPE, (style, context) -> {
+        Packets.registerToServer(TransformPackets.MegaStyle.TYPE, TransformPackets.MegaStyle.CODEC, (style, context) -> {
             UUID id = context.player().getUUID();
-            if (style.old()) {
-                OLD.add(id);
-            } else {
-                OLD.remove(id);
-            }
+            if (style.usesOld()) OLD_STYLE_PLAYERS.add(id);
+            else OLD_STYLE_PLAYERS.remove(id);
         });
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> OLD.remove(handler.player.getUUID()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> OLD_STYLE_PLAYERS.remove(handler.player.getUUID()));
         ServerTickEvents.END_SERVER_TICK.register(server -> tick());
     }
 
     static void clear() {
-        GOING.clear();
-        OLD.clear();
+        ACTIVE_MEGAS.clear();
+        OLD_STYLE_PLAYERS.clear();
     }
 
-    static boolean old(PokemonBattle battle, BattlePokemon pokemon) {
-        if (trainer(pokemon) instanceof ServerPlayer p) return OLD.contains(p.getUUID());
-        for (UUID id : battle.getPlayerUUIDs()) {
-            if (OLD.contains(id)) return true;
-        }
+    static boolean usesOld(PokemonBattle battle, BattlePokemon pokemon) {
+        if (ArenaTransform.getTrainer(pokemon) instanceof ServerPlayer player) return OLD_STYLE_PLAYERS.contains(player.getUUID());
+        for (UUID id : battle.getPlayerUUIDs()) if (OLD_STYLE_PLAYERS.contains(id)) return true;
         return false;
     }
 
-    private static @Nullable LivingEntity trainer(BattlePokemon pokemon) {
-        return pokemon.getActor() instanceof EntityBackedBattleActor<?> backed ? backed.getEntity() : null;
-    }
-
-    static void uncovered(PokemonBattle battle, BattleMessage message) {
-        BattlePokemon pokemon;
-        try {
-            pokemon = message.battlePokemon(0, battle);
-        } catch (RuntimeException e) {
-            return;
-        }
-        if (pokemon == null || old(battle, pokemon)) return;
+    static void playWithoutCamera(PokemonBattle battle, BattleMessage message) {
+        BattlePokemon pokemon = ArenaTransform.getPokemon(battle, message);
+        if (pokemon == null || usesOld(battle, pokemon)) return;
         battle.dispatchGo(() -> {
             start(pokemon, List.of(), false);
-            return kotlin.Unit.INSTANCE;
+            return Unit.INSTANCE;
         });
     }
 
-    static void start(BattlePokemon pokemon, Collection<ServerPlayer> watching, boolean raised) {
-        PokemonEntity mon = pokemon.getEntity();
-        if (mon == null || !(mon.level() instanceof ServerLevel level)) return;
-        GOING.removeIf(g -> g.mon == mon);
-        GOING.add(new Going(mon, raised ? 1 : SOUND));
-        LivingEntity who = trainer(pokemon);
-        ArenaTransform.Wrist wrist = ArenaTransform.megaWrist(who);
-        ArenaNet.MegaSeen seen = new ArenaNet.MegaSeen(who == null ? -1 : who.getId(), mon.getId(), wrist.wrist(), wrist.drawn());
-        for (ServerPlayer p : level.players()) {
-            if (!watching.contains(p) && p.distanceToSqr(mon) < SEEN * SEEN && ServerPlayNetworking.canSend(p, ArenaNet.MegaSeen.TYPE))
-                ServerPlayNetworking.send(p, seen);
+    static void start(BattlePokemon pokemon, Collection<ServerPlayer> watching, boolean isRaised) {
+        PokemonEntity entity = pokemon.getEntity();
+        if (entity == null || !(entity.level() instanceof ServerLevel level)) return;
+        ACTIVE_MEGAS.removeIf(going -> going.entity == entity);
+        ACTIVE_MEGAS.add(new ActiveMega(entity, isRaised ? 1 : SOUND_TICK));
+        LivingEntity trainer = ArenaTransform.getTrainer(pokemon);
+        ArenaTransform.Wrist wrist = ArenaTransform.findMegaWrist(trainer);
+        TransformPackets.MegaSeen packet = new TransformPackets.MegaSeen(trainer == null ? -1 : trainer.getId(), entity.getId(),
+                wrist.position(), wrist.drawsBracelet());
+        for (ServerPlayer player : level.players()) {
+            if (!watching.contains(player) && player.distanceToSqr(entity) < VIEW_RANGE * VIEW_RANGE) Packets.send(player, packet);
         }
-        RaidDenPlus.LOGGER.debug("Mega Evolution of {}: the new form in {} s", pokemon.getName().getString(), REVEAL);
     }
 
-    public static boolean quick(PokemonEntity mon) {
-        for (Going g : GOING) {
-            if (g.mon == mon && g.soon()) return true;
-        }
-        return false;
+    public static boolean isMegaEvolving(PokemonEntity entity) {
+        return ACTIVE_MEGAS.stream().anyMatch(going -> going.entity == entity && going.isRecent());
     }
 
-    static boolean paused() {
-        for (Going g : GOING) {
-            if (!g.paused && g.soon()) return g.paused = true;
-        }
+    public static boolean isMega(PokemonEntity entity) {
+        return entity.getPokemon().getAspects().stream().anyMatch(aspect -> aspect.startsWith("mega") || aspect.equals("primal"));
+    }
+
+    static boolean takePause() {
+        for (ActiveMega going : ACTIVE_MEGAS) if (!going.hasPaused && going.isRecent()) return going.hasPaused = true;
         return false;
     }
 
     private static void tick() {
-        GOING.removeIf(g -> {
-            if (g.mon.isRemoved()) return true;
-            g.ticks++;
-            if (g.ticks == g.soundAt) MegaFightSounds.megaStart(g.mon);
-            if (g.ticks < MegaFightTags.MEGA_REVEAL_TICKS + 1) return false;
-            MegaFightSounds.megaDone(g.mon);
-            g.mon.cry();
+        ACTIVE_MEGAS.removeIf(going -> {
+            if (going.entity.isRemoved()) return true;
+            going.ticks++;
+            if (going.ticks == going.soundTick) MegaFightSounds.playMegaStart(going.entity);
+            if (going.ticks == MegaFightTags.MEGA_REVEAL_TICKS + 1) MegaFightSounds.playMegaDone(going.entity);
+            if (going.shownTick < 0 && (isMega(going.entity) || going.ticks >= 80)) going.shownTick = going.ticks;
+            // Players still see the old model for a bit and the cry would play that model's animation
+            if (going.shownTick < 0 || going.ticks <= MegaFightTags.MEGA_REVEAL_TICKS || going.ticks < going.shownTick + 3) return false;
+            going.entity.cry();
             return true;
         });
     }

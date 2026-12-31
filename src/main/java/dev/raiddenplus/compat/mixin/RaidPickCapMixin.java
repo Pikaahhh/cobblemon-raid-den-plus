@@ -14,37 +14,28 @@ import dev.raiddenplus.compat.SvRaidLobbyClient;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Quaternionf;
-import org.spongepowered.asm.mixin.Final;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Darkens Pokémon above the level cap in the raid lobby's PC. */
 @Mixin(value = StorageSlot.class, remap = false)
 public abstract class RaidPickCapMixin {
-    @Unique
-    private static final float raid_den_plus$DARK = 0.25f;
-    @Unique
-    private static final int raid_den_plus$RGB = 7 << 9;
-    @Shadow
-    @Final
-    private static ResourceLocation slotOverlayResource;
-    @Shadow
-    @Final
-    private StorageWidget parent;
+    @Unique private static final float raid_den_plus$DARK = 0.25f;
+    // These bits make the call use its default r, g and b instead of ours
+    @Unique private static final int raid_den_plus$RGB = 7 << 9;
+    @Shadow @Final private static ResourceLocation slotOverlayResource;
+    @Shadow @Final private StorageWidget parent;
 
     @Unique
     private boolean raid_den_plus$tooStrong() {
-        return SvRaidLobbyClient.tooStrong(parent.getPcGui(), ((StorageSlot) (Object) this).getPokemon());
+        return SvRaidLobbyClient.isAboveCap(parent.getPcGui(), ((StorageSlot) (Object) this).getPokemon());
     }
 
     @WrapOperation(method = "renderSlot", at = @At(value = "INVOKE", target = "Lcom/cobblemon/mod/common/client/gui/PokemonGuiUtilsKt;drawProfilePokemon$default"))
-    private void raid_den_plus$dark(RenderablePokemon pokemon, PoseStack pose, Quaternionf rotation, PoseType poseType, PosableState state,
-            float partialTicks, float scale, ProfileTransformType transform, boolean baseScale, float r, float g, float b, float a,
-            float headYaw, float headPitch, int blockLight, int defaults, Object marker, Operation<Void> original) {
+    private void raid_den_plus$darkenTooStrong(RenderablePokemon pokemon, PoseStack pose, Quaternionf rotation, PoseType poseType,
+            PosableState state, float partialTicks, float scale, ProfileTransformType transform, boolean baseScale,
+            float r, float g, float b, float a, float headYaw, float headPitch, int blockLight, int defaults, Object marker, Operation<Void> original) {
         if (raid_den_plus$tooStrong()) {
             r = g = b = raid_den_plus$DARK;
             defaults &= ~raid_den_plus$RGB;
@@ -54,7 +45,7 @@ public abstract class RaidPickCapMixin {
     }
 
     @Inject(method = "renderSlot", at = @At("TAIL"))
-    private void raid_den_plus$overlay(GuiGraphics graphics, int x, int y, float delta, CallbackInfo info) {
+    private void raid_den_plus$drawTooStrong(GuiGraphics graphics, int x, int y, float delta, CallbackInfo info) {
         if (!raid_den_plus$tooStrong()) return;
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, 500);

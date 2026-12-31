@@ -5,137 +5,108 @@ import dev.raiddenplus.solo.mixin.ChunkMapAccessor;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Per-player entities. */
 public final class SoloEntities {
     public static final String TAG = "raid_den_plus.solo";
-
-    private static final Map<UUID, Map<String, Entity>> KEYED = new ConcurrentHashMap<>();
-    private static final Map<UUID, Set<Entity>> OWNED = new ConcurrentHashMap<>();
+    private static final Map<UUID, Map<String, Entity>> ENTITIES_BY_KEY = new ConcurrentHashMap<>();
+    private static final Map<UUID, Set<Entity>> ENTITIES_BY_PLAYER = new ConcurrentHashMap<>();
 
     public static void register() {
-        ServerLifecycleEvents.SERVER_STOPPING.register(SoloEntities::stopping);
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            List.copyOf(ENTITIES_BY_PLAYER.keySet()).forEach(SoloEntities::removeAll);
+            clear();
+        });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> clear());
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> cleanup(handler.getPlayer().getUUID()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> removeAll(handler.getPlayer().getUUID()));
         ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
-            if (entity.getTags().contains(TAG) && owner(entity) == null) {
-                RaidDenPlus.LOGGER.debug("Dropped a saved per-player {} as it loaded", entity.getType().toShortString());
-                entity.discard();
-            }
+            // Solo entities shouldn't get saved but one without an owner is left over from before a restart
+            if (entity.getTags().contains(TAG) && getOwner(entity) == null) entity.discard();
         });
         ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
-            UUID player = owner(entity);
+            UUID player = getOwner(entity);
             if (player != null) forget(player, entity);
         });
     }
 
     public static <E extends Entity> @Nullable E spawnFor(UUID player, ServerLevel level, @Nullable String key, E entity) {
-        mark(entity, player);
+        assignTo(entity, player);
         if (key != null) remove(player, key);
         if (!level.addFreshEntity(entity)) {
             RaidDenPlus.LOGGER.warn("Couldn't add per-player {} for {} to the world", entity.getType().toShortString(), player);
             return null;
         }
-        OWNED.computeIfAbsent(player, id -> Collections.newSetFromMap(new ConcurrentHashMap<>())).add(entity);
-        if (key != null) KEYED.computeIfAbsent(player, id -> new ConcurrentHashMap<>()).put(key, entity);
+        ENTITIES_BY_PLAYER.computeIfAbsent(player, id -> ConcurrentHashMap.newKeySet()).add(entity);
+        if (key != null) ENTITIES_BY_KEY.computeIfAbsent(player, id -> new ConcurrentHashMap<>()).put(key, entity);
         return entity;
     }
 
-    public static void mark(Entity entity, UUID player) {
-        ((SoloTag) entity).raid_den_plus$soloFor(player);
+    public static void assignTo(Entity entity, UUID player) {
+        ((SoloEntity) entity).raid_den_plus$soloFor(player);
         entity.addTag(TAG);
     }
 
     public static @Nullable Entity get(UUID player, String key) {
-        Map<String, Entity> mine = KEYED.get(player);
-        Entity entity = mine == null ? null : mine.get(key);
-        if (entity != null && entity.isRemoved()) {
-            mine.remove(key);
-            return null;
-        }
-        return entity;
+        Map<String, Entity> byKey = ENTITIES_BY_KEY.get(player);
+        Entity entity = byKey == null ? null : byKey.get(key);
+        if (entity == null || !entity.isRemoved()) return entity;
+        byKey.remove(key);
+        return null;
     }
 
     public static void remove(UUID player, String key) {
-        Map<String, Entity> mine = KEYED.get(player);
-        Entity entity = mine == null ? null : mine.remove(key);
-        if (entity != null) drop(player, entity);
-    }
-
-    private static void drop(UUID player, Entity entity) {
-        Set<Entity> owned = OWNED.get(player);
+        Map<String, Entity> byKey = ENTITIES_BY_KEY.get(player);
+        Entity entity = byKey == null ? null : byKey.remove(key);
+        if (entity == null) return;
+        Set<Entity> owned = ENTITIES_BY_PLAYER.get(player);
         if (owned != null) owned.remove(entity);
         if (!entity.isRemoved()) entity.discard();
     }
 
     private static void forget(UUID player, Entity entity) {
-        OWNED.computeIfPresent(player, (id, owned) -> {
+        ENTITIES_BY_PLAYER.computeIfPresent(player, (id, owned) -> {
             owned.remove(entity);
-            return owned.isEmpty() ? null : owned;
+            if (owned.isEmpty()) return null;
+            return owned;
         });
-        KEYED.computeIfPresent(player, (id, mine) -> {
-            mine.values().remove(entity);
-            return mine.isEmpty() ? null : mine;
+        ENTITIES_BY_KEY.computeIfPresent(player, (id, byKey) -> {
+            byKey.values().remove(entity);
+            if (byKey.isEmpty()) return null;
+            return byKey;
         });
     }
 
-    public static @Nullable UUID owner(Entity entity) {
-        return ((SoloTag) entity).raid_den_plus$soloFor();
+    public static @Nullable UUID getOwner(Entity entity) {
+        return ((SoloEntity) entity).raid_den_plus$soloFor();
     }
 
-    public static void cleanup(UUID player) {
-        KEYED.remove(player);
-        Set<Entity> owned = OWNED.remove(player);
+    public static void removeAll(UUID player) {
+        ENTITIES_BY_KEY.remove(player);
+        Set<Entity> owned = ENTITIES_BY_PLAYER.remove(player);
         if (owned == null) return;
-        for (Entity each : owned) {
-            if (!each.isRemoved()) each.discard();
-        }
+        for (Entity entity : owned) if (!entity.isRemoved()) entity.discard();
     }
 
-    public static boolean sentTo(Entity entity, ServerPlayer viewer) {
-        if (entity == viewer) return true;
-        UUID owner = owner(entity);
+    public static boolean isSentTo(Entity entity, ServerPlayer viewer) {
+        UUID owner = entity != viewer ? getOwner(entity) : null;
         return owner == null || owner.equals(viewer.getUUID());
     }
 
-    public static void refresh(Entity entity) {
+    public static void refreshViewers(Entity entity) {
         if (!(entity.level() instanceof ServerLevel level) || entity.isRemoved()) return;
-        Object tracked = ((ChunkMapAccessor) level.getChunkSource().chunkMap).raid_den_plus$entityMap().get(entity.getId());
-        if (!(tracked instanceof SoloTracked each)) return;
-        for (ServerPlayer player : level.players()) {
-            if (player != entity) each.raid_den_plus$update(player);
-        }
-    }
-
-    private static void stopping(MinecraftServer server) {
-        int n = 0;
-        for (UUID id : new HashSet<>(OWNED.keySet())) {
-            Set<Entity> owned = OWNED.get(id);
-            if (owned != null) {
-                for (Entity each : owned) {
-                    if (!each.isRemoved()) n++;
-                }
-            }
-            cleanup(id);
-        }
-        if (n > 0) RaidDenPlus.LOGGER.debug("Dropped {} per-player copies as the server stopped", n);
-        clear();
+        Object trackedEntity = ((ChunkMapAccessor) level.getChunkSource().chunkMap).raid_den_plus$entityMap().get(entity.getId());
+        if (!(trackedEntity instanceof SoloTrackedEntity soloTracked)) return;
+        for (ServerPlayer player : level.players()) if (player != entity) soloTracked.raid_den_plus$update(player);
     }
 
     private static void clear() {
-        KEYED.clear();
-        OWNED.clear();
+        ENTITIES_BY_KEY.clear();
+        ENTITIES_BY_PLAYER.clear();
     }
 }

@@ -13,92 +13,71 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.WeakHashMap;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-/** Paces Max raid battles, and holds back Dynamax shrinks until the end of the turn. */
 public final class MaxPace {
     public static final int GAP_TICKS = 30;
-    static final int SHRINK_TICKS = DynamaxShrink.TICKS + 20;
+    private static final int SHRINK_TICKS = DynamaxShrink.SHRINK_TICKS + 20;
 
-    private record Wait(CompletableFuture<Unit> done, long until) {
-    }
+    private record MoveWait(CompletableFuture<Unit> future, long endTick) {}
+    private record Shrink(PokemonBattle battle, BattlePokemon pokemon) {}
+    private record Move(int turn, @Nullable String user) {}
 
-    private record Shrink(PokemonBattle battle, BattlePokemon pokemon) {
-    }
-
-    private record Moves(int turn, @Nullable String user) {
-    }
-
-    private static final class End {
+    private static final class TurnEnd {
         final String key;
-        final List<Shrink> steps = new ArrayList<>();
-        final CompletableFuture<Unit> done = new CompletableFuture<>();
-        final List<PokemonBattle> battles = new ArrayList<>();
-        int index;
-        long at;
-        boolean started;
+        final Queue<Shrink> shrinks = new ArrayDeque<>();
+        final CompletableFuture<Unit> future = new CompletableFuture<>();
+        final Set<PokemonBattle> battles = new LinkedHashSet<>();
+        long nextTick;
+        boolean hasStarted;
 
-        End(String key) {
+        TurnEnd(String key, long nextTick) {
             this.key = key;
+            this.nextTick = nextTick;
+        }
+
+        void takeShrinks(PokemonBattle battle) {
+            List<Shrink> waiting = WAITING_SHRINKS.remove(battle);
+            if (waiting != null) shrinks.addAll(waiting);
         }
     }
 
-    private static final List<Wait> WAITS = new ArrayList<>();
-    private static final Map<String, End> ENDS = new LinkedHashMap<>();
-    private static final Set<String> ENDED = Collections.newSetFromMap(new LinkedHashMap<>() {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+    private static final List<MoveWait> MOVE_WAITS = new ArrayList<>();
+    private static final Map<String, TurnEnd> TURN_ENDS = new LinkedHashMap<>();
+    private static final Set<String> FINISHED_TURN_ENDS = Collections.newSetFromMap(new LinkedHashMap<>() {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
             return size() > 256;
         }
     });
-    private static final Map<PokemonBattle, Moves> MOVES = Collections.synchronizedMap(new WeakHashMap<>());
-    private static final Map<PokemonBattle, List<Shrink>> SHRINKS = Collections.synchronizedMap(new WeakHashMap<>());
-    private static boolean releasing;
-    private static long now;
 
-    private MaxPace() {
-    }
+    private static final Map<PokemonBattle, Move> LAST_MOVES = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<PokemonBattle, List<Shrink>> WAITING_SHRINKS = Collections.synchronizedMap(new WeakHashMap<>());
+    private static boolean isShrinking;
+    private static long currentTick;
 
     static void register() {
         ServerTickEvents.END_SERVER_TICK.register(server -> tick());
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
-            for (Wait w : WAITS) {
-                w.done().complete(Unit.INSTANCE);
-            }
-            for (End e : ENDS.values()) {
-                e.done.complete(Unit.INSTANCE);
-            }
-            WAITS.clear();
-            ENDS.clear();
-            SHRINKS.clear();
-            MOVES.clear();
+            MOVE_WAITS.forEach(wait -> wait.future.complete(Unit.INSTANCE));
+            TURN_ENDS.values().forEach(turnEnd -> turnEnd.future.complete(Unit.INSTANCE));
+            MOVE_WAITS.clear();
+            TURN_ENDS.clear();
+            WAITING_SHRINKS.clear();
+            LAST_MOVES.clear();
         });
     }
 
-    public static void moveRead(MoveInstruction move, PokemonBattle battle) {
+    public static void onMoveRead(MoveInstruction move, PokemonBattle battle) {
         try {
-            if (MaxRaids.raidOf(battle) == null || RaidTurns.shared(battle)) return;
+            if (MaxRaids.getMaxRaid(battle) == null || RaidTurns.isShared(battle)) return;
             String user = move.getMessage().argumentAt(0);
-            int turn = battle.getTurn();
-            Moves had = MOVES.get(battle);
-            boolean first = had == null || had.turn() != turn;
-            boolean same = !first && user != null && user.equals(had.user());
-            MOVES.put(battle, new Moves(turn, user));
-            if (first || same) return;
-            String what = move.getMessage().argumentAt(1);
+            Move lastMove = LAST_MOVES.put(battle, new Move(battle.getTurn(), user));
+            if (lastMove == null || lastMove.turn != battle.getTurn() || user != null && user.equals(lastMove.user)) return;
             battle.dispatchFuture(() -> {
-                CompletableFuture<Unit> done = new CompletableFuture<>();
-                WAITS.add(new Wait(done, now + GAP_TICKS));
-                RaidDenPlus.LOGGER.debug("Battle {} turn {}: waiting {} s before {} by {}", battle.getBattleId().toString().substring(0, 8),
-                        turn, GAP_TICKS / 20f, what, user);
-                return done;
+                MoveWait wait = new MoveWait(new CompletableFuture<>(), currentTick + GAP_TICKS);
+                MOVE_WAITS.add(wait);
+                return wait.future;
             });
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't queue the wait before a Max raid move", e);
@@ -106,130 +85,86 @@ public final class MaxPace {
     }
 
     public static boolean deferShrink(PokemonBattle battle, BattlePokemon pokemon) {
-        if (releasing || battle == null || pokemon == null || battle.getEnded() || MaxRaids.raidOf(battle) == null) return false;
-        SHRINKS.computeIfAbsent(battle, b -> new ArrayList<>()).add(new Shrink(battle, pokemon));
-        RaidDenPlus.LOGGER.debug("Battle {} turn {}: holding {}'s Dynamax shrink for the turn's end",
-                battle.getBattleId().toString().substring(0, 8), battle.getTurn(), pokemon.getName().getString());
+        if (isShrinking || battle == null || pokemon == null || battle.getEnded() || MaxRaids.getMaxRaid(battle) == null) return false;
+        WAITING_SHRINKS.computeIfAbsent(battle, key -> new ArrayList<>()).add(new Shrink(battle, pokemon));
         return true;
     }
 
-    public static void turnRead(PokemonBattle battle) {
+    public static void onTurnRead(PokemonBattle battle) {
         try {
             if (battle.getTurn() < 1) return;
-            RaidInstance raid = MaxRaids.raidOf(battle);
-            boolean shrinks = SHRINKS.containsKey(battle) && !SHRINKS.get(battle).isEmpty();
-            if (raid == null && !shrinks) return;
-            boolean shared = raid != null && RaidTurns.shared(battle);
-            String key = shared ? "raid " + System.identityHashCode(raid) + " round " + RaidTurns.rounds(raid)
-                    : "battle " + battle.getBattleId() + " turn " + battle.getTurn();
-            int turn = battle.getTurn();
-            battle.dispatchFuture(() -> join(key, battle, shared, turn));
+            RaidInstance raid = MaxRaids.getMaxRaid(battle);
+            if (raid == null && !WAITING_SHRINKS.containsKey(battle)) return;
+            boolean isShared = raid != null && RaidTurns.isShared(battle);
+            String key;
+            if (isShared) key = "raid " + System.identityHashCode(raid) + " round " + RaidTurns.getRoundsPlayed(raid);
+            else key = "battle " + battle.getBattleId() + " turn " + battle.getTurn();
+            battle.dispatchFuture(() -> joinTurnEnd(key, battle, isShared));
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't queue the end of a battle turn", e);
         }
     }
 
-    private static CompletableFuture<Unit> join(String key, PokemonBattle battle, boolean shared, int turn) {
-        if (ENDED.contains(key)) {
-            List<Shrink> mine = SHRINKS.remove(battle);
-            if (mine == null || mine.isEmpty()) return CompletableFuture.completedFuture(Unit.INSTANCE);
-            End e = new End(key + " (late)");
-            e.steps.addAll(mine);
-            e.battles.add(battle);
-            e.at = now + GAP_TICKS;
-            ENDS.put(e.key, e);
-            return e.done;
-        }
-        End e = ENDS.get(key);
-        if (e == null) {
-            e = new End(key);
-            ENDS.put(key, e);
-            e.at = now + (shared ? 0 : GAP_TICKS);
-        }
-        if (!e.battles.contains(battle)) {
-            e.battles.add(battle);
-            List<Shrink> mine = e.started ? SHRINKS.remove(battle) : null;
-            if (mine != null) e.steps.addAll(mine);
-        }
-        RaidDenPlus.LOGGER.debug("Battle {} turn {}: next turn waits for the turn's end ({})",
-                battle.getBattleId().toString().substring(0, 8), turn, key);
-        return e.done;
-    }
-
-    private static void start(End e) {
-        e.started = true;
-        for (PokemonBattle b : e.battles) {
-            List<Shrink> mine = SHRINKS.remove(b);
-            if (mine != null) e.steps.addAll(mine);
-        }
-        if (e.steps.isEmpty()) e.at = now;
-        RaidDenPlus.LOGGER.debug("{}: turn end with {} shrink(s){}", e.key, e.steps.size(),
-                e.steps.isEmpty() ? "" : ", " + GAP_TICKS / 20f + " s apart");
+    // The whole raid shares one end of turn to keep anyone from getting ahead
+    private static CompletableFuture<Unit> joinTurnEnd(String key, PokemonBattle battle, boolean isShared) {
+        boolean isLate = FINISHED_TURN_ENDS.contains(key);
+        if (isLate && !WAITING_SHRINKS.containsKey(battle)) return CompletableFuture.completedFuture(Unit.INSTANCE);
+        TurnEnd turnEnd = TURN_ENDS.computeIfAbsent(isLate ? key + " (late)" : key,
+                endKey -> new TurnEnd(endKey, currentTick + (isShared && !isLate ? 0 : GAP_TICKS)));
+        if (turnEnd.battles.add(battle) && turnEnd.hasStarted || isLate) turnEnd.takeShrinks(battle);
+        return turnEnd.future;
     }
 
     private static void tick() {
-        now++;
-        if (!WAITS.isEmpty()) {
-            for (Wait w : new ArrayList<>(WAITS)) {
-                if (now < w.until()) continue;
-                WAITS.remove(w);
-                w.done().complete(Unit.INSTANCE);
-            }
+        currentTick++;
+        for (MoveWait wait : List.copyOf(MOVE_WAITS)) {
+            if (currentTick < wait.endTick) continue;
+            MOVE_WAITS.remove(wait);
+            wait.future.complete(Unit.INSTANCE);
         }
-        if (!SHRINKS.isEmpty()) {
-            synchronized (SHRINKS) {
-                SHRINKS.entrySet().removeIf(en -> {
-                    if (!en.getKey().getEnded()) return false;
-                    RaidDenPlus.LOGGER.debug("Battle {} ended with {} shrink(s) held; Mega Showdown's battle-end revert handles them",
-                            en.getKey().getBattleId().toString().substring(0, 8), en.getValue().size());
-                    return true;
-                });
-            }
-        }
-        if (ENDS.isEmpty()) return;
-        for (End e : new ArrayList<>(ENDS.values())) {
+
+        WAITING_SHRINKS.keySet().removeIf(PokemonBattle::getEnded);
+        for (TurnEnd turnEnd : List.copyOf(TURN_ENDS.values())) {
             try {
-                if (!e.started) start(e);
-                if (now < e.at) continue;
-                boolean over = e.battles.stream().allMatch(PokemonBattle::getEnded);
-                if (e.index >= e.steps.size() || over) {
-                    finish(e, over ? "its battles are over" : "done");
+                if (!turnEnd.hasStarted) {
+                    turnEnd.hasStarted = true;
+                    turnEnd.battles.forEach(turnEnd::takeShrinks);
+                    if (turnEnd.shrinks.isEmpty()) turnEnd.nextTick = currentTick;
+                }
+                if (currentTick < turnEnd.nextTick) continue;
+                if (turnEnd.shrinks.isEmpty() || turnEnd.battles.stream().allMatch(PokemonBattle::getEnded)) {
+                    finishTurnEnd(turnEnd);
                     continue;
                 }
-                int took = run(e, e.steps.get(e.index++));
-                e.at = now + took + (e.index < e.steps.size() ? GAP_TICKS : 0);
-            } catch (RuntimeException ex) {
-                RaidDenPlus.LOGGER.warn("Turn end {} failed; carrying on to the next turn", e.key, ex);
-                finish(e, "an error");
+                int shrinkTicks = playShrink(turnEnd.shrinks.remove());
+                turnEnd.nextTick = currentTick + shrinkTicks + (turnEnd.shrinks.isEmpty() ? 0 : GAP_TICKS);
+            } catch (RuntimeException e) {
+                RaidDenPlus.LOGGER.warn("Turn end {} failed; carrying on to the next turn", turnEnd.key, e);
+                finishTurnEnd(turnEnd);
             }
         }
     }
 
-    private static int run(End e, Shrink s) {
-        Pokemon pokemon = s.pokemon().getEffectedPokemon();
-        RaidCam.shrink(s.battle(), pokemon.getEntity());
-        releasing = true;
+    private static int playShrink(Shrink shrink) {
+        Pokemon pokemon = shrink.pokemon.getEffectedPokemon();
+        RaidCam.onDynamaxEnd(shrink.battle, pokemon.getEntity());
+        isShrinking = true;
         try {
-            CobbleEventsInvoker.raid_den_plus$dynamaxEnded(s.battle(), s.pokemon());
-        } catch (RuntimeException ex) {
-            RaidDenPlus.LOGGER.warn("Mega Showdown's Dynamax end failed for {}", pokemon.getSpecies().getName(), ex);
+            CobbleEventsInvoker.raid_den_plus$dynamaxEnded(shrink.battle, shrink.pokemon);
+        } catch (RuntimeException e) {
+            RaidDenPlus.LOGGER.warn("Mega Showdown's Dynamax end failed for {}", pokemon.getSpecies().getName(), e);
         } finally {
-            releasing = false;
+            isShrinking = false;
         }
-        boolean out = pokemon.getEntity() != null && !pokemon.getEntity().isRemoved();
-        if (!out) {
-            float own = pokemon.getPersistentData().getFloat("orignal_size");
-            if (own > 0) pokemon.setScaleModifier(own);
-        }
-        RaidDenPlus.LOGGER.debug("{}: step {} of {}: {} shrinks back ({})", e.key, e.index, e.steps.size(), pokemon.getSpecies().getName(),
-                out ? SHRINK_TICKS / 20f + " s" : "not out, size restored at once");
-        return out ? SHRINK_TICKS : 0;
+        if (pokemon.getEntity() != null && !pokemon.getEntity().isRemoved()) return SHRINK_TICKS;
+        float originalScale = pokemon.getPersistentData().getFloat("orignal_size"); // Mega Showdown spells it like this
+        if (originalScale > 0) pokemon.setScaleModifier(originalScale);
+        return 0;
     }
 
-    private static void finish(End e, String why) {
-        ENDS.remove(e.key);
-        ENDED.add(e.key);
-        e.done.complete(Unit.INSTANCE);
-        RaidDenPlus.LOGGER.debug("{}: turn end finished ({})", e.key, why);
+    private static void finishTurnEnd(TurnEnd turnEnd) {
+        TURN_ENDS.remove(turnEnd.key);
+        FINISHED_TURN_ENDS.add(turnEnd.key);
+        turnEnd.future.complete(Unit.INSTANCE);
     }
 }

@@ -1,10 +1,7 @@
 package dev.raiddenplus.megafight;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Arrays;
 
-/** The Rogue Mega arena's geometry: everything MegaFlameWall and MegaFightFog draw round a fight, as plain quads for the mega_area
- * shader. */
 public final class ArenaMesh {
     public static final int SKY = 1;
     public static final int FLOOR_FADE = 2;
@@ -21,17 +18,21 @@ public final class ArenaMesh {
     public static final int FLOOR_DIM = 13;
     public static final int SEA_LIGHT = 14;
     public static final int FALL_LIGHT = 15;
-    public static final double UNITS = 14.5;
+
+    public static final double ORIGINAL_RADIUS = 14.5;
     public static final double DOME_RADIUS = 37.5;
-    public static final double DOME_UP = 5;
+    public static final double DOME_HEIGHT = 5;
+
     public static final double FADE_IN = 22;
     public static final double FADE_OUT = 33;
     public static final double FADE_END = 40;
-    public static final double CURTAIN_HIGH = 2.6;
-    public static final double LINE_HIGH = 0.5;
-    public static final double LIGHT_IN = 5;
-    public static final double LIGHT_OUT = 8;
-    public static final double LOW = 0.25;
+
+    public static final double CURTAIN_HEIGHT = 2.6;
+    public static final double LINE_HEIGHT = 0.5;
+    public static final double LIGHT_INNER_WIDTH = 5;
+    public static final double LIGHT_OUTER_WIDTH = 8;
+    public static final double MIN_BRIGHTNESS = 0.25;
+
     static final int SIDES = 128;
     static final int DOME_SIDES = 64;
     static final int DOME_BANDS = 20;
@@ -45,350 +46,409 @@ public final class ArenaMesh {
         }
     }
     static final double FLAKE_LIFE = 200;
-    static final double FLAKE_LIFE_RAND = 30;
+    static final double FLAKE_LIFE_RANDOM = 30;
     static final double FLAKE_RADIUS = 35;
-    static final double FLAKE_UP = 2;
-    static final double FLAKE_OUT = 0.05;
-    static final double FLAKE_CARRY = 0.035;
-    static final double FLAKE_AIR = 0.99;
+    static final double FLAKE_HEIGHT = 2;
+    static final double FLAKE_OUT_SPEED = 0.05;
+    static final double FLAKE_WIND_SPEED = 0.035;
+    static final double FLAKE_DRAG = 0.99;
     static final double FLAKE_SIZE = 1.5 * 0.25;
-    static final double FLAKE_FRAME = 6;
-    static final int FLAKES = 80;
+    static final double FLAKE_FRAME_TIME = 6;
+    static final int FLAKE_COUNT = 80;
+
     static final double SPARK_LIFE = 60;
     static final double SPARK_RADIUS = 15;
     static final double SPARK_HOLLOW = 0.85;
-    static final double SPARK_UP = 5;
+    static final double SPARK_HEIGHT = 5;
     static final double SPARK_SIZE = 0.12;
     static final double SPARK_HALO = 3;
-    static final int SPARKS = 80;
-    static final float SPARK_NEAR = 25;
-    static final float ATLAS = 512;
+    static final int SPARK_COUNT = 80;
+
+    static final int SWIRL_COUNT = 240;
+    static final double SWIRL_LIFE = 170;
+    static final double SWIRL_HEIGHT = 8.5;
+    static final double SWIRL_RADIUS = 2.7;
+
+    static final float MIN_SPARK_DISTANCE_SQR = 25;
+    static final float ATLAS_SIZE = 512;
     static final int DOT_X = 384;
     static final int DOT_Y = 384;
+
     static final int FLAKE_X = 384;
     static final int FLAKE_Y = 400;
-    static final int FLAKE_PX = 8;
+    static final int FLAKE_PIXELS = 8;
 
     @FunctionalInterface
     public interface Sink {
         void corner(float x, float y, float z, float u, float v, int argb);
     }
 
-    private ArenaMesh() {
+    private ArenaMesh() {}
+
+    public static double getBrightness(double darkness) {
+        return 1 - (1 - MIN_BRIGHTNESS) * Math.max(0, Math.min(1, darkness));
     }
 
-    public static double lit(double dark) {
-        return 1 - (1 - LOW) * Math.max(0, Math.min(1, dark));
+    public static int packColour(int part, double strength, double value) {
+        int strengthByte = (int) Math.round(Math.max(0, Math.min(1, strength)) * 255);
+        int valueByte = (int) Math.round(Math.max(0, Math.min(1, value)) * 255);
+        return 0xFF000000 | strengthByte << 16 | part << 8 | valueByte;
     }
 
-    public static int colour(int part, double strength, double value) {
-        int s = (int) Math.round(Math.max(0, Math.min(1, strength)) * 255);
-        int b = (int) Math.round(Math.max(0, Math.min(1, value)) * 255);
-        return 0xFF000000 | s << 16 | part << 8 | b;
-    }
-
-    public static void sky(Sink out, float ox, float oy, float oz, double r) {
-        double unit = r / UNITS;
-        double rad = DOME_RADIUS * unit;
-        double low = -0.5;
-        float cy = oy + (float) (DOME_UP * unit);
-        int c = colour(SKY, 1, 0);
-        for (int b = 0; b < DOME_BANDS; b++) {
-            double e0 = low + (Math.PI / 2 - low) * b / DOME_BANDS;
-            double e1 = low + (Math.PI / 2 - low) * (b + 1) / DOME_BANDS;
-            float flat0 = (float) (Math.cos(e0) * rad);
-            float flat1 = (float) (Math.cos(e1) * rad);
-            float y0 = cy + (float) (Math.sin(e0) * rad);
-            float y1 = cy + (float) (Math.sin(e1) * rad);
+    public static void drawSky(Sink sink, double radius) {
+        double scale = radius / ORIGINAL_RADIUS;
+        double domeRadius = DOME_RADIUS * scale;
+        double lowestAngle = -0.5;
+        float centreY = (float) (DOME_HEIGHT * scale);
+        int colour = packColour(SKY, 1, 0);
+        for (int band = 0; band < DOME_BANDS; band++) {
+            double angle0 = lowestAngle + (Math.PI / 2 - lowestAngle) * band / DOME_BANDS;
+            double angle1 = lowestAngle + (Math.PI / 2 - lowestAngle) * (band + 1) / DOME_BANDS;
+            float flat0 = (float) (Math.cos(angle0) * domeRadius);
+            float flat1 = (float) (Math.cos(angle1) * domeRadius);
+            float y0 = centreY + (float) (Math.sin(angle0) * domeRadius);
+            float y1 = centreY + (float) (Math.sin(angle1) * domeRadius);
             int step = SIDES / DOME_SIDES;
             for (int i = 0; i < SIDES; i += step) {
                 int j = i + step;
-                out.corner(ox + COS[i] * flat1, y1, oz + SIN[i] * flat1, 0, 0, c);
-                out.corner(ox + COS[j] * flat1, y1, oz + SIN[j] * flat1, 0, 0, c);
-                out.corner(ox + COS[j] * flat0, y0, oz + SIN[j] * flat0, 0, 0, c);
-                out.corner(ox + COS[i] * flat0, y0, oz + SIN[i] * flat0, 0, 0, c);
+                sink.corner(COS[i] * flat1, y1, SIN[i] * flat1, 0, 0, colour);
+                sink.corner(COS[j] * flat1, y1, SIN[j] * flat1, 0, 0, colour);
+                sink.corner(COS[j] * flat0, y0, SIN[j] * flat0, 0, 0, colour);
+                sink.corner(COS[i] * flat0, y0, SIN[i] * flat0, 0, 0, colour);
             }
         }
     }
 
-    public static void fade(Sink out, float ox, float oy, float oz, double r) {
-        double unit = r / UNITS;
-        int c = colour(FLOOR_FADE, 1, 0);
+    public static void drawFloorFade(Sink sink, double radius) {
+        double scale = radius / ORIGINAL_RADIUS;
+        int colour = packColour(FLOOR_FADE, 1, 0);
         double[] rings = {FADE_IN, (FADE_IN + FADE_OUT) / 2, FADE_OUT, FADE_END};
-        for (int k = 0; k + 1 < rings.length; k++) {
-            flat(out, ox, oy + 0.02f, oz, rings[k] * unit, rings[k + 1] * unit, c);
+        for (int ring = 0; ring + 1 < rings.length; ring++) {
+            drawRing(sink, 0, 0.02f, 0, rings[ring] * scale, rings[ring + 1] * scale, colour);
         }
     }
 
-    public static void dim(Sink out, float ox, float oy, float oz, double r, double lit) {
-        double[] rings = {0, 0.25, 1, FADE_END / UNITS};
-        for (int k = 0; k + 1 < rings.length; k++) {
-            flat(out, ox, oy + 0.012f, oz, rings[k] * r, rings[k + 1] * r, colour(FLOOR_DIM, 1 - lit, 0));
+    public static void drawFloorDim(Sink sink, float originX, float originY, float originZ, double radius, double brightness) {
+        double[] rings = {0, 0.25, 1, FADE_END / ORIGINAL_RADIUS};
+        for (int ring = 0; ring + 1 < rings.length; ring++) {
+            drawRing(sink, originX, originY + 0.012f, originZ, rings[ring] * radius, rings[ring + 1] * radius,
+                    packColour(FLOOR_DIM, 1 - brightness, 0));
         }
     }
 
-    public static void light(Sink out, float ox, float oy, float oz, double r) {
-        flat(out, ox, oy + 0.015f, oz, r - LIGHT_IN, r, colour(FLOOR_LIGHT, 1, 0));
-        flat(out, ox, oy + 0.015f, oz, r, r + LIGHT_OUT, colour(FLOOR_LIGHT, 1, 0));
+    public static void drawFloorLight(Sink sink, double radius) {
+        drawRing(sink, 0, 0.015f, 0, radius - LIGHT_INNER_WIDTH, radius, packColour(FLOOR_LIGHT, 1, 0));
+        drawRing(sink, 0, 0.015f, 0, radius, radius + LIGHT_OUTER_WIDTH, packColour(FLOOR_LIGHT, 1, 0));
     }
 
-    public static void sheen(Sink out, float ox, float oy, float oz, double r, double wet) {
-        double[] rings = {0, 0.5, 1, FADE_OUT / UNITS};
-        for (int k = 0; k + 1 < rings.length; k++) {
-            flat(out, ox, oy + 0.01f, oz, rings[k] * r, rings[k + 1] * r, colour(SHEEN, wet, 0));
+    public static void drawSheen(Sink sink, double radius, double wetness) {
+        double[] rings = {0, 0.5, 1, FADE_OUT / ORIGINAL_RADIUS};
+        for (int ring = 0; ring + 1 < rings.length; ring++) {
+            drawRing(sink, 0, 0.01f, 0, rings[ring] * radius, rings[ring + 1] * radius, packColour(SHEEN, wetness, 0));
         }
     }
 
-    public static void curtain(Sink out, float ox, float oy, float oz, double r) {
-        curtain(out, ox, oy, oz, r, r / UNITS * CURTAIN_HIGH, Math.hypot(ox, oz) > r - 1);
+    public static void drawCurtain(Sink sink, float originX, float originY, float originZ, double radius) {
+        drawCurtain(sink, originX, originY, originZ, radius, radius / ORIGINAL_RADIUS * CURTAIN_HEIGHT,
+                isOutside(originX, originZ, radius));
     }
 
-    public static void sea(Sink out, float ox, float oy, float oz) {
-        for (int k = 0; k + 1 < SEA_RINGS.length; k++) {
-            flat(out, ox, oy + SEA, oz, SEA_RINGS[k], SEA_RINGS[k + 1], colour(SEA_LIGHT, 1, 0));
+    // The curtain clears near you when you're outside so it has to be drawn again every frame
+    public static boolean isOutside(float originX, float originZ, double radius) {
+        return Math.hypot(originX, originZ) > radius - 1;
+    }
+
+    public static void drawSea(Sink sink) {
+        for (int ring = 0; ring + 1 < SEA_RINGS.length; ring++) {
+            drawRing(sink, 0, SEA_HEIGHT, 0, SEA_RINGS[ring], SEA_RINGS[ring + 1], packColour(SEA_LIGHT, 1, 0));
         }
-        for (int set = 0; set < FALLS.length; set++) {
-            for (double[] f : FALLS[set]) {
-                fallLight(out, ox + (float) f[0], oy, oz + (float) f[1], f[3] + 0.75, f[2], colour(FALL_LIGHT, 1, set));
+        for (int set = 0; set < WATERFALLS.length; set++) {
+            for (double[] fall : WATERFALLS[set]) {
+                drawFallLight(sink, (float) fall[0], (float) fall[1], fall[3] + 0.75, fall[2], packColour(FALL_LIGHT, 1, set));
             }
         }
     }
 
-    private static final double SPARES = 12;
-    private static final double SPARES_OVER = 4;
+    private static final double CURTAIN_CLEAR_RADIUS = 12;
+    private static final double CURTAIN_CLEAR_FADE = 4;
 
-    private static void curtain(Sink out, float ox, float oy, float oz, double r, double high, boolean outside) {
-        float top = oy + (float) high;
+    private static void drawCurtain(Sink sink, float originX, float originY, float originZ, double radius, double height,
+            boolean isOutside) {
+        float top = originY + (float) height;
         for (int i = 0; i < SIDES; i++) {
-            float x0 = ox + COS[i] * (float) r;
-            float z0 = oz + SIN[i] * (float) r;
-            float x1 = ox + COS[i + 1] * (float) r;
-            float z1 = oz + SIN[i + 1] * (float) r;
-            int c0 = left(x0, z0, outside);
-            int c1 = left(x1, z1, outside);
-            if ((c0 & 0xFF0000) == 0 && (c1 & 0xFF0000) == 0) continue;
+            float x0 = originX + COS[i] * (float) radius, z0 = originZ + SIN[i] * (float) radius;
+            float x1 = originX + COS[i + 1] * (float) radius;
+            float z1 = originZ + SIN[i + 1] * (float) radius;
+            int colour0 = getCurtainColour(x0, z0, isOutside);
+            int colour1 = getCurtainColour(x1, z1, isOutside);
+            if ((colour0 & 0xFF0000) == 0 && (colour1 & 0xFF0000) == 0) continue;
             float u0 = (float) i / SIDES;
             float u1 = (float) (i + 1) / SIDES;
-            out.corner(x0, top, z0, u0, (float) high, c0);
-            out.corner(x1, top, z1, u1, (float) high, c1);
-            out.corner(x1, oy, z1, u1, 0, c1);
-            out.corner(x0, oy, z0, u0, 0, c0);
+            sink.corner(x0, top, z0, u0, (float) height, colour0);
+            sink.corner(x1, top, z1, u1, (float) height, colour1);
+            sink.corner(x1, originY, z1, u1, 0, colour1);
+            sink.corner(x0, originY, z0, u0, 0, colour0);
         }
     }
 
-    private static int left(float x, float z, boolean outside) {
-        return colour(CURTAIN, outside ? (Math.hypot(x, z) - SPARES + SPARES_OVER) / SPARES_OVER : 1, 0);
+    private static int getCurtainColour(float x, float z, boolean isOutside) {
+        return packColour(CURTAIN, isOutside ? (Math.hypot(x, z) - CURTAIN_CLEAR_RADIUS + CURTAIN_CLEAR_FADE) / CURTAIN_CLEAR_FADE : 1, 0);
     }
 
-    private static final float SEA = -2.97f;
+    private static final float SEA_HEIGHT = -2.97f;
     private static final double[] SEA_RINGS = {28, 40, 56, 80, 109};
-    private static final double[][][] FALLS = {
+    private static final double[][][] WATERFALLS = {
             {{-35.6, 64.3, 93, 3.1}, {46.4, 46.5, 111, 3.1}, {49, -41.3, 66, 3.1}, {-26.9, -66, 99, 3.1}, {-66.2, 13.1, 72, 3.1},
                     {34.8, 58, 78, 1.7}, {-62.6, 4.6, 56, 1.7}},
             {{26.8, -66.1, 79, 3.1}, {-48.9, -41.5, 113, 3.1}, {-42, 46.5, 68, 3.1}, {35.7, 64.3, 86, 3.1}, {66.2, 13.1, 106, 3.1},
                     {60.3, 15.5, 116, 1.7}, {-49, 39.4, 101, 1.7}}};
 
-    private static void fallLight(Sink out, float x, float oy, float z, double r, double top, int c) {
+    private static void drawFallLight(Sink sink, float x, float z, double radius, double top, int colour) {
         int sides = 20;
         for (int i = 0; i < sides; i++) {
-            double a0 = 2 * Math.PI * i / sides;
-            double a1 = 2 * Math.PI * (i + 1) / sides;
-            float x0 = x + (float) (Math.cos(a0) * r);
-            float z0 = z + (float) (Math.sin(a0) * r);
-            float x1 = x + (float) (Math.cos(a1) * r);
-            float z1 = z + (float) (Math.sin(a1) * r);
-            float u0 = (float) (a0 * r);
-            float u1 = (float) (a1 * r);
-            float high = (float) top - SEA;
-            out.corner(x0, oy + (float) top, z0, u0, high, c);
-            out.corner(x1, oy + (float) top, z1, u1, high, c);
-            out.corner(x1, oy + SEA, z1, u1, 0, c);
-            out.corner(x0, oy + SEA, z0, u0, 0, c);
+            double angle0 = 2 * Math.PI * i / sides;
+            double angle1 = 2 * Math.PI * (i + 1) / sides;
+            float x0 = x + (float) (Math.cos(angle0) * radius);
+            float z0 = z + (float) (Math.sin(angle0) * radius);
+            float x1 = x + (float) (Math.cos(angle1) * radius);
+            float z1 = z + (float) (Math.sin(angle1) * radius);
+            float u0 = (float) (angle0 * radius);
+            float u1 = (float) (angle1 * radius);
+            float height = (float) top - SEA_HEIGHT;
+            sink.corner(x0, (float) top, z0, u0, height, colour);
+            sink.corner(x1, (float) top, z1, u1, height, colour);
+            sink.corner(x1, SEA_HEIGHT, z1, u1, 0, colour);
+            sink.corner(x0, SEA_HEIGHT, z0, u0, 0, colour);
         }
     }
 
-    public static void line(Sink out, float ox, float oy, float oz, double r) {
-        upright(out, ox, oy, oz, r - 0.05, LINE_HIGH, colour(BASE_LINE, 1, 0));
-    }
-
-    private static void flat(Sink out, float ox, float y, float oz, double in, double far, int c) {
+    public static void drawBaseLine(Sink sink, double radius) {
+        float lineRadius = (float) (radius - 0.05);
+        float height = (float) LINE_HEIGHT;
+        int colour = packColour(BASE_LINE, 1, 0);
         for (int i = 0; i < SIDES; i++) {
-            float c0 = COS[i];
-            float s0 = SIN[i];
-            float c1 = COS[i + 1];
-            float s1 = SIN[i + 1];
-            out.corner(ox + c0 * (float) in, y, oz + s0 * (float) in, 0, 0, c);
-            out.corner(ox + c1 * (float) in, y, oz + s1 * (float) in, 0, 0, c);
-            out.corner(ox + c1 * (float) far, y, oz + s1 * (float) far, 0, 0, c);
-            out.corner(ox + c0 * (float) far, y, oz + s0 * (float) far, 0, 0, c);
-        }
-    }
-
-    private static void upright(Sink out, float ox, float oy, float oz, double r, double high, int c) {
-        float top = oy + (float) high;
-        for (int i = 0; i < SIDES; i++) {
-            float x0 = ox + COS[i] * (float) r;
-            float z0 = oz + SIN[i] * (float) r;
-            float x1 = ox + COS[i + 1] * (float) r;
-            float z1 = oz + SIN[i + 1] * (float) r;
+            float x0 = COS[i] * lineRadius, z0 = SIN[i] * lineRadius;
+            float x1 = COS[i + 1] * lineRadius, z1 = SIN[i + 1] * lineRadius;
             float u0 = (float) i / SIDES;
             float u1 = (float) (i + 1) / SIDES;
-            out.corner(x0, top, z0, u0, (float) high, c);
-            out.corner(x1, top, z1, u1, (float) high, c);
-            out.corner(x1, oy, z1, u1, 0, c);
-            out.corner(x0, oy, z0, u0, 0, c);
+            sink.corner(x0, height, z0, u0, height, colour);
+            sink.corner(x1, height, z1, u1, height, colour);
+            sink.corner(x1, 0, z1, u1, 0, colour);
+            sink.corner(x0, 0, z0, u0, 0, colour);
         }
     }
 
-    public static void haze(Sink out, float x, float y, float z, float size, double strength) {
-        float w = 14;
-        float h = 13;
-        float wide = w * size;
-        float high = h * size;
-        double len = Math.max(1e-3, Math.hypot(x, z));
-        float rx = (float) (-z / len) * wide / 2;
-        float rz = (float) (x / len) * wide / 2;
-        float bx = (float) (x / len) * wide * 0.12f;
-        float bz = (float) (z / len) * wide * 0.12f;
-        int c = colour(HAZE, strength, 0);
-        out.corner(x + bx - rx, y + high, z + bz - rz, -w / 2, h, c);
-        out.corner(x + bx + rx, y + high, z + bz + rz, w / 2, h, c);
-        out.corner(x + bx + rx, y, z + bz + rz, w / 2, 0, c);
-        out.corner(x + bx - rx, y, z + bz - rz, -w / 2, 0, c);
+    private static void drawRing(Sink sink, float originX, float y, float originZ, double inner, double outer, int colour) {
+        for (int i = 0; i < SIDES; i++) {
+            float cos0 = COS[i];
+            float sin0 = SIN[i];
+            float cos1 = COS[i + 1];
+            float sin1 = SIN[i + 1];
+            sink.corner(originX + cos0 * (float) inner, y, originZ + sin0 * (float) inner, 0, 0, colour);
+            sink.corner(originX + cos1 * (float) inner, y, originZ + sin1 * (float) inner, 0, 0, colour);
+            sink.corner(originX + cos1 * (float) outer, y, originZ + sin1 * (float) outer, 0, 0, colour);
+            sink.corner(originX + cos0 * (float) outer, y, originZ + sin0 * (float) outer, 0, 0, colour);
+        }
     }
 
-    private record Sprite(float x, float y, float z, float size, float u0, float v0, float u1, float v1, double alpha, double value,
-            float far) {
+    public static void drawHaze(Sink sink, float x, float y, float z, float size, double strength) {
+        float textureWidth = 14, textureHeight = 13;
+        float width = textureWidth * size, height = textureHeight * size;
+        double distance = Math.max(1e-3, Math.hypot(x, z));
+        float rightX = (float) (-z / distance) * width / 2;
+        float rightZ = (float) (x / distance) * width / 2;
+        float backX = (float) (x / distance) * width * 0.12f;
+        float backZ = (float) (z / distance) * width * 0.12f;
+        int colour = packColour(HAZE, strength, 0);
+        sink.corner(x + backX - rightX, y + height, z + backZ - rightZ, -textureWidth / 2, textureHeight, colour);
+        sink.corner(x + backX + rightX, y + height, z + backZ + rightZ, textureWidth / 2, textureHeight, colour);
+        sink.corner(x + backX + rightX, y, z + backZ + rightZ, textureWidth / 2, 0, colour);
+        sink.corner(x + backX - rightX, y, z + backZ - rightZ, -textureWidth / 2, 0, colour);
     }
 
-    public static void flakes(Sink out, float ox, float oy, float oz, double r, double frame, float[] right, float[] up) {
-        List<Sprite> list = new ArrayList<>();
-        double cy = Math.sqrt(0.5);
-        double unit = r / UNITS;
-        for (int i = 0; i < FLAKES; i++) {
-            double life = FLAKE_LIFE + FLAKE_LIFE_RAND * hash(i * 13 + 1);
-            double run = frame / life + hash(i * 13 + 2);
-            long cycle = (long) Math.floor(run);
-            double u = run - cycle;
-            double age = u * life;
+    // Reused every frame since making new ones would be a lot of garbage
+    public static final class Squares {
+        private final float[] x, y, z;
+        private final float[] size;
+        private final float[] u, v;
+        private final int[] alphasAndValues;
+        private final long[] sortKeys;
+        private int count;
+
+        Squares(int maxCount) {
+            x = new float[maxCount];
+            y = new float[maxCount];
+            z = new float[maxCount];
+            size = new float[maxCount];
+            u = new float[maxCount];
+            v = new float[maxCount];
+            alphasAndValues = new int[maxCount];
+            sortKeys = new long[maxCount];
+        }
+
+        private void add(float x, float y, float z, float size, float u, float v, double alpha, double value, float distanceSqr) {
+            this.x[count] = x;
+            this.y[count] = y;
+            this.z[count] = z;
+            this.size[count] = size;
+            this.u[count] = u;
+            this.v[count] = v;
+            alphasAndValues[count] = packColour(0, alpha, value);
+            sortKeys[count] = (long) -Float.floatToIntBits(distanceSqr) << 32 | count;
+            count++;
+        }
+
+        private void sort() { Arrays.sort(sortKeys, 0, count); }
+
+        void draw(Sink sink, float[] right, float[] up, int part) {
+            boolean isGlow = part == SPARK_GLOW;
+            float textureSize = 1;
+            if (part == FLAKE) textureSize = FLAKE_PIXELS / ATLAS_SIZE;
+            else if (part == SPARK) textureSize = 4 / ATLAS_SIZE;
+            for (int position = 0; position < count; position++) {
+                int i = (int) sortKeys[position];
+                float halfSize = size[i] / 2 * (isGlow ? (float) SPARK_HALO : 1);
+                float u0 = 0;
+                float v0 = 0;
+                if (!isGlow) {
+                    u0 = u[i];
+                    v0 = v[i];
+                }
+                int colour = alphasAndValues[i] | part << 8;
+                addCorner(sink, i, right, up, -halfSize, halfSize, u0, v0, colour);
+                addCorner(sink, i, right, up, halfSize, halfSize, u0 + textureSize, v0, colour);
+                addCorner(sink, i, right, up, halfSize, -halfSize, u0 + textureSize, v0 + textureSize, colour);
+                addCorner(sink, i, right, up, -halfSize, -halfSize, u0, v0 + textureSize, colour);
+            }
+        }
+
+        private void addCorner(Sink sink, int i, float[] right, float[] up, float rightOffset, float upOffset, float u, float v,
+                int colour) {
+            sink.corner(x[i] + right[0] * rightOffset + up[0] * upOffset, y[i] + right[1] * rightOffset + up[1] * upOffset,
+                    z[i] + right[2] * rightOffset + up[2] * upOffset, u, v, colour);
+        }
+    }
+
+    private static final Squares SQUARES = new Squares(SWIRL_COUNT);
+    private static final Squares SPARK_SQUARES = new Squares(SPARK_COUNT);
+
+    public static void drawFlakes(Sink sink, float originX, float originY, float originZ, double radius, double frame, float[] right,
+            float[] up) {
+        SQUARES.count = 0;
+        double diagonal = Math.sqrt(0.5);
+        double scale = radius / ORIGINAL_RADIUS;
+        for (int i = 0; i < FLAKE_COUNT; i++) {
+            double life = FLAKE_LIFE + FLAKE_LIFE_RANDOM * hash(i * 13 + 1);
+            double cycles = frame / life + hash(i * 13 + 2);
+            long cycle = (long) Math.floor(cycles);
+            double progress = cycles - cycle;
+            double age = progress * life;
             int seed = (int) (cycle * 7919 + i * 104729L);
-            double[] d = way(seed + 3);
-            double rr = FLAKE_RADIUS * Math.cbrt(hash(seed + 5));
-            double px = d[0] * rr;
-            double py = d[1] * rr + FLAKE_UP;
-            double pz = d[2] * rr;
-            double len = Math.sqrt(px * px + py * py + pz * pz);
-            double keep = 1 - hash(seed + 6);
-            double travel = (1 - Math.pow(FLAKE_AIR, age)) / (1 - FLAKE_AIR) * keep;
-            px += px / len * FLAKE_OUT * travel;
-            py += (py / len * FLAKE_OUT + cy * FLAKE_CARRY) * travel;
-            pz += (pz / len * FLAKE_OUT + cy * FLAKE_CARRY) * travel;
-            float x = ox + (float) (px * unit);
-            float y = oy + (float) (py * unit);
-            float z = oz + (float) (pz * unit);
-            float far = x * x + y * y + z * z;
-            double size = Math.round(swell(u) * (1 - 0.6 * hash(seed + 8)) * FLAKE_SIZE * unit * 16) / 16.0;
-            if (py < 0.1 || far < 9 || size < 0.12) continue;
-            int f = (int) Math.floor(age / FLAKE_FRAME) % 16;
-            float u0 = (FLAKE_X + f % 8 * FLAKE_PX) / ATLAS;
-            float v0 = (FLAKE_Y + f / 8 * FLAKE_PX) / ATLAS;
-            float s = FLAKE_PX / ATLAS;
-            list.add(
-                    new Sprite(x, y, z, (float) size, u0, v0, u0 + s, v0 + s, u < 0.16 ? u / 0.16 : u < 0.69 ? 1 : (1 - u) / 0.31, u, far));
+            double[] direction = getRandomDirection(seed + 3);
+            double distance = FLAKE_RADIUS * Math.cbrt(hash(seed + 5));
+            double px = direction[0] * distance;
+            double py = direction[1] * distance + FLAKE_HEIGHT;
+            double pz = direction[2] * distance;
+            double length = Math.sqrt(px * px + py * py + pz * pz);
+            double speedShare = 1 - hash(seed + 6);
+            double travel = (1 - Math.pow(FLAKE_DRAG, age)) / (1 - FLAKE_DRAG) * speedShare;
+            px += px / length * FLAKE_OUT_SPEED * travel;
+            py += (py / length * FLAKE_OUT_SPEED + diagonal * FLAKE_WIND_SPEED) * travel;
+            pz += (pz / length * FLAKE_OUT_SPEED + diagonal * FLAKE_WIND_SPEED) * travel;
+            float x = originX + (float) (px * scale);
+            float y = originY + (float) (py * scale);
+            float z = originZ + (float) (pz * scale);
+            float distanceSqr = x * x + y * y + z * z;
+            double size = Math.round(getSwell(progress) * (1 - 0.6 * hash(seed + 8)) * FLAKE_SIZE * scale * 16) / 16.0;
+            if (py < 0.1 || distanceSqr < 9 || size < 0.12) continue;
+            int frameIndex = (int) Math.floor(age / FLAKE_FRAME_TIME) % 16;
+            float u0 = (FLAKE_X + frameIndex % 8 * FLAKE_PIXELS) / ATLAS_SIZE;
+            float v0 = (FLAKE_Y + frameIndex / 8 * FLAKE_PIXELS) / ATLAS_SIZE;
+            double alpha;
+            if (progress < 0.16) alpha = progress / 0.16;
+            else if (progress < 0.69) alpha = 1;
+            else alpha = (1 - progress) / 0.31;
+            SQUARES.add(x, y, z, (float) size, u0, v0, alpha, progress, distanceSqr);
         }
-        draw(out, list, right, up, FLAKE, 1);
+        SQUARES.sort();
+        SQUARES.draw(sink, right, up, FLAKE);
     }
 
-    private static double swell(double age) {
-        double[] at = {0, 0.14, 0.28, 0.39, 0.66, 0.81, 1};
-        double[] v = {0.2, 0.69, 0.88, 1.07, 0.92, 0.5, 0};
-        for (int j = 1; j < at.length; j++) {
-            if (age <= at[j]) return v[j - 1] + (v[j] - v[j - 1]) * (age - at[j - 1]) / (at[j] - at[j - 1]);
+    private static final double[] SWELL_AGES = {0, 0.14, 0.28, 0.39, 0.66, 0.81, 1};
+    private static final double[] SWELL_SIZES = {0.2, 0.69, 0.88, 1.07, 0.92, 0.5, 0};
+
+    private static double getSwell(double age) {
+        for (int j = 1; j < SWELL_AGES.length; j++) {
+            if (age <= SWELL_AGES[j]) {
+                return SWELL_SIZES[j - 1] + (SWELL_SIZES[j] - SWELL_SIZES[j - 1]) * (age - SWELL_AGES[j - 1])
+                        / (SWELL_AGES[j] - SWELL_AGES[j - 1]);
+            }
         }
         return 0;
     }
 
-    public static void sparks(Sink out, float ox, float oy, float oz, double r, double frame, float[] right, float[] up, boolean glow) {
-        List<Sprite> list = new ArrayList<>();
-        double h3 = SPARK_HOLLOW * SPARK_HOLLOW * SPARK_HOLLOW;
-        double unit = r / UNITS;
-        for (int i = 0; i < SPARKS; i++) {
-            double run = frame / SPARK_LIFE + hash(i * 17 + 5);
-            long cycle = (long) Math.floor(run);
-            double u = run - cycle;
+    // The sparks and their glow use the same squares so only work them out once a frame
+    public static Squares createSparks(float originX, float originY, float originZ, double radius, double frame) {
+        SPARK_SQUARES.count = 0;
+        double hollowCubed = SPARK_HOLLOW * SPARK_HOLLOW * SPARK_HOLLOW;
+        double scale = radius / ORIGINAL_RADIUS;
+        for (int i = 0; i < SPARK_COUNT; i++) {
+            double cycles = frame / SPARK_LIFE + hash(i * 17 + 5);
+            long cycle = (long) Math.floor(cycles);
+            double progress = cycles - cycle;
             int seed = (int) (cycle * 6271 + i * 15485863L);
-            double[] d = way(seed + 1);
-            double rr = SPARK_RADIUS * Math.cbrt(h3 + (1 - h3) * hash(seed + 3));
-            double py = d[1] * rr + SPARK_UP;
-            double size = SPARK_SIZE * unit * (u < 0.5 ? 1 : (1 - u) * 2);
+            double[] direction = getRandomDirection(seed + 1);
+            double distance = SPARK_RADIUS * Math.cbrt(hollowCubed + (1 - hollowCubed) * hash(seed + 3));
+            double py = direction[1] * distance + SPARK_HEIGHT;
+            double size = SPARK_SIZE * scale * (progress < 0.5 ? 1 : (1 - progress) * 2);
             if (py < 0.1 || size < 0.03) continue;
-            float x = ox + (float) (d[0] * rr * unit);
-            float y = oy + (float) (py * unit);
-            float z = oz + (float) (d[2] * rr * unit);
-            if (x * x + y * y + z * z < SPARK_NEAR) continue;
-            float u0 = DOT_X / ATLAS;
-            float v0 = DOT_Y / ATLAS;
-            float s = 4 / ATLAS;
-            list.add(new Sprite(x, y, z, (float) size, u0, v0, u0 + s, v0 + s, u, u, x * x + y * y + z * z));
+            float x = originX + (float) (direction[0] * distance * scale);
+            float y = originY + (float) (py * scale);
+            float z = originZ + (float) (direction[2] * distance * scale);
+            float distanceSqr = x * x + y * y + z * z;
+            if (distanceSqr >= MIN_SPARK_DISTANCE_SQR) {
+                SPARK_SQUARES.add(x, y, z, (float) size, DOT_X / ATLAS_SIZE, DOT_Y / ATLAS_SIZE, progress, progress, distanceSqr);
+            }
         }
-        draw(out, list, right, up, glow ? SPARK_GLOW : SPARK, glow ? (float) SPARK_HALO : 1);
+        SPARK_SQUARES.sort();
+        return SPARK_SQUARES;
     }
 
-    static final int SWIRL_COUNT = 240;
-    static final double SWIRL_RISE = 170;
-    static final double SWIRL_HIGH = 8.5;
-    static final double SWIRL_WIDE = 2.7;
-
-    public static void swirl(Sink out, float x, float y, float z, float size, double frame, float[] right, float[] up) {
-        List<Sprite> list = new ArrayList<>();
+    public static void drawSwirl(Sink sink, float x, float y, float z, float size, double frame, float[] right, float[] up) {
+        SQUARES.count = 0;
         for (int i = 0; i < SWIRL_COUNT; i++) {
-            double run = frame / SWIRL_RISE + hash(i * 31 + 7);
-            long cycle = (long) Math.floor(run);
-            double p = run - cycle;
+            double cycles = frame / SWIRL_LIFE + hash(i * 31 + 7);
+            long cycle = (long) Math.floor(cycles);
+            double progress = cycles - cycle;
             int seed = (int) (cycle * 5113 + i * 92821L);
-            double turn = Math.PI * (i % 2) + p * 7.5 - frame * 0.012;
-            double wide = SWIRL_WIDE * (0.75 + 0.55 * Math.sin(p * 5 + i % 2)) + (hash(seed) - 0.5) * 1.1;
-            double px = Math.cos(turn) * wide + (hash(seed + 1) - 0.5) * 0.7;
-            double pz = Math.sin(turn) * wide + (hash(seed + 2) - 0.5) * 0.7;
-            double py = p * SWIRL_HIGH + (hash(seed + 3) - 0.5) * 0.9;
+            double angle = Math.PI * (i % 2) + progress * 7.5 - frame * 0.012;
+            double radius = SWIRL_RADIUS * (0.75 + 0.55 * Math.sin(progress * 5 + i % 2)) + (hash(seed) - 0.5) * 1.1;
+            double px = Math.cos(angle) * radius + (hash(seed + 1) - 0.5) * 0.7;
+            double pz = Math.sin(angle) * radius + (hash(seed + 2) - 0.5) * 0.7;
+            double py = progress * SWIRL_HEIGHT + (hash(seed + 3) - 0.5) * 0.9;
             double pixels = hash(seed + 4) < 0.3 ? 2 : 1;
-            double fade = Math.min(1, Math.min(p * 6, (1 - p) * 4));
+            double fade = Math.min(1, Math.min(progress * 6, (1 - progress) * 4));
             if (py < 0.05 || hash((int) (frame / 5) * 131 + i) < 0.18) continue;
-            float sx = x + (float) (px * size);
-            float sy = y + (float) (py * size);
-            float sz = z + (float) (pz * size);
-            if (sx * sx + sy * sy + sz * sz < SPARK_NEAR) continue;
-            list.add(new Sprite(sx, sy, sz, (float) (pixels / 16), 0, 0, 1, 1, fade, hash(seed + 5), sx * sx + sy * sy + sz * sz));
+            float sx = x + (float) (px * size), sy = y + (float) (py * size), sz = z + (float) (pz * size);
+            float distanceSqr = sx * sx + sy * sy + sz * sz;
+            if (distanceSqr >= MIN_SPARK_DISTANCE_SQR) {
+                SQUARES.add(sx, sy, sz, (float) (pixels / 16), 0, 0, fade, hash(seed + 5), distanceSqr);
+            }
         }
-        draw(out, list, right, up, SWIRL, 1);
+        SQUARES.sort();
+        SQUARES.draw(sink, right, up, SWIRL);
     }
 
-    private static void draw(Sink out, List<Sprite> list, float[] right, float[] up, int part, float grow) {
-        list.sort((p, q) -> Float.compare(q.far, p.far));
-        for (Sprite s : list) {
-            float h = s.size / 2 * grow;
-            int c = colour(part, s.alpha, s.value);
-            boolean whole = part == SPARK_GLOW;
-            float u0 = whole ? 0 : s.u0;
-            float v0 = whole ? 0 : s.v0;
-            float u1 = whole ? 1 : s.u1;
-            float v1 = whole ? 1 : s.v1;
-            corner(out, s, right, up, -h, h, u0, v0, c);
-            corner(out, s, right, up, h, h, u1, v0, c);
-            corner(out, s, right, up, h, -h, u1, v1, c);
-            corner(out, s, right, up, -h, -h, u0, v1, c);
-        }
-    }
+    private static final double[] DIRECTION = new double[3];
 
-    private static void corner(Sink out, Sprite s, float[] right, float[] up, float a, float b, float u, float v, int c) {
-        out.corner(s.x + right[0] * a + up[0] * b, s.y + right[1] * a + up[1] * b, s.z + right[2] * a + up[2] * b, u, v, c);
-    }
-
-    private static double[] way(int seed) {
-        double th = 2 * Math.PI * hash(seed);
-        double cz = 2 * hash(seed + 1) - 1;
-        double flat = Math.sqrt(1 - cz * cz);
-        return new double[]{Math.cos(th) * flat, cz, Math.sin(th) * flat};
+    private static double[] getRandomDirection(int seed) {
+        double angle = 2 * Math.PI * hash(seed);
+        double height = 2 * hash(seed + 1) - 1;
+        double flatLength = Math.sqrt(1 - height * height);
+        DIRECTION[0] = Math.cos(angle) * flatLength;
+        DIRECTION[1] = height;
+        DIRECTION[2] = Math.sin(angle) * flatLength;
+        return DIRECTION;
     }
 
     private static double hash(int i) {

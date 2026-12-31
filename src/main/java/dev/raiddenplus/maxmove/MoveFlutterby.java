@@ -1,331 +1,292 @@
 package dev.raiddenplus.maxmove;
 
 import static dev.raiddenplus.maxmove.MaxMoveFx.*;
+import static dev.raiddenplus.maxmove.MaxMoveKit.*;
 import static dev.raiddenplus.maxmove.MoveShapes.*;
 
-/** Max Flutterby's effect, timed like Sword and Shield's. */
-final class MoveFlutterby extends MaxMoveFx.Move {
-    static final double MUZZLE = 6 / 60.0;
+class MoveFlutterby extends Move {
     static final double SWARM = 51 / 60.0;
     static final double ARRIVE = 97 / 60.0;
     static final double HITS = 119 / 60.0;
     static final double FLASHES = 156 / 60.0;
-    static final double BIGFLASH = 181 / 60.0;
+    static final double BIG_FLASH = 181 / 60.0;
     static final double DOME = 213 / 60.0;
-    static final double LAST = 289 / 60.0;
-    private static final int LIME = 0xA8F03C;
-    private static final int GREEN = 0x3CD878;
-    private static final int TEAL = 0x2CC8C0;
-    private static final int CYAN = 0x6AE8FF;
-    private static final int YELLOW = 0xFFF070;
-    private static final int PALE = 0xEAFFF4;
-    private static final int DARK = 0x0E3A3A;
-    private static final int SLAB = 0x98FFF0;
-    private static final int[] GLITTER = {YELLOW, CYAN, LIME, PALE, GREEN, TEAL};
+    static final double SHOCKWAVE = 289 / 60.0;
 
-    private static final int TOP = 284 * CELL;
-    private static final int DOMES = TOP;
-    private static final int DOME_TOPS = TOP + 256;
-    private static final int FLAMES = TOP + 384;
-    private static final int SWIRL = TOP + 480;
-    private static final int MASS = TOP + 512;
-    private static final int MASS_TOPS = TOP + 576;
-    private static final int STARS = TOP + 576;
-    private static final int SMALL = TOP + 640;
-    private static final int GROUND = TOP + 672;
-    private static final double[][] SWELL = {{0, 0.24}, {0.05, 0.86}, {0.11, 1.1}, {0.28, 1.31}, {0.57, 1.45}, {1, 1.54}};
-    private static final double[][] LUMP = {{0, 0.13}, {0.08, 0.74}, {0.22, 1}, {0.42, 1.16}, {1, 1.26}};
-    private static final double[][] BURSTS = {{6 / 60.0, 0.78, 0.74}, {11 / 60.0, -0.82, 0.30}, {16 / 60.0, 0.70, 0.16},
+    static final int LIME = 0xA8F03C;
+    static final int GREEN = 0x3CD878;
+    static final int TEAL = 0x2CC8C0;
+    static final int CYAN = 0x6AE8FF;
+    static final int YELLOW = 0xFFF070;
+    static final int PALE = 0xEAFFF4;
+    static final int DARK = 0x0E3A3A;
+    static final int[] GLITTER = {YELLOW, CYAN, LIME, PALE, GREEN, TEAL};
+    static final double[][] SPARKLES = {{6 / 60.0, 0.78, 0.74}, {11 / 60.0, -0.82, 0.30}, {16 / 60.0, 0.70, 0.16},
             {26 / 60.0, -0.66, 0.86}};
-    private static final int BUTTERFLIES = 34;
+    private static final int DOMES_Y = 284 * CELL_SIZE;
+    private static final int DOME_TOPS_Y = DOMES_Y + 256;
+    private static final int FLAMES_Y = DOMES_Y + 384;
+    private static final int RIPPLE_Y = DOMES_Y + 480;
+    private static final int MASS_Y = DOMES_Y + 512;
+    private static final int STARS_Y = DOMES_Y + 576;
+    private static final int SMALL_SPRITES_Y = DOMES_Y + 640;
+    private static final int GROUND_Y = DOMES_Y + 672;
+    private static final double[][] DOME_SIZE_KEYS = {{0, 0.24}, {0.05, 0.86}, {0.11, 1.1}, {0.28, 1.31}, {0.57, 1.45}, {1, 1.54}};
+    private static final double[][] LUMP_SIZE_KEYS = {{0, 0.13}, {0.08, 0.74}, {0.22, 1}, {0.42, 1.16}, {1, 1.26}};
+    private static final int[] DUST_COLOURS = {LIME, TEAL, GREEN};
 
     MoveFlutterby() {
-        super("maxflutterby", "Max Flutterby", 758, 6.3);
+        this(userShot(0, SWARM + 0.25, createPose(27, 1.9, 0.4, 0.52, 60), createPose(22, 1.75, 0.45, 0.55, 60)),
+                targetShot(SWARM + 0.25, DOME, createPose(28, 4.4, 0.9, 0.6, 60), createPose(20, 4.0, 1.15, 0.6, 60)),
+                targetShot(DOME, SHOCKWAVE, createPose(14, 4.0, 0.6, 0.85, 62), createPose(6, 4.5, 0.85, 0.85, 62)),
+                targetShot(SHOCKWAVE, 6.3, createPose(14, 5.0, 1.6, 0.5, 62), createPose(6, 6.0, 1.9, 0.4, 64)));
+    }
+
+    MoveFlutterby(Shot... shots) {
+        super("Max Flutterby", 6.3, SWARM, flinchAt(HITS, SHOCKWAVE), shots, playOnHit("flutterby_shock", 12 / 60.0),
+                playOnMiss("flutterby", 12 / 60.0));
     }
 
     @Override
-    public double launch() {
-        return SWARM;
-    }
-
-    @Override
-    public Beat[] beats() {
-        return new Beat[]{new Beat("bursts round the user", MUZZLE), new Beat("the swarm let go", SWARM),
-                new Beat("butterflies at the target", ARRIVE), new Beat("hit: the many hits pile up", HITS), new Beat("flashes", FLASHES),
-                new Beat("the big flash", BIGFLASH), new Beat("the dome of plates", DOME),
-                new Beat("shock: it breaks, streaks over the field", LAST)};
-    }
-
-    @Override
-    public Cue[] sounds() {
-        return new Cue[]{new Cue("flutterby_shock", 12 / 60.0, Cue.HIT), new Cue("flutterby", 12 / 60.0, Cue.MISS)};
-    }
-
-    @Override
-    public MaxMoveCam.Shot[] shots() {
-        return new MaxMoveCam.Shot[]{
-                MaxMoveCam.shot(0, SWARM + 0.25, MaxMoveCam.USER, MaxMoveCam.pose(27, 1.9, 0.4, 0.52, 60),
-                        MaxMoveCam.pose(22, 1.75, 0.45, 0.55, 60)),
-                MaxMoveCam.shot(SWARM + 0.25, DOME, MaxMoveCam.TARGET, MaxMoveCam.pose(28, 4.4, 0.9, 0.6, 60),
-                        MaxMoveCam.pose(20, 4.0, 1.15, 0.6, 60)),
-                MaxMoveCam.shot(DOME, LAST, MaxMoveCam.TARGET, MaxMoveCam.pose(14, 4.0, 0.6, 0.85, 62),
-                        MaxMoveCam.pose(6, 4.5, 0.85, 0.85, 62)),
-                MaxMoveCam.shot(LAST, 6.3, MaxMoveCam.TARGET, MaxMoveCam.pose(14, 5.0, 1.6, 0.5, 62),
-                        MaxMoveCam.pose(6, 6.0, 1.9, 0.4, 64))};
-    }
-
-    @Override
-    public void draw(Scene s, double t, Painter p) {
-        if (t < SWARM + 0.6) user(s, p, t);
-        swarm(s, p, t);
-        for (Body b : s.targets.length > 0 ? s.targets : new Body[]{s.user}) {
-            target(s, p, b, t);
-        }
-    }
-
-    private static double[] spot(Scene s, int k) {
-        double wide = Math.max(1, s.user.w() * 0.75 / s.ku());
-        return s.atFront(BURSTS[k][2], 0.1, BURSTS[k][1] * wide);
-    }
-
-    private static void user(Scene s, Painter p, double t) {
-        double ku = s.ku();
-        for (int k = 0; k < BURSTS.length; k++) {
-            double since = t - BURSTS[k][0];
+    void drawUser(Scene scene, Painter painter, double t) {
+        double userSize = scene.getUserSize();
+        for (int sparkle = 0; sparkle < SPARKLES.length; sparkle++) {
+            double since = t - SPARKLES[sparkle][0];
+            double popProgress = (since - 0.46) / 0.39;
             if (since < 0 || since > 0.85) continue;
-            double[] at = spot(s, k);
-            double near = p.nearFade(at);
-            double size = p.fit(at, ku * 0.34);
-            if (since < 0.46) {
-                int step = (int) (since * 15);
-                double grow = (since < 0.1 ? 0.5 + 5 * since : 1) * (0.86 + 0.22 * hash(s.seed + 701 + k, step));
-                sprite(p, at, size * grow, size * grow, Math.floor(8 * hash(s.seed + 702 + k, step)) * Math.PI / 4 + 0.2, 128, STARS, 64,
-                        64, WHITE, false);
-                if (step < 2) p.sprite(RING, at, size * (0.6 + 3 * since), argb(PALE, 0.9 * near), true);
+            double[] pos = getSparklePos(scene, sparkle);
+            double nearFade = painter.getNearFade(pos);
+            double size = painter.limitGlowSize(pos, userSize * 0.34);
+            int step = (int) (since * 15);
+            if (popProgress < 0) {
+                double growth = (since < 0.1 ? 0.5 + 5 * since : 1) * (0.86 + 0.22 * scene.hash(701 + sparkle, step));
+                drawSprite(painter, pos, size * growth, Math.floor(8 * scene.hash(702 + sparkle, step)) * Math.PI / 4 + 0.2, 128, STARS_Y,
+                        64, UNTINTED);
+                if (step < 2) painter.drawSprite(RING, pos, size * (0.6 + 3 * since), argb(PALE, 0.9 * nearFade), true);
             } else {
-                double u = (since - 0.46) / 0.39;
                 for (int i = 0; i < 2; i++) {
-                    sprite(p, at, size * (0.7 + (0.95 + 0.4 * i) * outCubic(u)), size * (0.7 + (0.95 + 0.4 * i) * outCubic(u)),
-                            0.35 + i * 0.22, 192, STARS, 64, 64, argb(0xFFFFFF, quarter((1 - u) / 0.5)), false);
+                    drawSprite(painter, pos, size * (0.7 + (0.95 + 0.4 * i) * easeOut(popProgress)), 0.35 + i * 0.22, 192, STARS_Y, 64,
+                            white(toQuarters((1 - popProgress) / 0.5)));
                 }
-                p.sprite(FLASH, at, size * 0.9 * (1 - u), argb(PALE, 0.9 * near), true);
+                painter.drawSprite(FLASH, pos, size * 0.9 * (1 - popProgress), argb(PALE, 0.9 * nearFade), true);
             }
-            burst(s, p, at, ku * 1.5, 0, 12, since, 0.5, SPARK, ku * 0.03, GLITTER, true, 704 + k);
-            burst(s, p, at, ku * 1.9, 0, 14, since - 0.46, 0.4, SPARK, ku * 0.035, GLITTER, true, 714 + k);
+            drawBurst(scene, painter, pos, userSize * 1.5, 0, 12, since, 0.5, SPARK, userSize * 0.03, GLITTER, true, 704 + sparkle);
+            drawBurst(scene, painter, pos, userSize * 1.9, 0, 14, since - 0.46, 0.4, SPARK, userSize * 0.035, GLITTER, true, 714 + sparkle);
+        }
+        if (t > SHOCKWAVE + 0.3) return;
+        for (int i = 0; i < 34; i++) drawButterfly(scene, painter, scene.getTarget(), t, i);
+    }
+
+    private static double[] getSparklePos(Scene scene, int sparkle) {
+        return scene.getPosInFront(SPARKLES[sparkle][2], 0.1,
+                SPARKLES[sparkle][1] * Math.max(1, scene.user.width() * 0.75 / scene.getUserSize()));
+    }
+
+    private static void drawButterfly(Scene scene, Painter painter, Body body, double t, int i) {
+        Body user = scene.user;
+        double userSize = scene.getUserSize();
+        double targetSize = scene.getTargetSize(body);
+        double bornAt = 33 / 60.0 + 0.35 * scene.hash(711, i);
+        double leavesAt = SWARM + 0.35 * scene.hash(712, i);
+        double arrivesAt = ARRIVE + 0.45 * scene.hash(713, i);
+        double hitsAt = HITS + 0.8 * scene.hash(715, i);
+        double heightShare = 0.25 + 0.7 * scene.hash(716, i);
+        double angle = scene.randomAngle(714, i) + t * (1.6 + scene.hash(720, i));
+        double size = targetSize * 0.15;
+        double radius = body.width() * 0.55 + targetSize * (0.55 + 0.5 * scene.hash(717, i));
+        boolean stays = i % 3 == 0;
+        if (t < bornAt || !stays && t > hitsAt) return;
+        if (stays && t > HITS) radius += targetSize * 1.1 * smooth((t - HITS) / 0.5) + targetSize * 0.9 * smooth((t - DOME) / 0.4);
+        else radius *= 1 - 0.75 * smooth((t - arrivesAt) / Math.max(0.1, hitsAt - arrivesAt));
+        double[] pos = body.pointAround(angle, radius,
+                body.y() + targetSize * (heightShare + 0.8 * smooth((t - DOME) / 0.4) + 0.06 * Math.sin(t * 5 + i)));
+        if (t < leavesAt) {
+            double appearProgress = easeOut((t - bornAt) / 0.3);
+            pos = lerp(getSparklePos(scene, i % 4), user.pointAround(angle,
+                    Math.max(user.width() * 0.62, userSize * 0.4) + userSize * 0.2 * scene.hash(717, i),
+                    user.y() + user.height() * heightShare), appearProgress);
+            size = userSize * 0.07 * (0.4 + 0.6 * appearProgress);
+        } else if (t < arrivesAt) {
+            double flightProgress = smooth((t - leavesAt) / (arrivesAt - leavesAt));
+            double[] from = {user.x() + scene.forward[0] * user.width() * 0.7 + Math.cos(angle) * userSize * 0.4,
+                    user.y() + user.height() * heightShare, user.z() + scene.forward[2] * user.width() * 0.7
+                    + Math.sin(angle) * userSize * 0.4};
+            double[] bend = {(scene.hash(718, i) - 0.5) * scene.distance * 0.5, scene.distance * (0.04 + 0.16 * scene.hash(719, i)),
+                    (scene.hash(721, i) - 0.5) * scene.distance * 0.5};
+            pos = getCurvePoint(from, add(lerp(from, pos, 0.5), bend), pos, flightProgress);
+            size = lerp(userSize * 0.07, targetSize * 0.15, flightProgress);
+        }
+
+        size = Math.min(size * (0.8 + 0.5 * scene.hash(722, i)), painter.limitGlowSize(pos, targetSize + userSize) * 0.45);
+        if (t > SHOCKWAVE) size *= toQuarters(1 - (t - SHOCKWAVE) / 0.3);
+        double tilt = Math.sin(angle) * 0.5 + 0.3 * Math.sin(t * 4 + i);
+        double wingAngle = 1.15 * Math.abs(Math.sin(t * 13 + i * 1.7));
+        double[] across = getTurnedAxes(painter.right, painter.up, 1, tilt)[0];
+        double[] toEye = normalise(sub(painter.cameraPos, pos));
+        for (int wingSide = -1; wingSide <= 1; wingSide += 2) {
+            double[] wing = add(mul(across, size * Math.cos(wingAngle) * 0.5), mul(toEye, wingSide * size * Math.sin(wingAngle) * 0.5));
+            drawPlane(painter, add(pos, mul(wing, wingSide)), wing, getTurnedAxes(painter.right, painter.up, size, tilt)[1],
+                    32 * (i % 4) + (wingSide < 0 ? 0 : 16), SMALL_SPRITES_Y, 16, 32,
+                    white(toQuarters(lengthOf(sub(pos, painter.cameraPos)) - 1.2)));
+        }
+
+        if (i % 2 == 0) {
+            painter.drawSprite(GLOW, pos, Math.min(size * 1.1, painter.limitGlowSize(pos, size * 1.1) * 0.4),
+                    argb(GLITTER[i % GLITTER.length], 0.25), true);
         }
     }
 
-    private static void butterfly(Painter p, double[] at, double size, double tilt, double beat, int colour) {
-        double c = Math.cos(tilt);
-        double s = Math.sin(tilt);
-        double open = Math.cos(beat);
-        double fold = Math.sin(beat);
-        double near = clamp01(len(sub(at, p.eye)) - 1.2);
-        if (near <= 0) return;
-        double[] across = add(mul(p.right, c), mul(p.up, s));
-        double[] up = add(mul(p.right, -s * size), mul(p.up, c * size));
-        double[] out = norm(sub(p.eye, at));
-        for (int k = -1; k <= 1; k += 2) {
-            double[] half = add(mul(across, size * open * 0.5), mul(out, k * size * fold * 0.5));
-            plane(p, add(at, mul(half, k)), half, up, 32 * colour + (k < 0 ? 0 : 16), SMALL, 16, 32, argb(0xFFFFFF, quarter(near)), false);
-        }
-    }
-
-    private static void swarm(Scene s, Painter p, double t) {
-        if (t < 31 / 60.0 || t > LAST + 0.3) return;
-        Body u = s.user;
-        Body b = s.target();
-        double ku = s.ku();
-        double kt = s.kt(b);
-        for (int i = 0; i < BUTTERFLIES; i++) {
-            long h = s.seed + 711;
-            double born = 33 / 60.0 + 0.35 * hash(h, i);
-            double leave = SWARM + 0.35 * hash(h + 1, i);
-            double arrive = ARRIVE + 0.45 * hash(h + 2, i);
-            double az = 2 * Math.PI * hash(h + 3, i) + t * (1.6 + hash(h + 9, i));
-            if (t < born) continue;
-            boolean stays = i % 3 == 0;
-            double hit = HITS + 0.8 * hash(h + 4, i);
-            if (!stays && t > hit) continue;
-            double up = 0.25 + 0.7 * hash(h + 5, i);
-            double size;
-            double round = b.w() * 0.55 + kt * (0.55 + 0.5 * hash(h + 6, i));
-            if (stays && t > HITS) {
-                round += kt * 1.1 * smooth((t - HITS) / 0.5) + kt * 0.9 * smooth((t - DOME) / 0.4);
-            } else {
-                round *= 1 - 0.75 * smooth((t - arrive) / Math.max(0.1, hit - arrive));
-            }
-            double[] there = {b.x() + Math.cos(az) * round,
-                    b.y() + kt * (up + (t > DOME ? 0.8 * smooth((t - DOME) / 0.4) : 0) + 0.06 * Math.sin(t * 5 + i)),
-                    b.z() + Math.sin(az) * round};
-            double[] at;
-            if (t < leave) {
-                double r = Math.max(u.w() * 0.62, ku * 0.4) + ku * 0.2 * hash(h + 6, i);
-                double in = outCubic((t - born) / 0.3);
-                double[] ring = {u.x() + Math.cos(az) * r, u.y() + u.h() * up, u.z() + Math.sin(az) * r};
-                at = lerp(spot(s, i % BURSTS.length), ring, in);
-                size = ku * 0.07 * (0.4 + 0.6 * in);
-            } else if (t < arrive) {
-                double k = smooth((t - leave) / (arrive - leave));
-                double[] from = {u.x() + s.fwd[0] * u.w() * 0.7 + Math.cos(az) * ku * 0.4, u.y() + u.h() * up,
-                        u.z() + s.fwd[2] * u.w() * 0.7 + Math.sin(az) * ku * 0.4};
-                double[] over = add(lerp(from, there, 0.5), new double[]{(hash(h + 7, i) - 0.5) * s.dist * 0.5,
-                        s.dist * (0.04 + 0.16 * hash(h + 8, i)), (hash(h + 10, i) - 0.5) * s.dist * 0.5});
-                at = curve(from, over, there, k);
-                size = lerp(ku * 0.07, kt * 0.15, k);
-            } else {
-                at = there;
-                size = kt * 0.15;
-            }
-            size = Math.min(size * (0.8 + 0.5 * hash(h + 11, i)), p.fit(at, kt + ku) * 0.45);
-            if (t > LAST) size *= quarter(1 - (t - LAST) / 0.3);
-            double beat = 1.15 * Math.abs(Math.sin(t * 13 + i * 1.7));
-            butterfly(p, at, size, Math.sin(az) * 0.5 + 0.3 * Math.sin(t * 4 + i), beat, i % 4);
-            if (i % 2 == 0) {
-                p.sprite(GLOW, at, Math.min(size * 1.1, p.fit(at, size * 1.1) * 0.4), argb(GLITTER[i % GLITTER.length], 0.25), true);
-            }
-        }
-    }
-
-    private static void target(Scene s, Painter p, Body b, double t) {
+    @Override
+    void drawTarget(Scene scene, Painter painter, Body body, double t) {
         if (t < ARRIVE) return;
-        double kt = s.kt(b);
-        double lift = 0.012 + kt * 0.0015;
-        double[] feet = {b.x(), b.y() + 0.02, b.z()};
-        double[] mid = b.at(0.45);
-        rising(s, p, feet, kt * 1.3, kt * 1.2, 34, 0.6, t, ARRIVE, DOME, SPARK, kt * 0.045, GLITTER, 731);
-        if (t >= HITS && t < DOME + 0.1) hits(s, p, b, t, kt, feet, mid);
-        if (t >= DOME) dome(s, p, b, t, kt, feet, lift);
-        if (b == s.target()) shock(s, p, t - LAST, LIME, GREEN, 3.6);
-        if (s.hit && t >= LAST) {
-            field(p, b, kt, t - LAST, 128, GROUND, 128, 0, FLAMES, 32, 3, 0.55);
-            double u = t - LAST;
-            double reach = kt * (0.6 + 3.4 * outCubic(Math.min(1, u / 1.0)));
-            double gone = 1 - smooth((u - 0.8) / 0.6);
-            for (int i = 0; i < 32 && gone > 0; i++) {
-                double az = 2 * Math.PI * hash(s.seed + 761, i);
-                double d = reach * (0.3 + 0.7 * hash(s.seed + 762, i));
-                double[] at = {b.x() + Math.cos(az) * d, b.y() + 0.06, b.z() + Math.sin(az) * d};
-                if (i % 4 == 3) {
-                    p.flat(SHARD, at, kt * 0.25, az, argb(DARK, 0.9 * quarter(gone)), false);
-                } else {
-                    p.flat(SHARD, at, kt * 0.25, az, argb(i % 3 == 0 ? LIME : i % 3 == 1 ? TEAL : GREEN, 0.85 * quarter(gone)), true);
-                }
-            }
+        double targetSize = scene.getTargetSize(body);
+        double[] feet = body.feet(0.02);
+        drawRising(scene, painter, feet, targetSize * 1.3, targetSize * 1.2, 34, 0.6, t, ARRIVE, DOME, SPARK, targetSize * 0.045,
+                GLITTER, 731);
+        if (t >= HITS && t < DOME + 0.1) drawHits(scene, painter, body, t, targetSize, feet);
+        if (t >= DOME) drawDome(scene, painter, body, t, targetSize, feet);
+        if (body == scene.getTarget()) drawShock(scene, painter, t - SHOCKWAVE, 3.6, 0xC5FF4D, SHARD, LIME);
+        if (!scene.isHit || t < SHOCKWAVE) return;
+        drawShockField(painter, body, targetSize, t - SHOCKWAVE, 128, GROUND_Y, FLAMES_Y, 3, 0.55);
+        drawShards(scene, painter, body, targetSize, t - SHOCKWAVE);
+    }
+
+    static void drawShards(Scene scene, Painter painter, Body body, double targetSize, double sinceShockwave) {
+        double reach = targetSize * (0.6 + 3.4 * easeOut(sinceShockwave));
+        double opacity = toQuarters(1 - smooth((sinceShockwave - 0.8) / 0.6));
+        if (opacity <= 0) return;
+        for (int i = 0; i < 32; i++) {
+            double angle = scene.randomAngle(761, i);
+            boolean isDark = i % 4 == 3;
+            painter.drawFlat(SHARD, body.pointAround(angle, reach * (0.3 + 0.7 * scene.hash(762, i)), body.y() + 0.06), targetSize * 0.25,
+                    angle, isDark ? argb(DARK, 0.9 * opacity) : argb(DUST_COLOURS[i % 3], 0.85 * opacity), !isDark);
         }
     }
 
-    private static void hits(Scene s, Painter p, Body b, double t, double kt, double[] feet, double[] mid) {
-        double since = t - HITS;
-        double foot = Math.max(b.w() * 0.35, kt * 0.3);
-        int step = (int) (since * 12);
-        double left = quarter(1 - (t - DOME) / 0.1);
-        double half = kt * 3.1 * (since < 0.08 ? 0.7 : 1) * (step % 2 == 0 ? 1 : 0.94);
-        int f = since < 0.08 ? 0 : 1;
-        ground(p, feet, half, (step % 3) * 0.7, 128 * f, GROUND, 128, argb(0xFFFFFF, left));
+    private static void drawHits(Scene scene, Painter painter, Body body, double t, double targetSize, double[] feet) {
+        double sinceHits = t - HITS;
+        double bodyRadius = Math.max(body.width() * 0.35, targetSize * 0.3);
+        double bigFlashStrength = 1 - Math.abs(t - BIG_FLASH - 0.08) / 0.3;
+        int step = (int) (sinceHits * 12);
+        double popSize = sinceHits < 0.08 ? 0.7 : 1;
+        double wobble = step % 2 == 0 ? 1 : 0.94;
+        int frame = sinceHits < 0.08 ? 0 : 1;
+        drawGroundFrame(painter, feet, targetSize * 3.1 * popSize * wobble, (step % 3) * 0.7, GROUND_Y, frame,
+                toQuarters(1 - (t - DOME) / 0.1));
         for (int i = 0; i < 13; i++) {
-            double age = aged(t, HITS + 0.095 * i, 0.5);
+            double age = getLifeProgress(t, HITS + 0.095 * i, 0.5);
             if (age < 0) continue;
-            double late = smooth((t - BIGFLASH) / 0.2);
-            double az = i * 2.4;
-            double r = kt * (0.62 + 0.22 * hash(s.seed + 733, i) + 0.15 * late) * keyed(LUMP, age) + foot * 0.6;
-            double off = i == 0 ? 0 : foot * (0.45 + 0.75 * hash(s.seed + 734, i));
-            double[] at = {b.x() + Math.cos(az) * off, b.y() + (i % 3 == 2 ? kt * 0.4 : 0), b.z() + Math.sin(az) * off};
-            int torn = age > 0.62 ? 1 : 0;
-            MoveShapes.dome(p, at, r, r * (1.15 + 0.2 * hash(s.seed + 735, i)), az, 0, MASS + 32 * torn, 64 * torn, MASS_TOPS, 64,
-                    argb(0xFFFFFF, age > 0.85 ? 0.75 : 1), false, torn == 1 ? BOTH : NEAR);
+            double radius = targetSize * (0.62 + 0.22 * scene.hash(733, i) + 0.15 * smooth((t - BIG_FLASH) / 0.2))
+                    * interpolateKeys(LUMP_SIZE_KEYS, age) + bodyRadius * 0.6;
+            double ringRadius = 0;
+            if (i != 0) ringRadius = bodyRadius * (0.45 + 0.75 * scene.hash(734, i));
+            double lift = i % 3 == 2 ? targetSize * 0.4 : 0;
+            double[] pos = body.pointAround(i * 2.4, ringRadius, body.y() + lift);
+            int tornFrame = age > 0.62 ? 1 : 0;
+            double alpha = age > 0.85 ? 0.75 : 1;
+            int visibleSides = tornFrame == 1 ? BOTH_SIDES : NEAR_SIDE;
+            MoveShapes.drawDome(painter, pos, radius, radius * (1.15 + 0.2 * scene.hash(735, i)), i * 2.4, MASS_Y + 32 * tornFrame,
+                    64 * tornFrame, STARS_Y, white(alpha), visibleSides, 0, 0);
         }
-        for (int i = 0; i < 4; i++) {
-            double cyc = since * 5 + i * 0.25;
-            long gen = (long) Math.floor(cyc) * 4 + i;
-            double age = cyc - Math.floor(cyc);
-            double az = 2 * Math.PI * hash(s.seed + 736, gen);
-            double[] out = add(mul(p.right, Math.cos(az)), mul(p.up, Math.sin(az)));
-            double[] q = p.onFront(b, 0.5);
-            double from = kt * (0.75 + 0.7 * age) * p.kept(mid, q);
-            double size = kt * 0.42 * p.kept(mid, q);
-            if (t < DOME) {
-                sprite(p, add(q, mul(out, from)), size * (0.6 + 0.5 * age), size * (0.6 + 0.5 * age), az, age < 0.4 ? 128 : 192, STARS, 64,
-                        64, argb(0xFFFFFF, quarter((1 - age) / 0.5)), false);
+
+        double[] front = painter.getPosInFront(body, 0.5);
+        double sizeFactor = painter.getSizeRatio(body.atHeight(0.45), front);
+        if (t < DOME) {
+            for (int i = 0; i < 4; i++) {
+                double cycles = sinceHits * 5 + i * 0.25;
+                double age = fraction(cycles);
+                double angle = scene.randomAngle(736, (long) Math.floor(cycles) * 4 + i);
+                drawSprite(painter, add(front, mul(getTurnedAxes(painter.right, painter.up, 1, angle)[0],
+                        targetSize * (0.75 + 0.7 * age) * sizeFactor)), targetSize * 0.42 * sizeFactor * (0.6 + 0.5 * age), angle,
+                        age < 0.4 ? 128 : 192, STARS_Y, 64, white(toQuarters((1 - age) / 0.5)));
             }
         }
+
         for (int i = 0; i < 7; i++) {
-            double age = aged(t, FLASHES + 0.06 * i, 0.22);
-            if (age < 0) continue;
-            double[] q = p.onFront(b, 0.2 + 0.9 * hash(s.seed + 741, i));
-            q = add(q, mul(p.right, kt * 1.7 * (hash(s.seed + 742, i) - 0.5)));
-            p.spin(FLASH, q, p.fit(q, kt * 0.55 * (1 - age)), 0, argb(0xFFFFFF, 0.95), true);
+            double age = getLifeProgress(t, FLASHES + 0.06 * i, 0.22);
+            double[] pos = add(painter.getPosInFront(body, 0.2 + 0.9 * scene.hash(741, i)),
+                    mul(painter.right, targetSize * 1.7 * (scene.hash(742, i) - 0.5)));
+            if (age >= 0) painter.drawTurned(FLASH, pos, painter.limitGlowSize(pos, targetSize * 0.55 * (1 - age)), 0, white(0.95), true);
         }
-        double big = 1 - Math.abs(t - BIGFLASH - 0.08) / 0.3;
-        if (t > BIGFLASH && big > 0) {
-            double[] q = p.onFront(b, 0.5);
-            p.spin(RAYS, q, p.fit(q, kt * 1.9), 0.3, argb(0xD8FFC0, quarter(big)), true);
-            double far = kt * 3.2 * outCubic((t - BIGFLASH) / 0.15);
-            p.ribbon(STREAK, add(q, mul(p.right, -far)), add(q, add(mul(p.right, far), mul(p.up, kt * 0.35))), kt * 0.09 * big,
-                    argb(0xFFFFFF, quarter(big)), true);
+
+        if (t > BIG_FLASH) {
+            double streakLength = targetSize * 3.2 * easeOut((t - BIG_FLASH) / 0.15);
+            painter.drawTurned(RAYS, front, painter.limitGlowSize(front, targetSize * 1.9), 0.3,
+                    argb(0xD8FFC0, toQuarters(bigFlashStrength)), true);
+            painter.drawRibbon(STREAK, add(front, mul(painter.right, -streakLength)),
+                    add(front, add(mul(painter.right, streakLength), mul(painter.up, targetSize * 0.35))),
+                    targetSize * 0.09 * bigFlashStrength, white(toQuarters(bigFlashStrength)), true);
         }
+
         for (int i = 0; i < 3; i++) {
-            double age = aged(t, BIGFLASH + 0.09 * i, 0.6);
-            if (age < 0) continue;
-            double r = kt * (0.9 + 2.3 * outCubic(age) + 0.3 * i);
-            double h = kt * 0.42 * (1 - 0.4 * age);
-            wall(p, feet, new double[][]{{r * 1.06, h}, {r, 0}}, i * 2.1 + age, 0, SWIRL, 256, 32, argb(0xFFFFFF, quarter((1 - age) / 0.4)),
-                    false, BOTH);
+            double age = getLifeProgress(t, BIG_FLASH + 0.09 * i, 0.6);
+            double radius = targetSize * (0.9 + 2.3 * easeOut(age) + 0.3 * i);
+            if (age >= 0) {
+                drawWall(painter, feet, new double[][]{{radius * 1.06, targetSize * 0.42 * (1 - 0.4 * age)}, {radius, 0}}, i * 2.1 + age,
+                        RIPPLE_Y, 32, toQuarters((1 - age) / 0.4));
+            }
         }
     }
 
-    private static void dome(Scene s, Painter p, Body b, double t, double kt, double[] feet, double lift) {
-        double age = (t - DOME) / 2.5;
-        double broke = clamp01((t - LAST) / 0.5);
-        double wide = Math.max(1, b.w() * 0.62 / kt);
-        if (broke >= 1 && t > LAST + 1) return;
-        double r = kt * 1.36 * wide * keyed(SWELL, Math.min(1, age));
-        double h = r * 0.88;
-        double grow = keyed(SWELL, Math.min(1, age)) / 1.45;
-        ground(p, new double[]{feet[0], feet[1] + lift, feet[2]}, kt * 4.5 * wide * grow * (1 + 0.25 * outCubic(broke)), 0.4,
-                128 * (t < LAST ? 0 : 1), GROUND + 128, 128, argb(0xFFFFFF, quarter(1 - (t - LAST - 0.5) / 0.4)));
-        for (int i = 0; i < 9 && broke < 1; i++) {
-            double az = 2 * Math.PI * (i + 0.5 * hash(s.seed + 751, i)) / 9;
-            double d = r * (1.28 + 0.3 * hash(s.seed + 752, i));
-            double size = kt * (0.26 + 0.26 * hash(s.seed + 753, i));
-            double pop = outCubic((t - DOME) / 0.14) * (1 - broke);
-            p.block(ROCK, new double[]{b.x() + Math.cos(az) * d, b.y() + size * 0.22 * pop, b.z() + Math.sin(az) * d}, size, size * 0.14,
-                    size * 0.7 * pop, az + Math.PI / 2, 0.35 + 0.35 * hash(s.seed + 754, i), argb(SLAB, 1));
+    private static void drawDome(Scene scene, Painter painter, Body body, double t, double targetSize, double[] feet) {
+        double sinceDome = t - DOME;
+        double age = sinceDome / 2.5;
+        double breakProgress = clamp01((t - SHOCKWAVE) / 0.5);
+        double widthScale = Math.max(1, body.width() * 0.62 / targetSize);
+        if (breakProgress >= 1 && t > SHOCKWAVE + 1) return;
+        double radius = targetSize * 1.36 * widthScale * interpolateKeys(DOME_SIZE_KEYS, Math.min(1, age));
+        double height = radius * 0.88;
+        double growth = interpolateKeys(DOME_SIZE_KEYS, Math.min(1, age)) / 1.45;
+        drawGroundFrame(painter, body.feet(0.02, 0.012 + targetSize * 0.0015),
+                targetSize * 4.5 * widthScale * growth * (1 + 0.25 * easeOut(breakProgress)), 0.4, GROUND_Y, t < SHOCKWAVE ? 2 : 3,
+                toQuarters(1 - (t - SHOCKWAVE - 0.5) / 0.4));
+        for (int i = 0; i < 9 && breakProgress < 1; i++) {
+            double angle = scene.getSliceAngle(i, 0.5, 751, 9);
+            double size = targetSize * (0.26 + 0.26 * scene.hash(753, i));
+            double pop = easeOut(sinceDome / 0.14) * (1 - breakProgress);
+            painter.drawBlock(ROCK, body.pointAround(angle, radius * (1.28 + 0.3 * scene.hash(752, i)), body.y() + size * 0.22 * pop), size,
+                    size * 0.14, size * 0.7 * pop, angle + Math.PI / 2, 0.35 + 0.35 * scene.hash(754, i), 0xFF98FFF0);
         }
-        int f = (int) (t * 8) % 8;
-        double turn = 0.3;
-        if (broke < 1) {
-            MoveShapes.dome(p, feet, r * (1 + 0.1 * broke), h * (1 + 0.1 * broke), turn, 0, DOMES + 32 * f, 64 * (f % 4),
-                    DOME_TOPS + 64 * (f / 4), 64, argb(0xFFFFFF, quarter((1 - broke) / 0.5)), false, broke > 0 ? BOTH : NEAR,
-                    kt * 2.6 * broke, kt * 1.2 * broke * broke);
+
+        int frame = getLoopFrame(t, 8, 8);
+        if (breakProgress < 1) {
+            MoveShapes.drawDome(painter, feet, radius * (1 + 0.1 * breakProgress), height * (1 + 0.1 * breakProgress), 0.3,
+                    DOMES_Y + 32 * frame, 64 * (frame % 4), DOME_TOPS_Y + 64 * (frame / 4), white(toQuarters((1 - breakProgress) / 0.5)),
+                    breakProgress > 0 ? BOTH_SIDES : NEAR_SIDE, targetSize * 2.6 * breakProgress,
+                    targetSize * 1.2 * breakProgress * breakProgress);
         }
-        if (broke == 0) {
-            double tall = kt * 0.62 * Math.min(1, age * 14);
+
+        if (breakProgress == 0) {
             for (int i = 0; i < 2; i++) {
-                int g = ((int) (t * 11) + i) % 3;
-                wall(p, b.feet(), new double[][]{{r * (1.02 + 0.07 * i), tall * (1 - 0.3 * i)}, {r * (1.04 + 0.08 * i), 0}},
-                        i * 1.7 + Math.floor(t * 11) * 0.9, 0, FLAMES + 32 * g, 256, 32, WHITE, false, i == 0 ? NEAR : BOTH);
+                double flameHeight = targetSize * 0.62 * Math.min(1, age * 14) * (1 - 0.3 * i);
+                double[][] profile = {{radius * (1.02 + 0.07 * i), flameHeight}, {radius * (1.04 + 0.08 * i), 0}};
+                int stripY = FLAMES_Y + 32 * ((getLoopFrame(t, 11, 3) + i) % 3);
+                drawWall(painter, body.feet(), profile, i * 1.7 + Math.floor(t * 11) * 0.9, stripY, 32, UNTINTED,
+                        i == 0 ? NEAR_SIDE : BOTH_SIDES);
             }
-            double flash = 1 - (t - DOME) / 0.16;
-            if (flash > 0) p.lightOn(b, 0.4, kt * 1.6, 0xE8FFC0, flash);
+            painter.drawLightOn(body, 0.4, targetSize * 1.6, 0xE8FFC0, 1 - sinceDome / 0.16);
         }
+
         for (int i = 0; i < 52; i++) {
-            double life = 0.62 + 0.4 * hash(s.seed + 755, i);
-            double cyc = (t - DOME) / life - (i < 26 ? 0 : hash(s.seed + 756, i));
-            if (cyc < 0) continue;
-            long gen = (long) Math.floor(cyc) * 52 + i;
-            double u = cyc - Math.floor(cyc);
-            if (t - u * life > LAST) continue;
-            double az = 2 * Math.PI * hash(s.seed + 757, gen);
-            double el = 0.12 + 1.15 * hash(s.seed + 758, gen);
-            double d = r * (0.98 + (0.4 + 0.75 * hash(s.seed + 759, gen)) * outCubic(u));
-            double[] at = {b.x() + Math.cos(az) * Math.cos(el) * d, b.y() + Math.sin(el) * d * 0.95 - kt * 0.35 * u * u,
-                    b.z() + Math.sin(az) * Math.cos(el) * d};
-            if (at[1] < b.y()) continue;
-            double size = kt * (i % 7 == 0 ? 0.24 : 0.07 + 0.08 * hash(s.seed + 760, gen)) * (u > 0.8 ? quarter((1 - u) / 0.2) : 1);
-            sprite(p, at, size, size, Math.floor((hash(s.seed + 763, gen) + u) * 8) * Math.PI / 4, 128 + 32 * (gen & 3), SMALL, 32, 32,
-                    WHITE, false);
+            double life = 0.62 + 0.4 * scene.hash(755, i);
+            double cycles = sinceDome / life - (i < 26 ? 0 : scene.hash(756, i));
+            double progress = fraction(cycles);
+            if (cycles < 0 || t - progress * life > SHOCKWAVE) continue;
+            long cycleId = (long) Math.floor(cycles) * 52 + i;
+            double[] dir = getDirection(scene.randomAngle(757, cycleId), 0.12 + 1.15 * scene.hash(758, cycleId));
+            double distance = radius * (0.98 + (0.4 + 0.75 * scene.hash(759, cycleId)) * easeOut(progress));
+            double[] pos = {body.x() + dir[0] * distance, body.y() + dir[1] * distance * 0.95 - targetSize * 0.35 * progress * progress,
+                    body.z() + dir[2] * distance};
+            if (pos[1] >= body.y()) {
+                double spriteSize = 0.24;
+                if (i % 7 != 0) spriteSize = 0.07 + 0.08 * scene.hash(760, cycleId);
+                double shrink = progress > 0.8 ? toQuarters((1 - progress) / 0.2) : 1;
+                drawSprite(painter, pos, targetSize * spriteSize * shrink,
+                        Math.floor((scene.hash(763, cycleId) + progress) * 8) * Math.PI / 4, 128 + 32 * (int) (cycleId & 3), SMALL_SPRITES_Y,
+                        32, UNTINTED);
+            }
         }
-        rising(s, p, feet, r * 1.5, kt * 2.2, 26, 0.8, t, DOME, LAST - 0.4, SPARK, kt * 0.06, new int[]{CYAN, LIME, YELLOW}, 764);
+        drawRising(scene, painter, feet, radius * 1.5, targetSize * 2.2, 26, 0.8, t, DOME, SHOCKWAVE - 0.4, SPARK, targetSize * 0.06,
+                new int[]{CYAN, LIME, YELLOW}, 764);
     }
 }

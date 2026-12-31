@@ -4,6 +4,7 @@ import com.cobblemon.mod.common.Cobblemon;
 import com.cobblemon.mod.common.api.Priority;
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
 import com.cobblemon.mod.common.api.events.CobblemonEvents;
+import com.cobblemon.mod.common.api.events.battles.instruction.*;
 import com.cobblemon.mod.common.battles.BattleRegistry;
 import com.cobblemon.mod.common.battles.actor.PlayerBattleActor;
 import com.cobblemon.mod.common.battles.pokemon.BattlePokemon;
@@ -18,17 +19,11 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-import java.util.WeakHashMap;
+import java.util.*;
 
-/** Limits each transformation to once per raid. */
+// Without this you'd get your Mega or Tera back every time you were knocked out
 public final class RaidGimmicks {
-    enum Gimmick {
+    private enum Gimmick {
         MEGA("Mega Evolution", "key_stone"), TERA("Terastallization", "tera_orb"), DYNAMAX("Dynamax", "dynamax_band"),
         Z_MOVE("Z-Move", "z_ring");
 
@@ -41,113 +36,60 @@ public final class RaidGimmicks {
         }
     }
 
-    private static final ResourceLocation BAND = Gimmick.DYNAMAX.key;
-    private static final int PRUNE = 20;
-
-    private static final class Raid {
-        final String id;
-        final Map<UUID, EnumMap<Gimmick, UUID>> used = new HashMap<>();
-        final Map<UUID, UUID> logged = new HashMap<>();
-
-        Raid(String id) {
-            this.id = id;
-        }
-    }
-
-    private static final Map<RaidInstance, Raid> RAIDS = new WeakHashMap<>();
-    private static long now;
+    private static final int PRUNE_TICKS = 20;
+    private static final Map<RaidInstance, Map<UUID, Map<Gimmick, UUID>>> USED_GIMMICKS = new WeakHashMap<>();
+    private static long currentTick;
 
     public static void register() {
-        CobblemonEvents.MEGA_EVOLUTION.subscribe(Priority.NORMAL, event -> {
-            used(event.getPokemon(), Gimmick.MEGA, null);
-            return Unit.INSTANCE;
-        });
-        CobblemonEvents.TERASTALLIZATION.subscribe(Priority.NORMAL, event -> {
-            used(event.getPokemon(), Gimmick.TERA, null);
-            return Unit.INSTANCE;
-        });
-        CobblemonEvents.ZPOWER_USED.subscribe(Priority.NORMAL, event -> {
-            used(event.getPokemon(), Gimmick.Z_MOVE, null);
-            return Unit.INSTANCE;
-        });
-        DynamaxStartCallback.EVENT.register((battle, pokemon, gigantamax) -> {
-            if (pokemon != null) used(pokemon, Gimmick.DYNAMAX, Boolean.TRUE.equals(gigantamax) ? "Gigantamax" : null);
-        });
+        CobblemonEvents.MEGA_EVOLUTION.subscribe(Priority.NORMAL, (MegaEvolutionEvent event) -> onUsed(event.getPokemon(), Gimmick.MEGA));
+        CobblemonEvents.TERASTALLIZATION.subscribe(Priority.NORMAL,
+                (TerastallizationEvent event) -> onUsed(event.getPokemon(), Gimmick.TERA));
+        CobblemonEvents.ZPOWER_USED.subscribe(Priority.NORMAL, (ZMoveUsedEvent event) -> onUsed(event.getPokemon(), Gimmick.Z_MOVE));
+        DynamaxStartCallback.EVENT.register((battle, pokemon, gigantamax) -> onUsed(pokemon, Gimmick.DYNAMAX));
         ServerTickEvents.END_SERVER_TICK.register(RaidGimmicks::tick);
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> RAIDS.clear());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> USED_GIMMICKS.clear());
     }
 
-    private static void used(@Nullable BattlePokemon pokemon, Gimmick gimmick, @Nullable String as) {
-        if (pokemon == null) return;
+    private static Unit onUsed(@Nullable BattlePokemon pokemon, Gimmick gimmick) {
         try {
-            PokemonBattle battle = pokemon.getActor().getBattle();
-            ServerPlayer player = owner(pokemon, battle);
-            if (player == null) return;
-            RaidInstance raid = SvRaidAccess.raidOf(player);
-            if (raid == null) return;
-            Raid r = of(raid);
-            EnumMap<Gimmick, UUID> mine = r.used.computeIfAbsent(player.getUUID(), k -> new EnumMap<>(Gimmick.class));
-            if (mine.containsKey(gimmick)) return;
-            mine.put(gimmick, battle.getBattleId());
-            RaidDenPlus.LOGGER.debug("{} used {} (raid {}): off for the rest of the raid", player.getName().getString(),
-                    as != null ? as : gimmick.label, r.id);
+            ServerPlayer player = pokemon == null ? null : getOwner(pokemon);
+            RaidInstance raid = player == null ? null : SvRaidAccess.getRaidOf(player);
+            if (raid != null) {
+                USED_GIMMICKS.computeIfAbsent(raid, key -> new HashMap<>())
+                        .computeIfAbsent(player.getUUID(), key -> new EnumMap<>(Gimmick.class))
+                        .putIfAbsent(gimmick, pokemon.getActor().getBattle().getBattleId());
+            }
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't record a {} use in a raid", gimmick.label, e);
         }
+        return Unit.INSTANCE;
     }
 
-    private static @Nullable ServerPlayer owner(BattlePokemon pokemon, PokemonBattle battle) {
+    private static @Nullable ServerPlayer getOwner(BattlePokemon pokemon) {
         if (!(pokemon.getActor() instanceof PlayerBattleActor actor)) return null;
         ServerPlayer owner = pokemon.getEffectedPokemon().getOwnerPlayer();
         if (owner != null) return owner;
-        for (ServerPlayer p : battle.getPlayers()) {
-            if (p.getUUID().equals(actor.getUuid())) return p;
-        }
-        return null;
+        return actor.getBattle().getPlayers().stream().filter(player -> player.getUUID().equals(actor.getUuid())).findFirst().orElse(null);
     }
 
-    private static Raid of(RaidInstance raid) {
-        return RAIDS.computeIfAbsent(raid, k -> new Raid(SvRaidAccess.id(raid)));
-    }
-
-    public static void strip(ServerPlayer player) {
-        RaidInstance raid = SvRaidAccess.raidOf(player);
+    public static void removeUsedKeyItems(ServerPlayer player) {
+        RaidInstance raid = SvRaidAccess.getRaidOf(player);
         if (raid == null) return;
-        var keys = Cobblemon.INSTANCE.getPlayerDataManager().getGenericData(player).getKeyItems();
-        if (SvRaidAccess.ours(raid) && !MaxRaids.isMax(raid)) keys.remove(BAND);
-        Raid r = RAIDS.get(raid);
-        EnumMap<Gimmick, UUID> mine = r == null ? null : r.used.get(player.getUUID());
-        if (mine == null || mine.isEmpty()) return;
+        var keyItems = Cobblemon.INSTANCE.getPlayerDataManager().getGenericData(player).getKeyItems();
+        if (SvRaidAccess.isInOurDen(raid) && !MaxRaids.isMax(raid)) keyItems.remove(Gimmick.DYNAMAX.key);
         PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
-        UUID current = battle == null ? null : battle.getBattleId();
-        List<String> off = new ArrayList<>();
-        for (Map.Entry<Gimmick, UUID> e : mine.entrySet()) {
-            if (e.getValue().equals(current)) continue;
-            if (keys.remove(e.getKey().key)) off.add(e.getKey().label);
-        }
-        if (off.isEmpty() || current == null || current.equals(r.logged.get(player.getUUID()))) return;
-        r.logged.put(player.getUUID(), current);
-        RaidDenPlus.LOGGER.debug("{}'s new battle (raid {}): {} off, used earlier in the raid", player.getName().getString(), r.id,
-                String.join(", ", off));
+        UUID currentBattle = battle == null ? null : battle.getBattleId();
+        USED_GIMMICKS.getOrDefault(raid, Map.of()).getOrDefault(player.getUUID(), Map.of()).forEach((gimmick, usedInBattle) -> {
+            if (!usedInBattle.equals(currentBattle)) keyItems.remove(gimmick.key);
+        });
     }
 
     private static void tick(MinecraftServer server) {
-        if (++now % PRUNE != 0 || RAIDS.isEmpty()) return;
-        for (RaidInstance raid : List.copyOf(RAIDS.keySet())) {
-            Raid r = RAIDS.get(raid);
-            if (r == null) continue;
-            if (!SvRaidAccess.active(raid)) {
-                RAIDS.remove(raid);
-                RaidDenPlus.LOGGER.debug("raid {} is over: its used transformations forgotten", r.id);
-                continue;
-            }
-            for (UUID id : List.copyOf(r.used.keySet())) {
-                ServerPlayer p = server.getPlayerList().getPlayer(id);
-                if (p == null || SvRaidAccess.raidOf(p) == raid) continue;
-                r.used.remove(id);
-                r.logged.remove(id);
-                RaidDenPlus.LOGGER.debug("{} left raid {}: their used transformations forgotten", p.getName().getString(), r.id);
-            }
-        }
+        if (++currentTick % PRUNE_TICKS != 0) return;
+        USED_GIMMICKS.keySet().removeIf(raid -> !SvRaidAccess.isActive(raid));
+        USED_GIMMICKS.forEach((raid, players) -> players.keySet().removeIf(id -> {
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            return player != null && SvRaidAccess.getRaidOf(player) != raid;
+        }));
     }
 }

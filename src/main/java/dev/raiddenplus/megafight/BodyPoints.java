@@ -4,154 +4,142 @@ import com.cobblemon.mod.common.client.render.MatrixWrapper;
 import com.cobblemon.mod.common.client.render.models.blockbench.PosableState;
 import com.cobblemon.mod.common.entity.PosableEntity;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
-import dev.raiddenplus.bodyacts.Aim;
-import dev.raiddenplus.bodyacts.Brow;
-import dev.raiddenplus.bodyacts.Cannons;
-import dev.raiddenplus.bodyacts.Core;
-import dev.raiddenplus.bodyacts.Maw;
-import dev.raiddenplus.bodyacts.OwnPoint;
-import dev.raiddenplus.bodyacts.Prism;
+import dev.raiddenplus.bodyacts.*;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-/** Finds where on a Pokémon's model its beams and shots come out. */
 final class BodyPoints {
-    private static final String[] MUZZLES = {"special", "mouth", "jaw", "face", "head"};
-    private static final String[] MOUTH = {"mouth", "beak", "jaw1", "jaw_upper", "jaw", "face", "head"};
-    private static final String[] FACE = {"face", "head"};
-    private static final String[][] EYES = {{"eye1", "eye_left", "eye"}, {"eye2", "eye_right"}};
-    private static final double NEAR = 2.5;
+    private static final String[] MUZZLE_LOCATORS = {"special", "mouth", "jaw", "face", "head"};
+    private static final String[] MOUTH_LOCATORS = {"mouth", "beak", "jaw1", "jaw_upper", "jaw", "face", "head"};
+    private static final Vec3 JAW_FROM_EYE = new Vec3(0, -4 / 16.0, -8 / 16.0);
 
-    private BodyPoints() {
+    private BodyPoints() {}
+
+    static @Nullable Vec3 findMuzzle(@Nullable Entity entity) {
+        Vec3 found = findLocator(entity, MUZZLE_LOCATORS);
+        if (found == null && MegaFightClient.isActive() && entity instanceof PokemonEntity pokemon && MegaFightAnims.isMega(pokemon)) {
+            return guessMuzzle(pokemon);
+        }
+        return found;
     }
 
-    static @Nullable Vec3 muzzle(@Nullable Entity e) {
-        Vec3 own = at(e, MUZZLES);
-        return own == null && MegaFightClient.active() && e instanceof PokemonEntity mon && MegaFightAnims.mega(mon) ? underEyes(mon) : own;
+    // Most Megas don't have a point for this so it gets guessed from the eyes or how big it is
+    private static Vec3 guessMuzzle(PokemonEntity entity) {
+        Vec3 eyes = findEyes(entity);
+        Vec3 ahead = Vec3.directionFromRotation(0, entity.yBodyRot);
+        double width = entity.getBbWidth(), height = entity.getBbHeight();
+        if (eyes == null) return entity.position().add(ahead.scale(width * 0.45)).add(0, height * 0.7, 0);
+        boolean hasLongSnout = entity.getPokemon().getSpecies().getName().equals("Feraligatr");
+        return eyes.add(ahead.scale(width * (hasLongSnout ? 0.45 : 0.12))).add(0, -height * 0.1, 0);
     }
 
-    private static Vec3 underEyes(PokemonEntity e) {
-        Vec3 eyes = eyes(e);
-        Vec3 ahead = Vec3.directionFromRotation(0, e.yBodyRot);
-        double wide = e.getBbWidth();
-        double high = e.getBbHeight();
-        if (eyes == null) return e.position().add(ahead.scale(wide * 0.45)).add(0, high * 0.7, 0);
-        return eyes.add(ahead.scale(wide * (e.getPokemon().getSpecies().getName().equals("Feraligatr") ? 0.45 : 0.12)))
-                .add(0, -high * 0.1, 0);
-    }
-
-    static @Nullable Vec3 muzzle(@Nullable Entity e, String from) {
-        return switch (from) {
+    static @Nullable Vec3 findMuzzle(@Nullable Entity entity, String source) {
+        float partial = HandFxClient.getPartialTick();
+        return switch (source) {
             case "mouth" -> {
-                Vec3 own = at(e, MOUTH);
-                if (own == null) own = Core.at(e, HandFxClient.partial());
-                yield own == null && MegaFightClient.active() ? muzzle(e) : own;
+                Vec3 core = findLocator(entity, MOUTH_LOCATORS);
+                if (core == null) core = EternatusCore.getPos(entity, partial);
+                yield core == null && MegaFightClient.isActive() ? findMuzzle(entity) : core;
             }
-            case "eyes" -> Core.at(e, HandFxClient.partial()) instanceof Vec3 own ? own : eyes(e);
-            case "jaws" -> jaws(e);
-            case "bird" -> at(e, "eye3", "eye4");
-            case "bowl" -> at(e, "middle");
-            case "maw" -> Maw.at(e, HandFxClient.partial());
-            case "moon" -> Brow.at(e);
-            case "chest" -> at(e, OwnPoint.CHEST.locator);
-            case "core", "palm" -> Core.at(e, HandFxClient.partial()) instanceof Vec3 own ? own : muzzle(e);
-            case "finger", "bow" -> Aim.at(e, HandFxClient.partial()) instanceof Vec3 tip ? tip : muzzle(e);
-            case "hand" -> at(e, OwnPoint.HAND.locator);
-            case "prism" -> Prism.at(e, HandFxClient.partial());
-            case "barrel" ->
-                at(e, "cannon") instanceof Vec3 tip ? tip : Aim.at(e, HandFxClient.partial()) instanceof Vec3 own ? own : muzzle(e);
-            case "crown" -> at(e, "item_hat") instanceof Vec3 hat ? hat.add(0, e.getBbHeight() * CROWN, 0) : muzzle(e);
-            case "palms" ->
-                at(e, OwnPoint.PALM_LEFT.locator) instanceof Vec3 left && at(e, OwnPoint.PALM_RIGHT.locator) instanceof Vec3 right
-                        ? left.add(right).scale(0.5)
-                        : muzzle(e);
-            case "beak" -> at(e, OwnPoint.BEAK.locator);
-            case "shell" -> at(e, OwnPoint.SHELL.locator);
-            case Cannons.LEFT, Cannons.RIGHT -> at(e, from) instanceof Vec3 end ? end : muzzle(e);
-            case "over" -> over(e);
-            case "above" -> e == null ? null
-                    : e.position().add(Vec3.directionFromRotation(0, e.getVisualRotationYInDegrees())).add(0, e.getBbHeight() + ABOVE, 0);
-            case "aloft" -> e == null ? null
-                    : e.position()
-                            .add(Vec3.directionFromRotation(0, e.getYRot()).scale(e.getBbHeight() * BEFORE))
-                            .add(0, e.getBbHeight() * OVER, 0);
-            default -> muzzle(e);
+            case "eyes" -> EternatusCore.getPos(entity, partial) instanceof Vec3 core ? core : findEyes(entity);
+            case "jaws" -> findJaws(entity);
+            case "bird" -> findLocator(entity, "eye3", "eye4");
+            case "bowl" -> findLocator(entity, "middle");
+            case "maw" -> BeamMouth.getPos(entity, partial);
+            case "moon" -> UrsalunaBeam.getLightPosition(entity);
+            case "chest" -> findLocator(entity, MoveLocator.CHEST.locator);
+            case "hand" -> findLocator(entity, MoveLocator.HAND.locator);
+            case "beak" -> findLocator(entity, MoveLocator.BEAK.locator);
+            case "shell" -> findLocator(entity, MoveLocator.SHELL.locator);
+            case "prism" -> NecrozmaPrism.getPos(entity, partial);
+            case "core", "palm" -> orMuzzle(EternatusCore.getPos(entity, partial), entity);
+            case "finger", "bow" -> orMuzzle(Aim.getTipPosition(entity, partial), entity);
+            case "barrel" -> findLocator(entity, "cannon") instanceof Vec3 tip ? tip
+                    : orMuzzle(Aim.getTipPosition(entity, partial), entity);
+            case "crown" -> findLocator(entity, "item_hat") instanceof Vec3 hat ? hat.add(0, entity.getBbHeight() * 0.6, 0)
+                    : findMuzzle(entity);
+            case "palms" -> findLocator(entity, MoveLocator.PALM_LEFT.locator) instanceof Vec3 left
+                    && findLocator(entity, MoveLocator.PALM_RIGHT.locator) instanceof Vec3 right ? left.add(right).scale(0.5)
+                    : findMuzzle(entity);
+            case Cannons.LEFT, Cannons.RIGHT -> orMuzzle(findLocator(entity, source), entity);
+            case "over" -> getOverheadPoint(entity);
+            case "above" -> entity == null ? null : entity.position()
+                    .add(Vec3.directionFromRotation(0, entity.getVisualRotationYInDegrees())).add(0, entity.getBbHeight() + 1.8, 0);
+            case "aloft" -> entity == null ? null
+                    : entity.position().add(Vec3.directionFromRotation(0, entity.getYRot()).scale(entity.getBbHeight() * 0.32))
+                            .add(0, entity.getBbHeight() * 1.15, 0);
+            default -> findMuzzle(entity);
         };
     }
 
-    private static final double AHEAD = 2.95;
-    private static final double HIGH = 3.75;
-
-    private static @Nullable Vec3 over(@Nullable Entity e) {
-        if (!(e instanceof PokemonEntity mon)) return null;
-        double by = mon.getPokemon().getForm().getBaseScale() * mon.getPokemon().getScaleModifier() * mon.getScale();
-        return e.position().add(Vec3.directionFromRotation(0, mon.yBodyRot).scale(AHEAD * by)).add(0, HIGH * by, 0);
+    private static @Nullable Vec3 orMuzzle(@Nullable Vec3 found, @Nullable Entity entity) {
+        if (found != null) return found;
+        return findMuzzle(entity);
     }
 
-    private static final double ABOVE = 1.8;
-
-    private static final double CROWN = 0.6;
-
-    private static final double OVER = 1.15;
-    private static final double BEFORE = 0.32;
-
-    private static @Nullable Vec3 eyes(@Nullable Entity e) {
-        Vec3 one = at(e, EYES[0]);
-        Vec3 two = at(e, EYES[1]);
-        Vec3 face = at(e, FACE);
-        if (one == null) one = two;
-        if (one == null) return face;
-        if (two == null) two = one;
-        Vec3 mid = one.add(two).scale(0.5);
-        return face == null ? mid : new Vec3(face.x, mid.y, face.z);
+    private static @Nullable Vec3 getOverheadPoint(@Nullable Entity entity) {
+        if (!(entity instanceof PokemonEntity pokemon)) return null;
+        double scale = pokemon.getPokemon().getForm().getBaseScale() * pokemon.getPokemon().getScaleModifier() * pokemon.getScale();
+        return entity.position().add(Vec3.directionFromRotation(0, pokemon.yBodyRot).scale(2.95 * scale)).add(0, 3.75 * scale, 0);
     }
 
-    private static @Nullable Vec3 jaws(@Nullable Entity e) {
-        Vec3 sum = Vec3.ZERO;
-        for (String eye : new String[]{"eye1", "eye2"}) {
-            if (at(e, eye) == null) return eyes(e);
-            sum = sum.add(((PosableState) ((PosableEntity) e).getDelegate()).getLocatorStates().get(eye).transformPosition(JAWS));
-        }
-        return sum.scale(0.5);
+    private static @Nullable Vec3 findEyes(@Nullable Entity entity) {
+        Vec3 firstEye = findLocator(entity, "eye1", "eye_left", "eye");
+        Vec3 secondEye = findLocator(entity, "eye2", "eye_right");
+        Vec3 face = findLocator(entity, "face", "head");
+        if (firstEye == null) firstEye = secondEye;
+        if (firstEye == null) return face;
+        Vec3 middle = firstEye.add(secondEye == null ? firstEye : secondEye).scale(0.5);
+        if (face == null) return middle;
+        return new Vec3(face.x, middle.y, face.z);
     }
 
-    private static final Vec3 JAWS = new Vec3(0, -4 / 16.0, -8 / 16.0);
+    private static @Nullable Vec3 findJaws(@Nullable Entity entity) {
+        if (findLocator(entity, "eye1") == null || findLocator(entity, "eye2") == null) return findEyes(entity);
+        var locators = ((PosableState) ((PosableEntity) entity).getDelegate()).getLocatorStates();
+        return locators.get("eye1").transformPosition(JAW_FROM_EYE).add(locators.get("eye2").transformPosition(JAW_FROM_EYE)).scale(0.5);
+    }
 
-    static @Nullable Vec3 at(@Nullable Entity e, String... names) {
-        if (!(e instanceof PosableEntity posable) || !(posable.getDelegate() instanceof PosableState state)) return null;
-        double most = 3 * Math.max(e.getBbWidth(), e.getBbHeight()) + 3;
+    // If a point is way off or right at its feet then it hasn't been worked out yet
+    static @Nullable Vec3 findLocator(@Nullable Entity entity, String... names) {
+        if (!(entity instanceof PosableEntity posable) || !(posable.getDelegate() instanceof PosableState state)) return null;
+        double maxDistance = 3 * Math.max(entity.getBbWidth(), entity.getBbHeight()) + 3;
         for (String name : names) {
-            MatrixWrapper at = state.getLocatorStates().get(name);
-            if (at == null) continue;
-            Vec3 p = at.getOrigin();
-            if (Double.isFinite(p.x + p.y + p.z) && p.distanceTo(e.position()) <= most && p.distanceToSqr(e.position()) > 1.0E-6) return p;
+            MatrixWrapper locator = state.getLocatorStates().get(name);
+            if (locator == null) continue;
+            Vec3 pos = locator.getOrigin();
+            if (Double.isFinite(pos.x + pos.y + pos.z) && pos.distanceTo(entity.position()) <= maxDistance
+                    && pos.distanceToSqr(entity.position()) > 1.0E-6) {
+                return pos;
+            }
         }
         return null;
     }
 
-    static double meets(double x, double z, double wide, Vec3 from, Vec3 vel) {
-        double dx = x - from.x;
-        double dz = z - from.z;
-        double flat = vel.x * vel.x + vel.z * vel.z;
-        if (flat < 1.0E-8) return -1;
-        double t = (dx * vel.x + dz * vel.z) / flat;
-        return t > 0 && Math.abs(dx * vel.z - dz * vel.x) / Math.sqrt(flat) <= wide ? t : -1;
+    static double getSecondsUntilPassing(double x, double z, double halfWidth, Vec3 from, Vec3 velocity) {
+        double dx = x - from.x, dz = z - from.z;
+        double speedSqr = velocity.x * velocity.x + velocity.z * velocity.z;
+        if (speedSqr < 1.0E-8) return -1;
+        double seconds = (dx * velocity.x + dz * velocity.z) / speedSqr;
+        if (seconds > 0 && Math.abs(dx * velocity.z - dz * velocity.x) / Math.sqrt(speedSqr) <= halfWidth) return seconds;
+        return -1;
     }
 
-    static @Nullable Vec3 shift(@Nullable Entity user, Vec3 from, Vec3 way) {
-        return shift(user, "", from, way);
+    static @Nullable Vec3 getMuzzleOffset(@Nullable Entity user, Vec3 from, Vec3 velocity) {
+        return getMuzzleOffset(user, "", from, velocity);
     }
 
-    static @Nullable Vec3 shift(@Nullable Entity user, String where, Vec3 from, Vec3 way) {
-        Vec3 flat = new Vec3(way.x, 0, way.z);
-        if (user == null || flat.lengthSqr() < 1.0E-8) return null;
-        Vec3 feet = user.position();
-        Vec3 off = from.subtract(feet);
-        if (off.horizontalDistance() > user.getBbWidth() / 2 + NEAR || off.y < -1 || off.y > user.getBbHeight() + 1) return null;
-        Vec3 muzzle = muzzle(user, where);
+    static @Nullable Vec3 getMuzzleOffset(@Nullable Entity user, String source, Vec3 from, Vec3 velocity) {
+        Vec3 horizontalVelocity = new Vec3(velocity.x, 0, velocity.z);
+        if (user == null || horizontalVelocity.lengthSqr() < 1.0E-8) return null;
+        Vec3 fromUser = from.subtract(user.position());
+        if (fromUser.horizontalDistance() > user.getBbWidth() / 2 + 2.5 || fromUser.y < -1 || fromUser.y > user.getBbHeight() + 1) {
+            return null;
+        }
+        Vec3 muzzle = findMuzzle(user, source);
         if (muzzle == null) return null;
-        Vec3 side = new Vec3(-flat.z, 0, flat.x).normalize();
-        return muzzle.add(side.scale(off.dot(side))).subtract(from);
+        Vec3 sideways = new Vec3(-horizontalVelocity.z, 0, horizontalVelocity.x).normalize();
+        return muzzle.add(sideways.scale(fromUser.dot(sideways))).subtract(from);
     }
 }

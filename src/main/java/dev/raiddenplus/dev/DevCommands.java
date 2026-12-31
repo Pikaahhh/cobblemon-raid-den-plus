@@ -7,16 +7,14 @@ import net.minecraft.commands.Commands;
 
 import java.util.function.Consumer;
 
-/** The server's test commands, all under /crd dev. */
 public final class DevCommands {
-    private DevCommands() {
-    }
+    private DevCommands() {}
 
-    public static void register(Consumer<LiteralArgumentBuilder<CommandSourceStack>> children) {
-        if (!DevBuild.on()) return;
+    public static void register(Consumer<LiteralArgumentBuilder<CommandSourceStack>> addCommands) {
+        if (!DevBuild.isDevBuild()) return;
         CommandRegistrationCallback.EVENT.register((dispatcher, registries, environment) -> {
             LiteralArgumentBuilder<CommandSourceStack> dev = Commands.literal("dev").requires(source -> source.hasPermission(2));
-            children.accept(dev);
+            addCommands.accept(dev);
             dispatcher.register(Commands.literal("crd").then(dev));
         });
     }

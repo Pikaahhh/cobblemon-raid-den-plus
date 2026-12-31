@@ -13,13 +13,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Keeps Mega Showdown's belt and chest accessories on the torso while a battle pose moves it. */
 @Mixin(value = {BeltRenderer.class, ChestRenderer.class}, remap = false)
 public abstract class TorsoAccessoryMixin {
     @Inject(method = "render", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V", shift = At.Shift.AFTER, remap = true), remap = false)
     private void raid_den_plus$followTorso(ItemStack stack, SlotReference slot, PoseStack poseStack, EntityModel<?> model,
             MultiBufferSource buffers, int light, float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks,
-            float netHeadYaw, float headPitch, CallbackInfo ci) {
+            float netHeadYaw, float headPitch, CallbackInfo info) {
         BattleAnims.followTorso(poseStack, model, slot.entity());
     }
 }

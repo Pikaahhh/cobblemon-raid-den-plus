@@ -10,11 +10,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Stops the battle music packet restarting a theme that is already playing, so the raid intro's theme carries on into the battle. */
 @Mixin(value = BattleMusicHandler.class, remap = false)
 public class BattleMusicKeepMixin {
     @Inject(method = "handle(Lcom/cobblemon/mod/common/net/messages/client/battle/BattleMusicPacket;Lnet/minecraft/client/Minecraft;)V", at = @At("HEAD"), cancellable = true)
-    private void raid_den_plus$keep(BattleMusicPacket packet, Minecraft client, CallbackInfo info) {
-        if (RaidMusic.keeps(packet.getMusic()) || SvRaidIntroClient.keepsTheme()) info.cancel();
+    private void raid_den_plus$keepMusic(BattleMusicPacket packet, Minecraft client, CallbackInfo info) {
+        if (RaidMusic.shouldKeep(packet.getMusic()) || SvRaidIntroClient.shouldKeepTheme()) info.cancel();
     }
 }

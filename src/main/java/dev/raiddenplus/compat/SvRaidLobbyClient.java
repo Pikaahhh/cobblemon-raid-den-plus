@@ -1,7 +1,6 @@
 package dev.raiddenplus.compat;
 
 import com.cobblemon.mod.common.CobblemonSounds;
-import com.cobblemon.mod.common.api.storage.StorePosition;
 import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.client.gui.pc.PCGUI;
 import com.cobblemon.mod.common.client.gui.pc.PCGUIConfiguration;
@@ -9,12 +8,12 @@ import com.cobblemon.mod.common.client.storage.ClientPC;
 import com.cobblemon.mod.common.client.storage.ClientParty;
 import com.cobblemon.mod.common.net.messages.server.storage.pc.UnlinkPlayerFromPCPacket;
 import com.cobblemon.mod.common.pokemon.Pokemon;
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.screen.RaidInviteScreen;
 import dev.raiddenplus.screen.RaidLobbyScreen;
 import kotlin.Unit;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -23,160 +22,134 @@ import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashSet;
-import java.util.List;
 import java.util.UUID;
 
-/** Client half of the Tera Raid lobby. */
 public final class SvRaidLobbyClient {
-    private static @Nullable SvRaidLobby.State state;
-    private static int idle;
-    private static @Nullable Component note;
-    private static long noteUntil;
     private static final long NOTE_MS = 5000;
     private static final long DOUBLE_CLICK_MS = 400;
-    private static @Nullable UUID lastClicked;
+    private static @Nullable SvRaidLobby.State state;
+    private static int ticksWithoutScreen;
+    private static int levelCap;
+    private static @Nullable Component note;
+    private static long noteEndsAt;
     private static long lastClickAt;
-    private static @Nullable PCGUIConfiguration picking;
-    private static int cap;
+    private static @Nullable UUID lastClickedId;
+    private static @Nullable PCGUIConfiguration pickerConfig;
 
     public static void register() {
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidLobby.State.TYPE, (payload, context) -> received(payload));
-        ClientPlayNetworking.registerGlobalReceiver(SvRaidLobby.Note.TYPE, (payload, context) -> showNote(payload.line()));
+        ClientPlayNetworking.registerGlobalReceiver(SvRaidLobby.State.TYPE, (payload, context) -> onState(payload));
+        ClientPlayNetworking.registerGlobalReceiver(SvRaidLobby.NotePacket.TYPE, (payload, context) -> showNote(payload.message()));
         ClientPlayNetworking.registerGlobalReceiver(SvRaidLobby.OpenPc.TYPE, (payload, context) -> openPc(payload));
         ClientTickEvents.END_CLIENT_TICK.register(SvRaidLobbyClient::tick);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> state = null);
+        LeftWorld.onLeave(() -> state = null);
         SvRaidCheerClient.register();
     }
 
-    public static @Nullable SvRaidLobby.State state() {
-        return state;
-    }
+    public static @Nullable SvRaidLobby.State getState() { return state; }
 
-    private static void showNote(Component line) {
+    private static void showNote(Component message) {
         Minecraft mc = Minecraft.getInstance();
         if (state == null) {
-            if (mc.player != null) mc.player.displayClientMessage(line, true);
+            if (mc.player != null) mc.player.displayClientMessage(message, true);
             return;
         }
-        note = line;
-        noteUntil = 0;
-        if (mc.screen instanceof RaidInviteScreen && state.phase() == SvRaidLobby.CHOOSE) mc.setScreen(new RaidLobbyScreen());
+        note = message;
+        noteEndsAt = 0;
+        if (mc.screen instanceof RaidInviteScreen && state.phase() == SvRaidLobby.PHASE_CHOOSING) mc.setScreen(new RaidLobbyScreen());
     }
 
-    public static @Nullable Component noteLine() {
+    public static @Nullable Component getNote() {
         long now = Util.getMillis();
-        if (note != null && noteUntil == 0) noteUntil = now + NOTE_MS;
-        if (note != null && now < noteUntil) return note;
+        if (note != null && noteEndsAt == 0) noteEndsAt = now + NOTE_MS;
+        if (note != null && now < noteEndsAt) return note;
         note = null;
-        return state == null || state.blockingCap() == 0 ? null
-                : Component.translatable("raid_den_plus.level_cap.all", state.blockingCap());
+        if (state == null || state.blockingCap() == 0) return null;
+        return Component.translatable("raid_den_plus.level_cap.all", state.blockingCap());
     }
 
-    public static void act(int action) {
-        SvRaidLobby.State s = state;
-        if (s == null || !ClientPlayNetworking.canSend(SvRaidLobby.Act.TYPE)) return;
-        ClientPlayNetworking.send(new SvRaidLobby.Act(s.lobby(), action));
+    public static void sendAction(int action) {
+        if (state != null && ClientPlayNetworking.canSend(SvRaidLobby.LobbyActionPacket.TYPE)) {
+            ClientPlayNetworking.send(new SvRaidLobby.LobbyActionPacket(state.lobbyId(), action));
+        }
     }
 
-    public static void cancel() {
-        act(SvRaidLobby.CANCEL);
+    public static void cancelLobby() {
+        sendAction(SvRaidLobby.ACTION_CANCEL);
+        close(Minecraft.getInstance());
+    }
+
+    private static void close(Minecraft mc) {
         state = null;
-        Minecraft mc = Minecraft.getInstance();
-        if (onScreen(mc)) mc.setScreen(null);
+        if (mc.screen instanceof RaidLobbyScreen || mc.screen instanceof RaidInviteScreen) mc.setScreen(null);
     }
 
-    private static boolean onScreen(Minecraft mc) {
-        return mc.screen instanceof RaidLobbyScreen || mc.screen instanceof RaidInviteScreen;
-    }
-
-    private static void received(SvRaidLobby.State payload) {
+    private static void onState(SvRaidLobby.State payload) {
         Minecraft mc = Minecraft.getInstance();
-        if (payload.phase() == SvRaidLobby.CLOSED) {
-            if (state != null && state.lobby().equals(payload.lobby())) {
-                state = null;
-                if (onScreen(mc)) mc.setScreen(null);
-            }
-            if (!payload.reason().isEmpty() && mc.player != null)
+        boolean isSameLobby = state != null && state.lobbyId().equals(payload.lobbyId());
+        if (payload.phase() == SvRaidLobby.PHASE_CLOSED) {
+            if (isSameLobby) close(mc);
+            if (!payload.reason().isEmpty() && mc.player != null) {
                 mc.player.displayClientMessage(Component.translatable(payload.reason()), true);
-            RaidDenPlus.LOGGER.debug("Raid lobby closed{}", payload.reason().isEmpty() ? "" : " (" + payload.reason() + ")");
+            }
             return;
         }
-        boolean fresh = state == null || !state.lobby().equals(payload.lobby());
         state = payload;
-        if (fresh) {
-            note = null;
-            RaidDenPlus.LOGGER.debug("Joined raid lobby {} ({} people and helpers, host: {})", payload.lobby(), payload.seats().size(),
-                    payload.host());
-            if (!(mc.screen instanceof RaidLobbyScreen)) mc.setScreen(new RaidLobbyScreen());
-        }
+        if (isSameLobby) return;
+        note = null;
+        if (!(mc.screen instanceof RaidLobbyScreen)) mc.setScreen(new RaidLobbyScreen());
     }
 
     private static void tick(Minecraft mc) {
-        if (state == null || mc.player == null || mc.screen != null) {
-            idle = 0;
-            return;
-        }
-        if (++idle < 2) return;
-        idle = 0;
+        if (state == null || mc.player == null || mc.screen != null) ticksWithoutScreen = 0;
+        else ticksWithoutScreen++;
+        if (ticksWithoutScreen < 2) return;
+        ticksWithoutScreen = 0;
         mc.setScreen(new RaidLobbyScreen());
     }
 
     private static void openPc(SvRaidLobby.OpenPc payload) {
-        Minecraft mc = Minecraft.getInstance();
-        ClientPC pc = CobblemonClient.INSTANCE.getStorage().getPcStores().get(payload.store());
+        ClientPC pc = CobblemonClient.INSTANCE.getStorage().getPcStores().get(payload.pcId());
         if (pc == null || pc.getBoxes().isEmpty()) {
-            RaidDenPlus.LOGGER.warn("Can't open the raid lobby's PC: this client has no PC {}", payload.store());
+            RaidDenPlus.LOGGER.warn("Can't open the raid lobby's PC: this client has no PC {}", payload.pcId());
             new UnlinkPlayerFromPCPacket().sendToServer();
             return;
         }
-        ClientParty party = CobblemonClient.INSTANCE.getStorage().getParty();
-        PCGUIConfiguration config = new PCGUIConfiguration(gui -> {
+
+        pickerConfig = new PCGUIConfiguration(gui -> {
             gui.closeNormally(true);
             return Unit.INSTANCE;
         }, (gui, position, pokemon) -> {
-            clicked(payload.lobby(), gui, position, pokemon);
+            onPokemonClicked(payload.lobbyId(), gui, pokemon);
             return Unit.INSTANCE;
         }, true, pokemon -> true);
-        picking = config;
-        cap = payload.cap();
+
+        levelCap = payload.levelCap();
+        lastClickedId = null;
+        ClientParty party = CobblemonClient.INSTANCE.getStorage().getParty();
         int box = Mth.clamp(CobblemonClient.INSTANCE.getLastPcBoxViewed(), 0, pc.getBoxes().size() - 1);
-        PCGUI gui = new PCGUI(pc, party, config, box, new HashSet<>(), true);
-        lastClicked = null;
-        mc.setScreen(gui);
-        if (payload.pick() == null) return;
-        Pokemon pick = inParty(party.getSlots(), payload.pick());
-        if (pick != null) {
-            gui.setPreviewPokemon(pick, true);
-        } else if ((pick = pc.findByUUID(payload.pick())) != null) {
-            gui.setPreviewPokemon(pick, false);
-        }
+        PCGUI gui = new PCGUI(pc, party, pickerConfig, box, new HashSet<>(), true);
+        Minecraft.getInstance().setScreen(gui);
+        if (payload.pickedId() == null) return;
+        Pokemon inParty = party.findByUUID(payload.pickedId());
+        Pokemon picked = inParty == null ? pc.findByUUID(payload.pickedId()) : inParty;
+        if (picked != null) gui.setPreviewPokemon(picked, inParty != null);
     }
 
-    private static @Nullable Pokemon inParty(List<Pokemon> slots, UUID id) {
-        for (Pokemon pokemon : slots) {
-            if (pokemon != null && pokemon.getUuid().equals(id)) return pokemon;
-        }
-        return null;
+    public static boolean isAboveCap(PCGUI gui, @Nullable Pokemon pokemon) {
+        return pokemon != null && gui.getConfiguration() == pickerConfig && LevelCap.isAboveCap(levelCap, pokemon.getLevel());
     }
 
-    public static boolean tooStrong(PCGUI gui, @Nullable Pokemon pokemon) {
-        return pokemon != null && gui.getConfiguration() == picking && LevelCap.above(cap, pokemon.getLevel());
-    }
-
-    private static void clicked(UUID lobby, PCGUI gui, StorePosition position, @Nullable Pokemon pokemon) {
+    private static void onPokemonClicked(UUID lobbyId, PCGUI gui, @Nullable Pokemon pokemon) {
         if (pokemon == null) return;
         long now = Util.getMillis();
-        boolean twice = pokemon.getUuid().equals(lastClicked) && now - lastClickAt <= DOUBLE_CLICK_MS;
-        lastClicked = pokemon.getUuid();
+        boolean isDoubleClick = pokemon.getUuid().equals(lastClickedId) && now - lastClickAt <= DOUBLE_CLICK_MS;
+        lastClickedId = isDoubleClick ? null : pokemon.getUuid();
         lastClickAt = now;
-        if (!twice) {
-            gui.playSound(CobblemonSounds.PC_CLICK);
-            return;
+        if (!isDoubleClick) gui.playSound(CobblemonSounds.PC_CLICK);
+        if (!isDoubleClick || pokemon.getTetheringId() != null) return;
+        if (ClientPlayNetworking.canSend(SvRaidLobby.Pick.TYPE)) {
+            ClientPlayNetworking.send(new SvRaidLobby.Pick(lobbyId, pokemon.getUuid()));
         }
-        lastClicked = null;
-        if (pokemon.getTetheringId() != null) return;
-        if (ClientPlayNetworking.canSend(SvRaidLobby.Pick.TYPE)) ClientPlayNetworking.send(new SvRaidLobby.Pick(lobby, pokemon.getUuid()));
-        RaidDenPlus.LOGGER.debug("Picked {} in the raid lobby's PC", pokemon.getSpecies().getName());
         gui.closeNormally(true);
     }
 }

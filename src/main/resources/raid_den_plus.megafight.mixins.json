@@ -15,7 +15,7 @@
     "MegaTraceMixin"
   ],
   "client": [
-    "BodyFadeMixin",
+    "LivingEntityRendererMixin",
     "CameraMixin",
     "CryGuardMixin",
     "DrawnMixin",
@@ -40,11 +40,9 @@
     "PosableModelMixin",
     "PlayerRollMixin",
     "PlayerTuckMixin",
-    "PokemonFlashMixin",
-    "PokemonPartMixin",
-    "PokemonTiltMixin",
-    "UserMovesMixin",
-    "UserMovesNameMixin"
+    "PokemonRendererMixin",
+    "TextureImageMixin",
+    "UserMovesMixin"
   ],
   "injectors": {
     "defaultRequire": 1

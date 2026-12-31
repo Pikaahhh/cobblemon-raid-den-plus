@@ -8,11 +8,10 @@ import dev.raiddenplus.battle.RaidMusic;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Keeps the battle's menu shut until the theme reaches its battle start. */
 @Mixin(BattleGUI.class)
 public class BattleHoldMixin {
     @WrapOperation(method = "render", at = @At(value = "INVOKE", target = "Lcom/cobblemon/mod/common/client/battle/ClientBattle;getMustChoose()Z", remap = false))
-    private boolean raid_den_plus$hold(ClientBattle battle, Operation<Boolean> original) {
-        return RaidMusic.choice(original.call(battle));
+    private boolean raid_den_plus$holdChoice(ClientBattle battle, Operation<Boolean> original) {
+        return RaidMusic.canChoose(original.call(battle));
     }
 }

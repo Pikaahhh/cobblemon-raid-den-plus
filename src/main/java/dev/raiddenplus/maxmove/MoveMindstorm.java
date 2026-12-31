@@ -2,291 +2,235 @@ package dev.raiddenplus.maxmove;
 
 import static dev.raiddenplus.maxmove.MaxMoveFx.*;
 import static dev.raiddenplus.maxmove.MaxMoveKit.*;
+import static dev.raiddenplus.maxmove.MoveShapes.*;
 
-/** Max Mindstorm's effect, timed like Sword and Shield's. */
-final class MoveMindstorm extends MaxMoveFx.Move {
+class MoveMindstorm extends Move {
     static final double CHARGE = 1 / 60.0;
     static final double CIRCLE = 42 / 60.0;
     static final double SHOT = 73 / 60.0;
     static final double DOWN = 112 / 60.0;
-    static final double RING_AT = 132 / 60.0;
+    static final double RINGS_LAND = 132 / 60.0;
     static final double BEAMS = 215 / 60.0;
-    static final double LAST = 289 / 60.0;
-    private static final int PINK = 0xFF4CC8;
-    private static final int HOT = 0xFF78E0;
-    private static final int PALE = 0xFFD0F4;
-    private static final int CYAN = 0x5CF0FF;
-    private static final int WHITE = 0xFFFFFF;
-    private static final int YELLOW = 0xFFE850;
-    private static final int[] RAINBOW = {0xFF5A8C, 0xFFD040, 0x7CFF8C, 0x5CF0FF, 0xB48CFF};
+    static final double SHOCKWAVE = 289 / 60.0;
 
-    private static final int AT = 640 * CELL;
-    private static final int TORUS = AT;
-    private static final int FLOOR = AT + 64;
-    private static final int FRINGE = AT + 576;
-    private static final int LINES = AT + 832;
-    private static final int VORTEX = AT + 960;
-    private static final int SPARKLE = AT + 1024;
-    static final int SHAFT = AT + 704;
-    static final int SHAFT_LIGHT = AT + 768;
-    private static final int COIL = 6;
-    private static final Look FIELD = look(new double[][]{{0, PINK}}, new double[][]{{0, PALE}}, FLOW, 0xE03CC0, 0xFFC8F4, SPARK, PALE);
+    static final int PINK = 0xFF4CC8;
+    static final int HOT_PINK = 0xFF78E0;
+    static final int PALE = 0xFFD0F4;
+    static final int CYAN = 0x5CF0FF;
+    static final int[] RAINBOW = {0xFF5A8C, 0xFFD040, 0x7CFF8C, CYAN, 0xB48CFF};
+    private static final int YELLOW = 0xFFE850;
+
+    private static final int TORUS_Y = 640 * CELL_SIZE;
+    private static final int FLOOR_Y = TORUS_Y + 64;
+    private static final int FRINGE_Y = TORUS_Y + 576;
+    private static final int SHAFT_Y = TORUS_Y + 704;
+    private static final int SHAFT_LIGHT_Y = TORUS_Y + 768;
+    private static final int LINES_Y = TORUS_Y + 832;
+    private static final int WHIRL_Y = TORUS_Y + 960;
+    private static final int SPARKLE_Y = TORUS_Y + 1024;
+
+    private static final double[][] FRINGE_PROFILE = {{1.10, 1}, {1.03, 0.45}, {1, 0}};
+    private static final double[][] LINES_PROFILE = {{1.03, 1}, {1, 0}};
+    private static final double[][] FAN_PROFILE = {{1.65, 1}, {1.25, 0.5}, {1, 0}};
+    private static final double[][] SHAFT_COLOURS = {{0, YELLOW}, {0.10, 0xA0FF50}, {0.25, 0x30F080}, {0.40, 0x30E0F0}, {0.52, 0xFF50E8},
+            {0.68, 0xFF40D0}, {0.80, 0x6080FF}, {0.92, 0x40F0A0}, {1, 0x40F0A0}};
+    private static final Rings FIELD_RINGS = new Rings(new double[][]{{0, PINK}}, new double[][]{{0, PALE}});
+    private static final Rings SHOCKWAVE_RINGS = new Rings(
+            new double[][]{{0, 0x00FFFF}, {0.1, 0x00FFFF}, {0.21, 0x44FFB0}, {0.34, 0xFF50FF}, {0.52, 0xFFE040}},
+            new double[][]{{0, 0xFF7F00}, {0.17, 0xFFFF00}, {0.34, 0xFFFF46}});
 
     MoveMindstorm() {
-        super("maxmindstorm", "Max Mindstorm", 769, 6.1);
+        this(userShot(0, SHOT - 0.02, createPose(6, 2.3, 0.35, 0.78, 60), createPose(3, 2.5, 0.35, 0.95, 60)),
+                userShot(SHOT - 0.02, DOWN, createPose(30, 2.6, 0.5, 1.05, 66, 0.1), createPose(36, 3.0, 0.6, 1.25, 66, 0.2)),
+                targetShot(DOWN, BEAMS, createPose(26, 5.2, 1.4, 1.5, 64), createPose(18, 4.9, 1.6, 1.2, 64)),
+                targetShot(BEAMS, SHOCKWAVE, createPose(14, 4.6, 1.2, 1.2, 66), createPose(8, 5.2, 1.5, 1.7, 66)),
+                endingShot(SHOCKWAVE, 6.1));
+    }
+
+    MoveMindstorm(Shot... shots) {
+        super("Max Mindstorm", 6.1, SHOT, flinchAt(RINGS_LAND, SHOCKWAVE), shots, playAlways("mindstorm", 4 / 60.0),
+                playOnHit("mindstorm_shock", 250 / 60.0));
     }
 
     @Override
-    public double launch() {
-        return SHOT;
-    }
-
-    @Override
-    public Beat[] beats() {
-        return new Beat[]{new Beat("a dark whirl gathers", CHARGE), new Beat("a ring of light round its head", CIRCLE),
-                new Beat("rings of power shot out", SHOT), new Beat("they come down on the target", DOWN),
-                new Beat("hit: the floor lights up", RING_AT), new Beat("the column bursts up", BEAMS),
-                new Beat("shock: rings over the pink floor", LAST)};
-    }
-
-    @Override
-    public Cue[] sounds() {
-        return new Cue[]{new Cue("mindstorm", 4 / 60.0, Cue.ALWAYS), new Cue("mindstorm_shock", 250 / 60.0, Cue.HIT)};
-    }
-
-    @Override
-    public MaxMoveCam.Shot[] shots() {
-        return new MaxMoveCam.Shot[]{
-                MaxMoveCam.shot(0, SHOT - 0.02, MaxMoveCam.USER, MaxMoveCam.pose(6, 2.3, 0.35, 0.78, 60),
-                        MaxMoveCam.pose(3, 2.5, 0.35, 0.95, 60)),
-                MaxMoveCam.shot(SHOT - 0.02, DOWN, MaxMoveCam.USER, MaxMoveCam.pose(30, 2.6, 0.5, 1.05, 66, 0.1),
-                        MaxMoveCam.pose(36, 3.0, 0.6, 1.25, 66, 0.2)),
-                MaxMoveCam.shot(DOWN, BEAMS, MaxMoveCam.TARGET, MaxMoveCam.pose(26, 5.2, 1.4, 1.5, 64),
-                        MaxMoveCam.pose(18, 4.9, 1.6, 1.2, 64)),
-                MaxMoveCam.shot(BEAMS, LAST, MaxMoveCam.TARGET, MaxMoveCam.pose(14, 4.6, 1.2, 1.2, 66),
-                        MaxMoveCam.pose(8, 5.2, 1.5, 1.7, 66)),
-                MaxMoveCam.ending(LAST, 6.1)};
-    }
-
-    @Override
-    public void draw(Scene s, double t, Painter p) {
-        user(s, p, t);
-        coil(s, p, t);
-        for (Body b : s.targets.length > 0 ? s.targets : new Body[]{s.user}) {
-            target(s, p, b, t);
-        }
-    }
-
-    private static double[] over(Scene s) {
-        double ku = s.ku();
-        return new double[]{s.user.x() + s.fwd[0] * ku * 0.25, s.user.y() + s.user.h() + ku * 0.28, s.user.z() + s.fwd[2] * ku * 0.25};
-    }
-
-    private static void user(Scene s, Painter p, double t) {
-        if (t > DOWN + 0.2) return;
-        double ku = s.ku();
-        double open = outCubic((t - CHARGE) / 0.45);
-        double left = quarter((SHOT + 0.45 - t) / 0.3);
-        double[] over = over(s);
-        windup(s, p, t, CHARGE, SHOT, FIELD, false);
-        if (left > 0) {
-            int f = (int) Math.floor(t * 10) & 3;
-            double[] back = add(over, mul(s.fwd, -ku * 0.12));
-            double spin = -Math.floor(t * 20) * 0.16;
-            double r = ku * 0.46 * open;
-            double[] a = add(mul(s.side, Math.cos(spin) * r), new double[]{0, Math.sin(spin) * r, 0});
-            double[] b = add(mul(s.side, -Math.sin(spin) * r), new double[]{0, Math.cos(spin) * r, 0});
-            p.piece(corners(back, a, b), 64 * f, VORTEX, 64 * f + 64, VORTEX + 64, argb(WHITE, left * p.nearFade(back)), false);
-        }
-        if (t < CIRCLE + 0.35) {
-            double[] at = lerp(s.atStart(0.15), over, smooth((t - 0.1) / (CIRCLE - 0.15)));
-            double near = p.nearFade(at);
-            double k = window(t, CHARGE, CIRCLE + 0.35, 0.1, 0.15);
-            square(p, at, p.fit(at, ku * (0.34 + 0.16 * smooth(t / CIRCLE)) * k), Math.floor(t * 12) * 0.4,
-                    64 * ((int) Math.floor(t * 12) & 3), SPARKLE, 64, argb(WHITE, near), false);
-            p.light(at, p.fit(at, ku * 0.22 * k), HOT, 0.6 * k);
-        }
-        burst(s, p, over, ku * 1.9, 0, 26, t - CIRCLE, 0.7, STREAK, ku * 0.05, new int[]{WHITE, CYAN, YELLOW, HOT}, true, 1501);
-        if (t >= CIRCLE && left > 0) {
-            double u = t - CIRCLE;
-            double r = ku * 0.52 * (outCubic(u / 0.3) + 0.12 * Math.sin(Math.min(1, u / 0.45) * Math.PI));
-            torus(p, over, r, r * 0.17, add(s.fwd, new double[]{0, -0.12, 0}), Math.floor(t * 30) * 0.12, TORUS, 32, argb(WHITE, left));
-            double flash = 1 - u / 0.3;
-            if (flash > 0) {
-                corona(p, over, p.fit(over, ku * (0.5 + 0.8 * outCubic(u / 0.3))), t, argb(PALE, quarter(flash) * p.nearFade(over)));
-            }
-        }
-    }
-
-    private static double[] corners(double[] at, double[] a, double[] b) {
-        double[] q = new double[12];
-        for (int k = 0; k < 4; k++) {
-            double i = k == 1 || k == 2 ? 1 : -1;
-            double j = k >= 2 ? 1 : -1;
-            for (int d = 0; d < 3; d++) {
-                q[k * 3 + d] = at[d] + a[d] * i + b[d] * j;
-            }
-        }
-        return q;
-    }
-
-    private static void coil(Scene s, Painter p, double t) {
-        if (t < SHOT || t > BEAMS + 0.4) return;
-        Body b = s.target();
-        double ku = s.ku();
-        double kt = s.kt(b);
-        double[] from = over(s);
-        double[] top = add(lerp(from, b.at(0.5), 0.5), new double[]{0, Math.max(ku * 2.2, kt * 1.3), 0});
-        for (int i = 0; i < COIL; i++) {
-            double go = SHOT + 0.10 * i;
-            double land = DOWN + 0.30 + 0.07 * i;
-            if (t < go) continue;
-            double k = smooth((t - go) / (land - go));
-            double u = t - land;
-            double[] end = {b.x(), b.y() + kt * (1.15 + 0.72 * i), b.z()};
-            double[] at = curve(from, top, end, k);
-            double lean = 0.16 * Math.sin(t * 2.2 + i * 1.1);
-            double[] flat = {0.10 + lean, 1, 0.22 + 0.12 * Math.cos(t * 1.9 + i * 0.9)};
-            double[] along = norm(sub(curve(from, top, end, Math.min(1, k + 0.03)), curve(from, top, end, Math.max(0, k - 0.03))));
-            double[] face = norm(lerp(along, flat, smooth((k - 0.45) / 0.5)));
-            double r = lerp(ku * 0.52, kt * (2.25 - 0.25 * i), k) * (1 + 0.03 * Math.sin(t * 5 + i));
-            double gone = smooth((t - BEAMS + 0.10 - 0.05 * i) / 0.35);
-            at = add(at, new double[]{0, kt * 1.6 * gone, 0});
-            torus(p, at, r * (1 - 0.8 * gone), r * lerp(0.17, 0.125, k), face, Math.floor(t * 30) * 0.09 * (i % 2 == 0 ? 1 : -1) + i,
-                    TORUS + (i % 2 == 0 ? 0 : 32), 32, argb(WHITE, quarter(1.25 - gone)));
-            if (u >= 0 && u < 0.35 && i == 0) {
-                wave(p, new double[]{b.x(), b.y() + 0.03, b.z()}, kt * 3.4, u * 2.5, FIELD, 0, quarter(1.2 - u / 0.35));
-            }
-        }
-    }
-
-    private static int floorAt(double t) {
-        double u = t - RING_AT;
-        int turn = (int) Math.floor(t * 7) & 1;
-        if (u < 0.08) return 0;
-        if (u < 0.20) return 1;
-        if (u < 0.36) return 2;
-        if (t < BEAMS) return 3 + turn;
-        if (t < LAST) return turn == 0 ? 5 : 3;
-        return t < LAST + 0.6 ? 3 + turn : t < LAST + 0.95 ? 6 : 7;
-    }
-
-    private static void target(Scene s, Painter p, Body b, double t) {
-        double kt = s.kt(b);
-        double half = kt * 4.1;
-        if (t < RING_AT) return;
-        double[] foot = {b.x(), b.y() + 0.02 + kt * 0.002, b.z()};
-        double left = quarter(1 - smooth((t - LAST - 1.0) / 0.3));
-        double u = t - RING_AT;
-        int f = floorAt(t);
-        ground(p, foot, half, Math.floor(t * 12) * 0.035, 128 * (f % 2), FLOOR + 128 * (f / 2), 128, argb(WHITE, left));
-        double flash = u < 0.06 ? u / 0.06 : 1 - (u - 0.06) / 0.35;
-        if (flash > 0) p.lightOn(b, 0.2, kt * 1.5, PALE, flash);
-        if (t < LAST + 0.15) {
-            double up = smooth((u - 0.25) / 0.2);
-            double out = half * 0.80;
-            int g = (int) Math.floor(t * 9) & 3;
-            double gone = quarter((LAST + 0.15 - t) / 0.15);
-            if (up > 0) {
-                lathe(p, OUT, foot, out, kt * 0.62 * up, Math.floor(t * 12) * 0.035, FRINGE + 32 * g, 32, 32, 1, argb(WHITE, gone), false,
-                        BOTH);
-            }
-            for (int i = 0; i < 3; i++) {
-                double c = (u - 0.3) / 0.7 - i / 3.0;
-                double k = c - Math.floor(c);
-                if (c < 0 || t - k * 0.7 > LAST - 0.4) continue;
-                long gen = (long) Math.floor(c) * 3 + i;
-                lathe(p, UPRIGHT, new double[]{foot[0], foot[1] + kt * 1.3 * k * k, foot[2]}, half * (0.30 + 0.16 * (gen % 3)),
-                        kt * (t < BEAMS ? 1.5 : 2.4) * outCubic(k * 2.5), gen * 1.7, LINES + 64 * (int) (gen & 1), 64, 32, 2,
-                        argb(WHITE, quarter(2.4 * (1 - k))), false, BOTH);
-            }
-        }
-        rising(s, p, foot, half * 0.8, kt * 2.2, 34, 0.8, t, RING_AT + 0.1, LAST + 0.5, SPARK, kt * 0.06,
-                new int[]{WHITE, CYAN, YELLOW, PALE}, 1511);
-        if (t >= BEAMS) column(s, p, b, t, kt);
-        shock(s, p, t - LAST, look("maxmindstorm", PINK, CYAN).bare(), 3.6);
-    }
-
-    private static final double[][] OUT = {{1.10, 1}, {1.03, 0.45}, {1, 0}};
-    private static final double[][] UPRIGHT = {{1.03, 1}, {1, 0}};
-    private static final double[][] FAN = {{1.65, 1}, {1.25, 0.5}, {1, 0}};
-    private static final double[][] RUN = {{0, YELLOW}, {0.10, 0xA0FF50}, {0.25, 0x30F080}, {0.40, 0x30E0F0}, {0.52, 0xFF50E8},
-            {0.68, 0xFF40D0}, {0.80, 0x6080FF}, {0.92, 0x40F0A0}, {1, 0x40F0A0}};
-
-    private static void shaft(Painter p, double[] a, double[] b, double r, double flare, double t, int rgb, double shown) {
-        double h = len(sub(b, a));
-        if (r <= 0 || h <= 0) return;
-        int n = (int) Math.max(3, Math.min(30, Math.round(h / Math.max(r * 0.42, h / 30))));
-        double[][] way = line(a, b, n);
-        Wide w = (i, x, g) -> r * lerp(1, flare, (double) i / n);
-        tube(p, way, (i, x, g) -> w.at(i, x, g) * 0.60, MoveStrike.BEAM_CORE, t * 170, 0, argb(mixRgb(rgb, WHITE, 0.55), shown), NEAR);
-        tube(p, way, w, SHAFT, t * 120, -Math.floor(t * 30) * 0.05, argb(rgb, shown), NEAR);
-        tube(p, way, w, SHAFT_LIGHT, t * 150, -Math.floor(t * 30) * 0.05, argb(WHITE, shown), NEAR);
-    }
-
-    static void beam(Painter p, double[] a, double[] b, double halfW, double flare, double slide, int rgb, double shown) {
-        double h = len(sub(b, a));
-        if (halfW <= 0 || h <= 0) return;
-        double[] side = norm(cross(sub(b, a), sub(p.eye, mul(add(a, b), 0.5))));
-        int n = (int) Math.max(3, Math.min(12, Math.round(h / (halfW * 2))));
-        double[][] l = line(a, b, n);
-        double[][] r = line(a, b, n);
-        for (int i = 0; i <= n; i++) {
-            double w = halfW * lerp(1, flare, (double) i / n);
-            l[i] = add(l[i], mul(side, w));
-            r[i] = sub(r[i], mul(side, w));
-        }
-        band(p, l, r, SHAFT + 4, 16, 16, slide, argb(rgb, shown), false);
-        band(p, l, r, SHAFT_LIGHT + 4, 16, 16, slide, argb(WHITE, shown), false);
-    }
-
-    private static void column(Scene s, Painter p, Body b, double t, double kt) {
-        double u = t - BEAMS;
-        double over = t - LAST;
-        double thin = over < 0 ? 1 : 1 - smooth(over / 0.3);
-        double flash = u < 0.06 ? u / 0.06 : 1 - (u - 0.06) / 0.4;
-        double[] foot = {b.x(), b.y() + 0.03, b.z()};
-        if (flash > 0) {
-            p.lightOn(b, 0.4, kt * 1.6, WHITE, flash);
-            double[] mid = p.onFront(b, 0.4);
-            corona(p, mid, p.fit(mid, kt * (0.6 + 2.2 * outCubic(u / 0.4))), t, argb(YELLOW, quarter(flash) * p.nearFade(mid)));
-        }
-        if (thin <= 0) return;
-        int rgb = keyColour(RUN, u / (LAST - BEAMS));
-        double h = kt * 8.5 * outCubic(u / 0.3);
-        double r = kt * 0.74 * (0.4 + 0.6 * outCubic(u / 0.35)) * (1 + 0.05 * Math.sin(Math.floor(t * 20) * 2.1)) * thin;
-        shaft(p, foot, add(foot, new double[]{0, h, 0}), r, 1.15, t, rgb, 1);
+    void drawUser(Scene scene, Painter painter, double t) {
+        double[] abovePos = add(scene.user.feet(scene.user.height(), scene.getUserSize() * 0.28),
+                mul(mul(scene.forward, scene.getUserSize()), 0.25));
+        if (t <= DOWN + 0.2) drawCharge(scene, painter, t, abovePos);
+        if (t > BEAMS + 0.4) return;
         for (int i = 0; i < 6; i++) {
-            double go = u - 0.05 * i;
-            if (go <= 0) continue;
-            double az = 2 * Math.PI * (i + 0.5 * hash(s.seed + 1521, i)) / 6;
-            double d = kt * (0.9 + 0.5 * hash(s.seed + 1522, i));
-            double lean = 0.10 + 0.14 * hash(s.seed + 1523, i);
-            double tall = kt * (3.2 + 2.6 * hash(s.seed + 1524, i)) * outCubic(go / 0.3);
-            double[] at = {b.x() + Math.cos(az) * d, b.y() + 0.03, b.z() + Math.sin(az) * d};
-            double[] to = {at[0] + Math.cos(az) * tall * lean, at[1] + tall, at[2] + Math.sin(az) * tall * lean};
-            beam(p, at, to, kt * (0.13 + 0.08 * hash(s.seed + 1525, i)) * thin, 1.5, t * 150 + 40 * i, RAINBOW[i % RAINBOW.length], 1);
+            if (t >= SHOT + 0.10 * i) drawRing(scene, painter, scene.getTarget(), t, abovePos, i);
         }
-        for (int i = 0; i < 3 && over < 0; i++) {
-            double c = u / 0.5 - i / 3.0;
-            double k = c - Math.floor(c);
-            if (c < 0) continue;
-            long gen = (long) Math.floor(c) * 3 + i;
-            lathe(p, FAN, foot, kt * (0.75 + 0.45 * (gen % 3)), kt * (2.2 + 1.2 * (gen % 2)) * outCubic(k * 2), gen * 2.3,
-                    LINES + 64 * (int) (gen & 1), 64, 32, 2, argb(WHITE, quarter(2.2 * (1 - k))), false, BOTH);
-        }
-        for (int i = 0; i < 4 && over < 0; i++) {
-            double c = u / 0.7 - i / 4.0;
-            double k = c - Math.floor(c);
-            if (c < 0) continue;
-            MoveStrike.ribbon(p, b, kt * (0.8 + 3.6 * k), kt * (1.0 + 0.9 * k), i * 1.9 + t * 5, 2.4,
-                    kt * 0.22 * Math.sin(Math.PI * Math.min(1, 0.15 + k)), kt * 0.9, MoveStrike.CYAN_RIBBON, t,
-                    argb(WHITE, quarter(2.2 * (1 - k))));
-        }
-        burst(s, p, b.at(0.3), kt * 5, 0, 24, u, 0.5, STREAK, kt * 0.12, RAINBOW, true, 1531);
     }
 
-    private static int keyColour(double[][] keys, double u) {
-        return MaxMoveKit.colour(keys, clamp01(u));
+    private static void drawCharge(Scene scene, Painter painter, double t, double[] abovePos) {
+        double userSize = scene.getUserSize();
+        double opacity = toQuarters((SHOT + 0.45 - t) / 0.3);
+        double sinceCircle = t - CIRCLE;
+        drawWindUp(scene, painter, t, CHARGE, SHOT, FLOW_FLOOR, 0xE03CC0, 0xFFC8F4, false, 1);
+        double[] behind = add(abovePos, mul(scene.forward, -userSize * 0.12));
+        drawPlane(painter, behind, scene.getUprightAxes(userSize * 0.46 * easeOut((t - CHARGE) / 0.45), -Math.floor(t * 20) * 0.16),
+                64 * getLoopFrame(t, 10, 4), WHIRL_Y, 64, opacity * painter.getNearFade(behind));
+        if (t < CIRCLE + 0.35) {
+            double[] pos = lerp(scene.getMoveStart(0.15), abovePos, smooth((t - 0.1) / (CIRCLE - 0.15)));
+            double strength = fadeInOut(t, CHARGE, CIRCLE + 0.35, 0.1, 0.15);
+            drawSquare(painter, pos, painter.limitGlowSize(pos, userSize * (0.34 + 0.16 * smooth(t / CIRCLE)) * strength),
+                    Math.floor(t * 12) * 0.4, 64 * getLoopFrame(t, 12, 4), SPARKLE_Y, 64, painter.getNearFade(pos));
+            painter.drawLight(pos, painter.limitGlowSize(pos, userSize * 0.22 * strength), HOT_PINK, 0.6 * strength);
+        }
+
+        drawBurst(scene, painter, abovePos, userSize * 1.9, 0, 26, sinceCircle, 0.7, STREAK, userSize * 0.05,
+                new int[]{WHITE, CYAN, YELLOW, HOT_PINK}, true, 1501);
+        if (sinceCircle < 0 || opacity <= 0) return;
+        double radius = userSize * 0.52 * (easeOut(sinceCircle / 0.3) + 0.12 * Math.sin(Math.min(1, sinceCircle / 0.45) * Math.PI));
+        drawTorus(painter, abovePos, radius, radius * 0.17, add(scene.forward, up(-0.12)), Math.floor(t * 30) * 0.12, TORUS_Y,
+                white(opacity));
+        drawCorona(painter, abovePos, painter.limitGlowSize(abovePos, userSize * (0.5 + 0.8 * easeOut(sinceCircle / 0.3))), t,
+                argb(PALE, toQuarters(1 - sinceCircle / 0.3) * painter.getNearFade(abovePos)));
+    }
+
+    private static void drawRing(Scene scene, Painter painter, Body body, double t, double[] from, int i) {
+        double userSize = scene.getUserSize();
+        double targetSize = scene.getTargetSize(body);
+        double shotAt = SHOT + 0.10 * i;
+        double landsAt = DOWN + 0.30 + 0.07 * i;
+        double progress = smooth((t - shotAt) / (landsAt - shotAt));
+        double sinceLanding = t - landsAt;
+        double[] top = add(lerp(from, body.atHeight(0.5), 0.5), up(Math.max(userSize * 2.2, targetSize * 1.3)));
+        double[] end = body.feet(targetSize * (1.15 + 0.72 * i));
+        double[] flatAxis = {0.10 + 0.16 * Math.sin(t * 2.2 + i * 1.1), 1, 0.22 + 0.12 * Math.cos(t * 1.9 + i * 0.9)};
+        double[] flightDirection = normalise(sub(getCurvePoint(from, top, end, Math.min(1, progress + 0.03)),
+                getCurvePoint(from, top, end, Math.max(0, progress - 0.03))));
+        double radius = lerp(userSize * 0.52, targetSize * (2.25 - 0.25 * i), progress) * (1 + 0.03 * Math.sin(t * 5 + i));
+        double fadeOut = smooth((t - BEAMS + 0.10 - 0.05 * i) / 0.35);
+        drawTorus(painter, add(getCurvePoint(from, top, end, progress), up(targetSize * 1.6 * fadeOut)), radius * (1 - 0.8 * fadeOut),
+                radius * lerp(0.17, 0.125, progress), normalise(lerp(flightDirection, flatAxis, smooth((progress - 0.45) / 0.5))),
+                Math.floor(t * 30) * 0.09 * (i % 2 == 0 ? 1 : -1) + i, TORUS_Y + 32 * (i % 2), white(toQuarters(1.25 - fadeOut)));
+        if (sinceLanding >= 0 && sinceLanding < 0.35 && i == 0) {
+            drawWave(painter, body.feet(0.03), targetSize * 3.4, sinceLanding * 2.5, FIELD_RINGS, 0, toQuarters(1.2 - sinceLanding / 0.35));
+        }
+    }
+
+    private static int getFloorFrame(double t) {
+        double sinceLanding = t - RINGS_LAND;
+        int flicker = getLoopFrame(t, 7, 2);
+        if (sinceLanding < 0.36) {
+            if (sinceLanding < 0.08) return 0;
+            return sinceLanding < 0.20 ? 1 : 2;
+        }
+        if (t >= BEAMS && t < SHOCKWAVE) {
+            return flicker == 0 ? 5 : 3;
+        }
+        if (t < SHOCKWAVE + 0.6) return 3 + flicker;
+        return t < SHOCKWAVE + 0.95 ? 6 : 7;
+    }
+
+    @Override
+    void drawTarget(Scene scene, Painter painter, Body body, double t) {
+        double targetSize = scene.getTargetSize(body);
+        double floorSize = targetSize * 4.1;
+        double sinceLanding = t - RINGS_LAND;
+        if (sinceLanding < 0) return;
+
+        double[] foot = body.feet(0.02, targetSize * 0.002);
+        drawMark(painter, foot, floorSize, Math.floor(t * 12) * 0.035, FLOOR_Y, getFloorFrame(t),
+                toQuarters(1 - smooth((t - SHOCKWAVE - 1.0) / 0.3)));
+        painter.drawLightOn(body, 0.2, targetSize * 1.5, PALE, getFlashStrength(sinceLanding, 0.06, 0.35));
+        double rise = smooth((sinceLanding - 0.25) / 0.2);
+        if (rise > 0) {
+            drawCurvedWall(painter, FRINGE_PROFILE, foot, floorSize * 0.80, targetSize * 0.62 * rise, Math.floor(t * 12) * 0.035,
+                    FRINGE_Y + 32 * getLoopFrame(t, 9, 4), 32, 32, 1, white(toQuarters((SHOCKWAVE + 0.15 - t) / 0.15)));
+        }
+
+        for (int i = 0; i < 3 && t < SHOCKWAVE + 0.15; i++) {
+            double cycles = (sinceLanding - 0.3) / 0.7 - i / 3.0;
+            double progress = fraction(cycles);
+            if (cycles < 0 || t - progress * 0.7 > SHOCKWAVE - 0.4) continue;
+            long cycleId = (long) Math.floor(cycles) * 3 + i;
+            drawCurvedWall(painter, LINES_PROFILE, add(foot, up(targetSize * 1.3 * progress * progress)),
+                    floorSize * (0.30 + 0.16 * (cycleId % 3)), targetSize * (t < BEAMS ? 1.5 : 2.4) * easeOut(progress * 2.5), cycleId * 1.7,
+                    LINES_Y + 64 * (int) (cycleId & 1), 64, 32, 2, white(toQuarters(2.4 * (1 - progress))));
+        }
+
+        drawRising(scene, painter, foot, floorSize * 0.8, targetSize * 2.2, 34, 0.8, t, RINGS_LAND + 0.1, SHOCKWAVE + 0.5, SPARK,
+                targetSize * 0.06, new int[]{WHITE, CYAN, YELLOW, PALE}, 1511);
+        if (t >= BEAMS) drawColumn(scene, painter, body, t, targetSize);
+        drawShock(scene, painter, t - SHOCKWAVE, 3.6, 0xFFFFD2, SPARK, 0xFFE0F8, SHOCKWAVE_RINGS);
+    }
+
+    static void drawBeam(Painter painter, double[] from, double[] to, double halfWidth, double flare, double slide, int rgb) {
+        double length = lengthOf(sub(to, from));
+        if (halfWidth <= 0 || length <= 0) return;
+        double[] side = normalise(cross(sub(to, from), sub(painter.cameraPos, mul(add(from, to), 0.5))));
+        int pieces = (int) Math.max(3, Math.min(12, Math.round(length / (halfWidth * 2))));
+        double[][] leftEdge = createLine(from, to, pieces);
+        double[][] rightEdge = createLine(from, to, pieces);
+        for (int i = 0; i <= pieces; i++) {
+            double[] offset = mul(side, halfWidth * lerp(1, flare, (double) i / pieces));
+            leftEdge[i] = add(leftEdge[i], offset);
+            rightEdge[i] = sub(rightEdge[i], offset);
+        }
+        drawBand(painter, leftEdge, rightEdge, SHAFT_Y + 4, 16, slide, argb(rgb, 1));
+        drawBand(painter, leftEdge, rightEdge, SHAFT_LIGHT_Y + 4, 16, slide, UNTINTED);
+    }
+
+    private static void drawColumn(Scene scene, Painter painter, Body body, double t, double targetSize) {
+        double sinceBeams = t - BEAMS;
+        double sinceShockwave = t - SHOCKWAVE;
+        double thinning = sinceShockwave < 0 ? 1 : 1 - smooth(sinceShockwave / 0.3);
+        double flashStrength = getFlashStrength(sinceBeams, 0.06, 0.4);
+        double[] foot = body.feet(0.03);
+        double[] mid = painter.getPosInFront(body, 0.4);
+        painter.drawLightOn(body, 0.4, targetSize * 1.6, WHITE, flashStrength);
+        drawCorona(painter, mid, painter.limitGlowSize(mid, targetSize * (0.6 + 2.2 * easeOut(sinceBeams / 0.4))), t,
+                argb(YELLOW, toQuarters(flashStrength) * painter.getNearFade(mid)));
+        if (thinning <= 0) return;
+        double radius = targetSize * 0.74 * (0.4 + 0.6 * easeOut(sinceBeams / 0.35)) * (1 + 0.05 * Math.sin(Math.floor(t * 20) * 2.1))
+                * thinning;
+        drawShaft(painter, foot, targetSize * 8.5 * easeOut(sinceBeams / 0.3), radius, t,
+                getKeyedColour(SHAFT_COLOURS, clamp01(sinceBeams / (SHOCKWAVE - BEAMS))));
+        for (int i = 0; i < 6; i++) {
+            double[] dir = getDirection(scene.getSliceAngle(i, 0.5, 1521, 6), 0);
+            double[] from = add(foot, mul(dir, targetSize * (0.9 + 0.5 * scene.hash(1522, i))));
+            double height = targetSize * (3.2 + 2.6 * scene.hash(1524, i)) * easeOut((sinceBeams - 0.05 * i) / 0.3);
+            double[] to = add(from, add(mul(mul(dir, height), 0.10 + 0.14 * scene.hash(1523, i)), up(height)));
+            drawBeam(painter, from, to, targetSize * (0.13 + 0.08 * scene.hash(1525, i)) * thinning, 1.5, t * 150 + 40 * i, RAINBOW[i % 5]);
+        }
+
+        for (int i = 0; i < 3 && sinceShockwave < 0; i++) {
+            double cycles = sinceBeams / 0.5 - i / 3.0;
+            double progress = fraction(cycles);
+            long cycleId = (long) Math.floor(cycles) * 3 + i;
+            if (cycles >= 0) {
+                drawCurvedWall(painter, FAN_PROFILE, foot, targetSize * (0.75 + 0.45 * (cycleId % 3)),
+                        targetSize * (2.2 + 1.2 * (cycleId % 2)) * easeOut(progress * 2), cycleId * 2.3, LINES_Y + 64 * (int) (cycleId & 1),
+                        64, 32, 2, white(toQuarters(2.2 * (1 - progress))));
+            }
+        }
+
+        if (sinceShockwave < 0) {
+            for (int i = 0; i < 4; i++) {
+                double cycles = sinceBeams / 0.7 - i / 4.0;
+                double progress = fraction(cycles);
+                if (cycles >= 0) {
+                    MoveStrike.drawCurlingRibbon(painter, body, targetSize * (0.8 + 3.6 * progress), targetSize * (1.0 + 0.9 * progress),
+                            i * 1.9 + t * 5, 2.4, targetSize * 0.22 * Math.sin(Math.PI * Math.min(1, 0.15 + progress)), targetSize * 0.9,
+                            MoveStrike.CYAN_RIBBON_Y, t, toQuarters(2.2 * (1 - progress)));
+                }
+            }
+        }
+        drawBurst(scene, painter, body.atHeight(0.3), targetSize * 5, 0, 24, sinceBeams, 0.5, STREAK, targetSize * 0.12, RAINBOW,
+                true, 1531);
+    }
+
+    private static void drawShaft(Painter painter, double[] foot, double height, double radius, double t, int rgb) {
+        if (height <= 0) return;
+        int pieces = (int) Math.max(3, Math.min(30, Math.round(height / Math.max(radius * 0.42, height / 30))));
+        double[][] points = createLine(foot, add(foot, up(height)), pieces);
+        TubeRadius radiusAt = (i, texel, around) -> radius * lerp(1, 1.15, (double) i / pieces);
+        drawTube(painter, points, (i, texel, around) -> radiusAt.getRadius(i, texel, around) * 0.60, MoveStrike.BEAM_CORE_Y, t * 170, 0,
+                argb(mixRgb(rgb, WHITE, 0.55), 1));
+        drawTube(painter, points, radiusAt, SHAFT_Y, t * 120, -Math.floor(t * 30) * 0.05, argb(rgb, 1));
+        drawTube(painter, points, radiusAt, SHAFT_LIGHT_Y, t * 150, -Math.floor(t * 30) * 0.05, UNTINTED);
     }
 }

@@ -1,42 +1,46 @@
 package dev.raiddenplus.megafight;
 
+import com.cobblemon.mod.common.api.moves.Move;
 import com.cobblemon.mod.common.api.pokemon.PokemonProperties;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.google.gson.JsonArray;
 import dev.raiddenplus.RaidDenPlus;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
+import net.minecraft.sounds.*;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
+import java.util.function.Predicate;
 
-/** What some Rogue Megas bring into the fight beside themselves. */
 final class BossHelpers {
-    private static final int GAP = 30;
-    private static final int FIRST = 40;
-    private static final double RUN = 0.24;
-    private static final double NEAR = 7;
-    static final double SHARE = 0.5;
+    static final double HELPER_DAMAGE_SHARE = 0.5;
+    private static final String KAKUNA = "kakuna";
+    private static final int ACTION_GAP_TICKS = 30;
+    private static final int FIRST_ACTION_TICKS = 40;
+
+    private static final int STING_MOVE = 40;
+    private static final int THROW_TICKS = 26;
+    private static final int ICICLE = MegaFightNet.STAND_ICICLE;
+    private static final int ROCK = MegaFightNet.STAND_ROCK;
+    private static final int WALL = MegaFightNet.STAND_WALL;
+
+    private static final double RUN_SPEED = 0.24;
+    private static final double MAX_ATTACK_DISTANCE = 7;
+    private static final double ROCK_HALF_WIDTH = 1.5;
 
     private final class Helper implements BossBrain.Body {
         final Combatant body;
         final char letter;
         final BossBrain brain;
-        long next = fight.tick + FIRST;
+        long nextActionAt = fight.tick + FIRST_ACTION_TICKS;
         long runUntil;
-        double keep;
-        int sting;
-        ZaMoves.Move @Nullable [] knows;
-        @Nullable
-        ZaMoves.Move plan;
+        double stopDistance;
+        int stingMove;
+        ZaMoves.Move @Nullable [] knownMoves;
+        ZaMoves.@Nullable Move plannedMove;
         @Nullable
         Combatant pokemon;
         @Nullable
@@ -45,480 +49,405 @@ final class BossHelpers {
         Helper(Combatant body, char letter, JsonArray trees) {
             this.body = body;
             this.letter = letter;
-            this.brain = new BossBrain(trees, this);
+            brain = new BossBrain(trees, this);
         }
+
+        private Vec3 getPos() { return body.entity.position(); }
 
         void tick() {
             if (body.action != null) {
-                fight.helperAction(body);
-                if (body.action == null) next = fight.tick + GAP;
+                fight.moves.tickAction(body);
+                if (body.action == null) nextActionAt = fight.tick + ACTION_GAP_TICKS;
                 return;
             }
-            if (!aims() && !pick(false)) {
+
+            if (!hasTarget() && !pickTarget(false)) {
                 body.stand(null, 0.1, fight.tick);
                 return;
             }
-            Vec3 to = where();
+
+            Vec3 targetPos = getTargetPos();
             if (fight.tick < runUntil) {
-                Vec3 gap = new Vec3(to.x - body.entity.getX(), 0, to.z - body.entity.getZ());
-                if (gap.length() - body.halfWidth() > keep) {
-                    body.steer(gap.normalize().scale(RUN), 0.1, to, fight.tick);
+                Vec3 offset = BossAct.horizontalOffset(getPos(), targetPos);
+                if (offset.length() - body.halfWidth() > stopDistance) {
+                    body.steer(offset.normalize().scale(RUN_SPEED), 0.1, targetPos, fight.tick);
                     return;
                 }
                 runUntil = 0;
             }
-            if (knows != null) {
-                attacks(to);
-            } else if (sting > 0) {
-                if (!busy()) fight.helperMove(body, sting, "", pokemon, trainer);
-            } else {
-                brain.tick(fight.tick);
-            }
-            if (body.action == null && fight.tick >= runUntil) body.stand(where(), 0.1, fight.tick);
+
+            if (knownMoves != null) useKnownMoves(targetPos);
+            else if (stingMove <= 0) brain.tick(fight.tick);
+            else if (!isBusy()) useMove(stingMove, "");
+            if (body.action == null && fight.tick >= runUntil) body.stand(getTargetPos(), 0.1, fight.tick);
         }
 
-        private void attacks(Vec3 to) {
-            if (busy()) return;
-            if (plan == null) plan = knows[fight.random.nextInt(knows.length)];
-            double from = Math.min(plan.reach() * 0.6, NEAR);
-            if (Math.hypot(to.x - body.entity.getX(), to.z - body.entity.getZ()) - body.halfWidth() > from + 0.3) {
-                run(from, RUN);
+        private void useKnownMoves(Vec3 targetPos) {
+            if (isBusy()) return;
+            if (plannedMove == null) plannedMove = knownMoves[fight.random.nextInt(knownMoves.length)];
+            double attackDistance = Math.min(plannedMove.getReach() * 0.6, MAX_ATTACK_DISTANCE);
+            if (BossAct.horizontalDistance(targetPos, getPos()) - body.halfWidth() > attackDistance + 0.3) {
+                runTo(attackDistance, RUN_SPEED);
                 return;
             }
-            fight.helperMove(body, plan.num(), "", pokemon, trainer);
-            plan = null;
-            if (body.action == null) next = fight.tick + GAP;
+            useMove(plannedMove.number, "");
+            plannedMove = null;
+            if (body.action == null) nextActionAt = fight.tick + ACTION_GAP_TICKS;
         }
 
-        private boolean aims() {
-            return pokemon != null ? pokemon.alive() && pokemon.owner != null && pokemon.owner.active() == pokemon
-                    : trainer != null && fight.standing(trainer) != null;
+        private boolean hasTarget() {
+            if (pokemon != null) return pokemon.isOnField();
+            return trainer != null && fight.trainers.getTrainerPos(trainer) != null;
         }
 
-        private boolean pick(boolean partner) {
-            Fighter f = fight.anyone();
-            if (f == null) return false;
-            pokemon = partner || fight.standing(f) == null ? f.active() : null;
-            trainer = pokemon == null ? f : null;
-            return aims();
+        private boolean pickTarget(boolean prefersPokemon) {
+            Fighter fighter = fight.trainers.pickAnyFighter();
+            if (fighter == null) return false;
+            if (prefersPokemon || fight.trainers.getTrainerPos(fighter) == null) pokemon = fighter.activePartner();
+            else pokemon = null;
+            trainer = pokemon == null ? fighter : null;
+            return hasTarget();
         }
 
-        private Vec3 where() {
-            Vec3 at = pokemon != null ? pokemon.entity.position() : trainer == null ? null : fight.standing(trainer);
-            return at == null ? body.entity.position() : at;
+        private Vec3 getTargetPos() {
+            Vec3 pos;
+            if (pokemon != null) pos = pokemon.entity.position();
+            else if (trainer == null) pos = null;
+            else pos = fight.trainers.getTrainerPos(trainer);
+            if (pos == null) return getPos();
+            return pos;
         }
 
-        @Override
-        public boolean busy() {
-            return body.action != null || fight.tick < next || fight.tick < runUntil;
-        }
-
-        @Override
-        public boolean state(String what) {
-            if (what.startsWith("tag:")) return fight.bossTag(what.substring(4));
-            if (what.startsWith("follower")) return what.length() == 8 || what.charAt(8) == letter;
-            if (what.startsWith("gone")) return !has(what.charAt(4));
-            return what.equals("shown") || what.equals("clone");
+        @Override public boolean isBusy() {
+            return body.action != null || fight.tick < nextActionAt || fight.tick < runUntil;
         }
 
         @Override
-        public @Nullable Boolean tag(String tag) {
-            return tag.equals("AfterClearMega") ? Boolean.FALSE : fight.bossTag(tag) ? Boolean.TRUE : null;
+        public boolean isInState(String state) {
+            if (state.startsWith("tag:")) return fight.phases.hasBossTag(state.substring(4));
+            if (state.startsWith("follower")) return state.length() == 8 || state.charAt(8) == letter;
+            if (state.startsWith("gone")) return !hasHelper(state.charAt(4));
+            return state.equals("shown") || state.equals("clone");
         }
 
         @Override
-        public double distance(String to) {
-            Vec3 at = to.isEmpty() ? where() : fight.arenaPoint("", to);
-            return Math.max(0, Math.hypot(at.x - body.entity.getX(), at.z - body.entity.getZ()) - (to.isEmpty() ? body.halfWidth() : 0));
+        public @Nullable Boolean getTag(String tag) {
+            if (tag.equals("AfterClearMega")) return Boolean.FALSE;
+            if (fight.phases.hasBossTag(tag)) return Boolean.TRUE;
+            return null;
         }
 
         @Override
-        public boolean move(int waza, String at) {
-            return fight.helperMove(body, waza, at, pokemon, trainer);
+        public double getDistance(String target) {
+            boolean isTarget = target.isEmpty();
+            Vec3 goal = isTarget ? getTargetPos() : fight.arena.getArenaPoint("", target);
+            double ownWidth = isTarget ? body.halfWidth() : 0;
+            return Math.max(0, BossAct.horizontalDistance(goal, getPos()) - ownWidth);
         }
 
-        @Override
-        public boolean anim(int id) {
-            return false;
+        @Override public boolean useMove(int moveNumber, String target) {
+            return fight.turns.startHelperMove(body, moveNumber, target, pokemon, trainer);
         }
 
+        @Override public boolean playAnimation(int animationId) { return false; }
+
         @Override
-        public boolean run(double keep, double speed) {
-            this.keep = Math.max(1.5, keep);
+        public boolean runTo(double keep, double speed) {
+            this.stopDistance = Math.max(1.5, keep);
             runUntil = fight.tick + 60;
             return true;
         }
 
-        @Override
-        public boolean goTo(String point, double speed) {
-            return false;
-        }
+        @Override public boolean goTo(String point, double speed) { return false; }
 
         @Override
-        public boolean pause(double seconds) {
-            next = fight.tick + Math.round(seconds * 20);
+        public boolean waitFor(double seconds) {
+            nextActionAt = fight.tick + Math.round(seconds * 20);
             return true;
         }
 
-        @Override
-        public void set(String tag) {
-            if (tag.startsWith("Aim")) pick(!tag.equals("AimPlayer"));
+        @Override public void setTag(String tag) {
+            if (tag.startsWith("Aim")) pickTarget(!tag.equals("AimPlayer"));
         }
 
-        @Override
-        public double random() {
-            return fight.random.nextDouble();
+        @Override public double nextRandom() { return fight.random.nextDouble(); }
+    }
+
+    private final class Stand {
+        final int id = ++lastId;
+        final int kindAndFlags;
+        final Vec3 pos;
+        final Vec3 direction;
+        final double height;
+        final long landsAt;
+        final List<Integer> solids = new ArrayList<>();
+        boolean isPlaced;
+
+        Stand(int kindAndFlags, Vec3 pos, Vec3 direction, double height, int ticks) {
+            this.kindAndFlags = kindAndFlags;
+            this.pos = pos;
+            this.direction = direction;
+            this.height = height;
+            landsAt = fight.tick + ticks;
+            stands.add(this);
         }
+
+        void sendStep(int step, int ticks, double wear) {
+            fight.packets.sendEffect(MegaFightNet.FX_STAND, null, -1, id, pos, direction, height, ticks, kindAndFlags | step, wear);
+        }
+
+        void place(List<ObstacleShape.Part> parts) {
+            isPlaced = true;
+            sendStep(MegaFightNet.STAND_UP, 0, 0);
+            addSolids(solids, pos, parts);
+        }
+
+        boolean isKind(int kind) { return (kindAndFlags & MegaFightNet.STAND_THINGS) == kind; }
     }
 
     private final MegaFight fight;
     private final List<Helper> helpers = new ArrayList<>();
+    private final List<Stand> stands = new ArrayList<>();
+    private final List<Integer> whirlSolids = new ArrayList<>();
+    private int lastId;
 
-    BossHelpers(MegaFight fight) {
-        this.fight = fight;
+    BossHelpers(MegaFight fight) { this.fight = fight; }
+    int getCount() { return helpers.size(); }
+
+    int countSpecies() {
+        return (int) helpers.stream().map(helper -> helper.body.pokemon.getSpecies()).distinct().count();
     }
 
-    int count() {
-        return helpers.size();
+    private boolean hasHelper(char letter) {
+        return helpers.stream().anyMatch(helper -> helper.letter == letter);
     }
 
-    int kinds() {
-        Set<Object> out = new HashSet<>();
-        for (Helper h : helpers) {
-            out.add(h.body.pokemon.getSpecies());
-        }
-        return out.size();
-    }
-
-    private boolean has(char letter) {
-        for (Helper h : helpers) {
-            if (h.letter == letter) return true;
-        }
-        return false;
-    }
-
-    private static final int STING = 40;
-    private static final String KAKUNA = "kakuna";
-
-    void split(int many) {
-        String own = own();
-        String[] all = new String[many];
-        Arrays.fill(all, own);
-        call(true, all);
-    }
+    void callCopies(int count) { callHelpers(true, Collections.nCopies(count, getBossSpecies())); }
 
     void callOthers(boolean heated) {
-        if (heated) {
-            call(false, KAKUNA, KAKUNA, own());
-        } else {
-            call(false, KAKUNA, KAKUNA);
-        }
+        callHelpers(false, heated ? List.of(KAKUNA, KAKUNA, getBossSpecies()) : List.of(KAKUNA, KAKUNA));
     }
 
-    private String own() {
+    private String getBossSpecies() {
         return fight.boss.pokemon.getSpecies().getResourceIdentifier().getPath();
     }
 
-    private void call(boolean copies, String... kinds) {
-        JsonArray trees = ZaBosses.trees(own());
+    private void callHelpers(boolean copies, List<String> kinds) {
+        JsonArray trees = ZaBosses.getTrees(getBossSpecies());
         if (trees == null) return;
-        int many = kinds.length;
-        for (int i = 0; i < many && helpers.size() < many; i++) {
-            String species = kinds[i];
+        int wantedCount = kinds.size();
+        for (int i = 0; i < wantedCount && helpers.size() < wantedCount; i++) {
             char letter = (char) ('A' + i);
-            if (has(letter)) continue;
-            double turn = Math.PI * 2 * (i + 0.5) / many;
-            double out = fight.boss.halfWidth() + 3;
-            Vec3 at = fight.inside(fight.boss.entity.position().add(Math.cos(turn) * out, 0, Math.sin(turn) * out), 1);
-            Helper made = bring(species, at, copies, letter, trees);
-            if (made == null) return;
-            if (species.equals(KAKUNA)) made.sting = STING;
+            if (hasHelper(letter)) continue;
+            Vec3 direction = BossAct.directionFromAngle(Math.PI * 2 * (i + 0.5) / wantedCount);
+            Vec3 pos = fight.arena.keepInArena(fight.boss.entity.position().add(direction.scale(fight.boss.halfWidth() + 3)), 1);
+            Helper helper = spawnHelper(kinds.get(i), pos, copies, letter, trees);
+            if (helper == null) return;
+            if (kinds.get(i).equals(KAKUNA)) helper.stingMove = STING_MOVE;
         }
-        RaidDenPlus.LOGGER.debug("Mega fight {}: {} has {} helpers", fight.tick, own(), helpers.size());
     }
 
-    private @Nullable Helper bring(String species, Vec3 at, boolean copies, char letter, JsonArray trees) {
+    private @Nullable Helper spawnHelper(String species, Vec3 pos, boolean copies, char letter, JsonArray trees) {
         try {
-            String aspect = copies ? MegaFight.megaAspect(fight.boss.pokemon.getSpecies()) : null;
-            PokemonEntity e = MegaFight
-                    .body(fight.level,
-                            PokemonProperties.Companion.parse(species + " level=" + fight.boss.pokemon.getLevel() + " uncatchable=yes"
-                                    + (aspect == null ? "" : " " + aspect)).create(),
-                            aspect)
+            Pokemon boss = fight.boss.pokemon;
+            String aspect = copies ? BossMaker.getMegaAspect(boss.getSpecies()) : null;
+            String properties = species + " level=" + boss.getLevel() + " uncatchable=yes" + (aspect == null ? "" : " " + aspect);
+            PokemonEntity entity = BossMaker.createBody(fight.level, PokemonProperties.Companion.parse(properties).create(), aspect)
                     .entity();
             if (!copies) {
-                e.getPokemon().setScaleModifier(1.3f);
-                e.refreshDimensions();
+                entity.getPokemon().setScaleModifier(1.3f);
+                entity.refreshDimensions();
             }
-            e.moveTo(at.x, at.y, at.z, fight.boss.entity.getYRot(), 0);
-            e.setPersistenceRequired();
-            if (!fight.level.addFreshEntity(e)) {
-                MegaFights.LIVE.remove(e.getUUID());
+            entity.moveTo(pos.x, pos.y, pos.z, fight.boss.entity.getYRot(), 0);
+            entity.setPersistenceRequired();
+            if (!fight.level.addFreshEntity(entity)) {
+                MegaFights.LIVE_ENTITIES.remove(entity.getUUID());
                 return null;
             }
-            Helper made = new Helper(new Combatant(e, null, 1, 1), letter, trees);
-            helpers.add(made);
-            poof(e);
-            return made;
-        } catch (RuntimeException x) {
-            RaidDenPlus.LOGGER.warn("Mega fight: couldn't call a helper for {}: {}", species, x.toString());
+            Helper helper = new Helper(new Combatant(entity, null, 1, 1), letter, trees);
+            helpers.add(helper);
+            poof(entity);
+            return helper;
+        } catch (RuntimeException e) {
+            RaidDenPlus.LOGGER.warn("Mega fight: couldn't call a helper for {}: {}", species, e.toString());
             return null;
         }
     }
 
-    int pack() {
-        int n = 0;
-        for (Helper h : helpers) {
-            if (h.knows != null) n++;
-        }
-        return n;
+    int countPack() { return (int) helpers.stream().filter(helper -> helper.knownMoves != null).count(); }
+
+    boolean addToPack(String species, Vec3 pos, ZaMoves.Move... moves) {
+        Helper helper = null;
+        if (moves.length != 0) helper = spawnHelper(species, pos, false, 'P', new JsonArray());
+        if (helper != null) helper.knownMoves = moves;
+        return helper != null;
     }
 
-    boolean pack(String species, Vec3 at, ZaMoves.Move... knows) {
-        Helper made = knows.length == 0 ? null : bring(species, at, false, 'P', new JsonArray());
-        if (made != null) made.knows = knows;
-        return made != null;
-    }
-
-    void knocked() {
-        for (Helper h : List.copyOf(helpers)) {
-            if (h.knows == null) drop(h);
-        }
+    void onBossStunned() {
+        for (Helper helper : List.copyOf(helpers)) if (helper.knownMoves == null) removeHelper(helper);
         clearStands();
     }
 
     void tick() {
-        for (Stand s : List.copyOf(stands)) {
-            if (!s.down && fight.tick >= s.lands) land(s);
+        for (Stand stand : List.copyOf(stands)) {
+            if (stand.isPlaced || fight.tick < stand.landsAt) continue;
+            stand.place(ObstacleShape.getRockCollision());
+            playSound(stand.pos, SoundEvents.STONE_BREAK);
         }
-        for (Helper h : List.copyOf(helpers)) {
-            if (h.body.entity.isRemoved()) {
-                drop(h);
+        for (Helper helper : List.copyOf(helpers)) {
+            if (helper.body.entity.isRemoved()) {
+                removeHelper(helper);
                 continue;
             }
-            h.tick();
-            if (fight.over) return;
-            h.body.pose(fight.tick);
+            helper.tick();
+            if (fight.isOver) return;
+            helper.body.updatePose(fight.tick);
         }
     }
 
-    List<Combatant> bodies() {
-        List<Combatant> out = new ArrayList<>();
-        for (Helper h : helpers) {
-            if (!h.body.gone && h.body.alive()) out.add(h.body);
-        }
-        return out;
+    List<Combatant> getBodies() {
+        return helpers.stream().map(helper -> helper.body).filter(body -> !body.gone && body.isAlive()).toList();
     }
 
-    boolean ours(Combatant c) {
-        for (Helper h : helpers) {
-            if (h.body == c) return true;
-        }
-        return false;
+    void onBeaten(Combatant combatant) {
+        for (Helper helper : List.copyOf(helpers)) if (helper.body == combatant) removeHelper(helper);
     }
 
-    void beaten(Combatant c) {
-        for (Helper h : List.copyOf(helpers)) {
-            if (h.body == c) drop(h);
-        }
+    private void removeHelper(Helper helper) {
+        PokemonEntity entity = helper.body.entity;
+        helpers.remove(helper);
+        helper.body.hp = 0;
+        MegaFights.LIVE_ENTITIES.remove(entity.getUUID());
+        if (entity.isRemoved()) return;
+        poof(entity);
+        entity.discard();
     }
 
-    private void drop(Helper h) {
-        helpers.remove(h);
-        h.body.hp = 0;
-        MegaFights.LIVE.remove(h.body.entity.getUUID());
-        if (h.body.entity.isRemoved()) return;
-        poof(h.body.entity);
-        h.body.entity.discard();
+    private void poof(PokemonEntity entity) {
+        fight.level.sendParticles(ParticleTypes.POOF, entity.getX(), entity.getY() + entity.getBbHeight() * 0.5, entity.getZ(), 20,
+                entity.getBbWidth() * 0.5, entity.getBbHeight() * 0.3, entity.getBbWidth() * 0.5, 0.02);
     }
 
-    private void poof(PokemonEntity e) {
-        fight.level.sendParticles(ParticleTypes.POOF, e.getX(), e.getY() + e.getBbHeight() * 0.5, e.getZ(), 20, e.getBbWidth() * 0.5,
-                e.getBbHeight() * 0.3, e.getBbWidth() * 0.5, 0.02);
+    private void addSolids(List<Integer> solidIds, Vec3 pos, List<ObstacleShape.Part> parts) {
+        solidIds.addAll(fight.solids.add(parts.stream()
+                .map(part -> new AABB(pos.x + part.x() - part.halfX(), pos.y + part.bottom(), pos.z + part.z() - part.halfZ(),
+                pos.x + part.x() + part.halfX(), pos.y + part.top(), pos.z + part.z() + part.halfZ())).toList()));
     }
 
-    private static final int ICICLE = MegaFightNet.STAND_ICICLE;
-    private static final int ROCK = MegaFightNet.STAND_ROCK;
-    private static final int WALL = MegaFightNet.STAND_WALL;
-    private static final int THROWN = 26;
-    private static final double ROCK_HALF = 1.5;
-
-    private final class Stand {
-        final int id = ++ids;
-        final int what;
-        final Vec3 at, way;
-        final double high;
-        final long lands;
-        final List<Integer> stops = new ArrayList<>();
-        boolean down;
-
-        Stand(int what, Vec3 at, Vec3 way, double high, long lands) {
-            this.what = what;
-            this.at = at;
-            this.way = way;
-            this.high = high;
-            this.lands = lands;
-        }
-
-        void tell(int step, int ticks, double worn) {
-            fight.fx(MegaFightNet.FX_STAND, null, -1, id, at, way, high, ticks, what | step, worn);
-        }
-
-        void up(List<StandShape.Part> parts) {
-            down = true;
-            tell(MegaFightNet.STAND_UP, 0, 0);
-            stop(stops, at, parts);
-        }
-
-        boolean is(int thing) {
-            return (what & MegaFightNet.STAND_THINGS) == thing;
-        }
+    void placeIcicle(Vec3 pos) {
+        Vec3 base = new Vec3(Math.floor(pos.x) + 0.5, fight.arena.getFloorY(pos), Math.floor(pos.z) + 0.5);
+        new Stand(ICICLE, base, Vec3.ZERO, ObstacleShape.ICICLE_HEIGHT, 0).place(ObstacleShape.ICICLE_COLLISION);
+        playSound(base, SoundEvents.GLASS_BREAK);
     }
 
-    private final List<Stand> stands = new ArrayList<>();
-    private final List<Integer> whirls = new ArrayList<>();
-    private int ids;
-
-    private void stop(List<Integer> into, Vec3 at, List<StandShape.Part> parts) {
-        into.addAll(fight.solids.add(parts.stream()
-                .map(p -> new AABB(at.x + p.x() - p.halfX(), at.y + p.low(), at.z + p.z() - p.halfZ(), at.x + p.x() + p.halfX(),
-                        at.y + p.high(), at.z + p.z() + p.halfZ()))
-                .toList()));
-    }
-
-    void icicle(Vec3 at) {
-        Stand s = new Stand(ICICLE, new Vec3(Math.floor(at.x) + 0.5, fight.floor(at), Math.floor(at.z) + 0.5), Vec3.ZERO,
-                StandShape.ICICLE_HIGH, fight.tick);
-        stands.add(s);
-        s.up(StandShape.ICICLE_STOPS);
-        sound(s.at, SoundEvents.GLASS_BREAK);
-    }
-
-    void rock(Vec3 at) {
-        Vec3 foot = new Vec3(at.x, fight.floor(at), at.z);
+    void throwRock(Vec3 pos) {
+        Vec3 base = fight.arena.moveToFloor(pos);
         Vec3 from = fight.boss.entity.position().add(0, fight.boss.entity.getBbHeight() + 0.5, 0);
-        Stand s = new Stand(ROCK, foot, from.subtract(foot), StandShape.ROCK_HIGH, fight.tick + THROWN);
-        stands.add(s);
-        s.tell(MegaFightNet.STAND_THROWN, THROWN, 0);
+        new Stand(ROCK, base, from.subtract(base), ObstacleShape.ROCK_HEIGHT, THROW_TICKS)
+                .sendStep(MegaFightNet.STAND_THROWN, THROW_TICKS, 0);
     }
 
-    private void land(Stand s) {
-        s.up(StandShape.rockStops());
-        sound(s.at, SoundEvents.STONE_BREAK);
-    }
-
-    List<Vec3> setOff() {
-        List<Vec3> out = new ArrayList<>();
-        for (Stand s : List.copyOf(stands)) {
-            if (!s.is(ROCK)) continue;
-            out.add(s.at);
-            gone(s, MegaFightNet.STAND_BLOWN);
-        }
-        return out;
+    List<Vec3> blowUpRocks() {
+        List<Stand> rocks = stands.stream().filter(stand -> stand.isKind(ROCK)).toList();
+        for (Stand stand : rocks) removeStand(stand, MegaFightNet.STAND_BLOWN);
+        return rocks.stream().map(stand -> stand.pos).toList();
     }
 
     void breakRocks(Shot shot) {
-        for (Stand s : List.copyOf(stands)) {
-            if (!s.is(ROCK) || !s.down || !shot.touches(new AABB(s.at.x - ROCK_HALF, s.at.y, s.at.z - ROCK_HALF, s.at.x + ROCK_HALF,
-                    s.at.y + 2 * ROCK_HALF, s.at.z + ROCK_HALF)))
+        for (Stand stand : List.copyOf(stands)) {
+            if (!stand.isKind(ROCK) || !stand.isPlaced) continue;
+            Vec3 pos = stand.pos;
+            AABB rockBox = new AABB(pos.x - ROCK_HALF_WIDTH, pos.y, pos.z - ROCK_HALF_WIDTH, pos.x + ROCK_HALF_WIDTH,
+                    pos.y + 2 * ROCK_HALF_WIDTH, pos.z + ROCK_HALF_WIDTH);
+            if (!shot.touches(rockBox)) {
                 continue;
-            gone(s, MegaFightNet.STAND_BROKEN);
-            fight.rockBroken(s.at);
+            }
+            removeStand(stand, MegaFightNet.STAND_BROKEN);
+            fight.stageShots.onRockBroken(pos);
         }
     }
 
-    boolean hasRocks() {
-        for (Stand s : stands) {
-            if (s.is(ROCK)) return true;
-        }
-        return false;
-    }
+    boolean hasRocks() { return stands.stream().anyMatch(stand -> stand.isKind(ROCK)); }
 
-    int walls(double half, double out, double high, boolean heated, boolean front) {
-        int wide = (int) Math.round(half);
-        int tall = (int) Math.round(high);
-        int off = (int) Math.round(out);
+    int placeWalls(double halfWidth, double distance, double height, boolean heated, boolean onlyFront) {
+        int halfWidthBlocks = (int) Math.round(halfWidth);
+        int heightBlocks = (int) Math.round(height);
+        int distanceBlocks = (int) Math.round(distance);
+        int heatedFlag = heated ? MegaFightNet.STAND_HEATED : 0;
+        int frontFlag = onlyFront ? MegaFightNet.STAND_FRONT : 0;
+        int kindAndFlags = WALL | heatedFlag | frontFlag;
         int id = -1;
-        for (int side = 0; side < (front ? 1 : 3); side++) {
-            double low = Double.MAX_VALUE;
-            double top = -Double.MAX_VALUE;
+        for (int side = 0; side < (onlyFront ? 1 : 3); side++) {
+            double lowest = Double.MAX_VALUE;
+            double highest = -Double.MAX_VALUE;
             Vec3 first = Vec3.ZERO;
             Vec3 last = Vec3.ZERO;
-            for (int x = -wide; x <= wide; x++) {
-                Vec3 at = front ? fight.wallSpot(-off, x) : side == 0 ? fight.wallSpot(off, x) : fight.wallSpot(x, side == 1 ? off : -off);
-                double floor = fight.floor(at);
-                low = Math.min(low, floor);
-                top = Math.max(top, floor + tall);
-                if (x == -wide) first = at;
-                last = at;
+            for (int x = -halfWidthBlocks; x <= halfWidthBlocks; x++) {
+                if (side == 0) last = fight.arena.getArenaSpot(onlyFront ? -distanceBlocks : distanceBlocks, x);
+                else last = fight.arena.getArenaSpot(x, side == 1 ? distanceBlocks : -distanceBlocks);
+                if (x == -halfWidthBlocks) first = last;
+                double floor = fight.arena.getFloorY(last);
+                lowest = Math.min(lowest, floor);
+                highest = Math.max(highest, floor + heightBlocks);
             }
-            Vec3 way = last.subtract(first).multiply(1, 0, 1).normalize();
-            double along = wide + 0.5;
-            double thick = StandShape.WALL_THICK;
-            Stand s = new Stand(WALL | (heated ? MegaFightNet.STAND_HEATED : 0) | (front ? MegaFightNet.STAND_FRONT : 0),
-                    new Vec3((first.x + last.x) / 2, low, (first.z + last.z) / 2), way.scale(along), top - low, fight.tick);
-            stands.add(s);
-            s.up(List.of(new StandShape.Part(0, 0, Math.abs(way.x) * along + Math.abs(way.z) * thick,
-                    Math.abs(way.z) * along + Math.abs(way.x) * thick, 0, s.high)));
-            id = s.id;
+            Vec3 direction = last.subtract(first).multiply(1, 0, 1).normalize();
+            double halfLength = halfWidthBlocks + 0.5;
+            double thickness = ObstacleShape.WALL_HALF_THICKNESS;
+            Vec3 pos = new Vec3((first.x + last.x) / 2, lowest, (first.z + last.z) / 2);
+            Stand stand = new Stand(kindAndFlags, pos, direction.scale(halfLength), highest - lowest, 0);
+            stand.place(List.of(new ObstacleShape.Part(0, 0, Math.abs(direction.x) * halfLength + Math.abs(direction.z) * thickness,
+                    Math.abs(direction.z) * halfLength + Math.abs(direction.x) * thickness, 0, stand.height)));
+            id = stand.id;
         }
         return id;
     }
 
-    void worn(BossWard ward) {
-        for (Stand s : stands) {
-            if (s.id == ward.wall) s.tell(MegaFightNet.STAND_WORN, 0, 1 - ward.hp / ward.most);
-        }
+    void showWear(BossWard ward) {
+        for (Stand stand : stands) if (stand.id == ward.wallId) stand.sendStep(MegaFightNet.STAND_WORN, 0, 1 - ward.hp / ward.maxHp);
     }
 
-    void broken(BossWard ward) {
-        for (Stand s : List.copyOf(stands)) {
-            if (s.id == ward.wall) gone(s, MegaFightNet.STAND_BROKEN);
-        }
+    void breakWall(BossWard ward) { breakStands(stand -> stand.id == ward.wallId); }
+
+    void placeWhirl(Vec3 pos) {
+        addSolids(whirlSolids, fight.arena.moveToFloor(pos), ObstacleShape.WHIRLPOOL_COLLISION);
     }
 
-    void pillar(Vec3 at) {
-        stop(whirls, new Vec3(at.x, fight.floor(at), at.z), StandShape.WHIRL);
+    void clearWalls() {
+        breakStands(stand -> stand.isKind(WALL));
+        fight.solids.remove(whirlSolids);
+        whirlSolids.clear();
     }
 
-    void wallsOver() {
-        for (Stand s : List.copyOf(stands)) {
-            if (s.is(WALL)) gone(s, MegaFightNet.STAND_BROKEN);
-        }
-        fight.solids.remove(whirls);
-        whirls.clear();
+    void clearStands() {
+        breakStands(stand -> true);
+        clearWalls();
     }
 
-    private void gone(Stand s, int step) {
-        stands.remove(s);
-        fight.solids.remove(s.stops);
-        s.tell(s.down || step == MegaFightNet.STAND_BLOWN ? step : MegaFightNet.STAND_OFF, 0, 0);
-        if (!s.down) return;
-        SoundEvent sound = s.is(ROCK) ? SoundEvents.STONE_BREAK : SoundEvents.GLASS_BREAK;
-        sound(s.at.add(0, 1, 0), sound);
-        if (!s.is(ROCK)) sound(s.at.add(0, s.high * 0.7, 0), sound);
-        if (s.is(WALL)) {
+    void clear() {
+        for (Helper helper : List.copyOf(helpers)) removeHelper(helper);
+        clearStands();
+    }
+
+    private void breakStands(Predicate<Stand> condition) {
+        for (Stand stand : List.copyOf(stands)) if (condition.test(stand)) removeStand(stand, MegaFightNet.STAND_BROKEN);
+    }
+
+    private void removeStand(Stand stand, int step) {
+        stands.remove(stand);
+        fight.solids.remove(stand.solids);
+        stand.sendStep(stand.isPlaced || step == MegaFightNet.STAND_BLOWN ? step : MegaFightNet.STAND_OFF, 0, 0);
+        if (!stand.isPlaced) return;
+        SoundEvent sound = stand.isKind(ROCK) ? SoundEvents.STONE_BREAK : SoundEvents.GLASS_BREAK;
+        playSound(stand.pos.add(0, 1, 0), sound);
+        if (!stand.isKind(ROCK)) playSound(stand.pos.add(0, stand.height * 0.7, 0), sound);
+        if (stand.isKind(WALL)) {
             for (int i = -2; i <= 2; i++) {
-                if (i != 0) sound(s.at.add(s.way.scale(i * 0.4)).add(0, s.high / 2, 0), sound);
+                if (i != 0) playSound(stand.pos.add(stand.direction.scale(i * 0.4)).add(0, stand.height / 2, 0), sound);
             }
         }
     }
 
-    private void sound(Vec3 at, SoundEvent sound) {
-        MegaFightSounds.play(fight.level, at, sound, SoundSource.BLOCKS, 1f, 0.8f);
-    }
-
-    void clearStands() {
-        for (Stand s : List.copyOf(stands)) {
-            gone(s, MegaFightNet.STAND_BROKEN);
-        }
-        wallsOver();
-    }
-
-    void clear() {
-        for (Helper h : List.copyOf(helpers)) {
-            drop(h);
-        }
-        clearStands();
+    private void playSound(Vec3 pos, SoundEvent sound) {
+        MegaFightSounds.play(fight.level, pos, sound, SoundSource.BLOCKS, 1f, 0.8f);
     }
 }

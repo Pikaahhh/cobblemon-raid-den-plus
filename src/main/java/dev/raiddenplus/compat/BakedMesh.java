@@ -1,80 +1,50 @@
 package dev.raiddenplus.compat;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.MeshData;
-import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexBuffer;
-import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.*;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.ShaderInstance;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Matrix4f;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** Raid geometry kept on the GPU between frames, written in the den's own frame and moved to the camera at each draw. */
-final class BakedMesh {
-    private static final int UNUSED = 200;
-    private static final List<BakedMesh> LIVE = new ArrayList<>();
-    private static final Matrix4f VIEW = new Matrix4f();
-    private static int frame;
+public final class BakedMesh {
+    static final int MAX_UNUSED_FRAMES = 200;
+    private static final List<BakedMesh> LOADED_MESHES = new ArrayList<>();
+    private static int currentFrame;
 
     private final boolean offsetUniform;
     private @Nullable VertexBuffer buffer;
-    private @Nullable Consumer<VertexConsumer> pending;
-    private boolean built;
-    private int used;
+    private @Nullable Consumer<VertexConsumer> pendingGeometry;
+    private boolean isBuilt;
+    private int lastUsedFrame;
 
-    BakedMesh(boolean offsetUniform) {
-        this.offsetUniform = offsetUniform;
-    }
-
-    boolean empty() {
-        return !built && pending == null;
-    }
-
-    void rebuild(Consumer<VertexConsumer> body) {
-        pending = body;
-    }
+    public BakedMesh(boolean offsetUniform) { this.offsetUniform = offsetUniform; }
+    public boolean isEmpty() { return !isBuilt && pendingGeometry == null; }
+    public void rebuild(Consumer<VertexConsumer> geometry) { pendingGeometry = geometry; }
 
     void draw(RenderType type, float x, float y, float z) {
-        used = frame;
-        if (pending != null) {
-            BufferBuilder builder = Tesselator.getInstance().begin(type.mode(), type.format());
-            pending.accept(builder);
-            pending = null;
-            MeshData mesh = builder.build();
+        lastUsedFrame = currentFrame;
+        if (pendingGeometry != null) {
+            MeshData mesh = RaidRender.buildMesh(type, pendingGeometry);
+            pendingGeometry = null;
             if (mesh == null) {
                 free();
             } else {
                 if (buffer == null) {
                     buffer = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
-                    LIVE.add(this);
+                    LOADED_MESHES.add(this);
                 }
-                buffer.bind();
-                buffer.upload(mesh);
-                VertexBuffer.unbind();
+                RaidRender.upload(buffer, mesh);
             }
-            built = true;
+            isBuilt = true;
         }
-        if (buffer == null || AfterPack.keep(type, buffer, offsetUniform, x, y, z)) return;
+
+        if (buffer == null || AfterPack.keepDraw(type, buffer, offsetUniform, x, y, z)) return;
+
         type.setupRenderState();
-        ShaderInstance shader = RenderSystem.getShader();
-        if (shader != null) {
-            Matrix4f view = RenderSystem.getModelViewMatrix();
-            if (offsetUniform) {
-                RaidRender.denOffset(x, y, z);
-            } else {
-                view = VIEW.set(view).translate(x, y, z);
-            }
-            buffer.bind();
-            buffer.drawWithShader(view, RenderSystem.getProjectionMatrix(), shader);
-            VertexBuffer.unbind();
-            if (offsetUniform) RaidRender.denOffset(0, 0, 0);
-        }
+        RaidRender.draw(buffer, RenderSystem.getModelViewMatrix(), RenderSystem.getProjectionMatrix(), offsetUniform, x, y, z);
         type.clearRenderState();
     }
 
@@ -82,19 +52,18 @@ final class BakedMesh {
         if (buffer != null) {
             buffer.close();
             buffer = null;
-            LIVE.remove(this);
+            LOADED_MESHES.remove(this);
         }
-        built = false;
+        isBuilt = false;
     }
 
-    static void sweep() {
-        frame++;
-        for (int i = LIVE.size() - 1; i >= 0; i--) {
-            BakedMesh m = LIVE.get(i);
-            if (frame - m.used > UNUSED) {
-                m.free();
-                m.pending = null;
-            }
+    static void freeUnused() {
+        currentFrame++;
+        for (int i = LOADED_MESHES.size() - 1; i >= 0; i--) {
+            BakedMesh mesh = LOADED_MESHES.get(i);
+            if (currentFrame - mesh.lastUsedFrame <= MAX_UNUSED_FRAMES) continue;
+            mesh.free();
+            mesh.pendingGeometry = null;
         }
     }
 }

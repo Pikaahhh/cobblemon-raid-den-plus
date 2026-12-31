@@ -6,181 +6,172 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 
-/** Mega Skarmory's Brave Bird, and the acts that work like it. */
 final class CrossAct extends LeapAct {
     static final int OUT = 1;
     static final int AIM = 2;
     static final int CROSS = 3;
     static final int BACK = 4;
 
-    record Style(int passes, int first, int again, int fixed, double fast, double wide, double trainer, double partner, double beyond,
-            double high, double low, double arc, double circles, double recoil, boolean second, PoseType pose) {
-    }
+    record Style(int passes, int firstAimTicks, int aimTicks, int lockedTicks, double speed, double halfWidth, double trainerDamage,
+            double partnerDamageScale, double distanceOutside, double outsideHeight, double crossHeight, double leapHeight,
+            double circleAngle, double recoilHpShare, boolean usesSecondEffect, PoseType pose) {}
 
     static final Style BRAVE_BIRD = new Style(3, 50, 40, 20, 1.7, 1.8, 45, 1.1, 7, 4.5, 0.6, 2, 0, 0, false, PoseType.FLY);
     static final Style AQUA_JET = new Style(3, 36, 32, 0, 4.0, 1.7, 38, 0.95, 6, 1.4, 0.15, 5, 0, 0, true, PoseType.WALK);
     static final Style TAKE_DOWN = new Style(3, 58, 52, 20, 1.9, 1.8, 52, 1.2, 6, 1.0, 0.3, 3, 1.3, 0.015, true, PoseType.WALK);
     static final Style DRILL_RUN = new Style(4, 48, 32, 20, 1.45, 1.6, 36, 0.8, 5, 0, 0, 5, 0, 0, true, PoseType.WALK);
-
-    private static final int EASE = 4;
-    private static final int FILLS = 20;
-    private static final double CRUISE = 0.85;
-    private static final int LEAST = 26;
-    private static final double DRAWN = 1.2;
+    private static final int SPEED_UP_TICKS = 4;
+    private static final int MARK_FILL_TICKS = 20;
+    private static final int MIN_MOVE_TICKS = 26;
+    private static final double CRUISE_SPEED = 0.85;
+    private static final double PULL_BACK_DISTANCE = 1.2;
 
     private final Style style;
-    private final Vec3 middle = fight.wallCentre;
-    private final double floor = fight.floor(middle);
-    private Vec3 way = Vec3.ZERO;
-    private Vec3 enters = Vec3.ZERO;
-    private double across, gone, whole, round;
-    private int passes;
-    private int ticks;
-    private int side = 1;
+    private final Vec3 arenaCentre = fight.wallCentre;
+    private final double floorY = fight.arena.getFloorY(arenaCentre);
+    private Vec3 entryPoint = Vec3.ZERO;
+    private double crossDistance;
+    private double startAngle;
+    private int passesDone;
+    private int phaseLength;
+    private int circleDirection = 1;
 
     CrossAct(MegaFight fight, ZaMoves.Move move, Style style) {
-        super(fight, move, style.partner);
+        super(fight, move, style.partnerDamageScale);
         this.style = style;
-        begin(OUT);
+        startPhase(OUT);
+    }
+
+    @Override boolean isAway() {
+        return phase != OFF && horizontalDistance(bossPos(), arenaCentre) > fight.wallRadius - 1;
     }
 
     @Override
-    boolean away() {
-        return phase != OFF && flat(boss.entity.position(), middle) > fight.wallRadius - 1;
-    }
-
-    @Override
-    void begun() {
+    void onPhaseStart() {
         switch (phase) {
             case OUT -> {
                 boss.stopSlide();
-                fight.bossRoars();
-                pose("out", -1, 0, true);
-                Vec3 at = where();
-                Vec3 off = at == null ? Vec3.ZERO : new Vec3(from.x - at.x, 0, from.z - at.z);
-                Vec3 out = off.lengthSqr() < 0.25 ? boss.forward().scale(-1) : off.normalize();
-                to = edge(onFloor(from), out).add(out.scale(style.beyond));
-                to = new Vec3(to.x, floor + style.high, to.z);
-                ticks = time();
-                tell(OUT, to, Vec3.ZERO, 0, ticks, 0, 0);
+                fight.phases.bossRoar();
+                playPose("out", -1, 0, true);
+                Vec3 targetPos = findTargetPos();
+                Vec3 outwards = directionOr(targetPos == null ? Vec3.ZERO : horizontalOffset(targetPos, phaseStartPos), 0.25,
+                        boss.forward().scale(-1));
+                moveTo(findArenaEdge(onFloor(phaseStartPos), outwards).add(outwards.scale(style.distanceOutside)),
+                        floorY + style.outsideHeight);
             }
             case AIM -> {
-                ticks = passes == 0 ? style.first : style.again;
-                target = fight.pickFocus();
-                Vec3 off = from.subtract(middle);
-                round = Mth.atan2(off.z, off.x);
-                across = 0;
-                side = fight.random.nextBoolean() ? 1 : -1;
-                aim();
-                pose(style == BRAVE_BIRD && passes > 0 ? "again" : "ready", -1, 0, true);
-                looks(style.second, -1, onFloor(middle), style.wide, ticks);
-                charges();
-                tell(AIM, from, way, style.wide, ticks, 0, 0);
+                phaseLength = passesDone == 0 ? style.firstAimTicks : style.aimTicks;
+                target = fight.turns.pickFocus();
+                Vec3 fromCentre = phaseStartPos.subtract(arenaCentre);
+                startAngle = Mth.atan2(fromCentre.z, fromCentre.x);
+                crossDistance = 0;
+                circleDirection = fight.random.nextBoolean() ? 1 : -1;
+                aimAcross();
+                playPose(style == BRAVE_BIRD && passesDone > 0 ? "again" : "ready", -1, 0, true);
+                showCharge(style.usesSecondEffect, -1, onFloor(arenaCentre), style.halfWidth, phaseLength);
+                playChargeSound(move);
+                sendPhase(AIM, phaseStartPos, dashDirection, style.halfWidth, phaseLength, 0, 0);
             }
             case CROSS -> {
-                if (passes++ == 0) says();
-                whole = flat(from, enters) + across + style.beyond;
-                gone = 0;
-                boss.faceYaw(yaw(way));
-                int takes = (int) Math.ceil(whole / style.fast) + EASE;
-                pose("dash", style.pose == PoseType.FLY ? -1 : MegaActs.packed(MegaActs.RUSH, takes), 2, true);
-                shows(MegaFightNet.FX_DASH, style.second, -1, from.add(way.scale(whole)), style.wide, takes);
-                releases(boss.centre());
-                sweep(style.wide, style.trainer, 4 * takes);
-                tell(CROSS, from, way, style.wide, takes, STILL, 0);
-            }
-            case BACK -> {
-                stopShot();
-                pose("back", -1, 0, false);
-                Vec3 off = new Vec3(from.x - middle.x, 0, from.z - middle.z).normalize();
-                to = middle.add(off.scale(fight.wallRadius * 0.4));
-                to = new Vec3(to.x, floor, to.z);
-                ticks = time();
-                tell(BACK, to, Vec3.ZERO, 0, ticks, 0, 0);
+                if (passesDone++ == 0) logMove(move);
+                dashLength = horizontalDistance(phaseStartPos, entryPoint) + crossDistance + style.distanceOutside;
+                dashedDistance = 0;
+                boss.faceYaw(Combatant.yawOf(dashDirection));
+                int crossTicks = (int) Math.ceil(dashLength / style.speed) + SPEED_UP_TICKS;
+                playPose("dash", style.pose == PoseType.FLY ? -1 : MegaActs.packLook(MegaActs.RUSH, crossTicks), 2, true);
+                releaseDash(style.usesSecondEffect, -1, phaseStartPos.add(dashDirection.scale(dashLength)), style.halfWidth, crossTicks,
+                        FLAG_STILL);
+                startSweep(style.halfWidth, style.trainerDamage, 4 * crossTicks);
             }
             default -> {
+                stopShot();
+                playPose("back", -1, 0, false);
+                moveTo(arenaCentre.add(horizontalOffset(arenaCentre, phaseStartPos).normalize().scale(fight.wallRadius * 0.4)), floorY);
             }
         }
     }
 
+    private void moveTo(Vec3 pos, double y) {
+        goalPos = new Vec3(pos.x, y, pos.z);
+        phaseLength = Math.max(MIN_MOVE_TICKS, (int) Math.ceil(phaseStartPos.distanceTo(goalPos) / CRUISE_SPEED));
+        sendPhase(phase, goalPos, 0, phaseLength);
+    }
+
     @Override
-    boolean tick() {
-        age++;
+    boolean step() {
         switch (phase) {
-            case OUT, BACK -> {
-                double on = eased(age / (double) ticks);
-                go(from.lerp(to, on).add(0, 4 * style.arc * on * (1 - on) * (phase == BACK && style.pose == PoseType.FLY ? 0 : 1), 0),
-                        style.pose);
-                boss.turnTo(age < ticks - 8 ? to : middle, 3);
-                if (age < ticks) return false;
-                if (phase == OUT) {
-                    begin(AIM);
-                } else {
-                    land(to);
-                    drop();
-                    return true;
-                }
-            }
             case AIM -> {
-                int free = ticks - style.fixed;
-                if (age < free) {
-                    if (style.circles > 0) {
-                        double turn = round + side * style.circles * eased(age / (double) free);
-                        double r = fight.wallRadius + style.beyond;
-                        from = middle.add(Math.cos(turn) * r, from.y - middle.y, Math.sin(turn) * r);
-                        boss.turnTo(from.add(-side * Math.sin(turn) * 10, 0, side * Math.cos(turn) * 10), 3);
-                    }
-                    aim();
+                int freeTicks = phaseLength - style.lockedTicks;
+                if (phaseTicks < freeTicks) {
+                    if (style.circleAngle > 0) circleAround(easeInOut(phaseTicks / (double) freeTicks));
+                    aimAcross();
                 }
-                go(from.add(way.scale(-DRAWN * eased((age - ticks + 12) / 12.0))), style.pose);
-                if (style.circles == 0 || age >= free) boss.turnTo(from.add(way.scale(10)), 4);
-                if (age >= ticks) begin(CROSS);
+                moveTo(phaseStartPos.add(dashDirection.scale(-PULL_BACK_DISTANCE * easeInOut((phaseTicks - phaseLength + 12) / 12.0))),
+                        style.pose);
+                if (style.circleAngle == 0 || phaseTicks >= freeTicks) boss.turnTo(phaseStartPos.add(dashDirection.scale(10)), 4);
+                if (phaseTicks >= phaseLength) startPhase(CROSS);
             }
             case CROSS -> {
-                gone += Math.min(style.fast * Math.min(1, age / (double) EASE), Math.max(0.5, (whole - gone) * 0.35));
-                Vec3 at = from.add(way.scale(Math.min(gone, whole)));
-                double out = Mth.clamp((flat(at, middle) - fight.wallRadius + 1) / style.beyond, 0, 1);
-                go(new Vec3(at.x, floor + Mth.lerp(eased(out), style.low, style.high), at.z), style.pose);
-                swept();
-                if (ranInto()) shows(MegaFightNet.FX_SHOT, style.second, 0, at.add(0, 1, 0), style.wide, 6);
-                if (gone >= whole) {
-                    recoils();
+                dashedDistance += Math.min(style.speed * Math.min(1, phaseTicks / (double) SPEED_UP_TICKS),
+                        Math.max(0.5, (dashLength - dashedDistance) * 0.35));
+                Vec3 pos = phaseStartPos.add(dashDirection.scale(Math.min(dashedDistance, dashLength)));
+                double shareOutside = (horizontalDistance(pos, arenaCentre) - fight.wallRadius + 1) / style.distanceOutside;
+                moveTo(new Vec3(pos.x, floorY + Mth.lerp(easeInOut(shareOutside), style.crossHeight, style.outsideHeight), pos.z),
+                        style.pose);
+                updateSweep();
+                if (hasHitSomeoneNew()) sendEffect(MegaFightNet.FX_SHOT, style.usesSecondEffect, 0, pos.add(0, 1, 0), style.halfWidth, 6);
+                if (dashedDistance >= dashLength) {
+                    takeRecoil();
                     stopShot();
-                    begin(passes < style.passes && where() != null ? AIM : BACK);
+                    startPhase(passesDone < style.passes && findTargetPos() != null ? AIM : BACK);
                 }
             }
             default -> {
+                double progress = easeInOut(phaseTicks / (double) phaseLength);
+                double leapHeight;
+                if (phase == BACK && style.pose == PoseType.FLY) leapHeight = 0;
+                else leapHeight = style.leapHeight;
+                moveTo(phaseStartPos.lerp(goalPos, progress).add(0, 4 * leapHeight * progress * (1 - progress), 0), style.pose);
+                boss.turnTo(phaseTicks < phaseLength - 8 ? goalPos : arenaCentre, 3);
+                if (phaseTicks < phaseLength) return false;
+                if (phase == BACK) {
+                    landAt(goalPos);
+                    return finish();
+                }
+                startPhase(AIM);
             }
         }
         return false;
     }
 
-    private void recoils() {
-        if (style.recoil <= 0 || action.trainersHit.isEmpty() && (shot == null || shot.hit.isEmpty())) return;
-        fight.bossPays(style.recoil);
-        fight.bodyAnim(boss, MegaFightAnims.FLINCH);
-        sound(boss.centre(), MegaFightSounds.impact(move, true));
+    private void circleAround(double progress) {
+        double angle = startAngle + circleDirection * style.circleAngle * progress;
+        double radius = fight.wallRadius + style.distanceOutside;
+        phaseStartPos = arenaCentre.add(Math.cos(angle) * radius, phaseStartPos.y - arenaCentre.y, Math.sin(angle) * radius);
+        boss.turnTo(phaseStartPos.add(-circleDirection * Math.sin(angle) * 10, 0, circleDirection * Math.cos(angle) * 10), 3);
     }
 
-    private int time() {
-        return Math.max(LEAST, (int) Math.ceil(from.distanceTo(to) / CRUISE));
+    private void takeRecoil() {
+        if (style.recoilHpShare <= 0 || action.trainersHit.isEmpty() && (shot == null || shot.hitCombatants.isEmpty())) return;
+        fight.damage.payBossHp(style.recoilHpShare);
+        fight.packets.sendBodyAnimation(boss, MegaFightAnims.FLINCH);
+        playSound(boss.centre(), MegaFightSounds.getImpactSound(move, true));
     }
 
-    private void aim() {
-        Vec3 at = where();
-        at = at == null ? middle : onFloor(at);
-        Vec3 off = new Vec3(at.x - from.x, 0, at.z - from.z);
-        way = off.normalize();
-        Vec3 leaves = edge(at, way);
-        enters = edge(at, way.scale(-1));
-        across = flat(enters, leaves);
+    private void aimAcross() {
+        Vec3 targetPos = findTargetPos();
+        targetPos = targetPos == null ? arenaCentre : onFloor(targetPos);
+        dashDirection = horizontalOffset(phaseStartPos, targetPos).normalize();
+        entryPoint = findArenaEdge(targetPos, dashDirection.scale(-1));
+        crossDistance = horizontalDistance(entryPoint, findArenaEdge(targetPos, dashDirection));
     }
 
     @Override
-    List<MegaFightNet.Mark> marks() {
-        int left = ticks - age;
-        int fills = FILLS;
-        if (phase == AIM) return List.of(lane(enters, way, across, style.wide, fills - left, left > fills ? 0 : fills));
-        return phase == CROSS ? List.of(lane(enters, way, across, style.wide, fills, fills)) : List.of();
+    List<MegaFightNet.Mark> getMarks() {
+        if (phase != AIM && phase != CROSS) return List.of();
+        int markTicks = MARK_FILL_TICKS;
+        if (phase != CROSS) markTicks = MARK_FILL_TICKS - phaseLength + phaseTicks;
+        return List.of(createLaneMark(entryPoint, dashDirection, crossDistance, style.halfWidth, markTicks,
+                markTicks < 0 ? 0 : MARK_FILL_TICKS));
     }
 }

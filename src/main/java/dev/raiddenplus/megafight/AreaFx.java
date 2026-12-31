@@ -1,5 +1,6 @@
 package dev.raiddenplus.megafight;
 
+import com.bedrockk.molang.runtime.MoLangEnvironment;
 import com.bedrockk.molang.runtime.value.DoubleValue;
 import com.cobblemon.mod.common.api.snowstorm.BedrockParticleOptions;
 import com.cobblemon.mod.common.client.particle.BedrockParticleOptionsRepository;
@@ -11,167 +12,153 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
-/** The ground part of an area move that keeps its existing animation. */
 final class AreaFx {
-    private static final double SPREAD = 0.62;
-    private static final double LONGEST = 8;
-    private static final double NOBODY = 2.5;
-    private static final double WIDEST = 14;
+    private static final double SPREAD_SHARE = 0.62;
+    private static final double MAX_DURATION = 8;
+    private static final double DEFAULT_TOP = 2.5;
+    private static final double MAX_RADIUS = 14;
 
-    private record Due(double at, String effect, Vec3 pos, double radius, double life, int user, boolean early) {
-    }
+    // Area effects waiting to start. whileCharging ones get dropped if the move's interrupted before it goes off
+    private record QueuedEffect(double startsAt, String effect, Vec3 pos, double radius, double duration, int userId,
+            boolean whileCharging) {}
 
-    private static final List<Due> DUE = new ArrayList<>();
-    private static final Map<Integer, List<ParticleStorm>> EARLY = new HashMap<>();
+    private static final List<QueuedEffect> QUEUED = new ArrayList<>();
+    private static final Map<Integer, List<ParticleStorm>> CHARGING_STORMS = new HashMap<>();
     private static boolean warned;
 
-    private AreaFx() {
-    }
+    private AreaFx() {}
 
-    private static double now() {
-        return MegaFightClock.millis() / 1000.0;
-    }
+    private static double now() { return MegaFightClock.getMillis() / 1000.0; }
 
-    static void play(String move, int num, int user, Vec3 pos, double radius, double life, double grow) {
-        EARLY.remove(user);
-        if (radius > WIDEST) {
-            double each = WIDEST * 0.6;
-            for (double out = 0; out < radius; out += each * 1.5) {
-                int round = out == 0 ? 1 : (int) Math.ceil(2 * Math.PI * out / (each * 1.7));
-                double late = grow * out / radius;
-                for (int i = 0; i < round; i++) {
-                    double a = 2 * Math.PI * i / round + out;
-                    Vec3 at = pos.add(Math.cos(a) * out, 0, Math.sin(a) * out);
-                    for (double from = late; from < life; from += LONGEST) {
-                        play(move, num, user, at, each, life, now() + from, Math.min(LONGEST, life - from));
-                    }
+    static void play(String move, int moveNumber, int userId, Vec3 pos, double radius, double duration, double growSeconds) {
+        CHARGING_STORMS.remove(userId);
+        double smallRadius = MAX_RADIUS * 0.6;
+        if (radius > MAX_RADIUS) {
+            for (double distance = 0; distance < radius; distance += smallRadius * 1.5) {
+                int count = 1;
+                if (distance != 0) count = (int) Math.ceil(2 * Math.PI * distance / (smallRadius * 1.7));
+                for (int i = 0; i < count; i++) {
+                    double angle = 2 * Math.PI * i / count + distance;
+                    queue(move, moveNumber, userId, pos.add(Math.cos(angle) * distance, 0, Math.sin(angle) * distance), smallRadius,
+                            duration, growSeconds * distance / radius, duration);
                 }
             }
-            tick();
-            return;
-        }
-        for (double from = 0; from < Math.max(1e-6, life); from += LONGEST) {
-            play(move, num, user, pos, radius, life, now() + from, Math.min(LONGEST, life - from));
+        } else {
+            queue(move, moveNumber, userId, pos, radius, duration, 0, Math.max(1e-6, duration));
         }
         tick();
     }
 
-    static void charge(String move, int num, int user, Vec3 pos, double radius, double life, double charge) {
-        stop(user);
-        for (KeptAnims.Part p : KeptAnims.parts(move, num)) {
-            if (p.before() > 0) {
-                DUE.add(new Due(now() + Math.max(0, charge - p.before()), p.effect(), pos, radius, Math.min(LONGEST, life), user, true));
-            }
-        }
-    }
-
-    static void later(int user, double by) {
-        for (int i = 0; i < DUE.size(); i++) {
-            Due d = DUE.get(i);
-            if (d.early && d.user == user) DUE.set(i, new Due(d.at + by, d.effect, d.pos, d.radius, d.life, d.user, true));
-        }
-    }
-
-    static void stop(int user) {
-        DUE.removeIf(d -> d.early && d.user == user);
-        List<ParticleStorm> on = EARLY.remove(user);
-        if (on != null) on.forEach(ParticleStorm::remove);
-    }
-
-    private static void play(String move, int num, int user, Vec3 pos, double radius, double life, double now, double lasts) {
-        for (KeptAnims.Part p : KeptAnims.parts(move, num)) {
-            if (p.before() > 0 || life <= p.least() && p.least() > 0) continue;
-            for (double t = 0; t < (p.every() > 0 ? lasts : 1e-6); t += Math.max(0.05, p.every())) {
-                DUE.add(new Due(now + t, p.effect(), pos, radius, lasts, user, false));
-                double turn = t * 2.4;
-                for (int i = 0; i < p.spread(); i++) {
-                    double a = turn + 2 * Math.PI * i / p.spread();
-                    DUE.add(new Due(now + t, p.effect(), pos.add(Math.cos(a) * radius * SPREAD, 0, Math.sin(a) * radius * SPREAD), radius,
-                            lasts, user, false));
+    private static void queue(String move, int moveNumber, int userId, Vec3 pos, double radius, double duration, double startDelay,
+            double endDelay) {
+        double now = now();
+        for (double delay = startDelay; delay < endDelay; delay += MAX_DURATION) {
+            double partDuration = Math.min(MAX_DURATION, duration - delay);
+            for (KeptAnims.Part part : KeptAnims.getParts(move, moveNumber)) {
+                if (part.secondsBeforeHit() > 0 || duration <= part.minDuration() && part.minDuration() > 0) continue;
+                double repeatUntil = part.repeatSeconds() > 0 ? partDuration : 1e-6;
+                double interval = Math.max(0.05, part.repeatSeconds());
+                for (double offset = 0; offset < repeatUntil; offset += interval) {
+                    double startsAt = now + delay + offset;
+                    QUEUED.add(new QueuedEffect(startsAt, part.effect(), pos, radius, partDuration, userId, false));
+                    for (int i = 0; i < part.extraCopies(); i++) {
+                        double angle = offset * 2.4 + 2 * Math.PI * i / part.extraCopies();
+                        double distance = radius * SPREAD_SHARE;
+                        QUEUED.add(new QueuedEffect(startsAt, part.effect(),
+                                pos.add(Math.cos(angle) * distance, 0, Math.sin(angle) * distance), radius, partDuration, userId, false));
+                    }
                 }
             }
         }
     }
 
-    static void clear() {
-        DUE.clear();
-        EARLY.clear();
-    }
-
-    private static double top(Minecraft mc, Due d) {
-        double top = 0;
-        for (LivingEntity e : mc.level.getEntitiesOfClass(LivingEntity.class, new AABB(d.pos, d.pos).inflate(d.radius, 3, d.radius))) {
-            AABB b = e.getBoundingBox();
-            double dx = Mth.clamp(d.pos.x, b.minX, b.maxX) - d.pos.x;
-            double dz = Mth.clamp(d.pos.z, b.minZ, b.maxZ) - d.pos.z;
-            if (e.getId() != d.user && e.isAlive() && !e.isSpectator() && dx * dx + dz * dz <= d.radius * d.radius)
-                top = Math.max(top, b.maxY - d.pos.y);
-        }
-        return top > 0 ? top : NOBODY;
-    }
-
-    static void cobblemon(String effect, Vec3 at) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) return;
-        try {
-            BedrockParticleOptions made = BedrockParticleOptionsRepository.INSTANCE
-                    .getEffect(ResourceLocation.fromNamespaceAndPath("cobblemon", effect));
-            if (made != null) ParticleStorm.Companion.createAtPosition(mc.level, made, at).spawn();
-        } catch (RuntimeException | LinkageError e) {
-            if (!warned) {
-                RaidDenPlus.LOGGER.warn("Mega fight: Cobblemon's particle effect {} couldn't play", effect, e);
+    static void playCharge(String move, int moveNumber, int userId, Vec3 pos, double radius, double duration, double chargeSeconds) {
+        stopCharge(userId);
+        for (KeptAnims.Part part : KeptAnims.getParts(move, moveNumber)) {
+            if (part.secondsBeforeHit() > 0) {
+                QUEUED.add(new QueuedEffect(now() + Math.max(0, chargeSeconds - part.secondsBeforeHit()), part.effect(), pos, radius,
+                        Math.min(MAX_DURATION, duration), userId, true));
             }
-            warned = true;
         }
+    }
+
+    static void delayCharge(int userId, double seconds) {
+        QUEUED.replaceAll(due -> due.whileCharging && due.userId == userId
+                ? new QueuedEffect(due.startsAt + seconds, due.effect, due.pos, due.radius, due.duration, userId, true) : due);
+    }
+
+    static void stopCharge(int userId) {
+        QUEUED.removeIf(due -> due.whileCharging && due.userId == userId);
+        List<ParticleStorm> storms = CHARGING_STORMS.remove(userId);
+        if (storms != null) storms.forEach(ParticleStorm::remove);
+    }
+
+    static void clear() {
+        QUEUED.clear();
+        CHARGING_STORMS.clear();
     }
 
     static void tick() {
-        if (DUE.isEmpty()) return;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) {
-            DUE.clear();
-            return;
-        }
+        if (Minecraft.getInstance().level == null) QUEUED.clear();
         double now = now();
-        DUE.removeIf(d -> {
-            if (d.at > now) return false;
-            spawn(mc, d);
+        QUEUED.removeIf(due -> {
+            if (due.startsAt > now) return false;
+            Vec3 pos = due.pos;
+            boolean isJaws = due.effect.equals("area_crunch");
+            // Closer to the camera or whoever's getting bitten would cover the jaws
+            if (isJaws || due.effect.equals("area_crunch_edge")) {
+                Vec3 toCamera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().subtract(pos).multiply(1, 0, 1);
+                if (toCamera.length() > 3) pos = pos.add(toCamera.normalize().scale(isJaws ? 0.9 : 0.8));
+            }
+            spawn(RaidDenPlus.id(due.effect), pos, due);
             return true;
         });
     }
 
-    private static final String JAWS = "area_crunch";
-    private static final String JAWS_EDGE = "area_crunch_edge";
+    static void playCobblemon(String effect, Vec3 pos) {
+        if (Minecraft.getInstance().level != null) spawn(ResourceLocation.fromNamespaceAndPath("cobblemon", effect), pos, null);
+    }
 
-    private static void spawn(Minecraft mc, Due d) {
-        ResourceLocation id = ResourceLocation.fromNamespaceAndPath("raid_den_plus", d.effect);
+    private static void spawn(ResourceLocation id, Vec3 pos, @Nullable QueuedEffect due) {
         try {
             BedrockParticleOptions effect = BedrockParticleOptionsRepository.INSTANCE.getEffect(id);
             if (effect == null) {
-                if (!warned) RaidDenPlus.LOGGER.warn("Mega fight: the particle effect {} isn't loaded", id);
-                warned = true;
+                if (due != null) warn("Mega fight: the particle effect {} isn't loaded", id, null);
                 return;
             }
-            Vec3 at = d.pos;
-            if (d.effect.equals(JAWS) || d.effect.equals(JAWS_EDGE)) {
-                Vec3 to = mc.gameRenderer.getMainCamera().getPosition().subtract(at).multiply(1, 0, 1);
-                if (to.length() > 3) at = at.add(to.normalize().scale(d.effect.equals(JAWS) ? 0.9 : 0.8));
+            ParticleStorm storm = ParticleStorm.Companion.createAtPosition(Minecraft.getInstance().level, effect, pos);
+            if (due != null) {
+                MoLangEnvironment environment = storm.getRuntime().getEnvironment();
+                environment.setSimpleVariable("area_radius", new DoubleValue(due.radius));
+                environment.setSimpleVariable("area_life", new DoubleValue(due.duration));
+                environment.setSimpleVariable("area_top", new DoubleValue(getTop(due)));
             }
-            ParticleStorm storm = ParticleStorm.Companion.createAtPosition(mc.level, effect, at);
-            storm.getRuntime().getEnvironment().setSimpleVariable("area_radius", new DoubleValue(d.radius));
-            storm.getRuntime().getEnvironment().setSimpleVariable("area_life", new DoubleValue(d.life));
-            storm.getRuntime().getEnvironment().setSimpleVariable("area_top", new DoubleValue(top(mc, d)));
             storm.spawn();
-            if (d.early) EARLY.computeIfAbsent(d.user, k -> new ArrayList<>()).add(storm);
+            if (due != null && due.whileCharging) CHARGING_STORMS.computeIfAbsent(due.userId, key -> new ArrayList<>()).add(storm);
         } catch (RuntimeException | LinkageError e) {
-            if (!warned) RaidDenPlus.LOGGER.warn("Mega fight: the particle effect {} couldn't play", id, e);
-            warned = true;
+            warn("Mega fight: the particle effect {} couldn't play", id, e);
         }
+    }
+
+    private static void warn(String message, ResourceLocation id, @Nullable Throwable e) {
+        if (!warned) RaidDenPlus.LOGGER.warn(message, id, e);
+        warned = true;
+    }
+
+    private static double getTop(QueuedEffect due) {
+        double top = 0;
+        AABB area = new AABB(due.pos, due.pos).inflate(due.radius, 3, due.radius);
+        for (LivingEntity entity : Minecraft.getInstance().level.getEntitiesOfClass(LivingEntity.class, area)) {
+            AABB box = entity.getBoundingBox();
+            double dx = Mth.clamp(due.pos.x, box.minX, box.maxX) - due.pos.x;
+            double dz = Mth.clamp(due.pos.z, box.minZ, box.maxZ) - due.pos.z;
+            boolean canCount = entity.getId() != due.userId && entity.isAlive() && !entity.isSpectator();
+            if (canCount && dx * dx + dz * dz <= due.radius * due.radius) top = Math.max(top, box.maxY - due.pos.y);
+        }
+        return top > 0 ? top : DEFAULT_TOP;
     }
 }

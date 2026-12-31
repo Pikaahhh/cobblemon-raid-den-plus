@@ -1,292 +1,298 @@
 package dev.raiddenplus.maxmove;
 
 import static dev.raiddenplus.maxmove.MaxMoveFx.*;
+import static dev.raiddenplus.maxmove.MaxMoveKit.*;
 import static dev.raiddenplus.maxmove.MoveShapes.*;
 
-/** Max Steelspike's effect, timed like Sword and Shield's. */
-final class MoveSteelspike extends MaxMoveFx.Move {
+class MoveSteelspike extends Move {
     static final double AURA = 6 / 60.0;
     static final double FEET = 33 / 60.0;
     static final double LINE = 87 / 60.0;
     static final double CROSS = 165 / 60.0;
-    static final double BIG = 200 / 60.0;
-    static final double LAST = 289 / 60.0;
-    private static final int STEEL_GREY = 0xD8DCE6;
-    private static final int BRIGHT = 0xFFFFFF;
-    private static final int BLUEISH = 0xA8C0E0;
-    private static final int DARKSTEEL = 0x6A7084;
-    private static final int[] DASH = {0xFFFFFF, 0xC8FFF0, 0xFFFFFF, 0xFFF4B0, 0xFFFFFF, 0xD8D0FF};
+    static final double GREAT_SPIKES = 200 / 60.0;
+    static final double SHOCKWAVE = 289 / 60.0;
 
-    private static final int TOP = 313 * CELL;
-    private static final int SPIKES = TOP;
-    private static final int POOLS = TOP + 64;
-    private static final int GROUND = TOP + 128;
-    private static final int RINGS = TOP + 384;
-    private static final int BUBBLES = TOP + 480;
-    private static final int SMALL = TOP + 480;
-    private static final double[][] BURST = {{0, 0.02}, {0.15, 0.62}, {0.45, 0.93}, {0.6, 1.04}, {1, 1}};
-    private static final double[][] GREAT = {{0, 0.1}, {0.15, 0.84}, {0.45, 1.02}, {1, 1}};
-    private static final double[][] ROLL = {{0, 1}, {0.19, 2.81}, {0.48, 4.6}, {0.7, 5.36}, {0.84, 5.73}, {1, 6}};
-    private static final double[][] TEETH = {{0, 0.59}, {0.19, 1.3}, {0.48, 3.07}, {0.7, 3.58}, {0.84, 3.05}, {0.93, 2.02}, {1, 0}};
-    private static final double[][] GLINTS = {{0, 1.98}, {0.2, 0.56}, {0.38, 1.23}, {0.46, 0.86}, {0.59, 0.08}, {0.78, 0.86}, {0.93, 0.34},
-            {1, 0.56}};
-    private static final int ALONG = 22;
-    private static final int ROUND = 17;
+    static final int GREY = 0xD8DCE6;
+    static final int BLUEISH = 0xA8C0E0;
+    static final int DARKSTEEL = 0x6A7084;
+    private static final int[] DASH_COLOURS = {WHITE, 0xC8FFF0, WHITE, 0xFFF4B0, WHITE, 0xD8D0FF};
+    private static final int[] BIT_COLOURS = {WHITE, GREY, DARKSTEEL};
+
+    private static final int SPIKES_Y = 313 * CELL_SIZE;
+    private static final int POOLS_Y = SPIKES_Y + 64;
+    private static final int GROUND_Y = SPIKES_Y + 128;
+    private static final int RINGS_Y = SPIKES_Y + 384;
+    private static final int SMALL_SPRITES_Y = SPIKES_Y + 480;
+
+    private static final double[][] SPIKE_HEIGHT_KEYS = {{0, 0.02}, {0.15, 0.62}, {0.45, 0.93}, {0.6, 1.04}, {1, 1}};
+    private static final double[][] GREAT_HEIGHT_KEYS = {{0, 0.1}, {0.15, 0.84}, {0.45, 1.02}, {1, 1}};
+    private static final double[][] RING_RADIUS_KEYS = {{0, 1}, {0.19, 2.81}, {0.48, 4.6}, {0.7, 5.36}, {0.84, 5.73}, {1, 6}};
+    private static final double[][] RING_HEIGHT_KEYS = {{0, 0.59}, {0.19, 1.3}, {0.48, 3.07}, {0.7, 3.58}, {0.84, 3.05},
+            {0.93, 2.02}, {1, 0}};
+    private static final double[][] GLINT_SIZE_KEYS = {{0, 1.98}, {0.2, 0.56}, {0.38, 1.23}, {0.46, 0.86}, {0.59, 0.08}, {0.78, 0.86},
+            {0.93, 0.34}, {1, 0.56}};
+    private static final int[] SPARK_COLOURS = {BLUEISH, 0xC8F4FF, WHITE};
 
     MoveSteelspike() {
-        super("maxsteelspike", "Max Steelspike", 774, 6.0);
+        this(userShot(0, LINE, createPose(27, 1.9, 0.45, 0.6, 58), createPose(22, 2.1, 0.5, 0.45, 60)),
+                userShot(LINE, LINE + 0.6, createPose(-72, 1.9, 0.35, 0.3, 64, 0.22), createPose(-84, 2.1, 0.5, 0.3, 64, 0.55)),
+                targetShot(LINE + 0.6, CROSS, createPose(32, 4.4, 0.45, 0.5, 60), createPose(25, 4.0, 0.45, 0.65, 60)),
+                targetShot(CROSS, GREAT_SPIKES, createPose(24, 3.9, 0.45, 0.7, 60), createPose(18, 4.0, 0.5, 0.75, 60)),
+                targetShot(GREAT_SPIKES, SHOCKWAVE, createPose(14, 4.1, 0.75, 1.0, 64), createPose(4, 5.0, 1.25, 0.85, 64)),
+                targetShot(SHOCKWAVE, 6.0, createPose(8, 5.0, 1.6, 0.5, 62), createPose(2, 6.0, 1.9, 0.4, 64)));
     }
 
-    @Override
-    public double launch() {
-        return FEET;
+    MoveSteelspike(Shot... shots) {
+        super("Max Steelspike", 6.0, FEET, flinchAt(CROSS, SHOCKWAVE), shots, playAlways("steelspike", 16 / 60.0),
+                playOnHit("steelspike_shock", 271 / 60.0));
     }
 
-    @Override
-    public Beat[] beats() {
-        return new Beat[]{new Beat("the bubble and dashes of light", AURA), new Beat("spikes round its feet", FEET),
-                new Beat("the line of spikes runs", LINE), new Beat("hit: a thicket of spikes", CROSS),
-                new Beat("two great spikes cross, rings of teeth roll out", BIG), new Beat("shock: a ring of spikes", LAST)};
-    }
-
-    @Override
-    public Cue[] sounds() {
-        return new Cue[]{new Cue("steelspike", 16 / 60.0, Cue.ALWAYS), new Cue("steelspike_shock", 271 / 60.0, Cue.HIT)};
-    }
-
-    @Override
-    public MaxMoveCam.Shot[] shots() {
-        return new MaxMoveCam.Shot[]{
-                MaxMoveCam.shot(0, LINE, MaxMoveCam.USER, MaxMoveCam.pose(27, 1.9, 0.45, 0.6, 58), MaxMoveCam.pose(22, 2.1, 0.5, 0.45, 60)),
-                MaxMoveCam.shot(LINE, LINE + 0.6, MaxMoveCam.USER, MaxMoveCam.pose(-72, 1.9, 0.35, 0.3, 64, 0.22),
-                        MaxMoveCam.pose(-84, 2.1, 0.5, 0.3, 64, 0.55)),
-                MaxMoveCam.shot(LINE + 0.6, CROSS, MaxMoveCam.TARGET, MaxMoveCam.pose(32, 4.4, 0.45, 0.5, 60),
-                        MaxMoveCam.pose(25, 4.0, 0.45, 0.65, 60)),
-                MaxMoveCam.shot(CROSS, BIG, MaxMoveCam.TARGET, MaxMoveCam.pose(24, 3.9, 0.45, 0.7, 60),
-                        MaxMoveCam.pose(18, 4.0, 0.5, 0.75, 60)),
-                MaxMoveCam.shot(BIG, LAST, MaxMoveCam.TARGET, MaxMoveCam.pose(14, 4.1, 0.75, 1.0, 64),
-                        MaxMoveCam.pose(4, 5.0, 1.25, 0.85, 64)),
-                MaxMoveCam.shot(LAST, 6.0, MaxMoveCam.TARGET, MaxMoveCam.pose(8, 5.0, 1.6, 0.5, 62),
-                        MaxMoveCam.pose(2, 6.0, 1.9, 0.4, 64))};
-    }
-
-    @Override
-    public void draw(Scene s, double t, Painter p) {
-        if (t < LINE + 0.1) user(s, p, s.user, t);
-        if (t >= LINE && t < LAST + 0.4) line(s, p, s.target(), t);
-        for (Body b : s.targets.length > 0 ? s.targets : new Body[]{s.user}) {
-            target(s, p, b, t, t < CROSS ? s.side : across(shots(), s, s.target(), BIG + 0.6));
+    private static void drawSteelSpike(Painter painter, double[] pos, double fullHeight, double leanX, double leanZ, double t, double bornAt,
+            double sinksAt, long seed, boolean withPool) {
+        double since = t - bornAt;
+        double rise = interpolateKeys(SPIKE_HEIGHT_KEYS, Math.min(1, since / 0.18)) * (t < sinksAt ? 1 : 1 - smooth((t - sinksAt) / 0.22));
+        double height = fullHeight * rise;
+        double width = fullHeight * (0.21 + 0.05 * hash(seed, 1));
+        double progress = since / 0.34;
+        double angle = 2 * Math.PI * hash(seed, 6);
+        if (since < 0 || rise <= 0.02) return;
+        double[] ground = {pos[0], pos[1] + 0.006 + fullHeight * 0.002 + 0.004 * hash(seed, 4), pos[2]};
+        double puddleSize = width * 2.5 * easeOut(since / 0.2) * Math.min(1, rise * 2);
+        if (withPool) {
+            drawFlat(painter, ground, puddleSize, 2 * Math.PI * hash(seed, 2), 0, 0, 128 + 64 * (int) (2 * hash(seed, 3)), POOLS_Y, 64,
+                    2, UNTINTED);
         }
-    }
 
-    private static void steel(Painter p, double[] at, double tall, double leanX, double leanZ, double t, double born, double gone,
-            long seed, boolean pool) {
-        double up = keyed(BURST, Math.min(1, (t - born) / 0.18)) * (t < gone ? 1 : 1 - smooth((t - gone) / 0.22));
-        if (t < born || up <= 0.02) return;
-        double wide = tall * (0.21 + 0.05 * hash(seed, 1));
-        double since = t - born;
-        if (pool) {
-            ground(p, new double[]{at[0], at[1] + 0.006 + tall * 0.002 + 0.004 * hash(seed, 4), at[2]},
-                    wide * 2.5 * outCubic(since / 0.2) * Math.min(1, up * 2), 2 * Math.PI * hash(seed, 2),
-                    128 + 64 * (int) (2 * hash(seed, 3)), POOLS, 64, WHITE, 2);
-        }
-        double h = tall * up;
-        spike(p, new double[]{at[0], at[1] - tall * 0.02, at[2]}, new double[]{leanX * h, h, leanZ * h}, wide,
+        drawFins(painter, add(pos, up(-fullHeight * 0.02)), new double[]{leanX * height, height, leanZ * height}, width,
                 128 + 64 * (int) (2 * hash(seed, 5)), 32, 64, 2, Math.PI / 4);
-        if (since < 0.34) {
-            double u = since / 0.34;
-            double az = 2 * Math.PI * hash(seed, 6);
-            for (int i = 0; i < 2; i++) {
-                double[] q = {at[0] + Math.cos(az + i * 2.6) * wide * 1.3, at[1], at[2] + Math.sin(az + i * 2.6) * wide * 1.3};
-                stand(p, q, wide * 1.0, tall * 0.42 * Math.sin(Math.PI * (0.25 + 0.75 * u)), 128 + 32 * (int) (u * 4), SMALL + 32, 32, 32,
-                        WHITE, false);
+        if (progress >= 1) return;
+        for (int i = 0; i < 2; i++) {
+            drawFadingPillar(painter, add(pos, mul(mul(getDirection(angle + i * 2.6, 0), width), 1.3)), width,
+                    fullHeight * 0.42 * Math.sin(Math.PI * (0.25 + 0.75 * progress)), 128 + 32 * (int) (progress * 4), SMALL_SPRITES_Y + 32,
+                    32, 32, UNTINTED);
+        }
+    }
+
+    private static void drawFins(Painter painter, double[] base, double[] axis, double width, int x, int w, int height, int pieces,
+            double turn) {
+        double[] direction = normalise(axis);
+        double[] sideways = cross(direction, up(1));
+        sideways = lengthOf(sideways) < 1e-6 ? new double[]{1, 0, 0} : normalise(sideways);
+        double[] up = cross(direction, sideways);
+        double halfSize = width * w / (w - 2);
+        double pieceHeight = (double) height / pieces;
+        for (int i = 0; i < 4; i++) {
+            double angle = turn + Math.PI / 2 * (i + 1);
+            double pictureX = i < 2 ? x + w / 2.0 : x;
+            double[] side = mul(add(mul(sideways, Math.cos(angle)), mul(up, Math.sin(angle))), halfSize);
+            for (int j = 0; j < pieces; j++) {
+                double[] bottom = add(base, mul(axis, (double) j / pieces)), top = add(base, mul(axis, (j + 1.0) / pieces));
+                double[] bottomEdge = add(bottom, side);
+                double[] topEdge = add(top, side);
+                double y = SPIKES_Y + height - pieceHeight * (j + 1);
+                painter.drawAtlasPart(i < 2 ? createQuad(bottom, bottomEdge, topEdge, top) : createQuad(bottomEdge, bottom, top, topEdge),
+                        pictureX, y, pictureX + w / 2.0, y + pieceHeight,
+                        white(getNearFade(painter, mul(add(bottom, topEdge), 0.5))), false);
             }
         }
     }
 
-    private static void spike(Painter p, double[] base, double[] axis, double wide, int x, int w, int h, int cuts, double turn) {
-        double[] a = norm(axis);
-        double[] level = cross(a, new double[]{0, 1, 0});
-        level = len(level) < 1e-6 ? new double[]{1, 0, 0} : norm(level);
-        double[] over = cross(a, level);
-        double half = wide * w / (w - 2);
-        double tall = (double) h / cuts;
+    @Override
+    void drawUser(Scene scene, Painter painter, double t) {
+        if (t < LINE + 0.1) {
+            if (t >= AURA) drawAura(scene, painter, scene.user, t);
+            drawFeetSpikes(scene, painter, scene.user, t);
+        }
+        if (t >= LINE && t < SHOCKWAVE + 0.4) drawSpikeLine(scene, painter, scene.getTarget(), t);
+    }
+
+    private static void drawAura(Scene scene, Painter painter, Body user, double t) {
+        double userSize = scene.getUserSize();
+        double size = Math.max(userSize, user.width());
+        double firstProgress = (t - AURA) / 0.83;
+        double secondProgress = (t - AURA - 0.42) / 0.83;
+        double[] mid = user.atHeight(0.5);
+        drawSprite(painter, mid, size * (0.62 + 0.42 * easeOut(firstProgress)), 0, 0, SMALL_SPRITES_Y, 64,
+                white(toQuarters((1 - firstProgress) / 0.4)));
+        if (secondProgress > 0) {
+            drawSprite(painter, mid, size * (0.60 + 0.5 * easeOut(secondProgress)), 0.4, 64, SMALL_SPRITES_Y, 64,
+                    white(toQuarters((1 - secondProgress) / 0.4)));
+        }
+
+        for (int i = 0; i < 300; i++) {
+            double age = getLifeProgress(t, AURA + 0.95 * scene.hash(1204, i), 0.26 + 0.16 * scene.hash(1205, i));
+            if (age < 0) continue;
+            double[] outward = getTurnedAxes(painter.right, painter.up, 1, scene.randomAngle(1206, i))[0];
+            double[] pos = add(mid, mul(outward, size * (0.58 + 0.35 * scene.hash(1207, i) + 0.95 * age)));
+            double length = size * (0.09 + 0.13 * scene.hash(1208, i)) * Math.sin(Math.PI * Math.min(1, age * 1.4));
+            if (pos[1] >= user.y()) {
+                painter.drawRibbon(SOLID, pos, add(pos, mul(outward, length)), size * 0.011,
+                        argb(DASH_COLOURS[i % DASH_COLOURS.length], toQuarters((1 - age) / 0.4)), false);
+            }
+        }
+
+        for (int i = 0; i < 7; i++) {
+            double age = getLifeProgress(t, AURA + 0.13 + 0.12 * i, 0.5);
+            double[] pos = add(painter.getPosInFront(user, 0.2 + 0.75 * scene.hash(1201, i)),
+                    mul(painter.right, user.width() * 1.3 * (scene.hash(1202, i) - 0.5)));
+            if (age >= 0) {
+                drawSprite(painter, pos, painter.limitGlowSize(pos, userSize * 0.15 * interpolateKeys(GLINT_SIZE_KEYS, age)), i * 0.3, 128,
+                        SMALL_SPRITES_Y, 32, UNTINTED);
+            }
+        }
+    }
+
+    private static void drawFeetSpikes(Scene scene, Painter painter, Body user, double t) {
+        double userSize = scene.getUserSize();
+        for (int i = 0; i < 13; i++) {
+            double angle = scene.getSliceAngle(i, 0.35, 1211, 13);
+            double ahead = Math.cos(angle);
+            double radius = Math.max(user.width() * 0.62, userSize * 0.42) + userSize * 0.28 * scene.hash(1212, i);
+            double height = userSize * (ahead > 0.35 ? 0.26 + 0.12 * scene.hash(1213, i) : 0.5 + 0.4 * scene.hash(1213, i));
+            double[] direction = add(mul(scene.forward, ahead), mul(scene.sideways, Math.sin(angle)));
+            drawSteelSpike(painter, add(user.feet(), mul(direction, radius)), height, direction[0] * 0.16, direction[2] * 0.16, t,
+                    FEET + 0.018 * i, 1e9, scene.seed * 31 + 1220 + i, true);
+        }
+    }
+
+    private static void drawSpikeLine(Scene scene, Painter painter, Body body, double t) {
+        double userSize = scene.getUserSize();
+        double targetSize = scene.getTargetSize(body);
+        double from = Math.max(scene.user.width() * 0.6, userSize * 0.5);
+        double to = scene.distance - body.width() * 0.5 - targetSize * 0.75;
+        if (to <= from) return;
+        for (int i = 0; i < 22; i++) {
+            double progress = (i + 0.5) / 22;
+            double size = lerp(userSize, Math.min(targetSize, userSize * 4), progress);
+            double height = size * (i % 3 == 0 ? 0.75 : 0.42) * (0.75 + 0.5 * scene.hash(1232, i));
+            double[] pos = add(add(scene.user.feet(), mul(scene.forward, lerp(from, to, progress))),
+                    mul(scene.sideways, (scene.hash(1231, i) - 0.5) * size * 0.8));
+            pos[1] = body.y();
+            drawSteelSpike(painter, pos, height, scene.forward[0] * 0.10, scene.forward[2] * 0.10, t, LINE - 0.03 + 1.2 * progress,
+                    SHOCKWAVE, scene.seed * 31 + 1240 + i, true);
+        }
+    }
+
+    @Override
+    void drawTarget(Scene scene, Painter painter, Body body, double t) {
+        if (t < CROSS) return;
+        double targetSize = scene.getTargetSize(body);
+        double sinceShockwave = t - SHOCKWAVE;
+        if (sinceShockwave < 0.3) drawThicket(scene, painter, body, t, targetSize);
+        if (body == scene.getTarget()) drawShock(scene, painter, sinceShockwave, 3.6, WHITE, SHARD, 0xE0E8F4);
+        if (!scene.isHit || sinceShockwave < 0) return;
+        drawShockField(painter, body, targetSize, sinceShockwave, 0, GROUND_Y + 128, RINGS_Y, 3, 0.45);
+        double opacity = 1 - smooth((sinceShockwave - 0.75) / 0.4);
+        if (opacity <= 0) return;
+        for (int i = 0; i < 26; i++) {
+            double angle = scene.getSliceAngle(i, 1, 1271, 26);
+            double distance = targetSize * (1.0 + 2.6 * easeOut(sinceShockwave / 0.8)) * (0.94 + 0.12 * scene.hash(1272, i));
+            drawSteelSpike(painter, body.pointAround(angle, distance, body.y()), targetSize * (0.3 + 0.3 * scene.hash(1273, i)) * opacity,
+                    Math.cos(angle) * 0.2, Math.sin(angle) * 0.2, 1, 0, 1e9, scene.seed * 31 + 1280 + i, false);
+        }
+    }
+
+    private void drawThicket(Scene scene, Painter painter, Body body, double t, double targetSize) {
+        double[] right = MaxMoveCam.getScreenSideways(shots, scene, scene.getTarget(), GREAT_SPIKES + 0.6);
+        double[] away = {right[2], 0, -right[0]};
+        double[] feet = body.feet(0.02);
+        double bodyRadius = Math.max(body.width() * 0.5, targetSize * 0.4);
+        double sink = 1 - smooth((t - SHOCKWAVE) / 0.3);
+        double sinceCross = t - CROSS;
+        double width = targetSize * (t < GREAT_SPIKES ? 2.1 : 2.1 + 0.9 * easeOut((t - GREAT_SPIKES) / 0.3));
+        double halfSize = width * (sinceCross < 0.07 ? 0.75 : 1) * Math.max(1, bodyRadius / (targetSize * 0.8)) * (0.4 + 0.6 * sink);
+        int frame = 3;
+        if (t < CROSS + 0.07) frame = 0;
+        else if (t < GREAT_SPIKES) frame = 1;
+        else if (t < SHOCKWAVE - 0.2) frame = 2;
+        drawGroundFrame(painter, feet, halfSize, 0.5, GROUND_Y, frame, toQuarters(sink * 1.5));
+        for (int i = 0; i < 17; i++) {
+            double angle = 2 * Math.PI * (i * 0.381966 + 0.06);
+            double backShare = Math.cos(angle);
+            double radius = bodyRadius * 0.75 + targetSize * (0.25 + Math.sqrt((i + 0.5) / 17)) * 0.85;
+            double heightShare;
+            if (backShare < -0.45) heightShare = 0.38;
+            else heightShare = 0.62 + 0.55 * scene.hash(1251, i);
+            double sinking;
+            if (t < GREAT_SPIKES) sinking = 1;
+            else sinking = 1 - 0.4 * smooth((t - GREAT_SPIKES) / 0.1);
+            double height = targetSize * heightShare * sinking;
+            double[] direction = add(mul(away, backShare), mul(right, Math.sin(angle)));
+            drawSteelSpike(painter, add(body.feet(), mul(direction, radius)), height, direction[0] * 0.2, direction[2] * 0.2, t,
+                    CROSS + 0.22 * scene.hash(1252, i), SHOCKWAVE, scene.seed * 31 + 1260 + i, i % 2 == 0);
+        }
+
+        painter.drawLightOn(body, 0.3, targetSize * 0.7, 0xF0F4FF, 1 - sinceCross / 0.12);
+        drawBurst(scene, painter, body.atHeight(0.3), targetSize * 3.6, targetSize * 3, 22, sinceCross, 0.7, SHARD, targetSize * 0.08,
+                BIT_COLOURS, false, 1253);
+        if (t >= GREAT_SPIKES) drawGreatSpikes(scene, painter, body, t, targetSize, bodyRadius, feet, sink, right, away);
+        if (sinceCross <= 0.15) return;
         for (int i = 0; i < 4; i++) {
-            double g = turn + Math.PI / 2 * (i + 1);
-            double[] side = mul(add(mul(level, Math.cos(g)), mul(over, Math.sin(g))), half);
-            boolean right = i < 2;
-            for (int j = 0; j < cuts; j++) {
-                double[] low = add(base, mul(axis, (double) j / cuts));
-                double[] top = add(base, mul(axis, (j + 1.0) / cuts));
-                double[] far = add(low, side);
-                double[] tip = add(top, side);
-                double y = SPIKES + h - tall * (j + 1);
-                int argb = fade(WHITE, quarter((len(sub(mul(add(low, tip), 0.5), p.eye)) - 1.2) / 0.8));
-                if (right) {
-                    p.piece(corners(low, far, tip, top), x + w / 2.0, y, x + w, y + tall, argb, false);
-                } else {
-                    p.piece(corners(far, low, top, tip), x, y, x + w / 2.0, y + tall, argb, false);
+            double cycles = t * 1.9 + i * 0.25;
+            double age = fraction(cycles);
+            long cycleId = (long) Math.floor(cycles) * 4 + i;
+            double[] pos = body.pointAround(scene.randomAngle(1255, cycleId),
+                    bodyRadius + targetSize * (0.2 + 0.7 * scene.hash(1256, cycleId)),
+                    body.y() + targetSize * (0.5 + 1.1 * scene.hash(1257, cycleId)));
+            if (age < 0.9) {
+                drawSprite(painter, pos, painter.limitGlowSize(pos, targetSize * 0.16 * interpolateKeys(GLINT_SIZE_KEYS, age)), 0.785, 128,
+                        SMALL_SPRITES_Y, 32, 0xFFE8F4FF);
+            }
+        }
+    }
+
+    private static void drawGreatSpikes(Scene scene, Painter painter, Body body, double t, double targetSize, double bodyRadius,
+            double[] feet, double sink, double[] right, double[] away) {
+        double sinceGreat = t - GREAT_SPIKES;
+        double rise = interpolateKeys(GREAT_HEIGHT_KEYS, Math.min(1, sinceGreat / 0.3)) * sink;
+        double fullHeight = targetSize * 2.75 + bodyRadius;
+        double flashStrength = 1 - sinceGreat / 0.14;
+        if (rise > 0.02) {
+            for (int i = 0; i < 2; i++) {
+                double side = -1;
+                double depth = 0.7;
+                double heightShare = 0.96;
+                double sideShare = 0.66;
+                double upShare = 0.80;
+                if (i == 0) {
+                    side = 1;
+                    depth = -0.95;
+                    heightShare = 1.06;
+                    sideShare = 0.80;
+                    upShare = 0.72;
+                }
+                double height = fullHeight * rise * heightShare;
+                double[] pos = add(feet, add(mul(right, side * (bodyRadius * 0.5 + targetSize * 0.35)),
+                        mul(away, depth * (bodyRadius + targetSize * 0.22))));
+                double[] axis = add(mul(right, -side * height * sideShare), up(height * upShare));
+                drawFins(painter, add(pos, up(-targetSize * 0.15)), axis, targetSize * 0.40 + bodyRadius * 0.3, 64 * i, 48, 128, 4, 0);
+            }
+        }
+
+        double[] front = painter.getPosInFront(body, 0.5);
+        painter.drawLightOn(body, 0.5, targetSize * 0.9, 0xB8D8FF, flashStrength);
+        painter.drawTurned(FLASH, front, painter.limitGlowSize(front, targetSize * 1.3), 0, white(toQuarters(flashStrength)), true);
+        drawBurst(scene, painter, body.atHeight(0.4), targetSize * 4.4, targetSize * 4, 26, sinceGreat, 0.8, SHARD, targetSize * 0.1,
+                BIT_COLOURS, false, 1261);
+        if (sink >= 1) {
+            for (int i = 0; i < 4; i++) {
+                double age = getLifeProgress(t, GREAT_SPIKES + 0.04 + 0.32 * i, 0.95);
+                double radius = bodyRadius * 0.6 + targetSize * 0.56 * interpolateKeys(RING_RADIUS_KEYS, age);
+                if (age >= 0) {
+                    drawWall(painter, feet, new double[][]{{radius * 1.06, targetSize * 0.155 * interpolateKeys(RING_HEIGHT_KEYS, age)},
+                            {radius, 0}}, i * 1.3, RINGS_Y + 32 * (int) (age * 3), 32, 1);
                 }
             }
         }
-    }
 
-    private static void user(Scene s, Painter p, Body u, double t) {
-        double ku = s.ku();
-        double big = Math.max(ku, u.w());
-        double[] mid = u.at(0.5);
-        if (t >= AURA) {
-            double a = (t - AURA) / 0.83;
-            double b = (t - AURA - 0.42) / 0.83;
-            if (a < 1) {
-                sprite(p, mid, big * (0.62 + 0.42 * outCubic(a)), big * (0.62 + 0.42 * outCubic(a)), 0, 0, BUBBLES, 64, 64,
-                        argb(0xFFFFFF, quarter((1 - a) / 0.4)), false);
-            }
-            if (b > 0 && b < 1) {
-                sprite(p, mid, big * (0.60 + 0.5 * outCubic(b)), big * (0.60 + 0.5 * outCubic(b)), 0.4, 64, BUBBLES, 64, 64,
-                        argb(0xFFFFFF, quarter((1 - b) / 0.4)), false);
-            }
-            for (int i = 0; i < 300; i++) {
-                double age = aged(t, AURA + 0.95 * hash(s.seed + 1204, i), 0.26 + 0.16 * hash(s.seed + 1205, i));
-                if (age < 0) continue;
-                double az = 2 * Math.PI * hash(s.seed + 1206, i);
-                double from = big * (0.58 + 0.35 * hash(s.seed + 1207, i) + 0.95 * age);
-                double len = big * (0.09 + 0.13 * hash(s.seed + 1208, i)) * Math.sin(Math.PI * Math.min(1, age * 1.4));
-                double[] out = add(mul(p.right, Math.cos(az)), mul(p.up, Math.sin(az)));
-                double[] q = add(mid, mul(out, from));
-                if (q[1] < u.y()) continue;
-                p.ribbon(SOLID, q, add(q, mul(out, len)), big * 0.011, argb(DASH[i % DASH.length], quarter((1 - age) / 0.4)), false);
-            }
-            for (int i = 0; i < 7; i++) {
-                double age = aged(t, AURA + 0.13 + 0.12 * i, 0.5);
-                if (age < 0) continue;
-                double[] q = p.onFront(u, 0.2 + 0.75 * hash(s.seed + 1201, i));
-                q = add(q, mul(p.right, u.w() * 1.3 * (hash(s.seed + 1202, i) - 0.5)));
-                double size = p.fit(q, ku * 0.15 * keyed(GLINTS, age));
-                sprite(p, q, size, size, i * 0.3, 128, SMALL, 32, 32, WHITE, false);
-            }
-        }
-        for (int i = 0; i < 13; i++) {
-            double az = 2 * Math.PI * (i + 0.35 * hash(s.seed + 1211, i)) / 13;
-            double f = Math.cos(az);
-            double r = Math.max(u.w() * 0.62, ku * 0.42) + ku * 0.28 * hash(s.seed + 1212, i);
-            double tall = ku * (f > 0.35 ? 0.26 + 0.12 * hash(s.seed + 1213, i) : 0.5 + 0.4 * hash(s.seed + 1213, i));
-            double[] way = add(mul(s.fwd, f), mul(s.side, Math.sin(az)));
-            steel(p, new double[]{u.x() + way[0] * r, u.y(), u.z() + way[2] * r}, tall, way[0] * 0.16, way[2] * 0.16, t, FEET + 0.018 * i,
-                    1e9, s.seed * 31 + 1220 + i, true);
-        }
-    }
-
-    private static void line(Scene s, Painter p, Body b, double t) {
-        double ku = s.ku();
-        double kt = s.kt(b);
-        double from = Math.max(s.user.w() * 0.6, ku * 0.5);
-        double to = s.dist - b.w() * 0.5 - kt * 0.75;
-        if (to <= from) return;
-        for (int i = 0; i < ALONG; i++) {
-            double u = (i + 0.5) / ALONG;
-            double d = lerp(from, to, u);
-            double size = lerp(ku, Math.min(kt, ku * 4), u);
-            double off = (hash(s.seed + 1231, i) - 0.5) * size * 0.8;
-            double tall = size * (i % 3 == 0 ? 0.75 : 0.42) * (0.75 + 0.5 * hash(s.seed + 1232, i));
-            double[] at = {s.user.x() + s.fwd[0] * d + s.side[0] * off, b.y(), s.user.z() + s.fwd[2] * d + s.side[2] * off};
-            steel(p, at, tall, s.fwd[0] * 0.10, s.fwd[2] * 0.10, t, LINE - 0.03 + 1.2 * u, LAST, s.seed * 31 + 1240 + i, true);
-        }
-    }
-
-    private static void target(Scene s, Painter p, Body b, double t, double[] right) {
-        double[] away = {right[2], 0, -right[0]};
-        if (t < CROSS) return;
-        double kt = s.kt(b);
-        double foot = Math.max(b.w() * 0.5, kt * 0.4);
-        double[] feet = {b.x(), b.y() + 0.02, b.z()};
-        if (t < LAST + 0.3) {
-            double sink = 1 - smooth((t - LAST) / 0.3);
-            double since = t - CROSS;
-            int f = t < CROSS + 0.07 ? 0 : t < BIG ? 1 : t < LAST - 0.2 ? 2 : 3;
-            double half = kt * (t < BIG ? 2.1 : 2.1 + 0.9 * outCubic((t - BIG) / 0.3)) * (since < 0.07 ? 0.75 : 1)
-                    * Math.max(1, foot / (kt * 0.8)) * (0.4 + 0.6 * sink);
-            ground(p, feet, half, 0.5, 128 * (f % 2), GROUND + 128 * (f / 2), 128, argb(0xFFFFFF, quarter(sink * 1.5)));
-            for (int i = 0; i < ROUND; i++) {
-                double az = 2 * Math.PI * (i * 0.381966 + 0.06);
-                double far = 0.25 + 1.0 * Math.sqrt((i + 0.5) / ROUND);
-                double r = foot * 0.75 + kt * far * 0.85;
-                double back = Math.cos(az);
-                double[] way = add(mul(away, back), mul(right, Math.sin(az)));
-                double tall = kt * (back < -0.45 ? 0.38 : 0.62 + 0.55 * hash(s.seed + 1251, i))
-                        * (t < BIG ? 1 : 1 - 0.4 * smooth((t - BIG) / 0.1));
-                steel(p, new double[]{b.x() + way[0] * r, b.y(), b.z() + way[2] * r}, tall, way[0] * 0.2, way[2] * 0.2, t,
-                        CROSS + 0.22 * hash(s.seed + 1252, i), LAST, s.seed * 31 + 1260 + i, i % 2 == 0);
-            }
-            double hit = 1 - (t - CROSS) / 0.12;
-            if (hit > 0) p.lightOn(b, 0.3, kt * 0.7, 0xF0F4FF, hit);
-            burst(s, p, b.at(0.3), kt * 3.6, kt * 3, 22, since, 0.7, SHARD, kt * 0.08, new int[]{BRIGHT, STEEL_GREY, DARKSTEEL}, false,
-                    1253);
-            if (t >= BIG) great(s, p, b, t, kt, foot, feet, sink, right, away);
-            for (int i = 0; i < 4; i++) {
-                double cyc = t * 1.9 + i * 0.25;
-                long gen = (long) Math.floor(cyc) * 4 + i;
-                double age = cyc - Math.floor(cyc);
-                double az = 2 * Math.PI * hash(s.seed + 1255, gen);
-                double r = foot + kt * (0.2 + 0.7 * hash(s.seed + 1256, gen));
-                double[] q = {b.x() + Math.cos(az) * r, b.y() + kt * (0.5 + 1.1 * hash(s.seed + 1257, gen)), b.z() + Math.sin(az) * r};
-                double size = p.fit(q, kt * 0.16 * keyed(GLINTS, age));
-                if (since > 0.15 && age < 0.9) sprite(p, q, size, size, 0.785, 128, SMALL, 32, 32, argb(0xE8F4FF, 1), false);
-            }
-        }
-        if (b == s.target()) shock(s, p, t - LAST, STEEL_GREY, BLUEISH, 3.6);
-        if (s.hit && t >= LAST) {
-            field(p, b, kt, t - LAST, 0, GROUND + 128, 128, 0, RINGS, 32, 3, 0.45);
-            double u = t - LAST;
-            double gone = 1 - smooth((u - 0.75) / 0.4);
-            for (int i = 0; i < 26 && gone > 0; i++) {
-                double az = 2 * Math.PI * (i + hash(s.seed + 1271, i)) / 26;
-                double d = kt * (1.0 + 2.6 * outCubic(Math.min(1, u / 0.8))) * (0.94 + 0.12 * hash(s.seed + 1272, i));
-                double[] at = {b.x() + Math.cos(az) * d, b.y(), b.z() + Math.sin(az) * d};
-                steel(p, at, kt * (0.3 + 0.3 * hash(s.seed + 1273, i)) * gone, Math.cos(az) * 0.2, Math.sin(az) * 0.2, 1, 0, 1e9,
-                        s.seed * 31 + 1280 + i, false);
-            }
-        }
-    }
-
-    private static void great(Scene s, Painter p, Body b, double t, double kt, double foot, double[] feet, double sink, double[] right,
-            double[] away) {
-        double since = t - BIG;
-        double up = keyed(GREAT, Math.min(1, since / 0.3)) * sink;
-        double tall = kt * 2.75 + foot;
-        for (int i = 0; i < 2 && up > 0.02; i++) {
-            double sgn = i == 0 ? 1 : -1;
-            double near = i == 0 ? -0.95 : 0.7;
-            double[] at = add(feet, add(mul(right, sgn * (foot * 0.5 + kt * 0.35)), mul(away, near * (foot + kt * 0.22))));
-            at[1] -= kt * 0.15;
-            double h = tall * up * (i == 0 ? 1.06 : 0.96);
-            spike(p, at, add(mul(right, -sgn * h * (i == 0 ? 0.80 : 0.66)), new double[]{0, h * (i == 0 ? 0.72 : 0.80), 0}),
-                    kt * 0.40 + foot * 0.3, 64 * i, 48, 128, 4, 0);
-        }
-        double flash = 1 - since / 0.14;
-        if (flash > 0) {
-            p.lightOn(b, 0.5, kt * 0.9, 0xB8D8FF, flash);
-            double[] q = p.onFront(b, 0.5);
-            p.spin(FLASH, q, p.fit(q, kt * 1.3), 0, argb(0xFFFFFF, quarter(flash)), true);
-        }
-        burst(s, p, b.at(0.4), kt * 4.4, kt * 4, 26, since, 0.8, SHARD, kt * 0.1, new int[]{BRIGHT, STEEL_GREY, DARKSTEEL}, false, 1261);
-        for (int i = 0; i < 4; i++) {
-            double age = aged(t, BIG + 0.04 + 0.32 * i, 0.95);
-            if (age < 0 || sink < 1) continue;
-            double r = foot * 0.6 + kt * 0.56 * keyed(ROLL, age);
-            double h = kt * 0.155 * keyed(TEETH, age);
-            wall(p, feet, new double[][]{{r * 1.06, h}, {r, 0}}, i * 1.3, 0, RINGS + 32 * Math.min(2, (int) (age * 3)), 256, 32, WHITE,
-                    false, BOTH);
-        }
         for (int i = 0; i < 110; i++) {
-            double age = aged(t, BIG + 0.08 + 1.25 * hash(s.seed + 1291, i), 0.45);
+            double age = getLifeProgress(t, GREAT_SPIKES + 0.08 + 1.25 * scene.hash(1291, i), 0.45);
             if (age < 0) continue;
-            double az = 2 * Math.PI * hash(s.seed + 1292, i);
-            double r = foot + kt * (0.5 + 2.1 * hash(s.seed + 1293, i));
-            double h = kt * (0.3 + 0.5 * hash(s.seed + 1294, i)) * Math.sin(Math.PI * Math.min(1, age * 1.3));
-            double[] q = {b.x() + Math.cos(az) * r, b.y() + kt * (0.1 + 1.5 * age), b.z() + Math.sin(az) * r};
-            p.ribbon(SOLID, q, add(q, new double[]{0, h, 0}), kt * 0.016,
-                    argb(i % 3 == 0 ? BLUEISH : i % 3 == 1 ? 0xC8F4FF : BRIGHT, quarter((1 - age) / 0.4)), false);
+            double height = targetSize * (0.3 + 0.5 * scene.hash(1294, i)) * Math.sin(Math.PI * Math.min(1, age * 1.3));
+            double[] pos = body.pointAround(scene.randomAngle(1292, i), bodyRadius + targetSize * (0.5 + 2.1 * scene.hash(1293, i)),
+                    body.y() + targetSize * (0.1 + 1.5 * age));
+            painter.drawRibbon(SOLID, pos, add(pos, up(height)), targetSize * 0.016,
+                    argb(SPARK_COLOURS[i % 3], toQuarters((1 - age) / 0.4)), false);
         }
     }
 }

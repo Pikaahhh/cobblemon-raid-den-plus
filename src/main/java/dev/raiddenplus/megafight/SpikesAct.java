@@ -2,137 +2,124 @@ package dev.raiddenplus.megafight;
 
 import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
-/** Mega Dragalge's Toxic Spikes and Mega Glimmora's Spikes, beside their attacks. */
 final class SpikesAct extends GuardAct {
     static final int READY = 1;
     static final int THROWN = 2;
-    static final int LIE = 3;
-    static final int GO = 4;
+    static final int STAY = 3;
+    static final int CLEAR = 4;
     static final int POISONED = 5;
-    static final int READIES = 14;
-    static final int FLIES = 30;
-    static final int LIES = 400;
-    static final int GOES = 16;
-    static final int TOXIC = 15;
-    static final int SHARP = 14;
-    static final double TOXIC_WIDE = 3.7;
-    static final double SHARP_WIDE = 3.9;
-    static final double APART = 1.6;
-    static final double ROOM = 1.2;
-    private static final int LASTS = 600;
-    private static final int POISON_EVERY = 40;
-    private static final double POISON = 10;
-    private static final double LEAVES = 1;
-    private static final double HURTS = 6;
-    private static final double MOVES = 0.06;
-    static final int EVERY = 10;
-    private static final double HIGH = 0.5;
 
-    private final boolean toxic;
+    static final int READY_TICKS = 14;
+    static final int FLY_TICKS = 30;
+    static final int STAY_TICKS = 400;
+    static final int CLEAR_TICKS = 16;
+
+    static final int TOXIC_COUNT = 15;
+    static final int SHARP_COUNT = 14;
+    static final int HURT_EVERY_TICKS = 10;
+    private static final int POISON_TICKS = 600;
+    private static final int POISON_EVERY_TICKS = 40;
+
+    static final double TOXIC_RADIUS = 3.7;
+    static final double SHARP_RADIUS = 3.9;
+    static final double MIN_GAP = 1.6;
+    static final double MIN_TRAINER_GAP = 1.2;
+    private static final double POISON_DAMAGE = 10;
+    private static final double POISON_MIN_HP = 1;
+    private static final double TRAINER_DAMAGE = 6;
+    private static final double MIN_WALK_SPEED = 0.06;
+    private static final double SPIKE_HEIGHT = 0.5;
+
+    private final boolean isToxic;
+    private final String clip;
+    private final double radius;
     private final List<Vec3> spots = new ArrayList<>();
-    private final Map<Fighter, Long> next = new HashMap<>();
+    private final Map<Fighter, Long> nextHurtAt = new HashMap<>();
 
-    static SpikesAct toxic(MegaFight fight, ZaMoves.Move move) {
+    static SpikesAct createToxic(MegaFight fight, ZaMoves.Move move) {
         return new SpikesAct(fight, move, true);
     }
 
-    static SpikesAct sharp(MegaFight fight, ZaMoves.Move move) {
+    static SpikesAct createSharp(MegaFight fight, ZaMoves.Move move) {
         return new SpikesAct(fight, move, false);
     }
 
-    private SpikesAct(MegaFight fight, ZaMoves.Move move, boolean toxic) {
+    private SpikesAct(MegaFight fight, ZaMoves.Move move, boolean isToxic) {
         super(fight, move, MoveAction.Placement.AT_TARGET);
-        this.toxic = toxic;
+        this.isToxic = isToxic;
+        if (isToxic) {
+            clip = "toxicspikes";
+            radius = TOXIC_RADIUS;
+        } else {
+            clip = "spikes";
+            radius = SHARP_RADIUS;
+        }
         phase = READY;
-        charges(move);
-        poses(toxic ? "toxicspikes" : "spikes", MegaActs.THROWN, 0, READIES);
+        playChargeSound(move);
+        playPose(clip, MegaActs.THROWN, 0, READY_TICKS);
     }
 
-    private double wide() {
-        return toxic ? TOXIC_WIDE : SHARP_WIDE;
-    }
-
-    private void picks() {
-        double wide = wide();
-        for (int tries = 0; tries < 1500 && spots.size() < (toxic ? TOXIC : SHARP); tries++) {
-            double turn = fight.random.nextDouble() * Math.PI * 2;
-            double out = Math.sqrt(fight.random.nextDouble()) * (fight.wallRadius - wide - 1);
-            Vec3 at = onFloor(fight.wallCentre.add(Math.cos(turn) * out, 0, Math.sin(turn) * out));
-            boolean free = true;
-            for (Vec3 o : spots) {
-                free &= Math.hypot(o.x - at.x, o.z - at.z) >= 2 * wide + APART;
+    private void pickSpots() {
+        for (int tries = 0; tries < 1500 && spots.size() < (isToxic ? TOXIC_COUNT : SHARP_COUNT); tries++) {
+            Vec3 pos = randomArenaPos(fight.wallRadius - radius - 1);
+            if (spots.stream().allMatch(other -> horizontalDistance(other, pos) >= 2 * radius + MIN_GAP)
+                    && getTrainerPositions().stream().allMatch(trainerPos ->
+                    horizontalDistance(trainerPos, pos) >= radius + MIN_TRAINER_GAP)) {
+                spots.add(onFloor(pos));
             }
-            for (Fighter f : fight.fighters.values()) {
-                if (fight.standing(f) instanceof Vec3 p) free &= Math.hypot(p.x - at.x, p.z - at.z) >= wide + ROOM;
-            }
-            if (free) spots.add(at);
         }
     }
 
-    private void shows(int step, int ticks) {
-        phase = step;
-        age = 0;
-        for (int i = 0; i < spots.size(); i++) {
-            tell(step, spots.get(i), boss.centre(), wide(), ticks, i, toxic ? 1 : 0);
-        }
+    private void beginPhaseAtSpots(int newPhase, int ticks) {
+        beginPhaseAtAll(newPhase, spots, radius, ticks, isToxic ? 1 : 0);
     }
 
     @Override
     boolean step() {
-        age++;
         switch (phase) {
             case READY -> {
-                if (age < READIES) return false;
-                picks();
-                says(move);
-                releases(move, boss.centre());
-                struck(toxic ? "toxicspikes" : "spikes", MegaFightAnims.RELEASE_SPECIAL);
-                shows(THROWN, FLIES);
+                if (phaseTicks < READY_TICKS) return false;
+                pickSpots();
+                logMove(move);
+                playReleaseSound(move);
+                playStrikePose(clip, MegaFightAnims.RELEASE_SPECIAL);
+                beginPhaseAtSpots(THROWN, FLY_TICKS);
             }
             case THROWN -> {
-                if (age < FLIES) return false;
-                for (Vec3 at : spots) {
-                    sound(at, MegaFightSounds.impact(move, true), 0.5, 1);
-                }
-                shows(LIE, LIES);
+                if (phaseTicks < FLY_TICKS) return false;
+                for (Vec3 pos : spots) playSound(pos, MegaFightSounds.getImpactSound(move, true), 0.5, 1);
+                beginPhaseAtSpots(STAY, STAY_TICKS);
             }
-            case LIE -> {
-                for (Fighter f : fight.fighters.values()) {
-                    if (fight.standing(f) instanceof Vec3 p && !f.untouched(fight.tick) && in(p)) steps(f, p);
+            case STAY -> {
+                for (Fighter fighter : fight.fighters.values()) {
+                    if (fight.trainers.getTrainerPos(fighter) instanceof Vec3 trainerPos && !fighter.isInvulnerable(fight.tick)
+                            && isOnSpikes(trainerPos)) {
+                        hurtOnSpikes(fighter, trainerPos);
+                    }
                 }
-                if (age >= LIES) shows(GO, GOES);
-            }
-            default -> {
-                if (age < GOES) return false;
-                drop();
-                return true;
+                if (phaseTicks >= STAY_TICKS) beginPhaseAtSpots(CLEAR, CLEAR_TICKS);
             }
         }
-        return false;
+        return phase == CLEAR && phaseTicks >= CLEAR_TICKS && finish();
     }
 
-    private boolean in(Vec3 p) {
-        for (Vec3 at : spots) {
-            if (p.y < at.y + HIGH && Math.hypot(p.x - at.x, p.z - at.z) <= wide()) return true;
-        }
-        return false;
+    private boolean isOnSpikes(Vec3 trainerPos) {
+        return spots.stream().anyMatch(pos -> trainerPos.y < pos.y + SPIKE_HEIGHT && horizontalDistance(trainerPos, pos) <= radius);
     }
 
-    private void steps(Fighter f, Vec3 p) {
-        if (fight.tick < next.getOrDefault(f, 0L)) return;
-        if (toxic) {
-            next.put(f, fight.tick + 20);
-            f.ails.dot(TrainerAils.POISON, fight.tick, LASTS, POISON, POISON_EVERY, LEAVES);
-            sound(p, MegaFightSounds.impact(move, true), 0.7, 1.1);
-            tell(POISONED, p, Vec3.ZERO, 0, Math.min(LASTS, 30000), 0, fight.player(f).getId());
-        } else if (f.trainerVelocity.horizontalDistance() > MOVES) {
-            next.put(f, fight.tick + EVERY);
-            fight.hurtTrainer(f, action, HURTS, p, true);
+    private void hurtOnSpikes(Fighter fighter, Vec3 trainerPos) {
+        if (fight.tick < nextHurtAt.getOrDefault(fighter, 0L)) return;
+        if (isToxic) {
+            nextHurtAt.put(fighter, fight.tick + 20);
+            fighter.ailments.addDamageOverTime(TrainerStatuses.POISON, fight.tick, POISON_TICKS, POISON_DAMAGE, POISON_EVERY_TICKS,
+                    POISON_MIN_HP);
+            playSound(trainerPos, MegaFightSounds.getImpactSound(move, true), 0.7, 1.1);
+            sendPhase(POISONED, trainerPos, Vec3.ZERO, 0, POISON_TICKS, 0, fight.getPlayer(fighter).getId());
+        } else if (fighter.trainerVelocity.horizontalDistance() > MIN_WALK_SPEED) {
+            nextHurtAt.put(fighter, fight.tick + HURT_EVERY_TICKS);
+            fight.trainers.hurtTrainer(fighter, action, TRAINER_DAMAGE, trainerPos, true, 1);
         }
     }
 }

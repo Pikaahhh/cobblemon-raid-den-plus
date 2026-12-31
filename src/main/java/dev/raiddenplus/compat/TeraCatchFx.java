@@ -3,1216 +3,1146 @@ package dev.raiddenplus.compat;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.function.DoubleFunction;
-import java.util.function.DoubleUnaryOperator;
+import java.util.*;
+import java.util.function.*;
 
-import static dev.raiddenplus.compat.TeraCatchPlan.in;
-import static dev.raiddenplus.compat.TeraCatchPlan.lerp;
-import static dev.raiddenplus.compat.TeraCatchPlan.smooth;
+import static dev.raiddenplus.compat.SvRaidFxRenderer.getSpreadDirection;
+import static dev.raiddenplus.compat.SvRaidFxRenderer.pseudoRandom;
+import static dev.raiddenplus.compat.TeraCatchPlan.*;
 
-/** Draws the Tera Raid catch's effects, each on the frames of its emitter in the game's scene. */
 final class TeraCatchFx {
-    interface Sink {
-        void quad(String texture, boolean glow, Vec3 a, Vec3 b, Vec3 c, Vec3 d, float u0, float v0, float u1, float v1, int argb);
+    private interface Cells {
+        void accept(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int strip, int part);
     }
 
-    interface Dark {
-        void quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d);
-    }
+    static final int DARK_COLOUR = 0xFF04040E;
+    private static final double DARK_DISTANCE = 46;
+    private static final double PIXEL = 1 / 16.0;
+    private static final double ARM_LAG_FRAMES = 20;
+    private static final double GOLDEN_ANGLE = 2.39996;
+    private static final int HALF_ROWS = 46;
+    private static final int HALF_COLUMNS = 164;
 
-    static final int DARK = 0xFF04040E;
-    private static final double EDGE = 46;
+    private static final String SHARD_TEXTURE = "tera_catch/shard";
+    private static final String DOT_TEXTURE = "tera_catch/dot";
+    private static final String SPARKLE_TEXTURE = "minecraft:particle/glitter_";
 
-    static void dark(TeraCatchPlan plan, double f, TeraCatchPlan.Cam cam, Dark out) {
-        if (!TeraCatchPlan.space(f)) return;
-        if (TeraCatchPlan.closed(f)) {
-            Vec3[] a = {new Vec3(EDGE, 0, 0), new Vec3(0, EDGE, 0), new Vec3(0, 0, EDGE)};
-            for (int k = 0; k < 6; k++) {
-                Vec3 m = cam.at().add(a[k / 2].scale(k % 2 == 0 ? 1 : -1));
-                Vec3 s = a[(k / 2 + 1) % 3];
-                Vec3 t = a[(k / 2 + 2) % 3];
-                out.quad(m.subtract(s).add(t), m.subtract(s).subtract(t), m.add(s).subtract(t), m.add(s).add(t));
-            }
-            return;
-        }
-        cells(plan, f, cam, (a, b, c, d, strip, part) -> out.quad(a, b, c, d), false);
-    }
-
-    private interface Run {
-        void cells(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int strip, int part);
-    }
-
-    private static final int HIGH = 46;
-    private static final int WIDE = 164;
-
-    private static double[] parts(int j, boolean comes) {
-        return comes ? new double[]{27 + 20 * rnd(j, 242), 10, 12, 16} : new double[]{18 + 10 * rnd(j, 242), 7, 9, 14};
-    }
-
-    private static void cells(TeraCatchPlan plan, double f, TeraCatchPlan.Cam cam, Run out, boolean light) {
-        boolean comes = f < TeraCatchPlan.CLOSED_IN;
-        double[][] reach = new double[TeraCatchPlan.STRIPS][];
-        double[][] part = new double[TeraCatchPlan.STRIPS][];
-        for (int j = 0; j < reach.length; j++) {
-            reach[j] = TeraCatchPlan.dark(j, f);
-            part[j] = parts(j, comes);
-        }
-        Vec3 right = cam.right();
-        Vec3 up = cam.up();
-        double cell = Math.tan(Math.toRadians(cam.lens()) / 2) / (HIGH - 1);
-        for (int y = -HIGH; y < HIGH; y++) {
-            int from = 0;
-            int was = -1;
-            for (int x = -WIDE; x <= WIDE; x++) {
-                int now = -1;
-                if (x < WIDE) {
-                    double[] at = plan.strip(cam.way().add(right.scale((x + 0.5) * cell)).add(up.scale((y + 0.5) * cell)));
-                    int j = (int) at[0];
-                    double[] r = reach[j];
-                    if (r != null && at[1] >= r[0] && at[1] <= r[1]) {
-                        if (!light) {
-                            now = 0;
-                        } else if (comes ? r[1] < 180 : r[0] > 0) {
-                            double in = comes ? r[1] - at[1] : at[1] - r[0];
-                            for (int k = 0; k < 4 && now < 0; k++) {
-                                if ((in -= part[j][k]) < 0) now = j * 4 + k;
-                            }
-                        }
-                    }
-                }
-                if (now == was) continue;
-                if (was >= 0) {
-                    out.cells(corner(cam, right, up, cell, from, y + 1), corner(cam, right, up, cell, from, y),
-                            corner(cam, right, up, cell, x, y), corner(cam, right, up, cell, x, y + 1), was / 4, was % 4);
-                }
-                from = x;
-                was = now;
-            }
-        }
-    }
-
-    private static Vec3 corner(TeraCatchPlan.Cam cam, Vec3 right, Vec3 up, double cell, int x, int y) {
-        return cam.at().add(cam.way().add(right.scale(x * cell)).add(up.scale(y * cell)).scale(EDGE));
-    }
-
-    private static final String OWN = "tera_catch/";
-    private static final String SHARD = OWN + "shard";
-    private static final String DOT = OWN + "dot";
-    private static final String SPARKLE = "minecraft:particle/glitter_";
     private static final int WHITE = 0xFFFFFF;
     private static final int CYAN = 0x8FEBFF;
     private static final int BLUE = 0x3C78FF;
     private static final int VIOLET = 0x9A66FF;
     private static final int PINK = 0xFF9ADF;
     private static final int GOLD = 0xFFE9A8;
-    private static final int SOLID = 0xFF000000;
-    private static final double PIXEL = 1 / 16.0;
+    private static final int OPAQUE = 0xFF000000;
+    private static final int[] STREAM_BOTTOMS = {0x1B3CF0, 0x0FA0F0, 0x6A3CF0, 0x12C8D8};
+    private static final int[] STREAM_TOPS = {0x2A7CFF, 0x18D0E0, 0xA050F0, 0x2A60FF};
+    private static final int[] STAR_COLOURS = {WHITE, WHITE, 0xBFE0FF, CYAN, 0x9AB4FF, PINK, 0xFFE0C8};
+    private static final int[] SPARK_COLOURS = {WHITE, WHITE, CYAN, 0xCFE0FF, PINK, GOLD};
+    private static final double[] RIBBON_STRENGTHS = {0.08, 0.22, 0.40, 0.52, 0.44, 0.32, 0.22, 0.14, 0.08, 0.04};
+    private static final double[][] GALAXY_ARMS = {{0, 1, 1}, {2.2, 0.88, 0.8}, {4.1, 0.96, 0.9}, {1.1, 0.62, 0.4}, {3.2, 0.74, 0.35},
+            {5.2, 0.70, 0.45}};
+    private static final int[] DUST_ARMS = {0, 1, 2, 0, 1, 2, 3, 5};
+    private static final int[] SPARKLE_FRAMES = {0, 1, 3, 5};
+    private static final double[][] CURTAINS = {{-30, 8.5, 44, 0.2, 5.2}, {23, 12, 34, 0.8, 7.5}, {-3, 18, 32, 1.5, 10},
+            {-42, 21, 34, 1.5, 11}, {48, 17, 36, 1.0, 9}};
+    private static final double[] CURTAIN_STRENGTHS = {0.22, 0.34, 0.26, 0.18, 0.09};
 
-    private final TeraCatchPlan p;
-    private final double f;
-    private final TeraCatchPlan.Cam cam;
-    private final Sink out;
-    private final int type, light;
-    private final int[] tones;
+    private final TeraCatchPlan plan;
+    private final double frame;
+    private final double ballDistance;
+    private final Cam camera;
+    private final TeraCatchQuads quads;
+    private final int teraColour;
+    private final int lightColour;
+    private final int[] strokeColours;
     private final Vec3 right, up;
+    private final Vec3 across;
+    private final Vec3 ball;
+    private final Vec3 ballDirection;
 
-    private TeraCatchFx(TeraCatchPlan plan, double frame, int type, TeraCatchPlan.Cam cam, Sink out) {
-        this.p = plan;
-        this.f = frame;
-        this.type = type;
-        this.light = mix(type, WHITE, 0.5);
-        this.tones = new int[]{WHITE, mix(mix(CYAN, type, 0.4), WHITE, 0.25), mix(BLUE, type, 0.55)};
-        this.cam = cam;
-        this.out = out;
-        right = cam.right();
-        up = cam.up();
+    private TeraCatchFx(TeraCatchPlan plan, double frame, int teraColour, Cam camera, TeraCatchQuads quads) {
+        this.plan = plan;
+        this.frame = frame;
+        this.teraColour = teraColour;
+        this.camera = camera;
+        this.quads = quads;
+        lightColour = mix(teraColour, WHITE, 0.5);
+        strokeColours = new int[]{WHITE, mix(mix(CYAN, teraColour, 0.4), WHITE, 0.25), mix(BLUE, teraColour, 0.55)};
+        right = camera.getRight();
+        up = camera.getUp();
+        across = plan.front.cross(UP);
+        ball = plan.getBall(frame).pos();
+        ballDistance = ball.distanceTo(camera.pos());
+        ballDirection = ball.subtract(camera.pos()).normalize();
     }
 
-    static void draw(TeraCatchPlan plan, double f, int type, TeraCatchPlan.Cam cam, Sink out) {
-        TeraCatchFx x = new TeraCatchFx(plan, f, type, cam, out);
-        if (f >= TeraCatchPlan.RELEASE + 3 && f < TeraCatchPlan.CLOSED_IN + 4) x.launch();
-        if (TeraCatchPlan.space(f)) {
-            x.space();
-            if (!TeraCatchPlan.closed(f)) x.veil();
+    static void draw(TeraCatchPlan plan, double frame, int teraColour, Cam camera, TeraCatchQuads quads) {
+        TeraCatchFx effects = new TeraCatchFx(plan, frame, teraColour, camera, quads);
+        if (frame >= BALL_RELEASE + 3 && frame < SPACE_CLOSED + 4) effects.drawLaunch();
+        if (isInSpace(frame)) {
+            effects.drawStars();
+            if (!isSpaceClosed(frame)) effects.drawVeil();
         }
-        if (f < TeraCatchPlan.THROWN) {
-            x.thrown();
+
+        if (frame < FLIGHT_START) {
+            effects.drawThrow();
             return;
         }
-        x.curtains();
-        if (f >= TeraCatchPlan.QUICKENS && f < TeraCatchPlan.ARRIVE + 6) x.dash();
-        if (f < TeraCatchPlan.GALAXY + 50) x.flight();
-        if (f >= TeraCatchPlan.GALAXY && f < TeraCatchPlan.CRYSTAL + 10) x.galaxy();
-        if (f >= TeraCatchPlan.LIGHT - 10 && f < TeraCatchPlan.ARRIVE) x.light();
-        if (f >= TeraCatchPlan.PULL && f < TeraCatchPlan.HOVER + 10) x.drawnIn();
-        if (f >= TeraCatchPlan.HOVER && f < TeraCatchPlan.BURST) x.hangs();
-        if (f >= TeraCatchPlan.BURST && f < TeraCatchPlan.LAND + 60) x.burst();
+
+        effects.drawCurtains();
+        if (frame >= DASH_START && frame < BALL_ARRIVES + 6) effects.drawDash();
+        if (frame < GALAXY_START + 50) effects.drawFlight();
+        if (frame >= GALAXY_START && frame < CRYSTAL_START + 10) effects.drawGalaxy();
+        if (frame >= LIGHT_START - 10 && frame < BALL_ARRIVES) effects.drawLight();
+        if (frame >= PULL_START && frame < HOVER_START + 10) effects.drawPullIn();
+        if (frame >= HOVER_START && frame < CRYSTAL_BURSTS) effects.drawHoverSparks();
+        if (frame >= CRYSTAL_BURSTS && frame < BALL_LANDS + 60) effects.drawBurst();
     }
 
-    private void thrown() {
-        TeraCatchPlan.Ball b = p.ball(f);
-        for (int i = 0; i < 22; i++) {
-            double life = (f / 150 + rnd(i, 1)) % 1;
-            double a = i * 2.39996;
-            double r = 1.0 + 2.4 * rnd(i, 2);
-            Vec3 q = p.player.add(Math.cos(a) * r, 0.2 + 2.4 * rnd(i, 3) + 0.5 * life, Math.sin(a) * r);
-            if (q.subtract(cam.at()).dot(cam.way()) > 1.6) sparkle(q, PIXEL * 0.75, 1, life, i % 3 == 0 ? light : WHITE);
+    static void drawDark(TeraCatchPlan plan, double frame, Cam camera, Consumer<Vec3[]> consumer) {
+        if (!isInSpace(frame)) return;
+        if (!isSpaceClosed(frame)) {
+            forEachCell(plan, frame, camera, (axes, b, c, d, strip, part) -> consumer.accept(new Vec3[]{axes, b, c, d}), false);
+            return;
         }
-        if (f < 126) sparkle(b.at().add(p.front.scale(b.r() * 1.15)), b.r() / 5, 3, in(f, 62, 92), WHITE);
-        double life = f - 122;
-        if (life > 10 && life < 66) {
-            Vec3 mid = p.player.add(0, 0.98, 0).add(p.front.scale(0.1));
-            Vec3 a = p.across;
-            Vec3 c = p.front.add(0, -0.34, 0).normalize();
-            double run = smooth(life / 16) * 2 * Math.PI * 0.95;
-            double thin = 1 - in(life, 30, 66);
-            Sheet ring = new Sheet(mid, PIXEL, in(life, 24, 66));
-            ring.stroke(u -> mid.add(a.scale(Math.cos(2.7 - run * u) * 1.22)).add(c.scale(Math.sin(2.7 - run * u) * 1.22)),
-                    u -> (0.7 + 1.5 * u) * (0.5 + 0.5 * thin), 1.22 * run);
-            ring.done(1);
-        }
-        if (f >= 232 && f < TeraCatchPlan.RELEASE) {
-            int n = 14;
-            Vec3[] q = new Vec3[n + 1];
-            for (int i = 0; i <= n; i++) {
-                q[i] = p.hand(f - i);
-            }
-            double grown = in(f, 232, 240);
-            Sheet trail = new Sheet(b.at(), PIXEL, 0);
-            trail.stroke(
-                    u -> lerp(q[(int) Math.min(n - 1, u * n)], q[(int) Math.min(n - 1, u * n) + 1], u * n - Math.min(n - 1, (int) (u * n))),
-                    u -> (2.1 - 1.7 * u) * grown, 2.4);
-            trail.done(1);
-        }
-        if (f >= TeraCatchPlan.RELEASE) {
-            double u = in(f, TeraCatchPlan.RELEASE, TeraCatchPlan.THROWN);
-            Vec3 from = p.hand(TeraCatchPlan.RELEASE - 0.5);
-            Vec3 end = b.at();
-            Vec3 line = end.subtract(from);
-            if (line.lengthSqr() < 1e-4) return;
-            Sheet streak = new Sheet(lerp(from, end, 0.5), PIXEL, 0);
-            streak.stroke(s -> from.add(line.scale(s)), s -> 0.8 + 2.4 * s, line.length());
-            streak.done(1);
-            for (int i = 0; i < 8; i++) {
-                double th = i * 2.39996;
-                Vec3 d = right.scale(Math.cos(th)).add(up.scale(Math.sin(th))).add(line.normalize().scale(0.4));
-                cube(from.add(d.scale(0.25 + (0.7 + 0.6 * rnd(i, 4)) * u)), PIXEL * 0.6, i, f * 9, hue(i));
-            }
+        Vec3[] axes = {new Vec3(DARK_DISTANCE, 0, 0), new Vec3(0, DARK_DISTANCE, 0), new Vec3(0, 0, DARK_DISTANCE)};
+        for (int face = 0; face < 6; face++) {
+            Vec3 centre = camera.pos().add(axes[face / 2].scale(face % 2 == 0 ? 1 : -1));
+            Vec3 sideX = axes[(face / 2 + 1) % 3], sideY = axes[(face / 2 + 2) % 3];
+            consumer.accept(new Vec3[]{centre.subtract(sideX).add(sideY), centre.subtract(sideX).subtract(sideY),
+                    centre.add(sideX).subtract(sideY), centre.add(sideX).add(sideY)});
         }
     }
 
-    private void flight() {
-        TeraCatchPlan.Ball b = p.ball(f);
-        double shown = in(f, TeraCatchPlan.THROWN, 303) * (1 - in(f, 388, 430));
-        double s = (f - TeraCatchPlan.THROWN) / 60;
-        double toBall = b.at().distanceTo(cam.at());
-        double streams = in(f, TeraCatchPlan.THROWN, 303) * (1 - smooth(in(f, 428, 478)));
-        Vec3 ahead = p.comes();
-        Vec3 across = ahead.cross(new Vec3(0, 1, 0));
-        Vec3 ball = b.at().subtract(cam.at()).normalize();
-        for (int i = 0; i < 28 && streams > 0; i++) {
-            double run = 7 + 8 * rnd(i, 82);
-            double r = 2.6 + 8 * rnd(i, 81);
-            double th = i * 2.39996;
-            double x = wrapped(rnd(i, 84) * 34 - TeraCatchPlan.drift(f) * (1.1 + 0.9 * rnd(i, 83)), 34);
-            Vec3 m = b.at().add(ahead.scale(x)).add(across.scale(Math.cos(th) * r)).add(0, Math.sin(th) * r * 0.8, 0);
-            if (m.subtract(cam.at()).dot(cam.way()) < toBall + 0.8 && m.subtract(cam.at()).normalize().dot(ball) > 0.3) continue;
-            int low = new int[]{0x1B3CF0, 0x0FA0F0, 0x6A3CF0, 0x12C8D8}[i % 4];
-            int top = mix(new int[]{0x2A7CFF, 0x18D0E0, 0xA050F0, 0x2A60FF}[i % 4], type, 0.12);
-            stream(m, ahead, run, 0.9 + 2.2 * rnd(i, 85), i, low, top, 1.3 * streams * (1 - Math.abs(x) / 17), b.at());
+    private static void forEachCell(TeraCatchPlan plan, double frame, Cam camera, Cells out, boolean edgesOnly) {
+        boolean isClosing = frame < SPACE_CLOSED;
+        double[][] ranges = new double[DARK_STRIPS][];
+        double[][] edgeWidths = new double[DARK_STRIPS][];
+        for (int strip = 0; strip < DARK_STRIPS; strip++) {
+            ranges[strip] = TeraCatchPlan.getDarkRange(strip, frame);
+            edgeWidths[strip] = isClosing ? new double[]{27 + 20 * pseudoRandom(strip, 242), 10, 12, 16}
+                    : new double[]{18 + 10 * pseudoRandom(strip, 242), 7, 9, 14};
         }
-        for (int i = 0; i < 30; i++) {
-            double run = 1.4 + 2.6 * rnd(i, 72);
-            double r = 1.0 + 5 * rnd(i, 71);
-            double th = i * 2.39996 + 1;
-            double x = wrapped(rnd(i, 74) * 26 - s * (16 + 12 * rnd(i, 73)), 26);
-            Vec3 m = b.at().add(ahead.scale(x)).add(across.scale(Math.cos(th) * r)).add(0, Math.sin(th) * r * 0.8, 0);
-            Vec3 from = m.subtract(ahead.scale(run / 2));
-            Vec3 to = m.add(ahead.scale(run / 2));
-            if (Math.min(from.subtract(cam.at()).dot(cam.way()), to.subtract(cam.at()).dot(cam.way())) < 0.8
-                    || m.distanceTo(cam.at()) < toBall + 0.3 && m.subtract(cam.at()).normalize().dot(ball) > 0.86)
-                continue;
-            streak(from, to, 0.035, i, new int[]{i % 4 == 0 ? PINK : WHITE, WHITE}, 0.9 * shown);
-        }
-        glows(b, in(f, TeraCatchPlan.THROWN, 302) * (1 - 0.35 * in(f, 400, 440)) * (1 - in(f, 452, 480)));
-        for (int i = 0; i < 26; i++) {
-            double u = in(f, 359 + 0.5 * i, 375 + 0.5 * i);
-            if (u <= 0 || u >= 1) continue;
-            double th = i * 2.39996;
-            double r = 0.7 + 2.6 * rnd(i, 153);
-            Vec3 m = b.at().add(ahead.scale(7 - 12 * u)).add(across.scale(Math.cos(th) * r)).add(0, Math.sin(th) * r, 0);
-            Vec3 from = m.subtract(ahead.scale(2.6));
-            Vec3 to = m.add(ahead.scale(2.6));
-            if (Math.min(from.subtract(cam.at()).dot(cam.way()), to.subtract(cam.at()).dot(cam.way())) < 0.8
-                    || m.distanceTo(cam.at()) < toBall + 0.4 && m.subtract(cam.at()).normalize().dot(ball) > 0.80)
-                continue;
-            streak(from, to, 0.10 + 0.42 * rnd(i, 155), 90 + i, new int[]{WHITE, CYAN}, 1);
-        }
-        rings(b, in(f, TeraCatchPlan.THROWN - 4, 303) * (1 - in(f, 420, 452)));
-        double going = in(f, TeraCatchPlan.THROWN, TeraCatchPlan.THROWN + 14);
-        if (going < 1) {
-            Vec3 head = b.at();
-            Vec3 tail = lerp(p.hand(TeraCatchPlan.RELEASE - 0.5), head, 0.3 + 0.7 * going);
-            Vec3 line = head.subtract(tail);
-            Sheet streak = new Sheet(head, PIXEL, 0);
-            streak.stroke(u -> tail.add(line.scale(u)), u -> (0.8 + 2.4 * u) * (1 - 0.6 * going), line.length());
-            streak.done(1);
-        }
-        for (int i = 0; i < 240; i++) {
-            double life = 40 + 46 * rnd(i, 86);
-            double born = TeraCatchPlan.THROWN + (i + rnd(i, 87)) * 0.62;
-            double age = (f - born) / life;
-            if (age <= 0 || age >= 1) continue;
-            double th = i * 2.39996;
-            double r = (0.12 + 1.5 * Math.pow(age, 0.7)) * rnd(i, 88);
-            Vec3 q = p.left(born, f).subtract(ahead.scale(0.25)).add(across.scale(Math.cos(th) * r)).add(0, Math.sin(th) * r, 0);
-            if (q.distanceTo(cam.at()) < 0.8) continue;
-            if (i % 7 == 0) {
-                sparkle(q, PIXEL * (0.25 + 0.3 * rnd(i, 90)), 3, age, i % 3 == 0 ? CYAN : WHITE);
-            } else {
-                spark(q, PIXEL * (0.18 + 0.28 * rnd(i, 89)) * (1 - 0.5 * age), pick(i));
-            }
-        }
-        shafts();
-    }
 
-    private void glows(TeraCatchPlan.Ball b, double strength) {
-        if (strength <= 0) return;
-        Vec3 behind = b.at().add(cam.way().scale(b.r() * 1.4));
-        Sheet halo = new Sheet(behind, b.r() / 5, 0);
-        halo.disc(behind, b.r() * 2.15, mix(BLUE, type, 0.15));
-        halo.disc(behind, b.r() * 1.85, mix(0x3AA8FF, type, 0.2));
-        halo.disc(behind, b.r() * 1.55, mix(CYAN, WHITE, 0.35));
-        halo.glow(0.6 * strength);
-    }
-
-    private static double wrapped(double x, double length) {
-        return x - length * Math.floor(x / length + 0.5);
-    }
-
-    private Vec3 curled(Vec3 q, Vec3 ball) {
-        double c = smooth(in(f, 392, 462));
-        if (c <= 0) return q;
-        Vec3[] d = p.disc();
-        Vec3 o = q.subtract(ball);
-        double x = o.dot(d[0]);
-        double y = o.dot(d[1]);
-        double z = o.dot(d[2]);
-        double r = Math.hypot(x, y);
-        double th = Math.atan2(y, x) - c * 2.6 * Math.exp(-r / 9);
-        double k = r * (1 - 0.45 * c);
-        return ball.add(d[0].scale(Math.cos(th) * k)).add(d[1].scale(Math.sin(th) * k)).add(d[2].scale(z * (1 - 0.82 * c)));
-    }
-
-    private void stream(Vec3 m, Vec3 way, double run, double wide, int seed, int low, int top, double strength, Vec3 ball) {
-        if (strength <= 0.02) return;
-        int rows = 7;
-        int cols = 14;
-        wide *= 1 - 0.5 * smooth(in(f, 392, 462));
-        double high = wide / rows;
-        Vec3 last = null;
-        Vec3 lastSide = null;
-        for (int i = 0; i <= cols; i++) {
-            double u = (double) i / cols - 0.5;
-            Vec3 q = curled(m.add(way.scale(u * run)), ball);
-            Vec3 on = curled(m.add(way.scale(u * run + 0.1)), ball);
-            Vec3 d = q.subtract(cam.at());
-            Vec3 side = on.subtract(q).cross(d);
-            boolean there = side.lengthSqr() > 1e-8 && d.dot(cam.way()) > 0.6 && p.dark(d, f);
-            side = side.normalize();
-            if (there && last != null) {
-                double end = Math.cos(Math.PI * (u - 0.5 / cols) * 0.94);
-                double wave = high * Math.round(2.2 * Math.sin(seed * 2.1 + i * 0.36 + f * 0.05)) / 2;
-                for (int j = 0; j < rows; j++) {
-                    double off = Math.abs(2.0 * j / (rows - 1) - 1);
-                    double y0 = (j - rows / 2.0) * high + wave;
-                    double y1 = y0 + high;
-                    int c = lit(mix(low, top, j / (rows - 1.0)),
-                            strength * end * (1 - off * off) * (0.75 + 0.25 * rnd(seed * 17 + i / 2 * 3 + j, 77)) + 0.02);
-                    if (c != 0) {
-                        out.quad(DOT, true, last.add(lastSide.scale(y1)), last.add(lastSide.scale(y0)), q.add(side.scale(y0)),
-                                q.add(side.scale(y1)), 0, 0, 1, 1, c);
+        Vec3 right = camera.getRight(), up = camera.getUp();
+        double cellSize = camera.getHalfHeight() / (HALF_ROWS - 1);
+        for (int y = -HALF_ROWS; y < HALF_ROWS; y++) {
+            int runStart = 0, lastCell = -1;
+            for (int x = -HALF_COLUMNS; x <= HALF_COLUMNS; x++) {
+                int cell = -1;
+                if (x < HALF_COLUMNS) {
+                    double[] stripPos = plan.findStrip(camera.direction().add(right.scale((x + 0.5) * cellSize))
+                            .add(up.scale((y + 0.5) * cellSize)));
+                    int strip = (int) stripPos[0];
+                    double[] range = ranges[strip];
+                    if (range != null && stripPos[1] >= range[0] && stripPos[1] <= range[1]) {
+                        if (!edgesOnly) cell = 0;
+                        else if (isClosing ? range[1] < 180 : range[0] > 0) {
+                            double distanceInside;
+                            if (isClosing) distanceInside = range[1] - stripPos[1];
+                            else distanceInside = stripPos[1] - range[0];
+                            for (int part = 0; part < 4 && cell < 0; part++) {
+                                if ((distanceInside -= edgeWidths[strip][part]) < 0) cell = strip * 4 + part;
+                            }
+                        }
                     }
                 }
+                if (cell == lastCell) continue;
+                if (lastCell >= 0) {
+                    out.accept(getCellCorner(camera, right, up, cellSize, runStart, y + 1),
+                            getCellCorner(camera, right, up, cellSize, runStart, y), getCellCorner(camera, right, up, cellSize, x, y),
+                            getCellCorner(camera, right, up, cellSize, x, y + 1), lastCell / 4, lastCell % 4);
+                }
+                runStart = x;
+                lastCell = cell;
             }
-            last = there ? q : null;
+        }
+    }
+
+    private static Vec3 getCellCorner(Cam camera, Vec3 right, Vec3 up, double cellSize, int x, int y) {
+        return camera.pos().add(camera.direction().add(right.scale(x * cellSize)).add(up.scale(y * cellSize)).scale(DARK_DISTANCE));
+    }
+
+    private static Vec3 pointOnCircle(Vec3 centre, Vec3 axisX, Vec3 axisY, double angle, double radius) {
+        return centre.add(axisX.scale(Math.cos(angle) * radius)).add(axisY.scale(Math.sin(angle) * radius));
+    }
+
+    private static double wrap(double value, double length) {
+        return value - length * Math.floor(value / length + 0.5);
+    }
+
+    private double getDepth(Vec3 pos) { return pos.subtract(camera.pos()).dot(camera.direction()); }
+
+    private boolean blocksView(Vec3 start, Vec3 middle, Vec3 end, double minDepth, double ballGap, double minAlignment) {
+        Vec3 toMiddle = middle.subtract(camera.pos());
+        return Math.min(getDepth(start), getDepth(end)) < minDepth
+                || toMiddle.length() < ballDistance + ballGap && toMiddle.normalize().dot(ballDirection) > minAlignment;
+    }
+
+    private void drawThrow() {
+        for (int i = 0; i < 22; i++) {
+            double progress = (frame / 150 + pseudoRandom(i, 1)) % 1;
+            double radius = 1.0 + 2.4 * pseudoRandom(i, 2);
+            Vec3 pos = plan.playerPos.add(Math.cos(i * GOLDEN_ANGLE) * radius, 0.2 + 2.4 * pseudoRandom(i, 3) + 0.5 * progress,
+                    Math.sin(i * GOLDEN_ANGLE) * radius);
+            if (getDepth(pos) > 1.6) drawSparkle(pos, PIXEL * 0.75, 1, progress, i % 3 == 0 ? lightColour : WHITE);
+        }
+
+        double size = plan.getBall(frame).radius();
+        if (frame < 126) drawSparkle(ball.add(plan.front.scale(size * 1.15)), size / 5, 3, progress(frame, 62, 92), WHITE);
+        double age = frame - 122;
+        if (age > 10 && age < 66) {
+            Vec3 middle = plan.playerPos.add(0, 0.98, 0).add(plan.front.scale(0.1));
+            double thickness = 1 - progress(age, 30, 66);
+            new PixelGrid(middle, PIXEL, progress(age, 24, 66)).addArc(middle, plan.across, plan.front.add(0, -0.34, 0).normalize(), 2.7,
+                    -(smooth(age / 16) * 2 * Math.PI * 0.95), 1.22, progress -> (0.7 + 1.5 * progress) * (0.5 + 0.5 * thickness),
+                    strokeColours).draw(1);
+        }
+
+        if (frame >= 232 && frame < BALL_RELEASE) {
+            int steps = 14;
+            Vec3[] handPath = new Vec3[steps + 1];
+            for (int i = 0; i <= steps; i++) handPath[i] = plan.getHandPos(frame - i);
+            double growth = progress(frame, 232, 240);
+            new PixelGrid(ball, PIXEL, 0).addStroke(progress -> {
+                int i = Math.min(steps - 1, (int) (progress * steps));
+                return handPath[i].lerp(handPath[i + 1], progress * steps - i);
+            }, progress -> (2.1 - 1.7 * progress) * growth, 2.4, strokeColours).draw(1);
+        }
+
+        if (frame < BALL_RELEASE) return;
+        double progress = progress(frame, BALL_RELEASE, FLIGHT_START);
+        Vec3 start = plan.getHandPos(BALL_RELEASE - 0.5);
+        Vec3 line = ball.subtract(start);
+        if (line.lengthSqr() < 1e-4) return;
+        new PixelGrid(start.lerp(ball, 0.5), PIXEL, 0).addLine(start, ball, progressAlong -> 0.8 + 2.4 * progressAlong).draw(1);
+        for (int i = 0; i < 8; i++) {
+            Vec3 direction = pointOnCircle(Vec3.ZERO, right, up, i * GOLDEN_ANGLE, 1).add(line.normalize().scale(0.4));
+            int colour = new int[]{mix(teraColour, CYAN, 0.35), 0x74E6FF, mix(CYAN, WHITE, 0.6), 0x93A4FF}[i % 4];
+            drawCube(start.add(direction.scale(0.25 + (0.7 + 0.6 * pseudoRandom(i, 4)) * progress)), PIXEL * 0.6, i, frame * 9, colour);
+        }
+    }
+
+    private void drawLaunch() {
+        Vec3 hand = plan.getHandPos(BALL_RELEASE - 0.5);
+        Vec3 direction = plan.getBall(FLIGHT_START).pos().subtract(hand).normalize();
+        Vec3 axisX = direction.cross(UP).normalize(), axisY = axisX.cross(direction);
+        for (int i = 0; i < 84; i++) {
+            double bornAt = 287 + 4 * pseudoRandom(i, 171);
+            double progress = progress(frame, bornAt, bornAt + 9 + 7 * pseudoRandom(i, 172));
+            if (progress <= 0 || progress >= 1) continue;
+            Vec3 outward = pointOnCircle(direction, axisX, axisY, i * GOLDEN_ANGLE, 0.16 + 0.62 * pseudoRandom(i, 173)).normalize();
+            Vec3 start = hand.add(outward.scale(0.4 + 8 * progress * progress));
+            Vec3 end = hand.add(outward.scale(0.5 + 8 * Math.pow(progress, 0.8)));
+            if (!blocksView(start, start.lerp(end, 0.5), end, 0.7, 0.3, 0.9)) {
+                drawStreak(start, end, 0.10 + 0.40 * pseudoRandom(i, 174), i, WHITE, i % 3 == 0 ? CYAN : 0xD8F4FF, 1);
+            }
+        }
+    }
+
+    private void drawFlight() {
+        Vec3 ahead = plan.front;
+        double streamStrength = progress(frame, FLIGHT_START, 303) * (1 - smooth(progress(frame, 428, 478)));
+        if (streamStrength > 0) {
+            for (int i = 0; i < 28; i++) {
+                double offset = wrap(pseudoRandom(i, 84) * 34 - getDrift(frame) * (1.1 + 0.9 * pseudoRandom(i, 83)), 34);
+                Vec3 middle = pointOnCircle(ball.add(ahead.scale(offset)), across, UP.scale(0.8), i * GOLDEN_ANGLE,
+                        2.6 + 8 * pseudoRandom(i, 81));
+                if (getDepth(middle) < ballDistance + 0.8 && middle.subtract(camera.pos()).normalize().dot(ballDirection) > 0.3) continue;
+                int bottomColour = STREAM_BOTTOMS[i % 4];
+                int topColour = mix(STREAM_TOPS[i % 4], teraColour, 0.12);
+                drawStream(middle, 7 + 8 * pseudoRandom(i, 82), 0.9 + 2.2 * pseudoRandom(i, 85), i, bottomColour, topColour,
+                        1.3 * streamStrength * (1 - Math.abs(offset) / 17));
+            }
+        }
+
+        double strength = progress(frame, FLIGHT_START, 303) * (1 - progress(frame, 388, 430));
+        for (int i = 0; i < 30; i++) {
+            double offset = wrap(pseudoRandom(i, 74) * 26 - (frame - FLIGHT_START) / 60 * (16 + 12 * pseudoRandom(i, 73)), 26);
+            Vec3 middle = pointOnCircle(ball.add(ahead.scale(offset)), across, UP.scale(0.8), i * GOLDEN_ANGLE + 1,
+                    1.0 + 5 * pseudoRandom(i, 71));
+            Vec3 halfLength = ahead.scale((1.4 + 2.6 * pseudoRandom(i, 72)) / 2);
+            if (!blocksView(middle.subtract(halfLength), middle, middle.add(halfLength), 0.8, 0.3, 0.86)) {
+                drawStreak(middle.subtract(halfLength), middle.add(halfLength), 0.035, i, i % 4 == 0 ? PINK : WHITE, WHITE, 0.9 * strength);
+            }
+        }
+
+        drawBallGlow(progress(frame, FLIGHT_START, 302) * (1 - 0.35 * progress(frame, 400, 440)) * (1 - progress(frame, 452, 480)));
+        for (int i = 0; i < 26; i++) {
+            double progress = progress(frame, 359 + 0.5 * i, 375 + 0.5 * i);
+            if (progress <= 0 || progress >= 1) continue;
+            Vec3 middle = pointOnCircle(ball.add(ahead.scale(7 - 12 * progress)), across, UP, i * GOLDEN_ANGLE,
+                    0.7 + 2.6 * pseudoRandom(i, 153));
+            Vec3 halfLength = ahead.scale(2.6);
+            if (!blocksView(middle.subtract(halfLength), middle, middle.add(halfLength), 0.8, 0.4, 0.80)) {
+                drawStreak(middle.subtract(halfLength), middle.add(halfLength), 0.10 + 0.42 * pseudoRandom(i, 155), 90 + i, WHITE, CYAN, 1);
+            }
+        }
+
+        drawRings(progress(frame, FLIGHT_START - 4, 303) * (1 - progress(frame, 420, 452)));
+        double trailProgress = progress(frame, FLIGHT_START, FLIGHT_START + 14);
+        if (trailProgress < 1) {
+            Vec3 tail = plan.getHandPos(BALL_RELEASE - 0.5).lerp(ball, 0.3 + 0.7 * trailProgress);
+            new PixelGrid(ball, PIXEL, 0).addLine(tail, ball, progress -> (0.8 + 2.4 * progress) * (1 - 0.6 * trailProgress)).draw(1);
+        }
+
+        for (int i = 0; i < 240; i++) {
+            double bornAt = FLIGHT_START + (i + pseudoRandom(i, 87)) * 0.62;
+            double age = (frame - bornAt) / (40 + 46 * pseudoRandom(i, 86));
+            if (age <= 0 || age >= 1) continue;
+            double radius = (0.12 + 1.5 * Math.pow(age, 0.7)) * pseudoRandom(i, 88);
+            Vec3 pos = pointOnCircle(plan.getPastPos(bornAt, frame).subtract(ahead.scale(0.25)), across, UP, i * GOLDEN_ANGLE, radius);
+            if (pos.distanceTo(camera.pos()) < 0.8) continue;
+            if (i % 7 == 0) drawSparkle(pos, PIXEL * (0.25 + 0.3 * pseudoRandom(i, 90)), 3, age, i % 3 == 0 ? CYAN : WHITE);
+            else drawSpark(pos, PIXEL * (0.18 + 0.28 * pseudoRandom(i, 89)) * (1 - 0.5 * age), pickColour(i));
+        }
+        drawShafts();
+    }
+
+    private void drawBallGlow(double strength) {
+        if (strength <= 0) return;
+        Vec3 behind = ball.add(camera.direction().scale(BALL_RADIUS * 1.4));
+        new PixelGrid(behind, BALL_RADIUS / 5, 0).addDisc(BALL_RADIUS * 2.15, mix(BLUE, teraColour, 0.15))
+                .addDisc(BALL_RADIUS * 1.85, mix(0x3AA8FF, teraColour, 0.2)).addDisc(BALL_RADIUS * 1.55, mix(CYAN, WHITE, 0.35))
+                .drawGlow(0.6 * strength);
+    }
+
+    private Vec3 curl(Vec3 pos) {
+        double curl = smooth(progress(frame, 392, 462));
+        if (curl <= 0) return pos;
+        Vec3[] axes = plan.getGalaxyAxes();
+        Vec3 offset = pos.subtract(ball);
+        double x = offset.dot(axes[0]), y = offset.dot(axes[1]);
+        double radius = Math.hypot(x, y);
+        return pointOnCircle(ball, axes[0], axes[1], Math.atan2(y, x) - curl * 2.6 * Math.exp(-radius / 9), radius * (1 - 0.45 * curl))
+                .add(axes[2].scale(offset.dot(axes[2]) * (1 - 0.82 * curl)));
+    }
+
+    private void drawStream(Vec3 middle, double length, double width, int seed, int bottomColour, int topColour, double strength) {
+        if (strength <= 0.02) return;
+
+        int rows = 7, columns = 14;
+        double rowHeight = width * (1 - 0.5 * smooth(progress(frame, 392, 462))) / rows;
+        Vec3 lastPos = null, lastSide = null;
+        for (int i = 0; i <= columns; i++) {
+            double progress = (double) i / columns - 0.5;
+            Vec3 pos = curl(middle.add(plan.front.scale(progress * length)));
+            Vec3 toPos = pos.subtract(camera.pos());
+            Vec3 side = curl(middle.add(plan.front.scale(progress * length + 0.1))).subtract(pos).cross(toPos);
+            boolean isVisible = side.lengthSqr() > 1e-8 && toPos.dot(camera.direction()) > 0.6 && plan.isDark(toPos, frame);
+            side = side.normalize();
+            if (isVisible && lastPos != null) {
+                double endFade = Math.cos(Math.PI * (progress - 0.5 / columns) * 0.94);
+                double wave = rowHeight * Math.round(2.2 * Math.sin(seed * 2.1 + i * 0.36 + frame * 0.05)) / 2;
+                for (int j = 0; j < rows; j++) {
+                    double edgeDistance = Math.abs(2.0 * j / (rows - 1) - 1);
+                    double y0 = (j - rows / 2.0) * rowHeight + wave;
+                    double y1 = y0 + rowHeight;
+                    int colour = dimColour(mix(bottomColour, topColour, j / (rows - 1.0)),
+                            strength * endFade * (1 - edgeDistance * edgeDistance) * (0.75 + 0.25 * pseudoRandom(seed * 17 + i / 2 * 3 + j,
+                            77)) + 0.02);
+                    drawGlow(lastPos.add(lastSide.scale(y1)), lastPos.add(lastSide.scale(y0)), pos.add(side.scale(y0)),
+                            pos.add(side.scale(y1)), colour);
+                }
+            }
+            lastPos = isVisible ? pos : null;
             lastSide = side;
         }
     }
 
-    private void launch() {
-        Vec3 hand = p.hand(TeraCatchPlan.RELEASE - 0.5);
-        Vec3 way = p.ball(TeraCatchPlan.THROWN).at().subtract(hand).normalize();
-        Vec3 a = way.cross(new Vec3(0, 1, 0)).normalize();
-        Vec3 c = a.cross(way);
-        Vec3 ball = p.ball(f).at().subtract(cam.at());
-        double toBall = ball.length();
-        for (int i = 0; i < 84; i++) {
-            double born = 287 + 4 * rnd(i, 171);
-            double u = in(f, born, born + 9 + 7 * rnd(i, 172));
-            if (u <= 0 || u >= 1) continue;
-            double th = i * 2.39996;
-            double lean = 0.16 + 0.62 * rnd(i, 173);
-            double head = 0.5 + 8 * Math.pow(u, 0.8);
-            double tail = 0.4 + 8 * u * u;
-            Vec3 d = way.add(a.scale(Math.cos(th) * lean)).add(c.scale(Math.sin(th) * lean)).normalize();
-            Vec3 from = hand.add(d.scale(tail));
-            Vec3 to = hand.add(d.scale(head));
-            Vec3 x = from.subtract(cam.at());
-            Vec3 y = to.subtract(cam.at());
-            Vec3 m = x.add(y).scale(0.5);
-            if (Math.min(x.dot(cam.way()), y.dot(cam.way())) < 0.7
-                    || m.length() < toBall + 0.3 && m.normalize().dot(ball.scale(1 / toBall)) > 0.9)
-                continue;
-            streak(from, to, 0.10 + 0.40 * rnd(i, 174), i, new int[]{WHITE, i % 3 == 0 ? CYAN : 0xD8F4FF}, 1);
+    private void drawVeil() {
+        int[] colours;
+        if (frame < SPACE_CLOSED) {
+            colours = new int[]{WHITE, CYAN, 0x3A9CFF, 0x2A48F0};
+        } else {
+            colours = new int[]{mix(CYAN, WHITE, 0.7), mix(CYAN, teraColour, 0.25), mix(0x2A9CFF, teraColour, 0.25), 0x2A48F0};
         }
-    }
-
-    private void veil() {
-        boolean in = f < TeraCatchPlan.CLOSED_IN;
-        double toBall = p.ball(f).at().distanceTo(cam.at());
-        int[] hue = in ? new int[]{WHITE, CYAN, 0x3A9CFF, 0x2A48F0}
-                : new int[]{mix(CYAN, WHITE, 0.7), mix(CYAN, type, 0.25), mix(0x2A9CFF, type, 0.25), 0x2A48F0};
-        double[] shine = {1, 0.9, 0.6, 0.35};
-        cells(p, f, cam, (a, b, c, d, j, k) -> {
-            double near = (toBall + 3 + 18 * rnd(j, 241)) / EDGE;
-            out.quad(DOT, k > 0, lerp(cam.at(), a, near), lerp(cam.at(), b, near), lerp(cam.at(), c, near), lerp(cam.at(), d, near), 0, 0,
-                    1, 1, k == 0 ? SOLID | hue[0] : lit(hue[k], shine[k]));
+        double[] strengths = {1, 0.9, 0.6, 0.35};
+        forEachCell(plan, frame, camera, (a, b, c, d, strip, part) -> {
+            double nearness = (ballDistance + 3 + 18 * pseudoRandom(strip, 241)) / DARK_DISTANCE;
+            quads.addQuad(DOT_TEXTURE, part > 0, camera.pos().lerp(a, nearness), camera.pos().lerp(b, nearness),
+                    camera.pos().lerp(c, nearness), camera.pos().lerp(d, nearness), 0, 0, 1, 1, part == 0 ? OPAQUE | colours[0]
+                    : dimColour(colours[part], strengths[part]));
         }, true);
     }
 
-    private void dash() {
-        Vec3 o = p.way(f);
-        Vec3 ahead = p.heading(0.99);
-        double fast = Math.min(1, o.distanceTo(p.way(f - 3)) / 0.35);
-        if (fast < 0.1) return;
-        Vec3 tail = p.way(f - 9);
-        Vec3 line = o.subtract(tail);
-        if (line.length() > 0.15) {
-            Sheet streak = new Sheet(o, PIXEL * 0.75, 0);
-            streak.stroke(u -> tail.add(line.scale(u)), u -> (0.4 + 3.2 * u) * fast, line.length());
-            streak.glow(0.75 * fast);
+    private void drawDash() {
+        Vec3 pos = plan.getPathPos(frame);
+        Vec3 ahead = plan.getPathDirection(0.99);
+        double speed = Math.min(1, pos.distanceTo(plan.getPathPos(frame - 3)) / 0.35);
+        if (speed < 0.1) return;
+        Vec3 tail = plan.getPathPos(frame - 9);
+        if (pos.subtract(tail).length() > 0.15) {
+            new PixelGrid(pos, PIXEL * 0.75, 0).addLine(tail, pos, progress -> (0.4 + 3.2 * progress) * speed).drawGlow(0.75 * speed);
         }
-        Vec3 a = ahead.cross(new Vec3(0, 1, 0)).normalize();
-        Vec3 c = a.cross(ahead);
+        Vec3 axisX = ahead.cross(UP).normalize(), axisY = axisX.cross(ahead);
         for (int i = 0; i < 22; i++) {
-            double th = i * 2.39996;
-            double r = 0.35 + 1.3 * rnd(i, 181);
-            double back = 0.2 + 2.2 * ((rnd(i, 182) + f * 0.05) % 1);
-            Vec3 to = o.subtract(ahead.scale(back)).add(a.scale(Math.cos(th) * r)).add(c.scale(Math.sin(th) * r));
-            Vec3 from = to.subtract(ahead.scale(1.5 * fast));
-            if (Math.min(from.subtract(cam.at()).dot(cam.way()), to.subtract(cam.at()).dot(cam.way())) > 0.6)
-                streak(from, to, 0.03, i, new int[]{WHITE, WHITE}, 0.7 * fast);
+            double distanceBehind = 0.2 + 2.2 * ((pseudoRandom(i, 182) + frame * 0.05) % 1);
+            Vec3 end = pointOnCircle(pos.subtract(ahead.scale(distanceBehind)), axisX, axisY, i * GOLDEN_ANGLE,
+                    0.35 + 1.3 * pseudoRandom(i, 181));
+            Vec3 start = end.subtract(ahead.scale(1.5 * speed));
+            if (Math.min(getDepth(start), getDepth(end)) > 0.6) drawStreak(start, end, 0.03, i, WHITE, WHITE, 0.7 * speed);
         }
     }
 
-    private void space() {
-        Vec3 o = p.way(f);
-        Vec3 ahead = p.comes();
-        Vec3 across = ahead.cross(new Vec3(0, 1, 0));
-        double gone = TeraCatchPlan.drift(f);
-        double speed = TeraCatchPlan.drift(f + 1) - gone;
-        double toBall = o.distanceTo(cam.at());
-        Vec3 ball = o.subtract(cam.at()).normalize();
+    private void drawStars() {
+        Vec3 centre = plan.getPathPos(frame);
+        double travelled = getDrift(frame);
+        double speed = getDrift(frame + 1) - travelled;
+        double centreDistance = centre.distanceTo(camera.pos());
+        Vec3 centreDirection = centre.subtract(camera.pos()).normalize();
         for (int i = 0; i < 2600; i++) {
-            boolean dust = i % 5 == 0;
-            double wide = dust ? 7 : 28;
-            double x = wrapped(rnd(i, 191) * 2 * wide - gone, 2 * wide);
-            double r = wide * Math.sqrt(rnd(i, 192));
-            double th = 2 * Math.PI * rnd(i, 193);
-            Vec3 q = o.add(ahead.scale(x)).add(across.scale(Math.cos(th) * r)).add(0, Math.sin(th) * r, 0);
-            Vec3 d = q.subtract(cam.at());
-            double z = d.dot(cam.way());
-            double away = d.length();
-            double end = Math.min(1, (wide - Math.abs(x)) / (0.15 * wide));
-            if (z < 0.7 || end <= 0.1 || away < toBall * 1.1 && d.dot(ball) > away * 0.985 || !p.dark(d, f)) continue;
-            double wink = 0.5 + 0.5 * Math.sin(f * (0.06 + 0.10 * rnd(i, 194)) + i * 1.7);
-            int rgb = new int[]{WHITE, WHITE, 0xBFE0FF, CYAN, 0x9AB4FF, PINK, 0xFFE0C8}[i % 7];
-            if (i % 47 == 3) {
-                sparkle(q, z * 0.0030 + PIXEL * 0.10, 3, 0.35 + 0.3 * wink, rgb);
+            boolean isDust = i % 5 == 0;
+            double radius = isDust ? 7 : 28;
+            double offset = wrap(pseudoRandom(i, 191) * 2 * radius - travelled, 2 * radius);
+            Vec3 pos = pointOnCircle(centre.add(plan.front.scale(offset)), across, UP, 2 * Math.PI * pseudoRandom(i, 193),
+                    radius * Math.sqrt(pseudoRandom(i, 192)));
+            Vec3 toStar = pos.subtract(camera.pos());
+            double depth = toStar.dot(camera.direction());
+            double distance = toStar.length();
+            double edgeFade = Math.min(1, (radius - Math.abs(offset)) / (0.15 * radius));
+            if (depth < 0.7 || edgeFade <= 0.1 || distance < centreDistance * 1.1 && toStar.dot(centreDirection) > distance * 0.985
+                    || !plan.isDark(toStar, frame)) {
                 continue;
             }
-            double size = (z * (0.0024 + 0.0036 * Math.pow(rnd(i, 195), 3)) + (dust ? PIXEL * 0.14 : 0)) * end * (0.6 + 0.4 * wink);
-            if (dust && speed * 3 > size * 1.6) {
-                Vec3 s = ahead.cross(d).normalize().scale(size / 2);
-                Vec3 back = q.subtract(ahead.scale(speed * 3));
-                if (back.subtract(cam.at()).dot(cam.way()) > 0.5) {
-                    out.quad(DOT, true, back.add(s), back.subtract(s), q.subtract(s), q.add(s), 0, 0, 1, 1, lit(rgb, 0.8));
+            double twinkle = 0.5 + 0.5 * Math.sin(frame * (0.06 + 0.10 * pseudoRandom(i, 194)) + i * 1.7);
+            int rgb = STAR_COLOURS[i % 7];
+            if (i % 47 == 3) {
+                drawSparkle(pos, depth * 0.0030 + PIXEL * 0.10, 3, 0.35 + 0.3 * twinkle, rgb);
+                continue;
+            }
+            double size = (depth * (0.0024 + 0.0036 * Math.pow(pseudoRandom(i, 195), 3)) + (isDust ? PIXEL * 0.14 : 0)) * edgeFade
+                    * (0.6 + 0.4 * twinkle);
+            if (isDust && speed * 3 > size * 1.6) {
+                Vec3 halfWidth = plan.front.cross(toStar).normalize().scale(size / 2);
+                Vec3 tail = pos.subtract(plan.front.scale(speed * 3));
+                if (getDepth(tail) > 0.5) {
+                    drawGlow(tail.add(halfWidth), tail.subtract(halfWidth), pos.subtract(halfWidth), pos.add(halfWidth),
+                            dimColour(rgb, 0.8));
                 }
             } else {
-                spark(q, size, mix(0x101838, rgb, 0.35 + 0.65 * wink));
+                drawSpark(pos, size, mix(0x101838, rgb, 0.35 + 0.65 * twinkle));
             }
         }
-        ribbons(o);
-        if (f >= 384) shooting(o);
+        drawRibbons(centre);
+        if (frame >= 384) drawShootingStars(centre);
     }
 
-    private static final double[] ACROSS = {0.08, 0.22, 0.40, 0.52, 0.44, 0.32, 0.22, 0.14, 0.08, 0.04};
-
-    private void ribbons(Vec3 o) {
-        double shown = 0.45 + 0.55 * in(f, 400, 450);
-        double t = f / 60;
-        double gone = TeraCatchPlan.drift(f) - TeraCatchPlan.drift(500);
-        double late = 0.6 * smooth(in(f, 540, 600)) * (1 - smooth(in(f, 640, 676)));
-        int many = 26;
-        int cols = 38;
-        int[] low = {0x18C8F0, 0x2A58F0, 0x6A34E8, 0x16D0C0, 0x2090F0};
-        int[] top = {0x2048E0, 0x6A30E0, 0xB83CA8, 0x1C64F0, 0x1C38D8};
-        for (int i = 0; i < many; i++) {
-            Vec3 n = fib(i, many);
-            Vec3 a = n.cross(new Vec3(rnd(i, 201) - 0.5, 1.2 * (rnd(i, 202) - 0.5) + 0.3, rnd(i, 203) - 0.5)).normalize();
-            Vec3 c = n.cross(a);
-            double far = 11 + 13 * rnd(i, 204);
-            double run = far * (0.8 + 0.5 * rnd(i, 205));
-            double high = far * (0.026 + 0.026 * rnd(i, 206));
+    private void drawRibbons(Vec3 centre) {
+        double strength = 0.45 + 0.55 * progress(frame, 400, 450);
+        double seconds = frame / 60;
+        double travelled = getDrift(frame) - getDrift(500);
+        double lateTint = 0.6 * smooth(progress(frame, 540, 600)) * (1 - smooth(progress(frame, 640, 676)));
+        int count = 26, columns = 38;
+        int[] bottomColours = {0x18C8F0, 0x2A58F0, 0x6A34E8, 0x16D0C0, 0x2090F0};
+        int[] topColours = {0x2048E0, 0x6A30E0, 0xB83CA8, 0x1C64F0, 0x1C38D8};
+        for (int i = 0; i < count; i++) {
+            Vec3 direction = getSpreadDirection(i, count);
+            Vec3 axisX = direction.cross(new Vec3(pseudoRandom(i, 201) - 0.5, 1.2 * (pseudoRandom(i, 202) - 0.5) + 0.3,
+                    pseudoRandom(i, 203) - 0.5)).normalize();
+            Vec3 axisY = direction.cross(axisX);
+            double distance = 11 + 13 * pseudoRandom(i, 204);
+            double length = distance * (0.8 + 0.5 * pseudoRandom(i, 205));
+            double rowHeight = distance * (0.026 + 0.026 * pseudoRandom(i, 206)) * 1.1;
             double phase = i * 1.9;
-            Vec3 mid = o.add(n.scale(far)).subtract(p.comes().scale(0.22 * gone));
-            int lo = mix(mix(low[i % 5], type, 0.10), 0xA02CE8, late);
-            int hi = mix(mix(top[i % 5], type, 0.10), 0xC02C8C, late);
-            Vec3 half = a.scale(run / cols / 2);
-            double tall = high * 1.1;
-            for (int j = 0; j < cols; j++) {
-                double u = (j + 0.5) / cols - 0.5;
-                double fold = 0.14 * far * Math.sin(u * 5.5 + phase + t * 0.7) + 0.06 * far * Math.sin(u * 13 - t * 1.1 + 2 * phase);
-                Vec3 q = mid.add(a.scale(u * run)).add(c.scale(Math.round(fold / tall * 2) * tall / 2));
-                Vec3 d = q.subtract(cam.at());
-                if (d.dot(cam.way()) < 0.45 * d.length() || !p.dark(d, f)) continue;
-                double end = Math.cos(Math.PI * u * 0.96);
-                double pulse = 0.65 + 0.35 * Math.sin(j * 0.28 + t * 1.5 + phase);
-                for (int k = 0; k < ACROSS.length; k++) {
-                    int rgb = lit(mix(lo, hi, k / (ACROSS.length - 1.0)), 1.9 * ACROSS[k] * end * pulse * shown);
-                    if (rgb == 0) continue;
-                    Vec3 y0 = q.add(c.scale((k - ACROSS.length / 2.0) * tall));
-                    Vec3 y1 = y0.add(c.scale(tall));
-                    out.quad(DOT, true, y1.subtract(half), y0.subtract(half), y0.add(half), y1.add(half), 0, 0, 1, 1, rgb);
+            Vec3 middle = centre.add(direction.scale(distance)).subtract(plan.front.scale(0.22 * travelled));
+            int bottomColour = mix(mix(bottomColours[i % 5], teraColour, 0.10), 0xA02CE8, lateTint);
+            int topColour = mix(mix(topColours[i % 5], teraColour, 0.10), 0xC02C8C, lateTint);
+            Vec3 halfStep = axisX.scale(length / columns / 2);
+            for (int j = 0; j < columns; j++) {
+                double progress = (j + 0.5) / columns - 0.5;
+                double fold = 0.14 * distance * Math.sin(progress * 5.5 + phase + seconds * 0.7)
+                        + 0.06 * distance * Math.sin(progress * 13 - seconds * 1.1 + 2 * phase);
+                Vec3 pos = middle.add(axisX.scale(progress * length)).add(axisY.scale(Math.round(fold / rowHeight * 2) * rowHeight / 2));
+                Vec3 toPos = pos.subtract(camera.pos());
+                if (toPos.dot(camera.direction()) < 0.45 * toPos.length() || !plan.isDark(toPos, frame)) continue;
+                double endFade = Math.cos(Math.PI * progress * 0.96);
+                double pulse = 0.65 + 0.35 * Math.sin(j * 0.28 + seconds * 1.5 + phase);
+                for (int row = 0; row < RIBBON_STRENGTHS.length; row++) {
+                    Vec3 bottom = pos.add(axisY.scale((row - RIBBON_STRENGTHS.length / 2.0) * rowHeight));
+                    Vec3 top = bottom.add(axisY.scale(rowHeight));
+                    drawGlow(top.subtract(halfStep), bottom.subtract(halfStep), bottom.add(halfStep), top.add(halfStep),
+                            dimColour(mix(bottomColour, topColour, row / (RIBBON_STRENGTHS.length - 1.0)),
+                            1.9 * RIBBON_STRENGTHS[row] * endFade * pulse * strength));
                 }
             }
         }
     }
 
-    private void shooting(Vec3 o) {
-        Vec3 look = TeraCatchPlan.turned(p.comes(), 50);
-        Vec3 side0 = look.cross(new Vec3(0, 1, 0));
+    private void drawShootingStars(Vec3 centre) {
+        Vec3 forward = rotate(plan.front, 50);
+        Vec3 side = forward.cross(UP);
         for (int i = 0; i < 26; i++) {
-            double born = 384 + i * 11.5;
-            double u = (f - born) / (18 + 16 * rnd(i, 211));
-            if (u <= 0 || u >= 1) continue;
-            double far = 4 + 10 * rnd(i, 212);
-            double th = 2 * Math.PI * rnd(i, 213);
-            double side = 2 * rnd(i, 214) - 1;
-            Vec3 from = o.add(look.scale(far)).add(side0.scale(side * far * 0.9 + 1.5)).add(0, (rnd(i, 215) - 0.5) * far * 0.8, 0);
-            Vec3 way = side0.scale(Math.cos(th)).add(0, Math.sin(th), 0).add(look.scale(0.5 * (rnd(i, 216) - 0.5))).normalize();
-            Vec3 head = from.add(way.scale(0.55 * far * u));
-            Vec3 tail = head.subtract(way.scale(0.45 * far * Math.sin(Math.PI * u)));
-            if (p.dark(head.subtract(cam.at()), f)) {
-                streak(tail, head, 0.016 * far + 0.02, i, new int[]{i % 4 == 1 ? 0xFFD8E8 : WHITE, CYAN}, 1);
+            double progress = (frame - (384 + i * 11.5)) / (18 + 16 * pseudoRandom(i, 211));
+            if (progress <= 0 || progress >= 1) continue;
+            double distance = 4 + 10 * pseudoRandom(i, 212);
+            double sideOffset = (2 * pseudoRandom(i, 214) - 1) * distance * 0.9 + 1.5;
+            Vec3 start = centre.add(forward.scale(distance)).add(side.scale(sideOffset))
+                    .add(0, (pseudoRandom(i, 215) - 0.5) * distance * 0.8, 0);
+            Vec3 direction = pointOnCircle(Vec3.ZERO, side, UP, 2 * Math.PI * pseudoRandom(i, 213), 1)
+                    .add(forward.scale(0.5 * (pseudoRandom(i, 216) - 0.5))).normalize();
+            Vec3 head = start.add(direction.scale(0.55 * distance * progress));
+            Vec3 tail = head.subtract(direction.scale(0.45 * distance * Math.sin(Math.PI * progress)));
+            if (plan.isDark(head.subtract(camera.pos()), frame)) {
+                drawStreak(tail, head, 0.016 * distance + 0.02, i, i % 4 == 1 ? 0xFFD8E8 : WHITE, CYAN, 1);
             }
         }
-        double[][] flare = {{462, 30, 2.6, 0.5, 3.5}, {534, 26, -4.6, 2.2, 5}, {594, 28, -2.2, -1.2, 2.5}};
-        for (double[] k : flare) {
-            double u = (f - k[0]) / k[1];
-            if (u <= 0 || u >= 1) continue;
-            Vec3 at = o.add(side0.scale(k[2])).add(0, k[3], 0).add(look.scale(k[4]));
-            Vec3 d = at.subtract(cam.at());
-            double size = 0.20 * d.length() * Math.sin(Math.PI * u);
-            double w = 0.007 * d.length();
+
+        for (double[] flash : new double[][]{{462, 30, 2.6, 0.5, 3.5}, {534, 26, -4.6, 2.2, 5}, {594, 28, -2.2, -1.2, 2.5}}) {
+            double progress = (frame - flash[0]) / flash[1];
+            if (progress <= 0 || progress >= 1) continue;
+            Vec3 pos = centre.add(side.scale(flash[2])).add(0, flash[3], 0).add(forward.scale(flash[4]));
+            double distance = pos.distanceTo(camera.pos());
+            double width = 0.007 * distance;
             for (int j = 0; j < 2; j++) {
-                Vec3 way = right.scale(0.74).add(up.scale(j == 0 ? 0.67 : -0.67));
-                streak(at.subtract(way.scale(size)), at.add(way.scale(size)), w * 1.4, j, new int[]{WHITE, 0xC8B8FF}, 1);
+                Vec3 direction = right.scale(0.74).add(up.scale(j == 0 ? 0.67 : -0.67))
+                        .scale(0.20 * distance * Math.sin(Math.PI * progress));
+                drawStreak(pos.subtract(direction), pos.add(direction), width * 1.4, j, WHITE, 0xC8B8FF, 1);
             }
-            Sheet core = new Sheet(at, w * 0.8, 0);
-            core.disc(at, w * 4 * Math.sin(Math.PI * u), WHITE);
-            core.done(1);
+            new PixelGrid(pos, width * 0.8, 0).addDisc(width * 4 * Math.sin(Math.PI * progress), WHITE).draw(1);
         }
     }
 
-    private void rings(TeraCatchPlan.Ball b, double shown) {
-        if (shown <= 0) return;
-        double turn = (f - TeraCatchPlan.THROWN) * 0.13 + Math.max(0, f - TeraCatchPlan.AFTER) * 0.10;
-        double[][] ring = {{0.36, 0.11, 0.30, 0.10}, {0.43, 0.0, -0.14, 0.26}, {0.33, -0.13, 0.12, -0.22}};
+    private void drawRings(double strength) {
+        if (strength <= 0) return;
+        double turn = (frame - FLIGHT_START) * 0.13 + Math.max(0, frame - RINGS_SPEED_UP) * 0.10;
+        double[][] rings = {{0.36, 0.11, 0.30, 0.10}, {0.43, 0.0, -0.14, 0.26}, {0.33, -0.13, 0.12, -0.22}};
         for (int i = 0; i < 3; i++) {
-            Vec3 n = new Vec3(ring[i][2], 1, ring[i][3]).normalize();
-            Vec3 a = n.cross(new Vec3(0, 0, 1)).normalize();
-            Vec3 c = a.cross(n);
-            Vec3 o = b.at().add(n.scale(ring[i][1]));
-            Sheet flat = new Sheet(b.at(), TeraCatchPlan.BALL / 8, 0);
-            double from = turn * (1 - 0.15 * i) + 2.1 * i;
-            double r = ring[i][0];
-            flat.stroke(u -> o.add(a.scale(Math.cos(from + 4.9 * u) * r)).add(c.scale(Math.sin(from + 4.9 * u) * r)),
-                    u -> shown * (0.3 + 0.75 * u), 4.9 * r, new int[]{WHITE, WHITE, CYAN});
-            flat.done(1);
+            Vec3 normal = new Vec3(rings[i][2], 1, rings[i][3]).normalize();
+            Vec3 axisX = normal.cross(new Vec3(0, 0, 1)).normalize();
+            new PixelGrid(ball, BALL_RADIUS / 8, 0).addArc(ball.add(normal.scale(rings[i][1])), axisX, axisX.cross(normal),
+                    turn * (1 - 0.15 * i) + 2.1 * i, 4.9, rings[i][0], progress -> strength * (0.3 + 0.75 * progress),
+                    new int[]{WHITE, WHITE, CYAN}).draw(1);
         }
     }
 
-    private void shafts() {
-        double shown = in(f, 374, 392) * (1 - in(f, 426, 450));
-        if (shown <= 0) return;
-        Vec3 by = p.left(392, f);
-        Vec3 over = by.add(0, 1.7, 0).add(p.comes().scale(0.8));
-        Vec3 ahead = p.comes();
-        Vec3 side = ahead.cross(new Vec3(0, 1, 0));
+    private void drawShafts() {
+        double strength = progress(frame, 374, 392) * (1 - progress(frame, 426, 450));
+        if (strength <= 0) return;
+
+        Vec3 top = plan.getPastPos(392, frame).add(0, 1.7, 0).add(plan.front.scale(0.8));
         for (int i = 0; i < 9; i++) {
-            double th = 2 * Math.PI * i / 9 + 0.4 * rnd(i, 90);
-            Vec3 foot = over.add(side.scale(Math.cos(th) * (2.2 + 1.6 * rnd(i, 91))))
-                    .add(ahead.scale(Math.sin(th) * (2.2 + 1.6 * rnd(i, 93))))
-                    .add(0, -7.5, 0);
-            double w = 0.30 + 0.35 * rnd(i, 92);
-            int hue = i % 2 == 0 ? mix(VIOLET, type, 0.1) : mix(0x2A9CFF, type, 0.3);
-            bar(over, foot, 0.03, w * 1.9, hue, 0.26 * shown);
-            bar(over, foot, 0.015, w * 0.9, mix(hue, WHITE, 0.3), 0.22 * shown);
+            double angle = 2 * Math.PI * i / 9 + 0.4 * pseudoRandom(i, 90);
+            Vec3 bottom = top.add(across.scale(Math.cos(angle) * (2.2 + 1.6 * pseudoRandom(i, 91))))
+                    .add(plan.front.scale(Math.sin(angle) * (2.2 + 1.6 * pseudoRandom(i, 93)))).add(0, -7.5, 0);
+            double width = 0.30 + 0.35 * pseudoRandom(i, 92);
+            int colour;
+            if (i % 2 == 0) colour = mix(VIOLET, teraColour, 0.1);
+            else colour = mix(0x2A9CFF, teraColour, 0.3);
+            drawBar(top, bottom, 0.03, width * 1.9, colour, 0.26 * strength);
+            drawBar(top, bottom, 0.015, width * 0.9, mix(colour, WHITE, 0.3), 0.22 * strength);
         }
-        if (over.subtract(cam.at()).dot(cam.way()) < 0.8) return;
-        Sheet lamp = new Sheet(over, PIXEL / 2, 0);
-        lamp.disc(over, 0.42, mix(VIOLET, BLUE, 0.4));
-        lamp.disc(over, 0.28, mix(VIOLET, WHITE, 0.5));
-        lamp.disc(over, 0.17, WHITE);
-        lamp.glow(0.8 * shown);
+
+        if (getDepth(top) < 0.8) return;
+        new PixelGrid(top, PIXEL / 2, 0).addDisc(0.42, mix(VIOLET, BLUE, 0.4)).addDisc(0.28, mix(VIOLET, WHITE, 0.5)).addDisc(0.17, WHITE)
+                .drawGlow(0.8 * strength);
     }
 
-    private static final double[][] ARM = {{0, 1, 1}, {2.2, 0.88, 0.8}, {4.1, 0.96, 0.9}, {1.1, 0.62, 0.4}, {3.2, 0.74, 0.35},
-            {5.2, 0.70, 0.45}};
-
-    private static final int[] DUSTY = {0, 1, 2, 0, 1, 2, 3, 5};
-
-    private static final double LAG = 20;
-
-    private void galaxy() {
-        Vec3[] d = p.disc();
-        Vec3 ball = p.ball(f).at();
-        Vec3 a = d[0];
-        Vec3 c = d[1];
-        Vec3 n = d[2];
-        DoubleFunction<Vec3> mid = q -> p.left(f - LAG * Math.min(1, q) * Math.min(1, q), f);
-        glows(p.ball(f), 0.65 * in(f, 452, 480) * (1 - in(f, 600, 620)));
-        double in = smooth(in(f, TeraCatchPlan.DRAWN, 620));
-        double open = smooth(in(f, TeraCatchPlan.GALAXY, 470));
-        double reach = 5.2 * (0.3 + 0.7 * open) * Math.pow(1 - in, 0.8);
-        double spin = -(f - TeraCatchPlan.GALAXY) / 60 * 0.85 - in * 3.4;
-        if (in < 0.985) {
-            Sheet glow = new Sheet(ball, a, c, PIXEL * 1.5, 0);
-            Sheet arms = new Sheet(ball, a, c, PIXEL * 0.75, 0);
-            for (int k = 0; k < ARM.length; k++) {
-                double at = ARM[k][0] + spin;
-                double out = ARM[k][1] * reach;
-                double thick = ARM[k][2] * Math.min(1, reach / 2);
-                int hue = k % 3 == 0 ? mix(CYAN, WHITE, 0.35) : k % 3 == 1 ? light : mix(0x74C8FF, type, 0.2);
-                DoubleFunction<Vec3> line = u -> {
-                    double q = 0.085 + 0.915 * u;
-                    double th = at - 3.0 * Math.log(q + 0.06);
-                    return mid.apply(out * q / 5.2).add(a.scale(Math.cos(th) * out * q)).add(c.scale(Math.sin(th) * out * q));
+    private void drawGalaxy() {
+        Vec3[] axes = plan.getGalaxyAxes();
+        Vec3 axisX = axes[0], axisY = axes[1];
+        DoubleFunction<Vec3> centreAt = fraction -> plan.getPastPos(frame - ARM_LAG_FRAMES * Math.min(1, fraction) * Math.min(1, fraction),
+                frame);
+        drawBallGlow(0.65 * progress(frame, 452, 480) * (1 - progress(frame, 600, 620)));
+        double drawnIn = smooth(progress(frame, GALAXY_SHRINKS, 620));
+        double opened = smooth(progress(frame, GALAXY_START, 470));
+        double reach = 5.2 * (0.3 + 0.7 * opened) * Math.pow(1 - drawnIn, 0.8);
+        double spin = -(frame - GALAXY_START) / 60 * 0.85 - drawnIn * 3.4;
+        if (drawnIn < 0.985) {
+            PixelGrid glow = new PixelGrid(ball, axisX, axisY, PIXEL * 1.5, 0);
+            PixelGrid arms = new PixelGrid(ball, axisX, axisY, PIXEL * 0.75, 0);
+            arms.gapsAlong = progress -> 1 - opened * (0.80 - 0.80 * Math.max(0, Math.min(1, (progress - 0.08) / 0.42)));
+            glow.gapsAlong = progress -> Math.max(0, (progress - 0.45) / 0.3);
+            for (int arm = 0; arm < GALAXY_ARMS.length; arm++) {
+                double startAngle = GALAXY_ARMS[arm][0] + spin;
+                double armLength = GALAXY_ARMS[arm][1] * reach;
+                double thickness = GALAXY_ARMS[arm][2] * Math.min(1, reach / 2);
+                int colour;
+                if (arm % 3 == 0) colour = mix(CYAN, WHITE, 0.35);
+                else if (arm % 3 == 1) colour = lightColour;
+                else colour = mix(0x74C8FF, teraColour, 0.2);
+                int edgeColour = arm == 1 ? mix(VIOLET, teraColour, 0.1) : 0x3C64FF;
+                DoubleFunction<Vec3> line = progress -> {
+                    double fraction = 0.085 + 0.915 * progress;
+                    double angle = startAngle - 3.0 * Math.log(fraction + 0.06);
+                    return centreAt.apply(armLength * fraction / 5.2).add(axisX.scale(Math.cos(angle) * armLength * fraction))
+                            .add(axisY.scale(Math.sin(angle) * armLength * fraction));
                 };
-                arms.fade(u -> 1 - open * (0.80 - 0.80 * Math.max(0, Math.min(1, (u - 0.08) / 0.42))));
-                arms.stroke(line, u -> thick * (0.45 + 0.85 * Math.sin(Math.PI * Math.min(1, u * 1.25))), out * 3.4,
-                        new int[]{mix(hue, WHITE, 0.7), hue, mix(hue, BLUE, 0.5)});
-                glow.fade(u -> Math.max(0, (u - 0.45) / 0.3));
-                glow.stroke(line, u -> thick * (0.4 + 2.2 * Math.sin(Math.PI * Math.min(1, u * 1.7)) * (0.4 + u)), out * 3.4, new int[]{
-                        mix(0x2A9CFF, type, 0.15), k == 1 ? mix(VIOLET, type, 0.1) : 0x3C64FF, k == 1 ? mix(VIOLET, type, 0.1) : 0x3C64FF});
+                arms.addStroke(line, progress -> thickness * (0.45 + 0.85 * Math.sin(Math.PI * Math.min(1, progress * 1.25))),
+                        armLength * 3.4, new int[]{mix(colour, WHITE, 0.7), colour, mix(colour, BLUE, 0.5)});
+                glow.addStroke(line, progress -> thickness * (0.4
+                        + 2.2 * Math.sin(Math.PI * Math.min(1, progress * 1.7)) * (0.4 + progress)), armLength * 3.4,
+                        new int[]{mix(0x2A9CFF, teraColour, 0.15), edgeColour, edgeColour});
             }
-            glow.glow(0.60 * open * (1 - in));
-            arms.done(1);
+            glow.drawGlow(0.60 * opened * (1 - drawnIn));
+            arms.draw(1);
         }
-        if (in > 0.2) {
-            Vec3 behind = ball.add(cam.way().scale(0.3));
-            Sheet halo = new Sheet(behind, PIXEL * 0.75, 0);
-            halo.disc(behind, 0.62 * in, mix(BLUE, type, 0.2));
-            halo.disc(behind, 0.46 * in, mix(CYAN, type, 0.2));
-            halo.glow(0.55 * in);
+
+        if (drawnIn > 0.2) {
+            new PixelGrid(ball.add(camera.direction().scale(0.3)), PIXEL * 0.75, 0).addDisc(0.62 * drawnIn, mix(BLUE, teraColour, 0.2))
+                    .addDisc(0.46 * drawnIn, mix(CYAN, teraColour, 0.2)).drawGlow(0.55 * drawnIn);
         }
-        double gone = in(f, TeraCatchPlan.LIGHT, 634);
-        int many = 4400;
-        for (int i = 0; i < many; i++) {
-            if (rnd(i, 97) > open * 1.2 || rnd(i, 98) < gone) continue;
-            double q = 0.10 + 0.95 * Math.pow(rnd(i, 92), 0.8);
-            double th = ARM[DUSTY[i % 8]][0] + spin - 3.0 * Math.log(q + 0.06) + (0.08 + 0.22 * q) * (rnd(i, 93) + rnd(i, 99) - 1);
-            double r = reach * q;
-            double wait = 0.5 * (1 - rnd(i, 96)) * q;
-            double late = smooth(in(in * 1.5, wait, wait + 0.9));
-            Vec3 flat = mid.apply(r / 5.2)
-                    .add(a.scale(Math.cos(th) * r))
-                    .add(c.scale(Math.sin(th) * r))
-                    .add(n.scale((rnd(i, 94) + rnd(i, 100) - 1) * (0.10 + 0.16 * r)));
-            Vec3 round = ball.add(
-                    TeraCatchPlan.turned(fib(i, many), f * (2 + 2 * rnd(i, 101))).scale(0.44 * (0.72 + 0.65 * rnd(i, 95) * rnd(i, 102))));
-            double size = PIXEL * (0.24 + 0.50 * Math.pow(rnd(i, 103), 4)) * (1 + 0.3 * late);
-            double wink = Math.sin(f * 0.16 + i * 1.7);
-            if (wink < -0.75) continue;
-            Vec3 w = lerp(flat, round, late);
-            double near = Math.min(1, w.distanceTo(cam.at()) / 4 + 0.35 * late);
-            if (i % 131 == 0) {
-                sparkle(w, Math.min(PIXEL * (0.8 - 0.4 * late), 0.0035 * w.distanceTo(cam.at())), 3, 0.5 + 0.45 * wink, WHITE);
-            } else {
-                spark(w, size * near, pick(i));
-            }
+        double fadedOut = progress(frame, LIGHT_START, 634);
+        int count = 4400;
+        for (int i = 0; i < count; i++) {
+            double twinkle = Math.sin(frame * 0.16 + i * 1.7);
+            if (pseudoRandom(i, 97) > opened * 1.2 || pseudoRandom(i, 98) < fadedOut || twinkle < -0.75) continue;
+            double fraction = 0.10 + 0.95 * Math.pow(pseudoRandom(i, 92), 0.8);
+            double angle = GALAXY_ARMS[DUST_ARMS[i % 8]][0] + spin - 3.0 * Math.log(fraction + 0.06)
+                    + (0.08 + 0.22 * fraction) * (pseudoRandom(i, 93) + pseudoRandom(i, 99) - 1);
+            double radius = reach * fraction;
+            double delay = 0.5 * (1 - pseudoRandom(i, 96)) * fraction;
+            double gathered = smooth(progress(drawnIn * 1.5, delay, delay + 0.9));
+            Vec3 armPos = pointOnCircle(centreAt.apply(radius / 5.2), axisX, axisY, angle, radius)
+                    .add(axes[2].scale((pseudoRandom(i, 94) + pseudoRandom(i, 100) - 1) * (0.10 + 0.16 * radius)));
+            Vec3 ballPos = ball.add(rotate(getSpreadDirection(i, count), frame * (2 + 2 * pseudoRandom(i, 101)))
+                    .scale(0.44 * (0.72 + 0.65 * pseudoRandom(i, 95) * pseudoRandom(i, 102))));
+            Vec3 pos = armPos.lerp(ballPos, gathered);
+            double distance = pos.distanceTo(camera.pos());
+            if (i % 131 == 0) drawSparkle(pos, Math.min(PIXEL * (0.8 - 0.4 * gathered), 0.0035 * distance), 3, 0.5 + 0.45 * twinkle, WHITE);
+            else drawSpark(pos, PIXEL * (0.24 + 0.50 * Math.pow(pseudoRandom(i, 103), 4)) * (1 + 0.3 * gathered)
+                    * Math.min(1, distance / 4 + 0.35 * gathered), pickColour(i));
         }
+
         for (int i = 0; i < 110; i++) {
-            double born = 425 + i * 1.9;
-            double age = (f - born) / (60 + 40 * rnd(i, 161));
+            double bornAt = 425 + i * 1.9;
+            double age = (frame - bornAt) / (60 + 40 * pseudoRandom(i, 161));
             if (age <= 0 || age >= 1) continue;
-            double th = i * 2.39996;
-            double r = 0.25 + 1.5 * rnd(i, 162);
-            Vec3 q = p.left(born, f)
-                    .add(a.scale(Math.cos(th) * r))
-                    .add(c.scale(Math.sin(th) * r))
-                    .add(0, 0.5 * (rnd(i, 163) - 0.5) - 0.7 * age * age, 0);
-            if (q.subtract(cam.at()).dot(cam.way()) < 1.5) continue;
-            if (i % 10 == 0) {
-                sparkle(q, Math.min(PIXEL * 0.6, 0.003 * q.distanceTo(cam.at())), 3, age, WHITE);
-            } else {
-                spark(q, PIXEL * (0.5 + 0.4 * rnd(i, 164)) * (1 - 0.8 * age), pick(i));
+            Vec3 pos = pointOnCircle(plan.getPastPos(bornAt, frame), axisX, axisY, i * GOLDEN_ANGLE, 0.25 + 1.5 * pseudoRandom(i, 162))
+                    .add(0, 0.5 * (pseudoRandom(i, 163) - 0.5) - 0.7 * age * age, 0);
+            if (getDepth(pos) < 1.5) continue;
+            if (i % 10 == 0) drawSparkle(pos, Math.min(PIXEL * 0.6, 0.003 * pos.distanceTo(camera.pos())), 3, age, WHITE);
+            else drawSpark(pos, PIXEL * (0.5 + 0.4 * pseudoRandom(i, 164)) * (1 - 0.8 * age), pickColour(i));
+        }
+    }
+
+    private void drawLight() {
+        Vec3 centre = ball;
+        double viewSize = camera.getHalfHeight() * ballDistance;
+        double discSize;
+        if (frame < 640) discSize = smooth(progress(frame, LIGHT_START - 10, 637));
+        else discSize = 1 - smooth(progress(frame, 640, 655));
+        if (discSize > 0) {
+            Vec3 inFront = centre.subtract(camera.direction().scale(BALL_RADIUS * 2.2));
+            new PixelGrid(inFront, PIXEL * 0.75, 0).addDisc(0.46 * viewSize * discSize * 1.75, mix(BLUE, teraColour, 0.3))
+                    .addDisc(0.46 * viewSize * discSize * 1.35, mix(CYAN, teraColour, 0.1)).drawGlow(0.55);
+            new PixelGrid(inFront, PIXEL * 0.75, 0).addDisc(0.46 * viewSize * discSize, mix(CYAN, WHITE, 0.65))
+                    .addDisc(0.42 * viewSize * discSize, WHITE).draw(1);
+        }
+
+        double rayStrength = progress(frame, 644, 649) * (1 - progress(frame, 656, 670));
+        double glowStrength = progress(frame, 644, 649) * (1 - progress(frame, 664, 694));
+        double glowSize = 0.5 + 0.5 * glowStrength;
+        if (glowStrength > 0) {
+            Vec3 behind = centre.add(camera.direction().scale(0.5));
+            new PixelGrid(behind, PIXEL * 0.75, 0).addDisc(1.35 * viewSize * glowSize, mix(0x2A50C0, teraColour, 0.2))
+                    .addDisc(0.95 * viewSize * glowSize, mix(BLUE, teraColour, 0.35))
+                    .addDisc(0.74 * viewSize * glowSize, mix(CYAN, teraColour, 0.4))
+                    .addDisc(0.54 * viewSize * glowSize, mix(CYAN, WHITE, 0.5)).drawGlow(0.50 * glowStrength);
+            double[][] rays = {{0.55, 0.70}, {1.85, 0.34}, {3.02, 0.66}, {4.25, 0.36}, {5.66, 0.74}};
+            for (int i = 0; i < rays.length && rayStrength > 0; i++) {
+                double length = viewSize * 2.6 * progress(frame, 642, 652);
+                double width = viewSize * rays[i][1] * (0.25 + 0.75 * rayStrength);
+                Vec3 direction = pointOnCircle(Vec3.ZERO, right, up, rays[i][0] + (frame - 640) * 0.0015, 1);
+                DoubleFunction<Vec3> line = progress -> behind.add(direction.scale(0.42 * viewSize + length * progress));
+                int edgeColour = mix(CYAN, lightColour, 0.4);
+                new PixelGrid(behind, PIXEL * 0.75, 0).inBlocks().addStroke(line, progress -> width * (0.10 + 0.90 * progress), length,
+                        new int[]{edgeColour, edgeColour, mix(BLUE, teraColour, 0.3)}).drawGlow(0.5);
+                new PixelGrid(behind, PIXEL * 0.75, 0).inBlocks()
+                        .addStroke(line, progress -> width * (0.08 + 0.45 * progress), length, new int[]{WHITE, WHITE, WHITE}).drawGlow(1);
+            }
+        }
+
+        double ringProgress = progress(frame, 646, 682);
+        if (ringProgress > 0 && ringProgress < 1) {
+            drawCircle(new PixelGrid(centre, PIXEL * 0.5, smooth(progress(ringProgress, 0.6, 1))), right, up,
+                    viewSize * (0.55 + 1.5 * (1 - (1 - ringProgress) * (1 - ringProgress))), 1.6 * (1 - 0.4 * ringProgress), CYAN);
+        }
+        double secondRingProgress = progress(frame, 649, 690);
+        if (secondRingProgress > 0 && secondRingProgress < 1) {
+            drawCircle(new PixelGrid(centre, PIXEL * 0.5, smooth(progress(secondRingProgress, 0.5, 1))), right, up,
+                    viewSize * (0.25 + (1 - (1 - secondRingProgress) * (1 - secondRingProgress))), 0.9, CYAN);
+        }
+
+        double sparkStrength = progress(frame, 650, 664) * (1 - progress(frame, 684, 706));
+        Vec3 sparkCentre = plan.getPastPos(Math.min(frame, DASH_START), frame);
+        if (sparkStrength > 0) {
+            for (int i = 0; i < 900; i++) {
+                if (pseudoRandom(i, 221) > sparkStrength) continue;
+                Vec3 pos = sparkCentre.add(getSpreadDirection((i * 89) % 900, 900)
+                        .scale(0.5 + 3.4 * pseudoRandom(i, 222) * (0.6 + 0.4 * progress(frame, 650, 690))));
+                Vec3 toPos = pos.subtract(camera.pos());
+                double depth = toPos.dot(camera.direction());
+                double twinkle = 0.5 + 0.5 * Math.sin(frame * 0.22 + i * 1.3);
+                if (depth < 0.8 || depth < ballDistance && toPos.normalize().dot(ballDirection) > 0.985) continue;
+                if (i % 14 == 0) drawSparkle(pos, depth * 0.0055, 3, 0.3 + 0.4 * twinkle, i % 28 == 0 ? WHITE : GOLD);
+                else drawSpark(pos, depth * (0.0062 + 0.012 * Math.pow(pseudoRandom(i, 223), 3)) * (0.5 + 0.5 * twinkle),
+                        i % 5 == 0 ? CYAN : WHITE);
+            }
+        }
+
+        Vec3 burstCentre = plan.getPastPos(650, frame);
+        double age = progress(frame, 644, 703);
+        double spread = 1 - Math.pow(1 - age, 2.2);
+        if (age > 0 && age < 1) {
+            for (int i = 0; i < 110; i++) {
+                Vec3 pos = burstCentre.add(getSpreadDirection((i * 47) % 110, 110).scale(0.35 + (0.5 + 1.5 * pseudoRandom(i, 99)) * spread))
+                        .add(0, -0.25 * age * age, 0);
+                if (getDepth(pos) < (i % 12 == 0 ? 0.7 * ballDistance : 0.35)) continue;
+                if (i % 12 == 0) drawSparkle(pos, PIXEL * 0.35, 3, 0.15 + 0.85 * age, i % 24 == 0 ? GOLD : WHITE);
+                else drawSpark(pos, PIXEL * (0.22 + 0.30 * pseudoRandom(i, 100)) * (1 - 0.8 * age), pickColour(i));
             }
         }
     }
 
-    private void light() {
-        Vec3 o = p.way(f);
-        Vec3 before = o.subtract(cam.way().scale(TeraCatchPlan.BALL * 2.2));
-        double far = o.distanceTo(cam.at());
-        double tv = Math.tan(Math.toRadians(cam.lens()) / 2) * far;
-        double disc = f < 640 ? smooth(in(f, TeraCatchPlan.LIGHT - 10, 637)) : 1 - smooth(in(f, 640, 655));
-        if (disc > 0) {
-            Sheet halo = new Sheet(before, PIXEL * 0.75, 0);
-            halo.disc(before, 0.46 * tv * disc * 1.75, mix(BLUE, type, 0.3));
-            halo.disc(before, 0.46 * tv * disc * 1.35, mix(CYAN, type, 0.1));
-            halo.glow(0.55);
-            Sheet white = new Sheet(before, PIXEL * 0.75, 0);
-            white.disc(before, 0.46 * tv * disc, mix(CYAN, WHITE, 0.65));
-            white.disc(before, 0.42 * tv * disc, WHITE);
-            white.done(1);
-        }
-        double burst = in(f, 644, 649) * (1 - in(f, 656, 670));
-        double lit = in(f, 644, 649) * (1 - in(f, 664, 694));
-        double wider = 0.5 + 0.5 * lit;
-        if (lit > 0) {
-            double[][] ray = {{0.55, 0.70}, {1.85, 0.34}, {3.02, 0.66}, {4.25, 0.36}, {5.66, 0.74}};
-            Vec3 behind = o.add(cam.way().scale(0.5));
-            Sheet halo = new Sheet(behind, PIXEL * 0.75, 0);
-            halo.disc(behind, 1.35 * tv * wider, mix(0x2A50C0, type, 0.2));
-            halo.disc(behind, 0.95 * tv * wider, mix(BLUE, type, 0.35));
-            halo.disc(behind, 0.74 * tv * wider, mix(CYAN, type, 0.4));
-            halo.disc(behind, 0.54 * tv * wider, mix(CYAN, WHITE, 0.5));
-            halo.glow(0.50 * lit);
-            for (int i = 0; i < ray.length && burst > 0; i++) {
-                double th = ray[i][0] + (f - 640) * 0.0015;
-                double run = tv * 2.6 * in(f, 642, 652);
-                double w = tv * ray[i][1] * (0.25 + 0.75 * burst);
-                Vec3 way = right.scale(Math.cos(th)).add(up.scale(Math.sin(th)));
-                DoubleFunction<Vec3> line = u -> behind.add(way.scale(0.42 * tv + run * u));
-                Sheet soft = new Sheet(behind, PIXEL * 0.75, 0).world();
-                Sheet core = new Sheet(behind, PIXEL * 0.75, 0).world();
-                soft.stroke(line, u -> w * (0.10 + 0.90 * u), run,
-                        new int[]{mix(CYAN, light, 0.4), mix(CYAN, light, 0.4), mix(BLUE, type, 0.3)});
-                core.stroke(line, u -> w * (0.08 + 0.45 * u), run, new int[]{WHITE, WHITE, WHITE});
-                soft.glow(0.5);
-                core.glow(1);
-            }
-        }
-        double wide = in(f, 646, 682);
-        if (wide > 0 && wide < 1) {
-            circle(new Sheet(o, PIXEL * 0.5, smooth(in(wide, 0.6, 1))), right, up, tv * (0.55 + 1.5 * (1 - (1 - wide) * (1 - wide))),
-                    1.6 * (1 - 0.4 * wide), CYAN);
-        }
-        double second = in(f, 649, 690);
-        if (second > 0 && second < 1) {
-            circle(new Sheet(o, PIXEL * 0.5, smooth(in(second, 0.5, 1))), right, up, tv * (0.25 + 1.0 * (1 - (1 - second) * (1 - second))),
-                    0.9, CYAN);
-        }
-        double there = in(f, 650, 664) * (1 - in(f, 684, 706));
-        Vec3 round = p.left(Math.min(f, TeraCatchPlan.QUICKENS), f);
-        for (int i = 0; i < 900 && there > 0; i++) {
-            if (rnd(i, 221) > there) continue;
-            Vec3 q = round.add(fib((i * 89) % 900, 900).scale(0.5 + 3.4 * rnd(i, 222) * (0.6 + 0.4 * in(f, 650, 690))));
-            Vec3 d = q.subtract(cam.at());
-            double z = d.dot(cam.way());
-            double wink = 0.5 + 0.5 * Math.sin(f * 0.22 + i * 1.3);
-            if (z < 0.8 || z < far && d.normalize().dot(o.subtract(cam.at()).normalize()) > 0.985) continue;
-            if (i % 14 == 0) {
-                sparkle(q, z * 0.0055, 3, 0.3 + 0.4 * wink, i % 28 == 0 ? WHITE : GOLD);
-            } else {
-                spark(q, z * (0.0062 + 0.012 * Math.pow(rnd(i, 223), 3)) * (0.5 + 0.5 * wink), i % 5 == 0 ? CYAN : WHITE);
-            }
-        }
-        Vec3 from = p.left(650, f);
-        double age = in(f, 644, 703);
-        double out = 1 - Math.pow(1 - age, 2.2);
-        for (int i = 0; i < 110 && age > 0 && age < 1; i++) {
-            Vec3 q = from.add(fib((i * 47) % 110, 110).scale(0.35 + (0.5 + 1.5 * rnd(i, 99)) * out)).add(0, -0.25 * age * age, 0);
-            if (q.subtract(cam.at()).dot(cam.way()) < (i % 12 == 0 ? 0.7 * far : 0.35)) continue;
-            if (i % 12 == 0) {
-                sparkle(q, PIXEL * 0.35, 3, 0.15 + 0.85 * age, i % 24 == 0 ? GOLD : WHITE);
-            } else {
-                spark(q, PIXEL * (0.22 + 0.30 * rnd(i, 100)) * (1 - 0.8 * age), pick(i));
-            }
-        }
+    private void drawCircle(PixelGrid sheet, Vec3 axisX, Vec3 axisY, double radius, double halfWidth, int edgeColour) {
+        sheet.addArc(sheet.pos, axisX, axisY, 0, 2 * Math.PI, radius, progress -> halfWidth, new int[]{WHITE, WHITE, edgeColour}).draw(1);
     }
 
-    private void circle(Sheet sheet, Vec3 a, Vec3 c, double r, double half, int edge) {
-        sheet.stroke(u -> sheet.at.add(a.scale(Math.cos(2 * Math.PI * u) * r)).add(c.scale(Math.sin(2 * Math.PI * u) * r)), u -> half,
-                2 * Math.PI * r, new int[]{WHITE, WHITE, edge});
-        sheet.done(1);
-    }
-
-    private void drawnIn() {
-        Vec3 mid = p.middle();
-        Vec3 fwd = p.fwd();
-        Vec3 side = p.side();
-        double size = Math.max(p.height, p.width) * 0.5 + 0.35 + 0.1 * p.height;
-        double shut = smooth(in(f, TeraCatchPlan.SUCK - 2, TeraCatchPlan.BACK));
-        double cell = PIXEL * Math.max(1, Math.round(size / 1.1 * 2) / 2.0);
-        Sheet thin = new Sheet(mid, cell, 0);
-        Sheet band = new Sheet(mid, cell, 0);
+    private void drawPullIn() {
+        Vec3 middle = plan.getMiddle();
+        Vec3 forward = plan.getForward();
+        double size = Math.max(plan.height, plan.width) * 0.5 + 0.35 + 0.1 * plan.height;
+        double closed = smooth(progress(frame, SHRINK_START - 2, BEAM_END));
+        double pixelSize = PIXEL * Math.max(1, Math.round(size / 1.1 * 2) / 2.0);
+        PixelGrid thinRings = new PixelGrid(middle, pixelSize, 0);
+        PixelGrid wideRings = new PixelGrid(middle, pixelSize, 0);
         for (int i = 0; i < 8; i++) {
-            boolean wide = i % 4 == 1;
-            double born = TeraCatchPlan.PULL + i * 4.5;
-            double on = in(f, born, born + 12) * (1 - in(f, TeraCatchPlan.BACK - 6 + i % 4 * 2, TeraCatchPlan.BACK + 4 + i % 4 * 2));
-            if (on <= 0) continue;
-            Vec3 n = new Vec3(0, 1, 0).add(fwd.scale(0.65 + 0.35 * (rnd(i, 116) - 0.5)))
-                    .add(side.scale(0.7 * (rnd(i, 118) - 0.5)))
-                    .normalize();
-            Vec3 a = n.cross(fwd).normalize();
-            Vec3 c = a.cross(n);
-            double r = size * (0.95 + 1.15 * rnd(i, 111)) * (1 - 0.8 * shut);
-            double span = (wide ? 2.2 : 3.2 + 1.6 * rnd(i, 113)) * on;
-            double turn = -(f - TeraCatchPlan.PULL) * (0.075 + 0.05 * rnd(i, 112)) * (1 + 0.8 * shut) + i * 2.39996;
-            double w = (wide ? 3.0 : i % 3 == 0 ? 1.3 : 0.7) * (1 - 0.35 * shut);
-            Vec3 m = lerp(mid.add(0, 0.25 * size * (1 - shut), 0), p.drawn(f), shut)
-                    .add(a.scale(0.25 * size * (rnd(i, 114) - 0.5) * (1 - shut)));
-            (wide ? band : thin).stroke(u -> m.add(a.scale(Math.cos(turn + span * u) * r)).add(c.scale(Math.sin(turn + span * u) * r)),
-                    u -> w * Math.min(1, 0.2 + 2.2 * Math.sin(Math.PI * u)), span * r,
-                    wide ? new int[]{mix(0x30E4FF, type, 0.15), mix(0x30E4FF, WHITE, 0.45), mix(BLUE, type, 0.2)}
-                            : new int[]{WHITE, WHITE, i % 2 == 0 ? CYAN : light});
-        }
-        band.done(0.85);
-        thin.done(1);
-    }
-
-    private void hangs() {
-        Vec3 at = p.ball(f).at();
-        double lit = TeraCatchPlan.swell(f);
-        for (int i = 0; i < 34; i++) {
-            double u = (rnd(i, 141) + (f - TeraCatchPlan.HOVER) / 75 * (0.6 + 0.6 * rnd(i, 142))) % 1;
-            double r = 0.42 + 1.5 * (1 - u) * (0.4 + 0.6 * rnd(i, 143));
-            if (rnd(i, 144) > in(f, TeraCatchPlan.HOVER, 856)) continue;
-            Vec3 q = at.add(TeraCatchPlan.turned(fib(i, 34), 40 * u).scale(r));
-            if (q.subtract(cam.at()).dot(cam.way()) < 0.5) continue;
-            if (i % 8 == 0) {
-                sparkle(q, PIXEL * 0.4, 3, u, WHITE);
+            boolean isWide = i % 4 == 1;
+            double bornAt = PULL_START + i * 4.5;
+            double strength = progress(frame, bornAt, bornAt + 12)
+                    * (1 - progress(frame, BEAM_END - 6 + i % 4 * 2, BEAM_END + 4 + i % 4 * 2));
+            if (strength <= 0) continue;
+            Vec3 normal = UP.add(forward.scale(0.65 + 0.35 * (pseudoRandom(i, 116) - 0.5)))
+                    .add(plan.getSideways().scale(0.7 * (pseudoRandom(i, 118) - 0.5))).normalize();
+            Vec3 axisX = normal.cross(forward).normalize();
+            double radius = size * (0.95 + 1.15 * pseudoRandom(i, 111)) * (1 - 0.8 * closed);
+            double span = (isWide ? 2.2 : 3.2 + 1.6 * pseudoRandom(i, 113)) * strength;
+            double turn = -(frame - PULL_START) * (0.075 + 0.05 * pseudoRandom(i, 112)) * (1 + 0.8 * closed) + i * GOLDEN_ANGLE;
+            double openWidth = 0.7;
+            if (isWide) openWidth = 3.0;
+            else if (i % 3 == 0) openWidth = 1.3;
+            double halfWidth = openWidth * (1 - 0.35 * closed);
+            Vec3 centre = middle.add(0, 0.25 * size * (1 - closed), 0).lerp(plan.getPulledPos(frame), closed)
+                    .add(axisX.scale(0.25 * size * (pseudoRandom(i, 114) - 0.5) * (1 - closed)));
+            int[] colours;
+            if (isWide) {
+                colours = new int[]{mix(0x30E4FF, teraColour, 0.15), mix(0x30E4FF, WHITE, 0.45), mix(BLUE, teraColour, 0.2)};
             } else {
-                spark(q, PIXEL * 0.35 * Math.min(1, 5 * Math.min(u, 1 - u)) * (0.7 + 0.5 * lit), pick(i));
+                colours = new int[]{WHITE, WHITE, i % 2 == 0 ? CYAN : lightColour};
             }
+            (isWide ? wideRings : thinRings).addArc(centre, axisX, axisX.cross(normal), turn, span, radius,
+                    progress -> halfWidth * Math.min(1, 0.2 + 2.2 * Math.sin(Math.PI * progress)), colours);
+        }
+        wideRings.draw(0.85);
+        thinRings.draw(1);
+    }
+
+    private void drawHoverSparks() {
+        for (int i = 0; i < 34; i++) {
+            if (pseudoRandom(i, 144) > progress(frame, HOVER_START, 856)) continue;
+            double progress = (pseudoRandom(i, 141) + (frame - HOVER_START) / 75 * (0.6 + 0.6 * pseudoRandom(i, 142))) % 1;
+            Vec3 pos = ball.add(rotate(getSpreadDirection(i, 34), 40 * progress)
+                    .scale(0.42 + 1.5 * (1 - progress) * (0.4 + 0.6 * pseudoRandom(i, 143))));
+            if (getDepth(pos) < 0.5) continue;
+            if (i % 8 == 0) drawSparkle(pos, PIXEL * 0.4, 3, progress, WHITE);
+            else drawSpark(pos, PIXEL * 0.35 * Math.min(1, 5 * Math.min(progress, 1 - progress)) * (0.7 + 0.5 * getSwell(frame)),
+                    pickColour(i));
         }
     }
 
-    private void burst() {
-        Vec3 at = p.ball(TeraCatchPlan.BURST).at();
-        double age = f - TeraCatchPlan.BURST;
-        double far = at.distanceTo(cam.at());
-        double tv = Math.tan(Math.toRadians(cam.lens()) / 2) * far;
-        double cell = PIXEL * Math.max(0.5, Math.min(1.5, far / 4));
-        double flash = 1 - in(age, 5, 20);
+    private void drawBurst() {
+        Vec3 pos = plan.getBall(CRYSTAL_BURSTS).pos();
+        double age = frame - CRYSTAL_BURSTS;
+        double burstDistance = pos.distanceTo(camera.pos());
+        double flash = 1 - progress(age, 5, 20);
         if (flash > 0) {
-            Vec3 q = at.subtract(cam.way().scale(0.4));
-            double r = Math.min(0.46 * tv, 0.22 + age * 0.10) * (0.35 + 0.65 * flash);
-            Sheet halo = new Sheet(q, cell, 0);
-            Sheet white = new Sheet(q, cell, 0);
-            halo.disc(q, r * 1.7, mix(BLUE, type, 0.3));
-            halo.disc(q, r * 1.3, mix(CYAN, type, 0.3));
-            halo.glow(0.55 * flash);
-            white.disc(q, r, mix(CYAN, WHITE, 0.6));
-            white.disc(q, r * 0.86, WHITE);
-            white.done(1);
+            Vec3 inFront = pos.subtract(camera.direction().scale(0.4));
+            double radius = Math.min(0.46 * (camera.getHalfHeight() * burstDistance), 0.22 + age * 0.10) * (0.35 + 0.65 * flash);
+            double pixelSize = PIXEL * Math.max(0.5, Math.min(1.5, burstDistance / 4));
+            new PixelGrid(inFront, pixelSize, 0).addDisc(radius * 1.7, mix(BLUE, teraColour, 0.3))
+                    .addDisc(radius * 1.3, mix(CYAN, teraColour, 0.3)).drawGlow(0.55 * flash);
+            new PixelGrid(inFront, pixelSize, 0).addDisc(radius, mix(CYAN, WHITE, 0.6)).addDisc(radius * 0.86, WHITE).draw(1);
         }
-        double run = 1 - Math.exp(-age / 15);
-        double fade = 1 - in(age, 22, 48);
+
+        double travelled = 1 - Math.exp(-age / 15);
+        double fade = 1 - progress(age, 22, 48);
         if (fade > 0) {
             for (int i = 0; i < 64; i++) {
-                Vec3 d = fib((i * 25) % 64, 64);
-                double v = 1.8 + 4.6 * rnd(i, 121);
-                double head = v * run;
-                double tail = Math.min(v * (0.10 + 0.60 * Math.exp(-age / 12)), Math.max(0, head - 0.3));
-                Vec3 z = at.add(d.scale(Math.max(0.3, head)));
-                Vec3 y = z.subtract(d.scale(tail));
-                if (z.subtract(cam.at()).dot(cam.way()) < 0.8 || y.subtract(cam.at()).dot(cam.way()) < 0.4) continue;
-                boolean soft = i % 5 == 0;
-                streak(y, z, soft ? 0.19 : 0.05, i, soft ? new int[]{WHITE, light} : new int[]{i % 3 == 0 ? pick(i) : WHITE, WHITE},
-                        (soft ? 0.7 : 0.95) * fade);
+                Vec3 direction = getSpreadDirection((i * 25) % 64, 64);
+                double speed = 1.8 + 4.6 * pseudoRandom(i, 121);
+                double headDistance = speed * travelled;
+                Vec3 end = pos.add(direction.scale(Math.max(0.3, headDistance)));
+                Vec3 start = end.subtract(direction.scale(Math.min(speed * (0.10 + 0.60 * Math.exp(-age / 12)),
+                        Math.max(0, headDistance - 0.3))));
+                if (getDepth(end) < 0.8 || getDepth(start) < 0.4) continue;
+                if (i % 5 == 0) drawStreak(start, end, 0.19, i, WHITE, lightColour, 0.7 * fade);
+                else drawStreak(start, end, 0.05, i, i % 3 == 0 ? pickColour(i) : WHITE, WHITE, 0.95 * fade);
             }
         }
+
         for (int i = 0; i < 2; i++) {
-            double u = in(age, 1 + 8 * i, 42 + 10 * i);
-            if (u <= 0 || u >= 1) continue;
-            Vec3 n = p.fwd().add(0, 0.25 - 0.5 * i, 0).normalize();
-            Vec3 a = n.cross(new Vec3(0, 1, 0)).normalize();
-            Vec3 c = a.cross(n);
-            circle(new Sheet(at, a, c, PIXEL, smooth(in(u, 0.55, 1))), a, c, 0.3 + 2.9 * (1 - Math.pow(1 - u, 2.2)), 1.2 - 0.5 * u,
-                    i == 0 ? CYAN : light);
+            double progress = progress(age, 1 + 8 * i, 42 + 10 * i);
+            if (progress <= 0 || progress >= 1) continue;
+            Vec3 normal = plan.getForward().add(0, 0.25 - 0.5 * i, 0).normalize();
+            Vec3 axisX = normal.cross(UP).normalize(), axisY = axisX.cross(normal);
+            drawCircle(new PixelGrid(pos, axisX, axisY, PIXEL, smooth(progress(progress, 0.55, 1))), axisX, axisY,
+                    0.3 + 2.9 * (1 - Math.pow(1 - progress, 2.2)), 1.2 - 0.5 * progress, i == 0 ? CYAN : lightColour);
         }
-        double left = 1 - in(age, 96, 172);
-        double s = age / 60;
+
+        double remaining = 1 - progress(age, 96, 172);
         for (int i = 0; i < 420; i++) {
-            if (rnd(i, 122) > left) continue;
-            Vec3 d = fib((i * 89) % 420, 420);
-            double v = 0.8 + 4.2 * Math.sqrt(rnd(i, 123));
-            double wink = Math.sin(f * 0.13 * (0.6 + rnd(i, 125)) + i * 1.9);
-            Vec3 q = at.add(d.x * v * run, (d.y * 0.62 + 0.28) * v * run - (0.30 + 0.35 * rnd(i, 124)) * Math.max(0, s - 0.3),
-                    d.z * v * run);
-            if (wink < -0.55 || q.y < p.ground().y - 1 || q.subtract(cam.at()).dot(cam.way()) < 0.8) continue;
-            if (i % 11 == 0 && q.distanceTo(cam.at()) > 4) {
-                sparkle(q, PIXEL * 0.8, 3, 0.5 + 0.45 * wink, i % 22 == 0 ? GOLD : WHITE);
-            } else {
-                spark(q, PIXEL * (0.40 + 0.60 * rnd(i, 126)) * Math.min(1, q.distanceTo(cam.at()) / 4), pick(i));
-            }
+            if (pseudoRandom(i, 122) > remaining) continue;
+            Vec3 direction = getSpreadDirection((i * 89) % 420, 420);
+            double speed = 0.8 + 4.2 * Math.sqrt(pseudoRandom(i, 123));
+            double twinkle = Math.sin(frame * 0.13 * (0.6 + pseudoRandom(i, 125)) + i * 1.9);
+            double fallen = (0.30 + 0.35 * pseudoRandom(i, 124)) * Math.max(0, age / 60 - 0.3);
+            Vec3 sparkPos = pos.add(direction.x * speed * travelled, (direction.y * 0.62 + 0.28) * speed * travelled - fallen,
+                    direction.z * speed * travelled);
+            if (twinkle < -0.55 || sparkPos.y < plan.getLandingPos().y - 1 || getDepth(sparkPos) < 0.8) continue;
+            double distance = sparkPos.distanceTo(camera.pos());
+            if (i % 11 == 0 && distance > 4) drawSparkle(sparkPos, PIXEL * 0.8, 3, 0.5 + 0.45 * twinkle, i % 22 == 0 ? GOLD : WHITE);
+            else drawSpark(sparkPos, PIXEL * (0.40 + 0.60 * pseudoRandom(i, 126)) * Math.min(1, distance / 4), pickColour(i));
         }
     }
 
-    private static final double[][] CURTAIN = {{-30, 8.5, 44, 0.2, 5.2}, {23, 12, 34, 0.8, 7.5}, {-3, 18, 32, 1.5, 10},
-            {-42, 21, 34, 1.5, 11}, {48, 17, 36, 1.0, 9}};
-    private static final double[] STEPS = {0.22, 0.34, 0.26, 0.18, 0.09};
+    private void drawCurtains() {
+        double strength;
+        if (frame < HOVER_START) strength = 0;
+        else strength = progress(frame, HOVER_START, 856) * (1 - progress(frame, 1040, 1150));
+        if (strength <= 0) return;
 
-    private void curtains() {
-        double shown = f < TeraCatchPlan.HOVER ? 0 : in(f, TeraCatchPlan.HOVER, 856) * (1 - in(f, 1040, 1150));
-        if (shown <= 0) return;
-        double t = f / 60;
-        Vec3 ahead = p.fwd().scale(-1);
-        int[] hues = {0x22D8E8, 0x2A58F0, VIOLET, 0x2AA0F0, 0xB050F0};
-        for (int i = 0; i < CURTAIN.length; i++) {
-            double[] k = CURTAIN[i];
-            int n = (int) (Math.toRadians(k[2]) * k[1] / 0.25);
-            int low = mix(hues[i], type, 0.3);
-            int top = mix(hues[(i + 2) % 5], type, 0.12);
-            Vec3 last = null;
-            for (int j = 0; j <= n; j++) {
-                double a = k[0] + k[2] * (j / (double) n - 0.5);
-                double fold = 0.9 * Math.sin(j * 0.16 + t * 0.9 + i) + 0.4 * Math.sin(j * 0.39 - t * 1.3 + 2 * i);
-                Vec3 foot = p.feet.add(TeraCatchPlan.turned(ahead, a).scale(k[1] + Math.round(fold * 8) / 8.0));
-                Vec3 was = last;
-                last = foot;
-                if (was == null) continue;
-                double edge = Math.min(1, Math.min(j, n - j) / (0.22 * n));
-                double lit = 0.55 + 0.45 * Math.sin(j * 0.23 + t * 1.6 + 3 * i);
-                double high = k[4] * smooth(shown) * (0.55 + 0.45 * Math.sin(j * 0.11 + i * 2 - t * 0.5)) * edge + 0.5;
-                double from = k[3] + 0.35 * Math.sin(j * 0.27 + i + t);
-                for (int s = 0; s < STEPS.length; s++) {
-                    double y0 = from + Math.round(high * s / STEPS.length * 8) / 8.0;
-                    double y1 = from + Math.round(high * (s + 1) / STEPS.length * 8) / 8.0;
-                    int c = lit(mix(low, top, s / (STEPS.length - 1.0)), STEPS[s] * edge * shown * lit * 2.0);
-                    if (c != 0 && y1 > y0) {
-                        out.quad(DOT, true, was.add(0, y1, 0), was.add(0, y0, 0), foot.add(0, y0, 0), foot.add(0, y1, 0), 0, 0, 1, 1, c);
+        double seconds = frame / 60;
+        int[] colours = {0x22D8E8, 0x2A58F0, VIOLET, 0x2AA0F0, 0xB050F0};
+        for (int i = 0; i < CURTAINS.length; i++) {
+            double[] curtain = CURTAINS[i];
+            int columns = (int) (Math.toRadians(curtain[2]) * curtain[1] / 0.25);
+            int bottomColour = mix(colours[i], teraColour, 0.3);
+            int topColour = mix(colours[(i + 2) % 5], teraColour, 0.12);
+            Vec3 lastFoot = null;
+            for (int j = 0; j <= columns; j++) {
+                double fold = 0.9 * Math.sin(j * 0.16 + seconds * 0.9 + i) + 0.4 * Math.sin(j * 0.39 - seconds * 1.3 + 2 * i);
+                Vec3 foot = plan.feet.add(rotate(plan.getForward().scale(-1), curtain[0] + curtain[2] * (j / (double) columns - 0.5))
+                        .scale(curtain[1] + Math.round(fold * 8) / 8.0));
+                Vec3 previous = lastFoot;
+                lastFoot = foot;
+                if (previous == null) continue;
+                double edgeFade = Math.min(1, Math.min(j, columns - j) / (0.22 * columns));
+                double brightness = 0.55 + 0.45 * Math.sin(j * 0.23 + seconds * 1.6 + 3 * i);
+                double height = curtain[4] * smooth(strength) * (0.55 + 0.45 * Math.sin(j * 0.11 + i * 2 - seconds * 0.5)) * edgeFade + 0.5;
+                double bottom = curtain[3] + 0.35 * Math.sin(j * 0.27 + i + seconds);
+                for (int row = 0; row < CURTAIN_STRENGTHS.length; row++) {
+                    double y0 = bottom + Math.round(height * row / CURTAIN_STRENGTHS.length * 8) / 8.0;
+                    double y1 = bottom + Math.round(height * (row + 1) / CURTAIN_STRENGTHS.length * 8) / 8.0;
+                    if (y1 > y0) {
+                        drawGlow(previous.add(0, y1, 0), previous.add(0, y0, 0), foot.add(0, y0, 0), foot.add(0, y1, 0),
+                                dimColour(mix(bottomColour, topColour, row / (CURTAIN_STRENGTHS.length - 1.0)),
+                                CURTAIN_STRENGTHS[row] * edgeFade * strength * brightness * 2.0));
                     }
                 }
             }
         }
     }
 
-    private int hue(int i) {
-        return new int[]{mix(type, CYAN, 0.35), 0x74E6FF, mix(CYAN, WHITE, 0.6), 0x93A4FF}[i % 4];
-    }
+    private final class PixelGrid {
+        private record Dot(double centreDistance, double depth, int rgb) {}
 
-    private final class Sheet {
-        private record Dot(double from, double far, int rgb) {
-        }
+        private static final int GRID_WIDTH = 8192;
+        final Vec3 pos;
+        private final Vec3 axisX, axisY;
+        private final double pixelSize;
+        private final double sheetDepth;
+        private final double x0, y0;
+        private final double gaps;
+        private final Int2ObjectOpenHashMap<Dot> pixels = new Int2ObjectOpenHashMap<>();
+        private boolean widthInBlocks;
+        DoubleUnaryOperator gapsAlong = u -> 0;
 
-        private static final int WIDE = 8192;
-        final Vec3 at;
-        private final Vec3 a, c;
-        private final double cell, far, x0, y0, gaps;
-        private final Int2ObjectOpenHashMap<Dot> dots = new Int2ObjectOpenHashMap<>();
-        private boolean blocks;
-        private DoubleUnaryOperator fade = u -> 0;
+        PixelGrid(Vec3 pos, double pixelSize, double gaps) { this(pos, null, null, pixelSize, gaps); }
 
-        Sheet(Vec3 at, double cell, double gaps) {
-            this(at, null, null, cell, gaps);
-        }
-
-        Sheet(Vec3 at, Vec3 a, Vec3 c, double cell, double gaps) {
-            Vec3 d = at.subtract(cam.at());
-            this.at = at;
-            this.a = a;
-            this.c = c;
-            this.cell = cell;
+        PixelGrid(Vec3 pos, Vec3 axisX, Vec3 axisY, double pixelSize, double gaps) {
+            Vec3 toSheet = pos.subtract(camera.pos());
+            this.pos = pos;
+            this.axisX = axisX;
+            this.axisY = axisY;
+            this.pixelSize = pixelSize;
             this.gaps = gaps;
-            far = Math.max(0.05, d.dot(cam.way()));
-            x0 = d.dot(right);
-            y0 = d.dot(up);
+            sheetDepth = Math.max(0.05, toSheet.dot(camera.direction()));
+            x0 = toSheet.dot(right);
+            y0 = toSheet.dot(up);
         }
 
-        Sheet world() {
-            blocks = true;
+        PixelGrid inBlocks() {
+            widthInBlocks = true;
             return this;
         }
 
-        void fade(DoubleUnaryOperator fade) {
-            this.fade = fade;
+        private int getKey(int x, int y) { return (y + GRID_WIDTH / 2) * GRID_WIDTH + x + GRID_WIDTH / 2; }
+
+        private void putPixel(int x, int y, double centreDistance, double z, int rgb, double gaps) {
+            if (Math.abs(x) >= GRID_WIDTH / 2 || Math.abs(y) >= GRID_WIDTH / 2
+                    || gaps > 0 && pseudoRandom(x * 31 + y * 57 + 9000, 61) < gaps) {
+                return;
+            }
+            Dot previous = pixels.get(getKey(x, y));
+            if (previous == null || centreDistance < previous.centreDistance) pixels.put(getKey(x, y), new Dot(centreDistance, z, rgb));
         }
 
-        private void put(int x, int y, double from, double z, int rgb, double gaps) {
-            if (Math.abs(x) >= WIDE / 2 || Math.abs(y) >= WIDE / 2 || gaps > 0 && rnd(x * 31 + y * 57 + 9000, 61) < gaps) return;
-            int key = (y + WIDE / 2) * WIDE + x + WIDE / 2;
-            Dot was = dots.get(key);
-            if (was == null || from < was.from) dots.put(key, new Dot(from, z, rgb));
+        PixelGrid addLine(Vec3 start, Vec3 end, DoubleUnaryOperator halfWidthAt) {
+            Vec3 line = end.subtract(start);
+            return addStroke(progress -> start.add(line.scale(progress)), halfWidthAt, line.length(), strokeColours);
         }
 
-        void stroke(DoubleFunction<Vec3> line, DoubleUnaryOperator half, double length) {
-            stroke(line, half, length, tones);
+        PixelGrid addArc(Vec3 centre, Vec3 axisX, Vec3 axisY, double startAngle, double span, double radius, DoubleUnaryOperator halfWidthAt,
+                int[] colours) {
+            return addStroke(progress -> pointOnCircle(centre, axisX, axisY, startAngle + span * progress, radius), halfWidthAt,
+                    Math.abs(span) * radius, colours);
         }
 
-        void stroke(DoubleFunction<Vec3> line, DoubleUnaryOperator half, double length, int[] hue) {
-            int n = (int) Math.max(1, Math.min(600, Math.ceil(length / cell * 1.6)));
-            double gone = 0;
-            double lastX = Double.NaN;
-            double lastY = 0;
-            for (int i = 0; i <= n; i++) {
-                double u = i / (double) n;
-                double h = half.applyAsDouble(u);
-                double x;
-                double y;
-                double z = 0;
-                Vec3 q = line.apply(u);
-                if (a != null) {
-                    Vec3 d = q.subtract(at);
-                    x = d.dot(a) / cell;
-                    y = d.dot(c) / cell;
+        PixelGrid addStroke(DoubleFunction<Vec3> line, DoubleUnaryOperator halfWidthAt, double length, int[] colours) {
+            int steps = (int) Math.max(1, Math.min(600, Math.ceil(length / pixelSize * 1.6)));
+            double moved = 0;
+            double lastX = Double.NaN, lastY = 0;
+            for (int i = 0; i <= steps; i++) {
+                double progress = i / (double) steps;
+                double halfWidth = halfWidthAt.applyAsDouble(progress);
+                double x, y, z = 0;
+                Vec3 point = line.apply(progress);
+                if (axisX != null) {
+                    Vec3 offset = point.subtract(pos);
+                    x = offset.dot(axisX) / pixelSize;
+                    y = offset.dot(axisY) / pixelSize;
                 } else {
-                    Vec3 d = q.subtract(cam.at());
-                    z = d.dot(cam.way());
+                    Vec3 offset = point.subtract(camera.pos());
+                    z = offset.dot(camera.direction());
                     if (z < 0.1) continue;
-                    x = (d.dot(right) * far / z - x0) / cell;
-                    y = (d.dot(up) * far / z - y0) / cell;
-                    if (blocks) h *= 0.5 * far / z / cell;
+                    x = (offset.dot(right) * sheetDepth / z - x0) / pixelSize;
+                    y = (offset.dot(up) * sheetDepth / z - y0) / pixelSize;
+                    if (widthInBlocks) halfWidth *= 0.5 * sheetDepth / z / pixelSize;
                 }
-                if (h < 0.25) continue;
-                boolean first = Double.isNaN(lastX);
-                if (!first) gone += Math.hypot(x - lastX, y - lastY);
+                if (halfWidth < 0.25) continue;
+                boolean isFirst = Double.isNaN(lastX);
+                if (!isFirst) moved += Math.hypot(x - lastX, y - lastY);
                 lastX = x;
                 lastY = y;
-                if (!first && i < n && gone < h * 0.4) continue;
-                gone = 0;
-                double missing = Math.max(gaps, fade.applyAsDouble(u));
-                if (h < 0.75) {
-                    put((int) Math.floor(x), (int) Math.floor(y), 0.5, z, hue[1], missing);
+                if (!isFirst && i < steps && moved < halfWidth * 0.4) continue;
+                moved = 0;
+                double gapChance = Math.max(gaps, gapsAlong.applyAsDouble(progress));
+                if (halfWidth < 0.75) {
+                    putPixel((int) Math.floor(x), (int) Math.floor(y), 0.5, z, colours[1], gapChance);
                     continue;
                 }
-                h = Math.min(h, 400);
-                for (int py = (int) Math.floor(y - h); py <= y + h; py++) {
-                    for (int px = (int) Math.floor(x - h); px <= x + h; px++) {
-                        double dx = px + 0.5 - x;
-                        double dy = py + 0.5 - y;
-                        double from = Math.sqrt(dx * dx + dy * dy) / h;
-                        if (from <= 1) put(px, py, from, z, from < 0.5 ? hue[0] : dy - dx > 0 ? hue[1] : hue[2], missing);
+                halfWidth = Math.min(halfWidth, 400);
+                for (int pixelY = (int) Math.floor(y - halfWidth); pixelY <= y + halfWidth; pixelY++) {
+                    for (int pixelX = (int) Math.floor(x - halfWidth); pixelX <= x + halfWidth; pixelX++) {
+                        double dx = pixelX + 0.5 - x, dy = pixelY + 0.5 - y;
+                        double centreDistance = Math.sqrt(dx * dx + dy * dy) / halfWidth;
+                        if (centreDistance <= 1) {
+                            int rgb;
+                            if (centreDistance < 0.5) rgb = colours[0];
+                            else if (dy - dx > 0) rgb = colours[1];
+                            else rgb = colours[2];
+                            putPixel(pixelX, pixelY, centreDistance, z, rgb, gapChance);
+                        }
                     }
                 }
             }
+            return this;
         }
 
-        void disc(Vec3 mid, double r, int rgb) {
-            Vec3 d = mid.subtract(cam.at());
-            double z = d.dot(cam.way());
-            double h = Math.min(400, r * far / z / cell);
-            double x = (d.dot(right) * far / z - x0) / cell;
-            double y = (d.dot(up) * far / z - y0) / cell;
-            if (z < 0.1) return;
-            for (int py = (int) Math.floor(y - h); py <= y + h; py++) {
-                for (int px = (int) Math.floor(x - h); px <= x + h; px++) {
-                    double dx = px + 0.5 - x;
-                    double dy = py + 0.5 - y;
-                    if (dx * dx + dy * dy <= h * h) dots.put((py + WIDE / 2) * WIDE + px + WIDE / 2, new Dot(0, z, rgb));
+        PixelGrid addDisc(double radius, int rgb) {
+            double z = getDepth(pos);
+            if (z < 0.1) return this;
+            double pixelRadius = Math.min(400, radius * sheetDepth / z / pixelSize);
+            double x = (x0 * sheetDepth / z - x0) / pixelSize;
+            double y = (y0 * sheetDepth / z - y0) / pixelSize;
+            for (int pixelY = (int) Math.floor(y - pixelRadius); pixelY <= y + pixelRadius; pixelY++) {
+                for (int pixelX = (int) Math.floor(x - pixelRadius); pixelX <= x + pixelRadius; pixelX++) {
+                    double dx = pixelX + 0.5 - x, dy = pixelY + 0.5 - y;
+                    if (dx * dx + dy * dy <= pixelRadius * pixelRadius) pixels.put(getKey(pixelX, pixelY), new Dot(0, z, rgb));
                 }
             }
+            return this;
         }
 
-        void done(double alpha) {
-            send(false, (int) Math.round(alpha * 255) << 24, 1);
+        void draw(double opacity) { drawRows(false, (int) Math.round(opacity * 255) << 24, 1); }
+
+        void drawGlow(double strength) {
+            double rounded = roundStrength(strength);
+            if (rounded > 0) drawRows(true, OPAQUE, rounded);
         }
 
-        void glow(double strength) {
-            double s = step(strength);
-            if (s > 0) send(true, SOLID, s);
-        }
-
-        private void send(boolean glow, int alpha, double strength) {
-            int[] keys = dots.keySet().toIntArray();
+        private void drawRows(boolean isGlow, int alpha, double strength) {
+            int[] keys = pixels.keySet().toIntArray();
             Arrays.sort(keys);
-            List<double[]> last = new ArrayList<>();
-            List<double[]> row = new ArrayList<>();
-            int at = Integer.MIN_VALUE;
+            List<double[]> lastRow = List.of(), row = new ArrayList<>();
+            int rowY = Integer.MIN_VALUE;
             double[] run = null;
-            double near = a != null ? 1 : 3 * cell;
+            double maxDepthGap = axisX == null ? 3 * pixelSize : 1;
             for (int key : keys) {
-                int x = key % WIDE - WIDE / 2;
-                int y = key / WIDE - WIDE / 2;
-                Dot d = dots.get(key);
-                if (y != at) {
-                    last = join(last, row, glow, alpha, strength, near);
+                int x = key % GRID_WIDTH - GRID_WIDTH / 2, y = key / GRID_WIDTH - GRID_WIDTH / 2;
+                Dot pixel = pixels.get(key);
+                if (y != rowY) {
+                    mergeRows(lastRow, row, isGlow, alpha, strength, maxDepthGap);
+                    lastRow = row;
                     row = new ArrayList<>();
                     run = null;
-                    at = y;
+                    rowY = y;
                 }
-                if (run != null && run[1] == x && run[6] == d.rgb && Math.abs(run[5] - d.far) < near) {
+                if (run != null && run[1] == x && run[6] == pixel.rgb && Math.abs(run[5] - pixel.depth) < maxDepthGap) {
                     run[1] = x + 1;
-                    run[5] = d.far;
+                    run[5] = pixel.depth;
                 } else {
-                    row.add(run = new double[]{x, x + 1, y, y + 1, d.far, d.far, d.rgb});
+                    row.add(run = new double[]{x, x + 1, y, y + 1, pixel.depth, pixel.depth, pixel.rgb});
                 }
             }
-            for (double[] q : join(last, row, glow, alpha, strength, near)) {
-                send(q, glow, alpha, strength);
-            }
+            mergeRows(lastRow, row, isGlow, alpha, strength, maxDepthGap);
+            mergeRows(row, List.of(), isGlow, alpha, strength, maxDepthGap);
         }
 
-        private List<double[]> join(List<double[]> under, List<double[]> row, boolean glow, int alpha, double strength, double near) {
+        private void mergeRows(List<double[]> lastRow, List<double[]> row, boolean isGlow, int alpha, double strength, double maxDepthGap) {
             int i = 0;
-            for (double[] q : under) {
-                while (i < row.size() && row.get(i)[0] < q[0]) {
-                    i++;
-                }
-                double[] w = i < row.size() ? row.get(i) : null;
-                if (w != null && w[0] == q[0] && w[1] == q[1] && w[2] == q[3] && w[6] == q[6] && Math.abs(w[4] - q[4]) < near
-                        && Math.abs(w[5] - q[5]) < near) {
-                    w[2] = q[2];
-                } else {
-                    send(q, glow, alpha, strength);
-                }
+            for (double[] lower : lastRow) {
+                while (i < row.size() && row.get(i)[0] < lower[0]) i++;
+                double[] upper = i < row.size() ? row.get(i) : null;
+                boolean continues = upper != null && upper[0] == lower[0] && upper[1] == lower[1] && upper[2] == lower[3]
+                        && upper[6] == lower[6] && Math.abs(upper[4] - lower[4]) < maxDepthGap
+                        && Math.abs(upper[5] - lower[5]) < maxDepthGap;
+                if (continues) upper[2] = lower[2];
+                else quads.addQuad(DOT_TEXTURE, isGlow, getCorner(lower[0], lower[3], lower[4]), getCorner(lower[0], lower[2], lower[4]),
+                        getCorner(lower[1], lower[2], lower[5]), getCorner(lower[1], lower[3], lower[5]), 0, 0, 1, 1,
+                        alpha | mix(0, (int) lower[6], strength));
             }
-            return row;
         }
 
-        private void send(double[] q, boolean glow, int alpha, double strength) {
-            out.quad(DOT, glow, corner(q[0], q[3], q[4]), corner(q[0], q[2], q[4]), corner(q[1], q[2], q[5]), corner(q[1], q[3], q[5]), 0,
-                    0, 1, 1, alpha | mix(0, (int) q[6], strength));
-        }
-
-        private Vec3 corner(double x, double y, double z) {
-            if (a != null) return at.add(a.scale(x * cell)).add(c.scale(y * cell));
-            return cam.at().add(cam.way().scale(z)).add(right.scale((x0 + x * cell) * z / far)).add(up.scale((y0 + y * cell) * z / far));
+        private Vec3 getCorner(double x, double y, double z) {
+            if (axisX != null) return pos.add(axisX.scale(x * pixelSize)).add(axisY.scale(y * pixelSize));
+            return camera.pos().add(camera.direction().scale(z)).add(right.scale((x0 + x * pixelSize) * z / sheetDepth))
+                    .add(up.scale((y0 + y * pixelSize) * z / sheetDepth));
         }
     }
 
-    private void cube(Vec3 at, double pixel, int i, double spin, int rgb) {
-        if (pixel < 0.0005) return;
+    private void drawCube(Vec3 pos, double pixelSize, int i, double spin, int rgb) {
+        if (pixelSize < 0.0005) return;
+
         int[] size = new int[][]{{4, 4, 4}, {3, 6, 3}, {5, 2, 4}, {3, 3, 3}, {2, 5, 2}, {4, 3, 5}}[i % 6];
-        double a = Math.toRadians(i * 67.5 + spin);
-        double b = Math.toRadians(i * 45 + 22.5 + spin * 0.6);
-        Vec3 x = new Vec3(Math.cos(a), 0, -Math.sin(a));
-        Vec3 z0 = new Vec3(Math.sin(a), 0, Math.cos(a));
-        Vec3 y = new Vec3(0, Math.cos(b), 0).add(z0.scale(Math.sin(b)));
-        Vec3 z = x.cross(y);
-        Vec3[] axis = {x, y, z};
-        for (int k = 0; k < 6; k++) {
-            int u = (k / 2 + 1) % 3;
-            int v = (k / 2 + 2) % 3;
-            Vec3 n = axis[k / 2].scale(k % 2 == 0 ? 1 : -1);
-            Vec3 mid = at.add(n.scale(size[k / 2] * pixel / 2));
-            if (n.dot(cam.at().subtract(mid)) <= 0) continue;
-            Vec3 s = axis[u].scale(size[u] * pixel / 2);
-            Vec3 t = axis[v].scale(size[v] * pixel / 2);
-            float u0 = ((i * 5 + k * 3) % 11) / 16f;
-            float v0 = ((i * 3 + k * 7) % 11) / 16f;
-            double shade = n.y * n.y * (n.y > 0 ? 1 : 0.7) + n.x * n.x * 0.8 + n.z * n.z * 0.9;
-            out.quad(SHARD, false, mid.subtract(s).add(t), mid.subtract(s).subtract(t), mid.add(s).subtract(t), mid.add(s).add(t), u0, v0,
-                    u0 + size[u] / 16f, v0 + size[v] / 16f, SOLID | mix(0, rgb, shade));
+        double yaw = Math.toRadians(i * 67.5 + spin);
+        double pitch = Math.toRadians(i * 45 + 22.5 + spin * 0.6);
+        Vec3 axisX = new Vec3(Math.cos(yaw), 0, -Math.sin(yaw));
+        Vec3 axisY = new Vec3(0, Math.cos(pitch), 0).add(new Vec3(Math.sin(yaw), 0, Math.cos(yaw)).scale(Math.sin(pitch)));
+        Vec3[] axes = {axisX, axisY, axisX.cross(axisY)};
+        for (int face = 0; face < 6; face++) {
+            int widthAxis = (face / 2 + 1) % 3;
+            int heightAxis = (face / 2 + 2) % 3;
+            Vec3 normal = axes[face / 2].scale(face % 2 == 0 ? 1 : -1);
+            Vec3 faceCentre = pos.add(normal.scale(size[face / 2] * pixelSize / 2));
+            if (normal.dot(camera.pos().subtract(faceCentre)) <= 0) continue;
+            float u0 = ((i * 5 + face * 3) % 11) / 16f, v0 = ((i * 3 + face * 7) % 11) / 16f;
+            double shade = normal.y * normal.y * (normal.y > 0 ? 1 : 0.7) + normal.x * normal.x * 0.8 + normal.z * normal.z * 0.9;
+            drawPlate(SHARD_TEXTURE, faceCentre, axes[widthAxis].scale(size[widthAxis] * pixelSize / 2),
+                    axes[heightAxis].scale(size[heightAxis] * pixelSize / 2), u0, v0, u0 + size[widthAxis] / 16f,
+                    v0 + size[heightAxis] / 16f, mix(0, rgb, shade));
         }
     }
 
-    private void bar(Vec3 a, Vec3 b, double w0, double w1, int rgb, double strength) {
-        Vec3 line = b.subtract(a);
-        int c = lit(rgb, strength);
-        if (c == 0 || line.lengthSqr() < 1e-8) return;
-        Vec3 n = line.normalize();
-        Vec3 x = (Math.abs(n.y) > 0.95 ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0)).cross(n).normalize();
-        Vec3 y = n.cross(x);
-        Vec3[] d = {x.add(y), y.subtract(x), x.add(y).scale(-1), x.subtract(y)};
+    private void drawBar(Vec3 start, Vec3 end, double startWidth, double endWidth, int rgb, double strength) {
+        Vec3 line = end.subtract(start);
+        if (line.lengthSqr() < 1e-8) return;
+        Vec3 direction = line.normalize();
+        Vec3 axisX = (Math.abs(direction.y) > 0.95 ? new Vec3(1, 0, 0) : UP).cross(direction).normalize();
+        Vec3 axisY = direction.cross(axisX);
+        Vec3[] corners = {axisX.add(axisY), axisY.subtract(axisX), axisX.add(axisY).scale(-1), axisX.subtract(axisY)};
         for (int i = 0; i < 4; i++) {
-            Vec3 s = d[i].scale(0.5);
-            Vec3 t = d[(i + 1) % 4].scale(0.5);
-            Vec3 side = s.add(t);
-            if (side.dot(cam.at().subtract(a.add(side.scale(w0 / 2)))) <= 0) continue;
-            out.quad(DOT, true, a.add(s.scale(w0)), b.add(s.scale(w1)), b.add(t.scale(w1)), a.add(t.scale(w0)), 0, 0, 1, 1, c);
+            Vec3 corner = corners[i].scale(0.5);
+            Vec3 nextCorner = corners[(i + 1) % 4].scale(0.5);
+            Vec3 side = corner.add(nextCorner);
+            if (side.dot(camera.pos().subtract(start.add(side.scale(startWidth / 2)))) > 0) {
+                drawGlow(start.add(corner.scale(startWidth)), end.add(corner.scale(endWidth)), end.add(nextCorner.scale(endWidth)),
+                        start.add(nextCorner.scale(startWidth)), dimColour(rgb, strength));
+            }
         }
     }
 
-    private void streak(Vec3 a, Vec3 b, double w, int seed, int[] hue, double strength) {
-        Vec3 line = b.subtract(a);
-        Vec3 s = line.cross(a.add(b).scale(0.5).subtract(cam.at()));
-        double long0 = line.length();
-        if (long0 < 0.05 || s.lengthSqr() < 1e-10) return;
-        int rows = Math.max(1, 2 * (int) Math.round((w / PIXEL - 1) / 2) + 1);
-        double high = w / rows;
-        double cell = Math.min(2 * PIXEL, long0 / 8);
-        Vec3 way = line.scale(1 / long0);
-        s = s.normalize();
+    private void drawStreak(Vec3 start, Vec3 end, double width, int seed, int middle, int edge, double strength) {
+        Vec3 line = end.subtract(start);
+        Vec3 side = line.cross(start.add(end).scale(0.5).subtract(camera.pos()));
+        double length = line.length();
+        if (length < 0.05 || side.lengthSqr() < 1e-10) return;
+
+        int rows = Math.max(1, 2 * (int) Math.round((width / PIXEL - 1) / 2) + 1);
+        double rowHeight = width / rows;
+        double pixelSize = Math.min(2 * PIXEL, length / 8);
+        Vec3 direction = line.scale(1 / length);
+        side = side.normalize();
         for (int j = 0; j < rows; j++) {
-            double off = rows == 1 ? 0 : Math.abs(2.0 * j / (rows - 1) - 1);
-            double back = long0 * (0.30 * off * off + 0.12 * rnd(seed * 13 + j, 151));
-            double front = long0 * (1 - 0.22 * off * off - 0.08 * rnd(seed * 13 + j, 152));
-            back = Math.round(back / cell) * cell;
-            front = Math.max(back + 2 * cell, Math.round(front / cell) * cell);
-            double dim = Math.max(1, Math.round((front - back) * 0.22 / cell)) * cell;
-            double shine = strength * (1 - 0.5 * off);
-            int rgb = off < 0.4 ? hue[0] : hue[1];
-            Vec3 low = a.add(s.scale((j - rows / 2.0) * high));
-            Vec3 up = s.scale(high);
-            piece(low, up, way, back, back + dim * 0.5, rgb, shine * 0.35);
-            piece(low, up, way, back + dim * 0.5, back + dim, rgb, shine * 0.65);
-            piece(low, up, way, back + dim, front - dim * 0.5, rgb, shine);
-            piece(low, up, way, front - dim * 0.5, front, rgb, shine * 0.55);
+            double edgeDistance = 0;
+            if (rows != 1) edgeDistance = Math.abs(2.0 * j / (rows - 1) - 1);
+            double back = Math.round(length * (0.30 * edgeDistance * edgeDistance + 0.12 * pseudoRandom(seed * 13 + j, 151)) / pixelSize)
+                    * pixelSize;
+            double front = Math.round(length * (1 - 0.22 * edgeDistance * edgeDistance - 0.08 * pseudoRandom(seed * 13 + j, 152))
+                    / pixelSize) * pixelSize;
+            front = Math.max(back + 2 * pixelSize, front);
+            double fadeLength = Math.max(1, Math.round((front - back) * 0.22 / pixelSize)) * pixelSize;
+            double rowStrength = strength * (1 - 0.5 * edgeDistance);
+            int rgb = edgeDistance < 0.4 ? middle : edge;
+            Vec3 bottom = start.add(side.scale((j - rows / 2.0) * rowHeight));
+            Vec3 rowUp = side.scale(rowHeight);
+            drawStreakPiece(bottom, rowUp, direction, back, back + fadeLength * 0.5, rgb, rowStrength * 0.35);
+            drawStreakPiece(bottom, rowUp, direction, back + fadeLength * 0.5, back + fadeLength, rgb, rowStrength * 0.65);
+            drawStreakPiece(bottom, rowUp, direction, back + fadeLength, front - fadeLength * 0.5, rgb, rowStrength);
+            drawStreakPiece(bottom, rowUp, direction, front - fadeLength * 0.5, front, rgb, rowStrength * 0.55);
         }
     }
 
-    private void piece(Vec3 low, Vec3 up, Vec3 way, double from, double to, int rgb, double strength) {
-        int c = lit(rgb, strength);
-        if (c == 0 || to <= from) return;
-        Vec3 a = low.add(way.scale(from));
-        Vec3 b = low.add(way.scale(to));
-        out.quad(DOT, true, a.add(up), a, b, b.add(up), 0, 0, 1, 1, c);
+    private void drawStreakPiece(Vec3 bottom, Vec3 rowUp, Vec3 direction, double start, double end, int rgb, double strength) {
+        Vec3 startPos = bottom.add(direction.scale(start));
+        Vec3 endPos = bottom.add(direction.scale(end));
+        if (end > start) drawGlow(startPos.add(rowUp), startPos, endPos, endPos.add(rowUp), dimColour(rgb, strength));
     }
 
-    private static final int[] GROWN = {0, 1, 3, 5};
+    private void drawGlow(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int argb) {
+        if (argb != 0) quads.addQuad(DOT_TEXTURE, true, a, b, c, d, 0, 0, 1, 1, argb);
+    }
 
-    private void sparkle(Vec3 at, double pixel, int most, double life, int rgb) {
+    private void drawSparkle(Vec3 pos, double pixelSize, int maxFrame, double life, int rgb) {
         if (life <= 0 || life >= 1) return;
-        Vec3 x = right.scale(4 * pixel);
-        Vec3 y = up.scale(4 * pixel);
-        plate(SPARKLE + GROWN[Math.min(most, (int) (Math.sin(Math.PI * life) * (most + 1)))],
-                at.subtract(x.scale(0.125)).add(y.scale(0.125)), x, y, SOLID | rgb);
+        Vec3 halfRight = right.scale(4 * pixelSize);
+        Vec3 halfUp = up.scale(4 * pixelSize);
+        int textureFrame = SPARKLE_FRAMES[Math.min(maxFrame, (int) (Math.sin(Math.PI * life) * (maxFrame + 1)))];
+        drawPlate(SPARKLE_TEXTURE + textureFrame, pos.subtract(halfRight.scale(0.125)).add(halfUp.scale(0.125)), halfRight, halfUp, 0, 0,
+                1, 1, rgb);
     }
 
-    private void spark(Vec3 at, double size, int rgb) {
-        if (size < PIXEL * 0.1) return;
-        plate(DOT, at, right.scale(size / 2), up.scale(size / 2), SOLID | rgb);
+    private void drawSpark(Vec3 pos, double size, int rgb) {
+        if (size >= PIXEL * 0.1) drawPlate(DOT_TEXTURE, pos, right.scale(size / 2), up.scale(size / 2), 0, 0, 1, 1, rgb);
     }
 
-    private void plate(String texture, Vec3 at, Vec3 x, Vec3 y, int argb) {
-        out.quad(texture, false, at.subtract(x).add(y), at.subtract(x).subtract(y), at.add(x).subtract(y), at.add(x).add(y), 0, 0, 1, 1,
-                argb);
+    private void drawPlate(String texture, Vec3 pos, Vec3 halfRight, Vec3 halfUp, float u0, float v0, float u1, float v1, int rgb) {
+        quads.addQuad(texture, false, pos.subtract(halfRight).add(halfUp), pos.subtract(halfRight).subtract(halfUp),
+                pos.add(halfRight).subtract(halfUp), pos.add(halfRight).add(halfUp), u0, v0, u1, v1, OPAQUE | rgb);
     }
 
-    private int pick(int i) {
-        return i % 7 == 3 ? type : i % 7 == 5 ? light : new int[]{WHITE, WHITE, CYAN, 0xCFE0FF, PINK, GOLD}[i % 6];
+    private int pickColour(int i) {
+        if (i % 7 == 3) return teraColour;
+        if (i % 7 == 5) return lightColour;
+        return SPARK_COLOURS[i % 6];
     }
 
-    private static int lit(int rgb, double strength) {
-        double s = step(strength);
-        return s <= 0 ? 0 : SOLID | mix(0, rgb, s);
+    private static int dimColour(int rgb, double strength) {
+        double rounded = roundStrength(strength);
+        if (rounded <= 0) return 0;
+        return OPAQUE | mix(0, rgb, rounded);
     }
 
-    private static double step(double x) {
-        return Math.round(Math.max(0, Math.min(1, x)) * 20) / 20.0;
+    private static double roundStrength(double value) {
+        return Math.round(Math.max(0, Math.min(1, value)) * 20) / 20.0;
     }
 
-    static int mix(int a, int b, double u) {
-        int r = (int) Math.round((a >> 16 & 255) + ((b >> 16 & 255) - (a >> 16 & 255)) * u);
-        int g = (int) Math.round((a >> 8 & 255) + ((b >> 8 & 255) - (a >> 8 & 255)) * u);
-        int l = (int) Math.round((a & 255) + ((b & 255) - (a & 255)) * u);
-        return r << 16 | g << 8 | l;
-    }
-
-    private static Vec3 fib(int i, int n) {
-        return SvRaidFxRenderer.fib(i, n);
-    }
-
-    static double rnd(int i, int salt) {
-        return SvRaidFxRenderer.rnd(i, salt);
+    static int mix(int a, int b, double amount) {
+        int mixed = 0;
+        for (int shift = 16; shift >= 0; shift -= 8) {
+            mixed |= (int) Math.round((a >> shift & 255) + ((b >> shift & 255) - (a >> shift & 255)) * amount) << shift;
+        }
+        return mixed;
     }
 }

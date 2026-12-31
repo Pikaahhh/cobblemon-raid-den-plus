@@ -1,102 +1,93 @@
 package dev.raiddenplus.compat;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import dev.raiddenplus.RaidDenPlus;
+import com.necro.raid.dens.common.blocks.block.RaidCrystalBlock;
 import dev.raiddenplus.maps.DenIcons;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.Sheets;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.*;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
-/** Draws a Max den's crystal as the Max den model and colours its beam red. */
 public final class MaxDenSpot {
-    private static final Set<GlobalPos> SEEN = ConcurrentHashMap.newKeySet();
-    private static final int RED = 0xFF6E67;
-    private static final DenModel[] MODELS = new DenModel[2];
-    private static boolean failed;
-    private static BlockEntity beaming;
+    private static final int BEAM_RED = 0xFF6E67;
+    private static final Set<GlobalPos> KNOWN_DENS = ConcurrentHashMap.newKeySet();
+    private static boolean drawFailed;
+    private static BlockEntity beamCrystal;
 
-    private MaxDenSpot() {
-    }
+    public static boolean draw(BlockEntity crystal, PoseStack pose, MultiBufferSource buffers, int light) {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (drawFailed || level == null || crystal == null) return false;
 
-    public static boolean draw(BlockEntity crystalEntity, PoseStack pose, MultiBufferSource buffers, int light) {
-        ClientLevel world = Minecraft.getInstance().level;
-        if (failed || world == null || crystalEntity == null) return false;
-        BlockPos at = crystalEntity.getBlockPos();
-        GlobalPos seen = GlobalPos.of(world.dimension(), at.immutable());
-        if (StandardDens.is(crystalEntity)) {
-            SEEN.remove(seen);
+        BlockPos pos = crystal.getBlockPos();
+        GlobalPos denPos = GlobalPos.of(level.dimension(), pos.immutable());
+        if (StandardDens.isStandard(crystal)) {
+            KNOWN_DENS.remove(denPos);
             return false;
         }
-        BlockState crystal = world.getBlockState(at);
-        if (MaxRaids.isMax(crystal)) SEEN.add(seen);
-        if (MaxRaids.value(crystal, "is_active").equals("true")) {
-            if (!MaxRaids.isMax(crystal)) return false;
-        } else {
-            Boolean said = DenIcons.maxOut(world.dimension().location(), at);
-            if (!(said != null ? said : MaxRaids.isMax(crystal) || SEEN.contains(seen))) return false;
-        }
-        try {
-            boolean lit = MaxRaids.value(crystal, "is_active").equals("true") && !SvRaidHudClient.cleared(at);
-            DenModel model = MODELS[lit ? 0 : 1] = DenModel.of(MODELS[lit ? 0 : 1],
-                    RaidDenPlus.id("max_raid/den_model/" + (lit ? "max_den" : "max_den_off") + ".json"));
-            pose.pushPose();
-            pose.translate(-0.5f, 0, -0.5f);
-            model.draw(pose, buffers.getBuffer(Sheets.cutoutBlockSheet()), light);
-            pose.popPose();
-            return true;
-        } catch (RuntimeException e) {
-            failed = true;
-            RaidDenPlus.LOGGER.warn("Couldn't draw the Max den model; falling back to the crystal", e);
-            return false;
-        }
+        BlockState state = level.getBlockState(pos);
+        if (MaxDenShape.isMaxCrystal(state)) KNOWN_DENS.add(denPos);
+        boolean isActive = state.getOptionalValue(RaidCrystalBlock.ACTIVE).orElse(false);
+        Boolean isMax;
+        if (isActive) isMax = Boolean.valueOf(MaxDenShape.isMaxCrystal(state));
+        else isMax = DenIcons.isInactiveMaxDen(level.dimension().location(), pos);
+        if (!(isMax != null ? isMax : KNOWN_DENS.contains(denPos))) return false;
+        drawFailed = !DenModel.draw("Max", isActive && !SvRaidHudClient.isCleared(pos), pose, buffers, light);
+        return !drawFailed;
     }
 
     public static void clear() {
-        SEEN.clear();
+        KNOWN_DENS.clear();
+        drawFailed = false;
     }
 
-    public static HitResult pick(Entity camera, float partial, double range, HitResult was) {
-        ClientLevel world = Minecraft.getInstance().level;
-        if (world == null || SEEN.isEmpty()) return was;
-        Vec3 eye = camera.getEyePosition(partial);
-        Vec3 end = eye.add(camera.getViewVector(partial).scale(range));
-        double best = was == null || was.getType() == HitResult.Type.MISS ? Double.MAX_VALUE : was.getLocation().distanceToSqr(eye);
-        HitResult out = was;
-        double reach = (range + 2) * (range + 2);
-        for (GlobalPos seen : SEEN) {
-            BlockPos pos = seen.pos();
-            if (!seen.dimension().equals(world.dimension()) || pos.distToCenterSqr(eye) > reach) continue;
-            if (!MaxDenShape.isMax(world.getBlockState(pos)) || StandardDens.is(world.getBlockEntity(pos))) continue;
-            BlockHitResult hit = MaxDenShape.SHAPE.clip(eye, end, pos);
-            if (hit == null) continue;
-            double d = hit.getLocation().distanceToSqr(eye);
-            if (d < best) {
-                best = d;
-                out = hit;
+    public static HitResult pickDen(Entity camera, float partial, double range, HitResult previousHit) {
+        ClientLevel level = Minecraft.getInstance().level;
+        return pickDen(KNOWN_DENS, MaxDenShape.SHAPE, pos -> MaxDenShape.isMaxCrystal(level.getBlockState(pos))
+                && !StandardDens.isStandard(level.getBlockEntity(pos)), camera, partial, range, previousHit);
+    }
+
+    // The game only checks the blocks your crosshair goes through and misses any parts that stick out
+    static HitResult pickDen(Set<GlobalPos> dens, VoxelShape shape, Predicate<BlockPos> isDen, Entity camera, float partial, double range,
+            HitResult previousHit) {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level == null || dens.isEmpty()) return previousHit;
+
+        Vec3 eyePos = camera.getEyePosition(partial);
+        Vec3 reachEnd = eyePos.add(camera.getViewVector(partial).scale(range));
+        double nearestDistance;
+        if (previousHit == null || previousHit.getType() == HitResult.Type.MISS) nearestDistance = Double.MAX_VALUE;
+        else nearestDistance = previousHit.getLocation().distanceToSqr(eyePos);
+        HitResult nearestHit = previousHit;
+        for (GlobalPos den : dens) {
+            BlockPos pos = den.pos();
+            if (!den.dimension().equals(level.dimension()) || pos.distToCenterSqr(eyePos) > (range + 2) * (range + 2) || !isDen.test(pos)) {
+                continue;
+            }
+            BlockHitResult hit = shape.clip(eyePos, reachEnd, pos);
+            if (hit != null && hit.getLocation().distanceToSqr(eyePos) < nearestDistance) {
+                nearestDistance = hit.getLocation().distanceToSqr(eyePos);
+                nearestHit = hit;
             }
         }
-        return out;
+        return nearestHit;
     }
 
-    public static void beaming(BlockEntity crystal) {
-        beaming = crystal;
-    }
+    public static void setBeamCrystal(BlockEntity crystal) { beamCrystal = crystal; }
 
-    public static int beam(int colour) {
-        BlockEntity crystal = beaming;
+    public static int getBeamColour(int colour) {
+        BlockEntity crystal = beamCrystal;
         if (crystal == null) return colour;
-        return MaxRaids.isMax(crystal.getBlockState()) && !StandardDens.is(crystal) ? RED : MegaDenSpot.beam(crystal, colour);
+        if (MaxDenShape.isMaxCrystal(crystal.getBlockState()) && !StandardDens.isStandard(crystal)) return BEAM_RED;
+        return MegaDenSpot.getBeamColour(crystal, colour);
     }
 }

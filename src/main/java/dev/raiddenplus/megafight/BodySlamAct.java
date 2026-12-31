@@ -5,136 +5,123 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 
-/** Mega Golurk's Body Slam. */
 final class BodySlamAct extends LeapAct {
     static final int READY = 1;
     static final int RISE = 2;
     static final int HANG = 3;
     static final int FALL = 4;
     static final int DOWN = 5;
-    static final int READIES = 18;
-    static final int RISES = 24;
-    static final int LEAST = 24;
-    static final int MOST = 100;
-    static final int FALLS = 17;
-    static final int STAYS = 40;
-    private static final int STRIKES = 24;
-    private static final int BEFORE = STRIKES - FALLS;
-    static final int DROPS = 6;
-    static final int LANDS = 13;
-    static final double HIGH = 20;
-    static final double FAR = 0.55;
-    static final double FAST = 0.34;
-    static final double NEAR = 0.6;
-    static final double WIDE = 3.2;
-    static final double TRAINER = 70;
-    private static final double PARTNER = 1.6;
-    static final int HITS = 2;
 
-    private Vec3 spot;
-    private int caught;
+    static final int READY_TICKS = 18;
+    static final int RISE_TICKS = 24;
+    static final int MIN_HANG_TICKS = 24;
+    static final int MAX_HANG_TICKS = 100;
+    static final int FALL_TICKS = 17;
+    static final int REST_TICKS = 40;
+
+    static final int DROP_START_TICK = 6;
+    static final int LAND_TICK = 13;
+    static final int HIT_TICKS = 2;
+    private static final int ANIMATION_STRIKE_TICK = 24;
+    private static final int ANIMATION_LEAD_TICKS = ANIMATION_STRIKE_TICK - FALL_TICKS;
+
+    static final double HANG_HEIGHT = 20;
+    static final double FAR_FOLLOW_SPEED = 0.55;
+    static final double FOLLOW_SPEED = 0.34;
+    static final double CAUGHT_DISTANCE = 0.6;
+    static final double RADIUS = 3.2;
+    static final double TRAINER_DAMAGE = 70;
+    private static final double PARTNER_DAMAGE_SCALE = 1.6;
+
+    private int caughtAtTick;
 
     BodySlamAct(MegaFight fight, ZaMoves.Move move) {
-        super(fight, move, PARTNER);
-        spot = onFloor(boss.entity.position());
-        begin(READY);
+        super(fight, move, PARTNER_DAMAGE_SCALE);
+        strikePos = onFloor(bossPos());
+        startPhase(READY);
+    }
+
+    @Override boolean isAway() {
+        return phase == RISE && phaseTicks > 6 || phase == HANG || phase == FALL && phaseTicks < LAND_TICK;
     }
 
     @Override
-    boolean away() {
-        return phase == RISE && age > 6 || phase == HANG || phase == FALL && age < LANDS;
-    }
-
-    @Override
-    void begun() {
+    void onPhaseStart() {
         switch (phase) {
             case READY -> {
                 boss.stopSlide();
-                fight.bossRoars();
-                fight.pose(boss, "bodyslam_rise", -1);
-                tell(READY, spot, Vec3.ZERO, WIDE, READIES, 0, 0);
+                fight.phases.bossRoar();
+                fight.packets.sendPose(boss, "bodyslam_rise", -1);
+                sendPhase(READY, strikePos, RADIUS, READY_TICKS);
             }
             case RISE -> {
-                spot = onFloor(from);
-                looks(true, -1, spot, WIDE, 1);
-                puff(spot);
-                charges();
-                tell(RISE, spot, Vec3.ZERO, WIDE, RISES, GROUND, 0);
+                strikePos = onFloor(phaseStartPos);
+                showCharge(true, -1, strikePos, RADIUS, 1);
+                showPuff(strikePos);
+                playChargeSound(move);
+                sendPhase(RISE, strikePos, Vec3.ZERO, RADIUS, RISE_TICKS, FLAG_GROUND, 0);
             }
-            case HANG -> tell(HANG, spot, Vec3.ZERO, WIDE, MOST, GROUND, 0);
+            case HANG -> sendPhase(HANG, strikePos, Vec3.ZERO, RADIUS, MAX_HANG_TICKS, FLAG_GROUND, 0);
             case FALL -> {
-                fight.pose(boss, "bodyslam", -1);
-                looks(true, -1, spot, WIDE, FALLS);
-                sound(spot.add(0, 2, 0), MegaFightSounds.charge(move, true));
-                tell(FALL, spot, Vec3.ZERO, WIDE, FALLS, GROUND, 0);
-            }
-            case DOWN -> {
-                land(spot);
-                says();
-                strike(spot, WIDE, TRAINER, 0, HITS, 0);
-                shows(MegaFightNet.FX_SHOT, true, 0, spot.add(0, 0.5, 0), WIDE, 8);
-                releases(spot);
-                sound(spot, MegaFightSounds.BOSS_BIG_RELEASE);
-                tell(DOWN, spot, Vec3.ZERO, WIDE, STAYS, 0, 0);
+                fight.packets.sendPose(boss, "bodyslam", -1);
+                showCharge(true, -1, strikePos, RADIUS, FALL_TICKS);
+                playSound(strikePos.add(0, 2, 0), MegaFightSounds.getChargeSound(move, true));
+                sendPhase(FALL, strikePos, Vec3.ZERO, RADIUS, FALL_TICKS, FLAG_GROUND, 0);
             }
             default -> {
+                landAt(strikePos);
+                logMove(move);
+                addStrike(strikePos, RADIUS, TRAINER_DAMAGE, 0, HIT_TICKS, 0);
+                showBurst(true, strikePos, RADIUS, 8);
+                playReleaseSound(move, strikePos);
+                playSound(strikePos, MegaFightSounds.BOSS_BIG_RELEASE);
+                sendPhase(DOWN, strikePos, RADIUS, REST_TICKS);
             }
         }
     }
 
     @Override
-    boolean tick() {
-        age++;
+    boolean step() {
         switch (phase) {
             case READY -> {
-                stand(where());
-                if (age >= READIES) begin(RISE);
+                standFacing(findTargetPos());
+                if (phaseTicks >= READY_TICKS) startPhase(RISE);
             }
             case RISE -> {
-                fly(spot.add(0, HIGH * Math.pow(age / (double) RISES, 1.6), 0));
-                if (age >= RISES) begin(HANG);
+                flyTo(strikePos.add(0, HANG_HEIGHT * Math.pow(phaseTicks / (double) RISE_TICKS, 1.6), 0));
+                if (phaseTicks >= RISE_TICKS) startPhase(HANG);
             }
             case HANG -> {
-                Vec3 at = under();
-                if (at != null) {
-                    spot = towards(spot, at, flat(spot, at) > 4 ? FAR : FAST);
-                    boss.turnTo(at, 3);
+                Vec3 targetPos = findTargetFloorPos();
+                if (targetPos != null) {
+                    strikePos = stepTowards(strikePos, targetPos,
+                            horizontalDistance(strikePos, targetPos) > 4 ? FAR_FOLLOW_SPEED : FOLLOW_SPEED);
+                    boss.turnTo(targetPos, 3);
                 }
-                fly(spot.add(0, HIGH, 0));
-                if (caught == 0 && (at == null || age >= MOST - BEFORE || age >= LEAST && flat(spot, at) < NEAR)) {
-                    caught = age;
-                    fight.pose(boss, "bodyslam", MegaFightAnims.RELEASE_PHYSICAL, -1);
+                flyTo(strikePos.add(0, HANG_HEIGHT, 0));
+                if (caughtAtTick == 0 && (targetPos == null || phaseTicks >= MAX_HANG_TICKS - ANIMATION_LEAD_TICKS
+                        || phaseTicks >= MIN_HANG_TICKS && horizontalDistance(strikePos, targetPos) < CAUGHT_DISTANCE)) {
+                    caughtAtTick = phaseTicks;
+                    fight.packets.sendPose(boss, "bodyslam", MegaFightAnims.RELEASE_PHYSICAL, -1);
                 }
-                if (caught > 0 && age >= caught + BEFORE) begin(FALL);
+                if (caughtAtTick > 0 && phaseTicks >= caughtAtTick + ANIMATION_LEAD_TICKS) startPhase(FALL);
             }
             case FALL -> {
-                double k = Mth.clamp((age - DROPS) / (double) (LANDS - DROPS), 0, 1);
-                if (k < 1) {
-                    fly(spot.add(0, HIGH * (1 - k * k), 0));
-                } else {
-                    land(spot);
-                }
-                if (age >= FALLS) begin(DOWN);
+                double fallProgress = Mth.clamp((phaseTicks - DROP_START_TICK) / (double) (LAND_TICK - DROP_START_TICK), 0, 1);
+                if (fallProgress < 1) flyTo(strikePos.add(0, HANG_HEIGHT * (1 - fallProgress * fallProgress), 0));
+                else landAt(strikePos);
+                if (phaseTicks >= FALL_TICKS) startPhase(DOWN);
             }
-            case DOWN -> {
-                stand(null);
-                if (age >= STAYS) {
-                    drop();
-                    return true;
-                }
-            }
-            default -> {
-            }
+            default -> standFacing(null);
         }
-        return false;
+        return phase == DOWN && phaseTicks >= REST_TICKS && finish();
     }
 
     @Override
-    List<MegaFightNet.Mark> marks() {
-        return switch (phase) {
-            case HANG -> List.of(ring(spot, WIDE, 0, 0));
-            case FALL -> List.of(ring(spot, WIDE, age, FALLS));
-            default -> List.of();
-        };
+    List<MegaFightNet.Mark> getMarks() {
+        if (phase == HANG || phase == FALL) {
+            return List.of(createRingMark(strikePos, RADIUS, phaseTicks, phase == FALL ? FALL_TICKS : 0));
+        }
+        return List.of();
     }
 }

@@ -5,134 +5,128 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 
-/** Mega Sceptile's Leaf Blade. */
 final class LeafBladeAct extends LeapAct {
     static final int CUE = 1;
-    static final int GONE = 2;
-    static final int WIND = 3;
+    static final int HIDE = 2;
+    static final int WIND_UP = 3;
     static final int CUT = 4;
     static final int REST = 5;
-    static final int CUTS = 3;
-    static final int CUES = 18;
-    static final int HIDDEN = 9;
-    static final int WINDS = 15;
-    static final int AFTER = 6;
-    static final int RESTS = 30;
-    static final int FIXED = 5;
-    static final double WIDE = 2.3;
-    static final double TRAINER = 30;
-    static final int HITS = 2;
-    private static final double PARTNER = 0.7;
-    private static final double BESIDE = 3.2;
-    private static final double CLOSES = 1.2;
-    private static final float[] TURNS = {38, -38, 80, -80, 125, -125, 180};
 
-    private Vec3 spot = Vec3.ZERO;
-    private int cuts;
+    static final int CUT_COUNT = 3;
+    static final int CUE_TICKS = 18;
+    static final int HIDDEN_TICKS = 9;
+    static final int WIND_UP_TICKS = 15;
+    static final int AFTER_CUT_TICKS = 6;
+    static final int REST_TICKS = 30;
+    static final int AIM_LOCKED_TICKS = 5;
+    static final int HIT_TICKS = 2;
+
+    static final double RADIUS = 2.3;
+    static final double TRAINER_DAMAGE = 30;
+    private static final double PARTNER_DAMAGE_SCALE = 0.7;
+    private static final double BESIDE_DISTANCE = 3.2;
+    private static final double CLOSE_IN_SPEED = 1.2;
+    private static final float[] SIDE_ANGLES = {38, -38, 80, -80, 125, -125, 180};
+
+    private int cutsDone;
     private int side = 1;
 
     LeafBladeAct(MegaFight fight, ZaMoves.Move move) {
-        super(fight, move, PARTNER);
-        begin(CUE);
+        super(fight, move, PARTNER_DAMAGE_SCALE);
+        startPhase(CUE);
     }
 
     @Override
-    void begun() {
+    void onPhaseStart() {
         switch (phase) {
             case CUE -> {
                 boss.stopSlide();
-                fight.bossRoars();
-                fight.pose(boss, "leafblade_ready", -1);
-                looks(false, targetId(), from, WIDE, CUES);
-                charges();
-                says();
-                tell(CUE, from, Vec3.ZERO, WIDE, CUES, 0, 0);
+                fight.phases.bossRoar();
+                fight.packets.sendPose(boss, "leafblade_ready", -1);
+                showCharge(false, targetId(), phaseStartPos, RADIUS, CUE_TICKS);
+                playChargeSound(move);
+                logMove(move);
+                sendPhase(CUE, phaseStartPos, RADIUS, CUE_TICKS);
             }
-            case GONE -> {
+            case HIDE -> {
                 side = fight.random.nextBoolean() ? 1 : -1;
-                fight.pose(boss, cuts == 0 ? "leafblade" : "leafblade" + (cuts + 1), MegaFightAnims.RELEASE_PHYSICAL);
-                looks(true, -1, from, WIDE, 1);
-                puff(from);
-                hide(true);
-                tell(GONE, from, Vec3.ZERO, WIDE, HIDDEN, STILL, 0);
+                fight.packets.sendPose(boss, cutsDone == 0 ? "leafblade" : "leafblade" + (cutsDone + 1), MegaFightAnims.RELEASE_PHYSICAL);
+                showCharge(true, -1, phaseStartPos, RADIUS, 1);
+                showPuff(phaseStartPos);
+                setHidden(true);
+                sendPhase(HIDE, phaseStartPos, Vec3.ZERO, RADIUS, HIDDEN_TICKS, FLAG_STILL, 0);
             }
-            case WIND -> {
-                hide(false);
-                looks(true, targetId(), from, WIDE, WINDS);
-                puff(from);
-                charges();
-                follow();
-                tell(WIND, from, Vec3.ZERO, WIDE, WINDS, 0, 0);
+            case WIND_UP -> {
+                setHidden(false);
+                showCharge(true, targetId(), phaseStartPos, RADIUS, WIND_UP_TICKS);
+                showPuff(phaseStartPos);
+                playChargeSound(move);
+                followTarget();
+                sendPhase(WIND_UP, phaseStartPos, RADIUS, WIND_UP_TICKS);
             }
             case CUT -> {
-                cuts++;
-                strike(spot, WIDE, TRAINER, 0, HITS, 0);
-                shows(MegaFightNet.FX_SHOT, true, 0, spot.add(0, 0.5, 0), WIDE, 4);
-                releases(spot);
-                tell(CUT, spot, Vec3.ZERO, WIDE, AFTER, 0, 0);
+                cutsDone++;
+                addStrike(strikePos, RADIUS, TRAINER_DAMAGE, 0, HIT_TICKS, 0);
+                showBurst(true, strikePos, RADIUS, 4);
+                playReleaseSound(move, strikePos);
+                sendPhase(CUT, strikePos, RADIUS, AFTER_CUT_TICKS);
             }
-            default -> tell(phase, from, Vec3.ZERO, WIDE, RESTS, 0, 0);
+            default -> sendPhase(phase, phaseStartPos, RADIUS, REST_TICKS);
         }
     }
 
     @Override
-    boolean tick() {
-        age++;
-        Vec3 at = where();
+    boolean step() {
+        Vec3 pos = findTargetPos();
         switch (phase) {
             case CUE -> {
-                stand(at);
-                if (age >= CUES) begin(at == null ? REST : GONE);
+                standFacing(pos);
+                if (phaseTicks >= CUE_TICKS) startPhase(pos == null ? REST : HIDE);
             }
-            case GONE -> {
-                if (at != null && age >= 2) {
-                    land(beside(at));
-                    boss.face(at);
+            case HIDE -> {
+                if (pos != null && phaseTicks >= 2) {
+                    landAt(findSpotBeside(pos));
+                    boss.face(pos);
                 }
-                if (age >= HIDDEN) begin(WIND);
+                if (phaseTicks >= HIDDEN_TICKS) startPhase(WIND_UP);
             }
-            case WIND -> {
-                if (age <= WINDS - FIXED) {
-                    follow();
-                } else if (flat(boss.entity.position(), spot) > BESIDE) {
-                    land(towards(boss.entity.position(), spot, Math.min(CLOSES, flat(boss.entity.position(), spot) - BESIDE)));
+            case WIND_UP -> {
+                double distance = horizontalDistance(bossPos(), strikePos);
+                if (phaseTicks <= WIND_UP_TICKS - AIM_LOCKED_TICKS) followTarget();
+                else if (distance > BESIDE_DISTANCE) {
+                    landAt(stepTowards(bossPos(), strikePos, Math.min(CLOSE_IN_SPEED, distance - BESIDE_DISTANCE)));
                 }
-                boss.turnTo(spot, 4);
-                if (age >= WINDS) begin(CUT);
+                boss.turnTo(strikePos, 4);
+                if (phaseTicks >= WIND_UP_TICKS) startPhase(CUT);
             }
             case CUT -> {
-                if (age >= AFTER) begin(cuts < CUTS && at != null ? GONE : REST);
+                if (phaseTicks >= AFTER_CUT_TICKS) startPhase(cutsDone < CUT_COUNT && pos != null ? HIDE : REST);
             }
-            default -> {
-                stand(at);
-                if (age >= RESTS) {
-                    drop();
-                    return true;
-                }
-            }
+            default -> standFacing(pos);
         }
-        return false;
+        return phase == REST && phaseTicks >= REST_TICKS && finish();
     }
 
-    private void follow() {
-        Vec3 at = where();
-        spot = onFloor(at == null ? boss.entity.position().add(boss.forward().scale(BESIDE)) : at);
+    private void followTarget() {
+        Vec3 pos = findTargetPos();
+        strikePos = onFloor(pos == null ? bossPos().add(boss.forward().scale(BESIDE_DISTANCE)) : pos);
     }
 
-    private Vec3 beside(Vec3 at) {
-        ServerPlayer p = target == null ? null : fight.player(target);
-        float yaw = p == null ? boss.entity.getYRot() + 180 : p.getYRot();
-        Vec3 best = at;
-        for (float turn : TURNS) {
-            Vec3 there = fight.inside(at.add(Vec3.directionFromRotation(0, yaw + side * turn).scale(BESIDE)), boss.halfWidth());
-            if (flat(there, at) > BESIDE - 0.3) return there;
-            if (flat(there, at) > flat(best, at)) best = there;
+    private Vec3 findSpotBeside(Vec3 pos) {
+        ServerPlayer player = target == null ? null : fight.getPlayer(target);
+        float yaw = player == null ? boss.entity.getYRot() + 180 : player.getYRot();
+        Vec3 best = pos;
+        for (float angle : SIDE_ANGLES) {
+            Vec3 spotThere = fight.arena.keepInArena(pos.add(Vec3.directionFromRotation(0, yaw + side * angle).scale(BESIDE_DISTANCE)),
+                    boss.halfWidth());
+            if (horizontalDistance(spotThere, pos) > BESIDE_DISTANCE - 0.3) return spotThere;
+            if (horizontalDistance(spotThere, pos) > horizontalDistance(best, pos)) best = spotThere;
         }
         return best;
     }
 
-    @Override
-    List<MegaFightNet.Mark> marks() {
-        return phase == WIND ? List.of(ring(spot, WIDE, age, WINDS)) : List.of();
+    @Override List<MegaFightNet.Mark> getMarks() {
+        if (phase == WIND_UP) return List.of(createRingMark(strikePos, RADIUS, phaseTicks, WIND_UP_TICKS));
+        return List.of();
     }
 }

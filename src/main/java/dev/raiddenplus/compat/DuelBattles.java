@@ -6,150 +6,112 @@ import com.cobblemon.mod.common.battles.dispatch.BattleDispatch;
 import com.cobblemon.mod.common.battles.dispatch.UntilDispatch;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.necro.raid.dens.common.raids.RaidInstance;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.WeakHashMap;
+import java.util.*;
 import java.util.function.BooleanSupplier;
 
-/** What the knock-out stages do to a Mega raid's regular battles: holding them, the log, the boss's stats and the last faints. */
 public final class DuelBattles {
-    private DuelBattles() {
-    }
-
-    public static final class Hold {
+    public static final class BattlePause {
         private static final class Wait {
-            boolean let;
+            boolean isReleased;
         }
 
         private final RaidInstance raid;
-        private final BooleanSupplier over;
-        private final Map<PokemonBattle, Wait> in = new WeakHashMap<>();
+        private final BooleanSupplier isOver;
+        private final Map<PokemonBattle, Wait> waits = new WeakHashMap<>();
 
-        public Hold(RaidInstance raid, BooleanSupplier over) {
+        public BattlePause(RaidInstance raid, BooleanSupplier isOver) {
             this.raid = raid;
-            this.over = over;
+            this.isOver = isOver;
         }
 
-        private BattleDispatch here() {
-            return b -> {
+        private BattleDispatch createPause() {
+            return battle -> {
                 Wait wait = new Wait();
-                if (!over.getAsBoolean()) in.put(b, wait);
-                return new UntilDispatch(() -> wait.let |= over.getAsBoolean());
+                if (!isOver.getAsBoolean()) waits.put(battle, wait);
+                return new UntilDispatch(() -> wait.isReleased |= isOver.getAsBoolean());
             };
         }
 
-        public void all() {
-            for (PokemonBattle battle : live(raid)) {
-                if (!in.containsKey(battle)) battle.dispatchToFront(here());
-            }
+        public void pauseAll() {
+            for (PokemonBattle battle : getLiveBattles(raid)) if (!waits.containsKey(battle)) battle.dispatchToFront(createPause());
         }
 
-        public boolean holds(PokemonBattle battle) {
-            return in.containsKey(battle);
+        public boolean isPaused(PokemonBattle battle) { return waits.containsKey(battle); }
+
+        public boolean areOthersIdle() {
+            return getLiveBattles(raid).stream().allMatch(battle -> waits.containsKey(battle) || !RaidTurns.isBusy(battle));
         }
 
-        public boolean quiet() {
-            for (PokemonBattle battle : live(raid)) {
-                if (!in.containsKey(battle) && (!battle.getDispatches().isEmpty() || !battle.getDispatchResult().canProceed()))
-                    return false;
-            }
-            return true;
-        }
-
-        public void through(PokemonBattle battle, Runnable gives) {
-            List<BattleDispatch> later = new ArrayList<>(battle.getDispatches());
+        public void playThenPause(PokemonBattle battle, Runnable action) {
+            List<BattleDispatch> laterDispatches = new ArrayList<>(battle.getDispatches());
             battle.getDispatches().clear();
             try {
-                gives.run();
+                action.run();
             } finally {
-                battle.getDispatches().add(here());
-                battle.getDispatches().addAll(later);
-                Wait wait = in.remove(battle);
-                if (wait != null) wait.let = true;
+                battle.getDispatches().add(createPause());
+                battle.getDispatches().addAll(laterDispatches);
+                Wait wait = waits.remove(battle);
+                if (wait != null) wait.isReleased = true;
             }
         }
 
-        public void clear() {
-            for (Wait wait : in.values()) {
-                wait.let = true;
-            }
-            in.clear();
+        public void releaseAll() {
+            for (Wait wait : waits.values()) wait.isReleased = true;
+            waits.clear();
         }
     }
 
-    public static void countTurns(RaidInstance raid) {
-        MaxStorm.count(raid);
+    public static void countTurns(RaidInstance raid) { MaxStorm.countTurns(raid); }
+
+    public static List<PokemonBattle> getLiveBattles(RaidInstance raid) {
+        return SvRaidAccess.getBattles(raid).stream().filter(battle -> !battle.getEnded()).toList();
     }
 
-    public static List<PokemonBattle> live(RaidInstance raid) {
-        return SvRaidAccess.battles(raid).stream().filter(battle -> !battle.getEnded()).toList();
+    // Shared battles stop at 1 HP
+    public static boolean isBossBeaten(RaidInstance raid) {
+        return raid.getCurrentHealth() <= (RaidTurns.isSharing(raid) ? 1.5f : 0);
     }
 
-    public static boolean beaten(RaidInstance raid) {
-        return raid.getCurrentHealth() <= (RaidTurns.sharing(raid) ? 1.5f : 0);
+    public static void tellRaid(RaidInstance raid, Component line) {
+        RaidMessages.tellRaid(raid, line, null, null);
     }
 
-    public static void say(RaidInstance raid, Component line) {
-        RaidTurns.tell(raid, line, null, null);
-    }
-
-    public static void raise(RaidInstance raid, PokemonBattle battle, List<Stat> stats, int stages) {
-        StringBuilder script = new StringBuilder("let p = battle.sides[1].active[0], by; if (p && !p.fainted) { ");
-        for (Stat stat : stats) {
-            String id = stat.getShowdownId();
-            script.append("by = p.boostBy({ ")
-                    .append(id)
-                    .append(": ")
-                    .append(stages)
-                    .append(" }); if (by) battle.add('-boost', p, '")
-                    .append(id)
-                    .append("', by); ");
-            if (!raid.canSync()) raid.getBattleState().bossSide.pokemon.boost(stat, stages);
+    public static void raiseBossStats(RaidInstance raid, PokemonBattle battle, List<Stat> stats, int stages) {
+        if (!raid.canSync()) {
+            for (Stat stat : stats) raid.getBattleState().bossSide.pokemon.boost(stat, stages);
         }
-        SvRaidShield.eval(battle, script.append("}").toString());
+        ShowdownScripts.runInBattle(battle, "raise_boss_stats", stats.stream().map(Stat::getShowdownId).toList(), stages);
     }
 
-    public static void even(RaidInstance raid, PokemonBattle like) {
-        List<String> others = live(raid).stream().filter(battle -> battle != like).map(battle -> "'" + battle.getBattleId() + "'").toList();
-        if (others.isEmpty()) return;
-        RaidShowdown.run(
-                "(() => { const at = id => { const s = battleMap.get(id), b = s && s.battle; return b && b.sides[1].active[0]; }, from = at('"
-                        + like.getBattleId() + "'); " + "if (!from || " + raid.canSync()
-                        + " && from.ability !== 'contrary') return 'even'; " + "for (const id of [" + String.join(",", others)
-                        + "]) { const p = at(id); if (p) for (const s of ['atk', 'def', 'spa', 'spd', 'spe']) p.boosts[s] = from.boosts[s]; } return 'evened'; })()");
+    public static void matchBossStats(RaidInstance raid, PokemonBattle source) {
+        List<String> otherBattles = getLiveBattles(raid).stream().filter(battle -> battle != source)
+                .map(battle -> battle.getBattleId().toString()).toList();
+        if (otherBattles.isEmpty()) return;
+        RaidShowdown.runScript(ShowdownScripts.call("match_boss_stats", source.getBattleId().toString(), otherBattles, raid.canSync()));
     }
 
-    public static Map<String, Integer> stages(RaidInstance raid) {
-        Map<String, Integer> out = new HashMap<>();
+    public static Map<String, Integer> getBossStatStages(RaidInstance raid) {
+        Map<String, Integer> statStages = new HashMap<>();
         raid.getBattleState().bossSide.pokemon.boosts.forEach((stat, stages) -> {
-            if (stages != null && stages != 0) out.put(stat.getShowdownId(), stages);
+            if (stages != null && stages != 0) statStages.put(stat.getShowdownId(), stages);
         });
-        return out;
+        return statStages;
     }
 
-    public static void fell(PokemonBattle battle) {
-        SvRaidShield.eval(battle,
-                "for (let p of battle.sides[0].active) if (p && !p.fainted && p.hp) { p.damage(p.hp); battle.add('-damage', p, p.getHealth); } battle.faintMessages();");
+    public static void faintActivePokemon(PokemonBattle battle) {
+        ShowdownScripts.runInBattle(battle, "faint_active");
     }
 
-    public static void look(RaidInstance raid, Entity boss, float seconds) {
-        for (ServerPlayer player : RaidCam.watchers(raid, boss)) {
-            RaidCam.look(player, boss, seconds);
-        }
+    public static void lookAtBoss(RaidInstance raid, Entity boss, float seconds) {
+        for (ServerPlayer player : RaidCam.getWatchers(raid, boss)) RaidCam.lookAt(player, boss, seconds);
     }
 
-    public static void film(RaidInstance raid, PokemonEntity boss, List<PokemonEntity> on, String move, float seconds) {
-        RaidCam.Act act = new RaidCam.Act(RaidCam.BOSS, boss.getId(), -1, on.stream().mapToInt(PokemonEntity::getId).toArray(), move, false,
-                boss.getPokemon().getSpecies().getName(), seconds);
-        for (ServerPlayer player : RaidCam.watchers(raid, boss)) {
-            if (ServerPlayNetworking.canSend(player, RaidCam.Act.TYPE)) ServerPlayNetworking.send(player, act);
-        }
+    public static void filmMove(RaidInstance raid, PokemonEntity boss, List<PokemonEntity> targets, String move, float seconds) {
+        int[] targetIds = targets.stream().mapToInt(Entity::getId).toArray();
+        RaidCam.send(raid, boss, new RaidCam.Act(RaidCam.BOSS_MOVE, boss.getId(), -1, targetIds, move, false, "", seconds));
     }
 }

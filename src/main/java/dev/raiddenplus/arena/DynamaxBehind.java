@@ -1,157 +1,130 @@
 package dev.raiddenplus.arena;
 
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
-import dev.raiddenplus.RaidDenPlus;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.*;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
-/** Places a Dynamaxed Pokémon behind its trainer, as in Sword and Shield: clear of them, on the line from where it stood through the
- * trainer. */
 public final class DynamaxBehind {
-    private static final double GAP = 2.5;
-    private static final double HEIGHT_SHARE = 0.5;
-    private static final double NEAREST = 6;
-    private static final double FURTHEST = 22;
-    private static final double LEAST = 0.6;
-    private static final int SETTLE = 15;
-    private static final double BEFORE = 1.8;
+    private static final double MIN_DISTANCE = 6;
+    private static final double MAX_DISTANCE = 22;
+    private static final int SETTLE_TICKS = 15;
+    private static final List<MovedPokemon> WAITING = new ArrayList<>();
+    private static final Map<UUID, MovedPokemon> MOVED = new ConcurrentHashMap<>();
 
-    private static final class Out {
-        final PokemonEntity mon;
+    private static final class MovedPokemon {
+        final PokemonEntity entity;
         final Vec3 spot;
-        final LongSupplier until;
-        final float from, to;
-        Vec3 home;
-        boolean grown;
-        int shrunkAt = -1;
+        final LongSupplier endTime;
+        final float originalScale;
+        final float dynamaxScale;
+        Vec3 originalPos;
+        boolean hasGrown;
+        int shrunkTick = -1;
 
-        Out(PokemonEntity mon, Vec3 spot, LongSupplier until, float from, float to) {
-            this.mon = mon;
+        MovedPokemon(PokemonEntity entity, Vec3 spot, LongSupplier endTime, float originalScale, float dynamaxScale) {
+            this.entity = entity;
             this.spot = spot;
-            this.until = until;
-            this.from = from;
-            this.to = to;
+            this.endTime = endTime;
+            this.originalScale = originalScale;
+            this.dynamaxScale = dynamaxScale;
         }
     }
 
-    private static final List<Out> WAITING = new ArrayList<>();
-    private static final Map<UUID, Out> OUT = new ConcurrentHashMap<>();
+    static void register() { ServerTickEvents.END_SERVER_TICK.register(server -> tick()); }
 
-    private DynamaxBehind() {
-    }
+    static @Nullable Vec3 findSpot(@Nullable LivingEntity trainer, @Nullable PokemonEntity entity, float dynamaxScale) {
+        if (trainer == null || entity == null || trainer.level() != entity.level()) return null;
 
-    static void register() {
-        ServerTickEvents.END_SERVER_TICK.register(server -> tick());
-    }
-
-    static @Nullable Vec3 spot(@Nullable LivingEntity trainer, @Nullable PokemonEntity mon, float from, float to) {
-        if (trainer == null || mon == null || trainer.level() != mon.level()) return null;
-        Vec3 base = trainer.position();
-        Vec3 back = new Vec3(base.x - mon.getX(), 0, base.z - mon.getZ());
-        back = back.lengthSqr() < 0.25 ? Vec3.directionFromRotation(0, trainer.getYRot()).scale(-1) : back;
-        back = new Vec3(back.x, 0, back.z).normalize();
-        float now = mon.getPokemon().getScaleModifier();
-        double grow = now > 1e-4 ? to / now : 1;
-        double w = mon.getBbWidth() * grow;
-        double h = mon.getBbHeight() * grow;
-        double want = Math.max(NEAREST, Math.min(FURTHEST, GAP + 0.5 * w + HEIGHT_SHARE * h));
-        for (double d = want; d >= Math.max(NEAREST, want * LEAST) - 1e-6; d -= 0.5) {
-            Vec3 at = base.add(back.scale(d));
-            BlockHitResult floor = mon.level()
-                    .clip(new ClipContext(at.add(0, 1.5, 0), at.add(0, -1.6, 0), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mon));
+        Vec3 trainerPos = trainer.position();
+        Vec3 direction = trainerPos.subtract(entity.position()).multiply(1, 0, 1);
+        if (direction.lengthSqr() < 0.25) direction = Vec3.directionFromRotation(0, trainer.getYRot()).multiply(-1, 0, -1);
+        direction = direction.normalize();
+        float currentScale = entity.getPokemon().getScaleModifier();
+        double growth = 1;
+        if (currentScale > 1e-4) growth = dynamaxScale / currentScale;
+        double width = entity.getBbWidth() * growth, height = entity.getBbHeight() * growth;
+        double halfWidth = Math.clamp(width * 0.35, 0.6, 2);
+        double clearHeight = Math.clamp(height * 0.8, 2, 10);
+        double wantedDistance = Math.clamp(2.5 + 0.5 * width + 0.5 * height, MIN_DISTANCE, MAX_DISTANCE);
+        for (double distance = wantedDistance; distance >= Math.max(MIN_DISTANCE, wantedDistance * 0.6) - 1e-6; distance -= 0.5) {
+            Vec3 pos = trainerPos.add(direction.scale(distance));
+            BlockHitResult floor = castRay(entity, pos.add(0, 1.5, 0), pos.add(0, -1.6, 0));
             if (floor.getType() != HitResult.Type.BLOCK) continue;
-            at = new Vec3(at.x, floor.getLocation().y, at.z);
-            double half = Math.max(0.6, Math.min(2, w * 0.35));
-            double high = Math.max(2, Math.min(10, h * 0.8));
-            if (!mon.level().noCollision(null, new AABB(at.x - half, at.y + 0.6, at.z - half, at.x + half, at.y + high, at.z + half)))
-                continue;
-            if (mon.level()
-                    .clip(new ClipContext(base.add(0, 1.6, 0), at.add(0, 1.6, 0), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mon))
-                    .getType() != HitResult.Type.MISS)
-                continue;
-            RaidDenPlus.LOGGER.debug("{} goes behind {}, {} blocks back at {} ({} wide, {} tall grown)",
-                    mon.getPokemon().getSpecies().getName(), trainer.getName().getString(), f(d), at, f(w), f(h));
-            return at;
+            pos = new Vec3(pos.x, floor.getLocation().y, pos.z);
+            AABB space = new AABB(pos.x - halfWidth, pos.y + 0.6, pos.z - halfWidth, pos.x + halfWidth, pos.y + clearHeight,
+                    pos.z + halfWidth);
+            if (entity.level().noCollision(null, space)
+                    && castRay(entity, trainerPos.add(0, 1.6, 0), pos.add(0, 1.6, 0)).getType() == HitResult.Type.MISS) {
+                return pos;
+            }
         }
-        RaidDenPlus.LOGGER.debug("No room for {} behind {} ({} blocks back, {} wide, {} tall grown), so it stays in front",
-                mon.getPokemon().getSpecies().getName(), trainer.getName().getString(), f(want), f(w), f(h));
         return null;
     }
 
-    static void send(PokemonEntity mon, Vec3 spot, LongSupplier until, float from, float to) {
-        WAITING.removeIf(o -> o.mon == mon);
-        WAITING.add(new Out(mon, spot, until, from, to));
+    private static BlockHitResult castRay(PokemonEntity entity, Vec3 from, Vec3 to) {
+        return entity.level().clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, entity));
+    }
+
+    // Moves a Pokemon to this spot until endTime, which can still change after this
+    static void queueMove(PokemonEntity entity, Vec3 spot, LongSupplier endTime, float originalScale, float dynamaxScale) {
+        WAITING.removeIf(queued -> queued.entity == entity);
+        WAITING.add(new MovedPokemon(entity, spot, endTime, originalScale, dynamaxScale));
     }
 
     static void clear() {
         WAITING.clear();
-        OUT.clear();
+        MOVED.clear();
     }
 
-    public static @Nullable Vec3 at(PokemonEntity mon) {
-        Out o = OUT.get(mon.getUUID());
-        return o == null || o.mon != mon ? null : o.spot;
+    public static @Nullable Vec3 getSpot(PokemonEntity entity) {
+        MovedPokemon moved = MOVED.get(entity.getUUID());
+        if (moved == null || moved.entity != entity) return null;
+        return moved.spot;
     }
 
     private static void tick() {
-        if (WAITING.isEmpty() && OUT.isEmpty()) return;
         long now = System.nanoTime();
-        for (Iterator<Out> it = WAITING.iterator(); it.hasNext();) {
-            Out o = it.next();
-            if (o.mon.isRemoved()) {
-                it.remove();
-                continue;
-            }
-            if (now < o.until.getAsLong() - (long) ((DynamaxFx.AFTER + BEFORE) * 1e9)) continue;
-            it.remove();
-            o.home = o.mon.position();
-            OUT.put(o.mon.getUUID(), o);
-            put(o.mon, o.spot);
-            RaidDenPlus.LOGGER.debug("{} moved behind its trainer", o.mon.getPokemon().getSpecies().getName());
+        for (Iterator<MovedPokemon> iterator = WAITING.iterator(); iterator.hasNext();) {
+            MovedPokemon queued = iterator.next();
+            boolean isGone = queued.entity.isRemoved();
+            long moveTime = queued.endTime.getAsLong() - (long) ((DynamaxFx.SECONDS_AFTER + 1.8) * 1e9);
+            if (!isGone && now < moveTime) continue;
+            iterator.remove();
+            if (isGone) continue;
+            queued.originalPos = queued.entity.position();
+            MOVED.put(queued.entity.getUUID(), queued);
+            teleport(queued.entity, queued.spot);
         }
-        for (Iterator<Out> it = OUT.values().iterator(); it.hasNext();) {
-            Out o = it.next();
-            if (o.mon.isRemoved() || o.mon.getPokemon().getCurrentHealth() <= 0) {
-                it.remove();
+
+        for (Iterator<MovedPokemon> iterator = MOVED.values().iterator(); iterator.hasNext();) {
+            MovedPokemon moved = iterator.next();
+            if (moved.entity.isRemoved() || moved.entity.getPokemon().getCurrentHealth() <= 0) {
+                iterator.remove();
                 continue;
             }
-            float scale = o.mon.getPokemon().getScaleModifier();
-            if (scale >= o.from + (o.to - o.from) * 0.9f) o.grown = true;
-            if (o.grown && scale <= o.from + (o.to - o.from) * 0.05f) {
-                if (o.shrunkAt < 0) o.shrunkAt = o.mon.tickCount;
-                if (o.mon.tickCount - o.shrunkAt < SETTLE) continue;
-                it.remove();
-                put(o.mon, o.home);
-                RaidDenPlus.LOGGER.debug("{} is back to normal size and in front of its trainer",
-                        o.mon.getPokemon().getSpecies().getName());
-            } else if (o.mon.position().distanceToSqr(o.spot.x, o.mon.getY(), o.spot.z) > 0.04) {
-                put(o.mon, o.spot);
+            float scale = moved.entity.getPokemon().getScaleModifier();
+            if (scale >= moved.originalScale + (moved.dynamaxScale - moved.originalScale) * 0.9f) moved.hasGrown = true;
+            if (moved.hasGrown && scale <= moved.originalScale + (moved.dynamaxScale - moved.originalScale) * 0.05f) {
+                if (moved.shrunkTick < 0) moved.shrunkTick = moved.entity.tickCount;
+                if (moved.entity.tickCount - moved.shrunkTick < SETTLE_TICKS) continue;
+                iterator.remove();
+                teleport(moved.entity, moved.originalPos);
+            } else if (moved.entity.position().distanceToSqr(moved.spot.x, moved.entity.getY(), moved.spot.z) > 0.04) {
+                teleport(moved.entity, moved.spot);
             }
         }
     }
 
-    private static void put(PokemonEntity mon, Vec3 at) {
-        mon.getNavigation().stop();
-        mon.setDeltaMovement(Vec3.ZERO);
-        mon.teleportTo(at.x, at.y, at.z);
-    }
-
-    private static String f(double v) {
-        return String.format(Locale.ROOT, "%.1f", v);
+    private static void teleport(PokemonEntity entity, Vec3 pos) {
+        entity.getNavigation().stop();
+        entity.setDeltaMovement(Vec3.ZERO);
+        entity.teleportTo(pos.x, pos.y, pos.z);
     }
 }

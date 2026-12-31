@@ -1,771 +1,737 @@
 package dev.raiddenplus.megafight;
 
-import dev.raiddenplus.maxmove.MaxMoveFx;
+import net.minecraft.world.phys.Vec3;
 
-import static dev.raiddenplus.maxmove.MaxMoveFx.clamp01;
-import static dev.raiddenplus.maxmove.MaxMoveFx.quarter;
-import static dev.raiddenplus.maxmove.MaxMoveFx.smooth;
+import static dev.raiddenplus.maxmove.MaxMoveFx.*;
+import static dev.raiddenplus.megafight.GuardPen.*;
 
-/** Draws the acts of ActsMind. */
 final class MindFx {
-    private static final int WHITE = 0xFFFFFF;
-    private static final double FLOOR = 0.05;
-    private static final double OVER = 0.012;
-    private static final double TEXEL = GuardPen.TEXEL;
+    private static final int BULK_UP = 0xFF4545;
+    private static final int BULK_UP_LIGHT = 0xFF8C54;
+    private static final int BULK_UP_DARK = 0x9E1A1A;
 
-    private MindFx() {
-    }
+    private static final int CALM_MIND = 0xC8A4FF;
+    private static final int CALM_MIND_LIGHT = 0xDCC4FF;
+    private static final int CALM_MIND_DARK = 0x5A3AA8;
 
-    private static double hash(long a, long b) {
-        return MaxMoveFx.hash(a, b);
-    }
+    private static final int DETECT = 0x3C6CFF;
+    private static final int DETECT_LIGHT = 0x8CCBFF;
 
-    private static double part(double t, double every, double late) {
-        double on = t / every + late;
-        return on - Math.floor(on);
-    }
-
-    private static long turn(double t, double every, double late) {
-        return (long) Math.floor(t / every + late);
-    }
-
-    private static void hoop(GuardPen p, double x, double y, double z, double r, double high, int rgb, double a) {
-        if (r < 0.1 || a < 0.02) return;
-        int n = Math.max(12, (int) Math.round(2 * Math.PI * r / 0.35));
-        for (int i = 0; i < n; i++) {
-            double b = 2 * Math.PI * i / n;
-            double c = 2 * Math.PI * (i + 1) / n;
-            p.panel(x + Math.cos(b) * r, z + Math.sin(b) * r, x + Math.cos(c) * r, z + Math.sin(c) * r, y, high, rgb, a, false);
-        }
-    }
-
-    private static void rising(GuardPen p, double x, double y, double z, double r, double high, int n, double every, double t, double a,
-            int... rgb) {
-        for (int i = 0; i < n; i++) {
-            double own = every * (0.8 + 0.4 * hash(i, 1));
-            double k = part(t, own, hash(i, 2));
-            double b = 2 * Math.PI * hash(turn(t, own, hash(i, 2)) * 31 + i, 3);
-            double out = r * (0.85 + 0.35 * hash(i, 4));
-            p.dot(x + Math.cos(b) * out, y + high * k, z + Math.sin(b) * out, TEXEL * (k > 0.7 ? 2 : 3), rgb[i % rgb.length],
-                    k > 0.85 ? 0.5 * a : a, false);
-        }
-    }
-
-    private static final int BRAWN = 0xFF4545;
-    private static final int BRAWN_LIGHT = 0xFF8C54;
-    private static final int BRAWN_DEEP = 0x9E1A1A;
-    private static final int CALM = 0xC8A4FF;
-    private static final int CALM_LIGHT = 0xDCC4FF;
-    private static final int CALM_DEEP = 0x5A3AA8;
-
-    static void bulk(GuardPen p, double x, double y, double z, double w, double h, double age, double left, double t) {
-        double r = Math.max(0.9, w * 0.62) + 0.3;
-        double a = quarter(left);
-        if (a <= 0) return;
-        for (int burst = 0; burst < 2; burst++) {
-            double k = (age - 0.05 - 0.28 * burst) / 0.42;
-            if (k < 0 || k > 1) continue;
-            double out = r * (1 + 1.3 * smooth(k));
-            p.ring(x, y + FLOOR + OVER, z, out - 0.25, out, BRAWN_LIGHT, quarter(1 - k), false);
-            hoop(p, x, y + h * 0.45, z, out * 0.8, 0.1875, BRAWN, quarter(1 - k));
-            for (int side = -1; side <= 1; side += 2) {
-                double off = side * (w * 0.55 + 0.5 + 0.5 * k);
-                double up = h * (0.72 + 0.1 * burst);
-                p.sprite("moves_auras", "flex.bulk", x + p.right[0] * off, y + up, z + p.right[2] * off, 1.3 + 0.35 * burst,
-                        side > 0 ? 3 : 13, 0, WHITE, k > 0.75 ? 0.5 : 1, false);
-            }
-            for (int i = 0; i < 8; i++) {
-                double b = 2 * Math.PI * i / 8;
-                p.sprite("moves_auras", "puff.bulk", x + Math.cos(b) * out, y + 0.35, z + Math.sin(b) * out, 0.8, 0, (int) (k * 6), WHITE,
-                        1, false);
-            }
-        }
-        p.ring(x, y + FLOOR, z, r - 0.19, r, BRAWN_DEEP, 0.75 * a, false);
-        for (int i = 0; i < 2; i++) {
-            double k = part(t, 2.2, i / 2.0);
-            hoop(p, x, y + h * 0.95 * k, z, r * (1 - 0.15 * k), 0.125, i == 0 ? BRAWN : BRAWN_LIGHT,
-                    a * (k < 0.15 || k > 0.8 ? 0.25 : 0.5));
-        }
-        rising(p, x, y, z, r, h * 0.8, 12, 1.1, t, a, BRAWN, BRAWN_LIGHT, 0xFF2A2A);
-    }
-
-    static void calm(GuardPen p, double x, double y, double z, double w, double h, double age, double left, double t) {
-        double r = Math.max(0.9, w * 0.62) + 0.45;
-        double a = quarter(left);
-        if (a <= 0) return;
-        if (age < 1.1) {
-            for (int i = 0; i < 3; i++) {
-                double k = (age - 0.18 * i) / 0.7;
-                if (k > 0 && k < 1) {
-                    p.ring(x, y + FLOOR + OVER, z, r + 2.6 * (1 - smooth(k)) - 0.19, r + 2.6 * (1 - smooth(k)),
-                            i % 2 == 0 ? CALM_LIGHT : WHITE, 0.25 + quarter(k) * 0.75, false);
-                }
-            }
-        }
-        p.ring(x, y + FLOOR, z, r - 0.19, r, CALM_DEEP, 0.75 * a, false);
-        for (int i = 0; i < 2; i++) {
-            double k = part(t, 3, i / 2.0);
-            hoop(p, x, y + h * (0.95 - 0.9 * k), z, r * (0.85 + 0.15 * k), 0.125, i == 0 ? CALM : CALM_LIGHT,
-                    a * (k < 0.15 || k > 0.85 ? 0.25 : 0.5));
-        }
-        for (int i = 0; i < 6; i++) {
-            double b = 2 * Math.PI * i / 6 + t * 0.9;
-            double up = h * (0.5 + 0.12 * Math.sin(t * 1.4 + i * 2));
-            p.sprite("moves_auras", "bead.calm", x + Math.cos(b) * r, y + up, z + Math.sin(b) * r, 0.32, 0, 0, WHITE, a, false);
-        }
-    }
-
-    private static final int SEES = 0x3C6CFF;
-    private static final int SEES_LIGHT = 0x8CCBFF;
-
-    static void watches(GuardPen p, double x, double y, double z, double w, double h, int left, double age, double t) {
-        double r = Math.max(0.9, w * 0.62) + 0.3;
-        double in = clamp01(age / 0.25);
-        p.ring(x, y + FLOOR, z, r * in - 0.19, r * in, SEES, 0.75, false);
-        for (int i = 0; i < 8; i++) {
-            if ((i + (int) (t * 5)) % 4 != 0) {
-                double b = 2 * Math.PI * i / 8;
-                double c = b + 0.5;
-                p.panel(x + Math.cos(b) * r, z + Math.sin(b) * r, x + Math.cos(c) * r, z + Math.sin(c) * r, y + 0.08, 0.1875, SEES_LIGHT,
-                        0.5, false);
-            }
-        }
-        for (int i = 0; i < left; i++) {
-            double b = 2 * Math.PI * i / Math.max(1, left) + t * 1.6;
-            double out = Math.max(0.7, w * 0.45) + 0.2;
-            p.sprite("moves_auras", "glint.detect", x + Math.cos(b) * out, y + h + 0.35, z + Math.sin(b) * out, 0.9, 0, (int) (t * 8) + i,
-                    WHITE, 1, false);
-        }
-        if (age < 0.5) {
-            p.sprite("moves_auras", "glint.detect", x, y + h * 0.85, z, 2 * Math.sin(Math.PI * age / 0.5), 0, 1, WHITE, 1, false);
-        }
-    }
-
-    static void slips(GuardPen p, double x, double y, double z, double w, double h, double sx, double sz, double far, double age) {
-        double k = age / 0.45;
-        if (k >= 1) return;
-        for (int i = 0; i < 9; i++) {
-            double up = h * (0.1 + 0.85 * hash(i, 11));
-            double out = far * smooth(k * 1.6) * (0.7 + 0.5 * hash(i, 12));
-            double side = w * (hash(i, 13) - 0.5);
-            p.streak(x + sx * out - sz * side, y + up, z + sz * out + sx * side, sx, 0, sz, far * (0.9 - 0.6 * k), TEXEL * (2 + i % 2),
-                    i % 3 == 0 ? WHITE : i % 3 == 1 ? SEES_LIGHT : SEES, 1 - k, false);
-        }
-        p.sprite("moves", "star", x, y + h * 0.55, z, 2.4 * (1 - k), 0, 0, SEES_LIGHT, 1, true);
-        p.ring(x, y + FLOOR + OVER, z, w * 0.5 + 1.2 * k - 0.125, w * 0.5 + 1.2 * k, SEES_LIGHT, quarter(1 - k), false);
-    }
-
-    private static final int[] GONE = {0x968CFF, 0xCD4BFF, 0x7D28FF};
-
-    static void ready(GuardPen p, double x, double y, double z, double w, double h, double age, double t) {
-        double r = Math.max(0.9, w * 0.62) + 0.3;
-        double in = quarter(clamp01(age / 0.3));
-        p.ring(x, y + FLOOR, z, r - 0.25, r, GONE[2], in, false);
-        for (int i = 0; i < 4; i++) {
-            double k = part(t, 1.3, i / 4.0);
-            hoop(p, x, y + h * k, z, r, 0.125, GONE[i % 3], in * (k > 0.8 ? 0.5 : 1));
-        }
-        for (int i = 0; i < 10; i++) {
-            double k = part(t, 1, i / 10.0);
-            double b = i * 2.4 + t;
-            p.sprite("moves_auras2", "bit.tele", x + Math.cos(b) * (r + 0.15), y + h * k, z + Math.sin(b) * (r + 0.15), 0.3, 0, 0, WHITE,
-                    in, false);
-        }
-    }
-
-    static void rests(GuardPen p, double x, double y, double z, double w, double k) {
-        double r = Math.max(0.9, w * 0.62) + 0.3;
-        p.ring(x, y + FLOOR, z, 0, r * k, GONE[2], 0.5, false);
-        p.ring(x, y + FLOOR + OVER, z, r - 0.125, r, GONE[0], 0.5, false);
-    }
-
-    static void slit(GuardPen p, double x, double y, double z, double h, boolean comes, double age) {
-        double k = age / 0.45;
-        if (k >= 1) return;
-        double open = comes ? smooth(clamp01(k * 2)) : 1 - smooth(clamp01(k * 1.6));
-        if (k < 0.65) p.upright("moves_auras2", "slit.tele", x, y, z, h * (0.4 + 0.8 * open), 0, WHITE, 1);
-        for (int i = 0; i < 30; i++) {
-            double b = 2 * Math.PI * hash(i, 21);
-            double out = (comes ? 1.8 * (1 - smooth(k)) : 0.3 + 1.6 * smooth(k)) * (0.5 + 0.8 * hash(i, 22));
-            p.sprite("moves_auras2", "bit.tele", x + Math.cos(b) * out, y + h * hash(i, 23) + 0.6 * k, z + Math.sin(b) * out, 0.32, 0, 0,
-                    WHITE, k > 0.75 ? 0.5 : 1, false);
-        }
-        for (int i = 0; i < 2; i++) {
-            double out = 0.6 + (2.6 - 0.8 * i) * (comes ? 1 - k : k);
-            p.ring(x, y + FLOOR + OVER * i, z, out - 0.19, out, GONE[i], quarter(1 - k), false);
-        }
-    }
+    private static final int[] TELEPORT = {0x968CFF, 0xCD4BFF, 0x7D28FF};
 
     private static final int[] PASTEL = {0xFF6A84, 0xFFB3A8, 0xFFF0A0, 0x70F090, 0x58D0FF, 0xB484FF};
 
-    static void star(GuardPen p, double x, double y, double z, double wide, double t) {
-        p.sprite("moves", "corona", x, y, z, wide * 2.2, 0, 0, 0xE0A020, 0.5, true);
-        p.sprite("moves_auras2", "star.wish", x, y, z, wide * (part(t, 1.6, 0) < 0.15 ? 1.1 : 1), 0, 0, WHITE, 1, false);
-        for (int i = 0; i < 3; i++) {
-            double k = part(t, 1.2, i / 3.0);
-            double b = 2 * Math.PI * hash(turn(t, 1.2, i / 3.0) * 31 + i, 31);
-            double out = wide * (0.7 + 0.4 * hash(i, 32));
-            p.sprite("moves", "star", x + p.right[0] * Math.cos(b) * out, y + Math.sin(b) * out, z + p.right[2] * Math.cos(b) * out,
-                    0.6 * Math.sin(Math.PI * k), 0, 0, PASTEL[(i + 2) % 6], 1, true);
-        }
-        for (int i = 0; i < 6; i++) {
-            double k = part(t, 1.8, i / 6.0);
-            double b = 2 * Math.PI * hash(turn(t, 1.8, i / 6.0) * 31 + i, 33);
-            p.dot(x + Math.cos(b) * wide * 0.35, y - wide * 0.4 - 0.9 * k, z + Math.sin(b) * wide * 0.35, TEXEL * (k > 0.6 ? 2 : 3),
-                    PASTEL[i], k > 0.8 ? 0.5 : 1, false);
-        }
-    }
-
-    static void starTrail(GuardPen p, double x, double y, double z, double up, double t) {
-        for (int i = 0; i < 12; i++) {
-            double k = (i + part(t, 0.1, 0)) / 12;
-            p.dot(x + 0.25 * (hash(i, 34) - 0.5), y + 0.4 + up * k, z + 0.25 * (hash(i, 35) - 0.5), TEXEL * (k > 0.5 ? 2 : 4),
-                    PASTEL[i % 6], 1 - 0.75 * k, false);
-        }
-    }
-
-    static void healed(GuardPen p, double x, double y, double z, double w, double h, double age, double lasts, double t) {
-        double r = Math.max(0.9, w * 0.62) + 0.4;
-        double left = clamp01((lasts - age) / 0.4);
-        if (left <= 0) return;
-        if (age < 0.6) {
-            for (int i = 0; i < 2; i++) {
-                double k = clamp01((age - 0.12 * i) / 0.48);
-                double out = r * (0.5 + 1.6 * smooth(k));
-                p.ring(x, y + FLOOR + OVER * i, z, out - 0.25, out, i == 0 ? 0xFFE4A0 : PASTEL[3], quarter(1 - k), false);
-            }
-        }
-        if (age < 0.3) p.sprite("moves", "burst", x, y + h * 0.7, z, 5, 0, 0, 0xFFE4A0, 1 - age / 0.3, true);
-        p.ring(x, y + FLOOR, z, 0, r, PASTEL[3], 0.25 * quarter(left), false);
-        rising(p, x, y, z, r * 0.8, h, 26, 0.9, t, quarter(left), PASTEL[3], WHITE, PASTEL[2], PASTEL[4]);
-        for (int i = 0; i < 7; i++) {
-            double k = part(t, 0.8, i / 7.0);
-            double b = 2 * Math.PI * hash(turn(t, 0.8, i / 7.0) * 31 + i, 36);
-            p.sprite("moves", "star", x + Math.cos(b) * r * 0.7, y + h * (0.2 + 0.8 * hash(turn(t, 0.8, i / 7.0) + i, 37)),
-                    z + Math.sin(b) * r * 0.7, 0.9 * Math.sin(Math.PI * k), 0, 0, PASTEL[3], left, true);
-        }
-    }
-
     private static final int ROSE = 0xFF5C9E;
     private static final int ROSE_LIGHT = 0xFFC8DC;
-    private static final int ROSE_DEEP = 0xB81E62;
-
-    private static void under(GuardPen p, double x, double y, double z, double r, int rgb, int light, double a) {
-        p.ring(x, y + FLOOR, z, 0, r, rgb, 0.35 * a, false);
-        p.ring(x, y + FLOOR + OVER, z, r - 0.125, r, light, 0.75 * a, false);
-    }
-
-    static void kiss(GuardPen p, double x, double y, double z, double k, double t) {
-        for (int i = 0; i < 6; i++) {
-            double q = part(t, 0.5, i / 6.0);
-            double b = 2 * Math.PI * i / 6 + t * 3;
-            double out = 1.4 * (1 - q);
-            p.sprite("moves_marks", "heart.charm", x + p.right[0] * Math.cos(b) * out, y + Math.sin(b) * out,
-                    z + p.right[2] * Math.cos(b) * out, 0.35 + 0.2 * q, 0, 0, WHITE, q < 0.2 ? 0.5 : 1, false);
-        }
-        p.sprite("moves_marks", "heart.charm", x, y, z, 0.5 + 0.9 * k, 0, 0, WHITE, 1, false);
-    }
-
-    static void heart(GuardPen p, double x, double y, double z, double dx, double dz, double floor, double r, double going, double t) {
-        double beat = part(t, 0.7, 0);
-        double size = 2 * r * (beat < 0.12 ? 1.12 : 1) * (0.5 + 0.5 * going);
-        double a = quarter(going);
-        under(p, x, floor, z, r, ROSE_DEEP, ROSE_LIGHT, a);
-        p.sprite("moves", "corona", x, y, z, size * 1.9, 0, 0, ROSE_DEEP, 0.5 * a, true);
-        p.sprite("moves_marks", "heart.charm", x, y + 0.08 * Math.sin(t * 4), z, size, 0, 0, WHITE, a, false);
-        for (int i = 0; i < 6; i++) {
-            double k = part(t, 0.9, i / 6.0);
-            long own = turn(t, 0.9, i / 6.0) * 31 + i;
-            p.sprite("moves_marks", "heart.charm", x - dx * 0.9 * k + 0.5 * (hash(own, 41) - 0.5),
-                    y + 0.5 * (hash(own, 42) - 0.5) + 0.3 * k, z - dz * 0.9 * k + 0.5 * (hash(own, 43) - 0.5), 0.45 * (1 - 0.6 * k), 0, 0,
-                    WHITE, a * (k > 0.7 ? 0.5 : 1), false);
-        }
-    }
-
-    static void heartGone(GuardPen p, double x, double y, double z, boolean met, double age) {
-        double k = age / 0.6;
-        if (k >= 1) return;
-        if (met) {
-            p.sprite("moves_auras", "ring", x, y, z, 0.8 + 2.4 * smooth(k), 0, 0, ROSE, quarter(1 - k), false);
-            p.sprite("moves", "star", x, y, z, 2.6 * (1 - k), 0, 0, ROSE_LIGHT, 1, true);
-        }
-        int n = met ? 12 : 6;
-        for (int i = 0; i < n; i++) {
-            double b = 2 * Math.PI * i / n;
-            double out = (met ? 1.7 : 0.7) * smooth(k);
-            p.sprite("moves_marks", "heart.charm", x + p.right[0] * Math.cos(b) * out, y + Math.sin(b) * out + 0.3 * k,
-                    z + p.right[2] * Math.cos(b) * out, 0.5 * (1 - 0.5 * k), 0, 0, WHITE, k > 0.7 ? 0.5 : 1, false);
-        }
-    }
-
-    static void charmed(GuardPen p, double x, double y, double z, double h, double left, double t) {
-        for (int i = 0; i < 3; i++) {
-            double k = part(t, 2.1, i / 3.0);
-            double b = 2 * Math.PI * hash(turn(t, 2.1, i / 3.0) * 31 + i, 44);
-            p.sprite("moves_marks", "heart.charm", x + Math.cos(b) * 0.45, y + h * 0.6 + 0.9 * k, z + Math.sin(b) * 0.45, 0.3, 0, 0, WHITE,
-                    (k > 0.8 || k < 0.1 ? 0.5 : 1) * quarter(left), false);
-        }
-    }
+    private static final int ROSE_DARK = 0xB81E62;
 
     private static final int[] GHOST = {0x6A44FF, 0xFF7A54, 0xFF1C58};
     private static final int[] GHOST_LIGHT = {0xB8A4FF, 0xFFC8CA, 0xFF9C98};
 
-    private static void lights(GuardPen p, double x, double y, double z, double round, double size, double a, double t) {
-        for (int i = 0; i < 3; i++) {
-            double b = 2 * Math.PI * i / 3 + t * 4.2;
-            double c = Math.cos(b) * round;
-            double s = Math.sin(b) * round;
-            for (int j = 4; j > 0; j--) {
-                double e = b - j * 0.22;
-                p.sprite("moves_balls", "orb.wisp", x + p.right[0] * Math.cos(e) * round, y + Math.sin(e) * round,
-                        z + p.right[2] * Math.cos(e) * round, size * (1 - j * 0.15), 0, (int) (t * 10) + i, GHOST[i], a * (1 - 0.2 * j),
-                        false);
-            }
-            p.sprite("moves", "corona", x + p.right[0] * c, y + s, z + p.right[2] * c, size * 2.6, 0, 0, GHOST[i], 0.75 * a, true);
-            p.sprite("moves_balls", "orb.wisp", x + p.right[0] * c, y + s, z + p.right[2] * c, size, 0, (int) (t * 10) + i, GHOST_LIGHT[i],
-                    a, false);
-        }
-    }
-
-    static void gathers(GuardPen p, double x, double y, double z, double k, double t) {
-        lights(p, x, y, z, 1.6 - 1.2 * smooth(k), 0.3 + 0.3 * k, 1, t);
-    }
-
-    static void light(GuardPen p, double x, double y, double z, double dx, double dz, double floor, double r, double going, double t) {
-        double a = quarter(going);
-        under(p, x, floor, z, r, GHOST[0], GHOST_LIGHT[0], a);
-        lights(p, x, y, z, r * 0.52, 0.62, a, t);
-        for (int i = 0; i < 9; i++) {
-            double k = part(t, 1, i / 9.0);
-            long own = turn(t, 1, i / 9.0) * 31 + i;
-            p.dot(x - dx * k + 0.7 * (hash(own, 51) - 0.5), y + 0.7 * (hash(own, 52) - 0.5), z - dz * k + 0.7 * (hash(own, 53) - 0.5),
-                    TEXEL * (k > 0.6 ? 2 : 3), GHOST_LIGHT[i % 3], a * (k > 0.7 ? 0.5 : 1), false);
-        }
-    }
-
-    static void lightGone(GuardPen p, double x, double y, double z, boolean met, double age) {
-        double k = age / 0.5;
-        if (k >= 1) return;
-        for (int i = 0; i < 3; i++) {
-            if (met) {
-                p.sprite("moves_auras", "ring", x, y, z, 0.6 + (1.4 + 0.7 * i) * smooth(k), 0, 0, GHOST[i], quarter(1 - k), false);
-            }
-        }
-        for (int i = 0; i < 18; i++) {
-            double b = i * 2.4;
-            double out = (met ? 1.6 : 0.6) * smooth(k) * (0.5 + 0.5 * hash(i, 54));
-            p.dot(x + p.right[0] * Math.cos(b) * out, y + Math.sin(b) * out, z + p.right[2] * Math.cos(b) * out, TEXEL * 3,
-                    GHOST_LIGHT[i % 3], k > 0.7 ? 0.5 : 1, false);
-        }
-    }
-
-    static void muddled(GuardPen p, double x, double y, double z, double w, double h, double left, double t) {
-        double r = Math.max(0.42, w * 0.4);
-        for (int i = 0; i < 3; i++) {
-            double b = 2 * Math.PI * i / 3 + t * 3;
-            for (int j = 3; j > 0; j--) {
-                p.dot(x + Math.cos(b - j * 0.25) * r, y + h + 0.22, z + Math.sin(b - j * 0.25) * r, TEXEL * 2, GHOST[i],
-                        quarter(left) * (1 - 0.25 * j), false);
-            }
-            p.sprite("moves_balls", "orb.wisp", x + Math.cos(b) * r, y + h + 0.22, z + Math.sin(b) * r, 0.28, 0, (int) (t * 10) + i,
-                    GHOST_LIGHT[i], quarter(left), false);
-        }
-    }
-
     private static final int SOUL = 0x12A4D0;
     private static final int SOUL_LIGHT = 0x62E8F4;
 
-    static void wispForms(GuardPen p, double x, double y, double z, double k, double t) {
-        p.sprite("moves", "corona", x, y, z, 1.5 + 2 * k, 0, 0, SOUL, 0.5, true);
-        p.sprite("moves_balls", "wisp.soul", x, y, z, 0.5 + 1.3 * smooth(k), 0, (int) (t * 12), WHITE, 1, false);
-        for (int i = 0; i < 10; i++) {
-            double q = part(t, 0.55, i / 10.0);
-            double b = i * 2.4;
-            double out = 1.5 * (1 - q);
-            p.dot(x + p.right[0] * Math.cos(b) * out, y + Math.sin(b) * out, z + p.right[2] * Math.cos(b) * out, TEXEL * 3,
-                    i % 2 == 0 ? SOUL : SOUL_LIGHT, 1, false);
-        }
-    }
-
-    static void wisp(GuardPen p, double x, double y, double z, double dx, double dz, double floor, double r, double t) {
-        under(p, x, floor, z, r, SOUL, SOUL_LIGHT, 1);
-        for (int i = 6; i > 0; i--) {
-            double back = i * 0.035;
-            p.sprite("moves_balls", "wisp.soul", x - dx * back, y + 0.04 * i, z - dz * back, 1.5 - 0.17 * i, 0, (int) (t * 12) + i, WHITE,
-                    i > 4 ? 0.5 : i > 2 ? 0.75 : 1, false);
-        }
-        p.sprite("moves", "corona", x, y, z, 3, 0, 0, SOUL, 0.75, true);
-        p.sprite("moves_balls", "wisp.soul", x, y, z, 1.9, 0, (int) (t * 12), WHITE, 1, false);
-    }
-
-    static void wispGone(GuardPen p, double x, double y, double z, boolean met, double age) {
-        double k = age / 0.5;
-        if (k >= 1) return;
-        if (met) p.sprite("moves", "burst", x, y, z, 4, 0, 0, SOUL, 1 - k, true);
-        for (int i = 0; i < 9; i++) {
-            double b = 2 * Math.PI * i / 9;
-            double out = (met ? 1.3 : 0.5) * smooth(k);
-            p.sprite("moves_balls", "wisp.soul", x + Math.cos(b) * out, y - 0.4 + 0.5 * k, z + Math.sin(b) * out, 0.8 * (1 - 0.6 * k), 0,
-                    (int) (k * 8) + i, WHITE, k > 0.7 ? 0.5 : 1, false);
-        }
-    }
-
-    static void burns(GuardPen p, double x, double y, double z, double h, double left, double t) {
-        for (int i = 0; i < 7; i++) {
-            double b = 2 * Math.PI * i / 7 + 0.4 * hash(i, 61);
-            double out = 0.42;
-            p.upright("moves_balls", "wisp.soul", x + Math.cos(b) * out, y, z + Math.sin(b) * out,
-                    (0.55 + 0.3 * hash(i, 62)) * (0.4 + 0.6 * quarter(left)), (int) (t * 12) + i * 3, WHITE, 1);
-        }
-        for (int i = 0; i < 4; i++) {
-            double k = part(t, 0.9, i / 4.0);
-            double b = 2 * Math.PI * hash(turn(t, 0.9, i / 4.0) * 31 + i, 63);
-            p.sprite("moves_balls", "wisp.soul", x + Math.cos(b) * 0.35, y + h * (0.3 + 0.8 * k), z + Math.sin(b) * 0.35,
-                    0.4 * (1 - 0.5 * k), 0, (int) (t * 12) + i, WHITE, left > 0.1 ? 1 : 0.5, false);
-        }
-    }
-
     private static final int TRANCE = 0xC21EEB;
     private static final int TRANCE_LIGHT = 0xFFC0FF;
-    private static final int TRANCE_DEEP = 0x4A0C78;
-
-    static void gaze(GuardPen p, double x, double y, double z, double wx, double wz, double h, boolean set, double k, double t) {
-        double far = GazeAct.FAR;
-        double side = Math.toRadians(GazeAct.SIDE);
-        double f = y + FLOOR;
-        boolean lit = set && part(t, k > 0.6 ? 0.16 : 0.32, 0) < 0.5;
-        p.wedge(x, f, z, 0, far, wx, wz, side, TRANCE_DEEP, 0.5, false);
-        if (set) p.wedge(x, f + OVER, z, 0, far * k, wx, wz, side, TRANCE, 0.35, false);
-        for (int i = 0; i < 5; i++) {
-            double at = far * part(t, 1.8, i / 5.0);
-            p.wedge(x, f + 2 * OVER, z, Math.max(0, at - 0.5), at, wx, wz, side, i % 2 == 0 ? TRANCE : TRANCE_LIGHT, 0.5, false);
-        }
-        p.wedge(x, f + 3 * OVER, z, far - 0.375, far, wx, wz, side, lit ? WHITE : TRANCE_LIGHT, 1, false);
-        for (int edge = -1; edge <= 1; edge += 2) {
-            double c = Math.cos(edge * side);
-            double s = Math.sin(edge * side);
-            double ex = wx * c - wz * s;
-            double ez = wx * s + wz * c;
-            for (double at = 1.2; at < far; at += 0.5) {
-                p.plate(x + ex * at, f + 3 * OVER, z + ez * at, 0.125, lit ? WHITE : TRANCE_LIGHT, 1, false);
-            }
-        }
-        eyes(p, x + wx * 0.6, y + h * 0.8, z + wz * 0.6, wx, wz, t);
-    }
-
-    private static void eyes(GuardPen p, double x, double y, double z, double wx, double wz, double t) {
-        for (int i = 0; i < 4; i++) {
-            double k = part(t, 1.2, i / 4.0);
-            p.sprite("moves_auras", "ring", x + wx * 5 * k, y - 0.6 * k, z + wz * 5 * k, 0.5 + 2.2 * k, 0, 0,
-                    i % 2 == 0 ? TRANCE : TRANCE_LIGHT, k > 0.75 ? 0.5 : 1, false);
-        }
-        p.sprite("moves", "star", x, y, z, 1.5 + 0.4 * Math.sin(t * 9), 0, 0, TRANCE_LIGHT, 1, true);
-    }
-
-    static void commands(GuardPen p, double x, double y, double z, double wx, double wz, double h, double t) {
-        eyes(p, x + wx * 0.6, y + h * 0.8, z + wz * 0.6, wx, wz, t * 0.7);
-    }
-
-    static void gazed(GuardPen p, double x, double y, double z, double wx, double wz, double age) {
-        double k = age / 0.4;
-        if (k < 1) {
-            p.wedge(x, y + FLOOR, z, 0, GazeAct.FAR, wx, wz, Math.toRadians(GazeAct.SIDE), k < 0.3 ? TRANCE_LIGHT : TRANCE,
-                    0.75 * quarter(1 - k), false);
-        }
-    }
-
-    static void held(GuardPen p, double x, double y, double z, double w, double h, double left, double t) {
-        double r = Math.max(0.5, w * 0.6);
-        for (int i = 0; i < 3; i++) {
-            double k = part(t, 1.1, i / 3.0);
-            hoop(p, x, y + (h + 0.35) * (1 - k), z, r + 0.12, 0.125, i % 2 == 0 ? TRANCE : TRANCE_LIGHT,
-                    quarter(left) * (k > 0.8 ? 0.5 : 0.75));
-        }
-        for (int i = 0; i < 2; i++) {
-            double k = part(t, 0.9, i / 2.0);
-            p.sprite("moves_auras", "ring", x, y + h + 0.55, z, 0.9 * (1 - k) + 0.15, 0, 0, i == 0 ? TRANCE : TRANCE_LIGHT, quarter(left),
-                    false);
-        }
-    }
-
-    static void balks(GuardPen p, double x, double y, double z, double w, double age) {
-        double k = age / 0.6;
-        if (k >= 1) return;
-        for (int i = 0; i < 10; i++) {
-            double b = 2 * Math.PI * i / 10;
-            double out = (w * 0.5 + 0.2) + 0.9 * smooth(k);
-            p.dot(x + Math.cos(b) * out, y + 0.4 - 0.7 * k * k, z + Math.sin(b) * out, TEXEL * 3, i % 2 == 0 ? TRANCE : TRANCE_LIGHT,
-                    k > 0.6 ? 0.5 : 1, false);
-        }
-        p.sprite("moves_auras", "ring", x, y + 0.3, z, w + 0.4 + 0.8 * k, 0, 0, TRANCE_LIGHT, quarter(1 - k), false);
-    }
+    private static final int TRANCE_DARK = 0x4A0C78;
+    private static final double GAZE_HALF_ANGLE = Math.toRadians(HypnosisAct.GAZE_HALF_ANGLE);
 
     private static final int GLEAM = 0xFF90D0;
     private static final int GLEAM_LIGHT = 0xFFE4F4;
     private static final int[] SHEEN = {0xFF5CDC, 0x7A6CFF, 0xFFFFFF, 0x8AF0FF};
 
-    static void gleams(GuardPen p, double x, double y, double z, double cx, double cz, double floor, double r, double k, double t) {
-        double wide = 0.5 + 2.1 * smooth(k);
-        double quick = 1 + 2 * k;
-        p.sprite("moves", "corona", x, y, z, wide * 2.6, 0, 0, GLEAM, 0.5 + 0.25 * quarter(k), true);
-        for (int i = 0; i < 12; i++) {
-            double b = 2 * Math.PI * i / 12 + Math.floor(t * 6) * 0.13;
-            double c = Math.cos(b);
-            double s = Math.sin(b);
-            double out = wide * (0.7 + 0.25 * (i % 2));
-            if (i < 3 + 9 * k) {
-                p.sprite("moves", "ray", x + (p.right[0] * c + p.up[0] * s) * out, y + (p.right[1] * c + p.up[1] * s) * out,
-                        z + (p.right[2] * c + p.up[2] * s) * out, wide * 1.1,
-                        p.points(p.right[0] * c + p.up[0] * s, p.right[1] * c + p.up[1] * s, p.right[2] * c + p.up[2] * s), 0, SHEEN[i % 4],
-                        0.75, true);
-            }
-        }
-        p.sprite("moves", "orb.gleam", x, y, z, wide, 0, (int) (t * 10), WHITE, 1, false);
-        for (int i = 0; i < 40; i++) {
-            double every = 0.9 / quick + 0.3 * hash(i, 71);
-            double q = part(t, every, hash(i, 72));
-            double b = 2 * Math.PI * hash(turn(t, every, hash(i, 72)) * 31 + i, 73);
-            double e = Math.PI * (hash(i, 74) - 0.4);
-            double out = 5 * (1 - q * q);
-            if (i > 14 + 26 * k) break;
-            p.dot(x + Math.cos(b) * Math.cos(e) * out, Math.max(floor + 0.1, y + Math.sin(e) * out), z + Math.sin(b) * Math.cos(e) * out,
-                    TEXEL * (i % 3 == 0 ? 4 : 3), SHEEN[i % 4], 1, true);
-        }
-        if (k > 0.35) p.ring(cx, floor + FLOOR, cz, 0, r, GLEAM, k > 0.7 ? 0.5 : 0.25, false);
-    }
-
-    static void flash(GuardPen p, double x, double y, double z, double cx, double cz, double floor, double r, double age, double t) {
-        double k = age / 1.1;
-        if (k >= 1) return;
-        if (age < 0.35) p.sprite("moves", "burst", x, y, z, 12, 0, 0, GLEAM_LIGHT, 1 - age / 0.35, true);
-        p.ring(cx, floor + FLOOR, cz, 0, r, GLEAM_LIGHT, 0.75 * quarter(1 - k), false);
-        for (int i = 0; i < 28; i++) {
-            double b = 2 * Math.PI * i / 28;
-            double at = 1.6 + 2.2 * smooth(k);
-            p.upright("moves", "aurora", x + Math.cos(b) * at, floor, z + Math.sin(b) * at, 2.6 * (1 - 0.5 * k), (int) (t * 12) + i, WHITE,
-                    quarter(1 - k));
-        }
-        for (int i = 0; i < 46; i++) {
-            double b = i * 2.4;
-            double at = r * 0.9 * Math.sqrt((i + 0.5) / 46);
-            double since = age - 0.35 * at / r;
-            if (since > 0 && since < 0.6) {
-                p.sprite("moves", "star", cx + Math.cos(b) * at, floor + 0.5 + 2.5 * hash(i, 75), cz + Math.sin(b) * at,
-                        1.4 * Math.sin(Math.PI * since / 0.6), 0, 0, SHEEN[i % 4], 1, true);
-            }
-        }
-    }
-
     private static final int MIND = 0xB04CFF;
     private static final int MIND_LIGHT = 0xFFD8FF;
-    private static final int MIND_DEEP = 0x3A10A0;
+    private static final int MIND_DARK = 0x3A10A0;
     private static final int MIND_HOT = 0xFF12D0;
-
-    static void mindRing(GuardPen p, double x, double y, double z, double r, double k, double t) {
-        double f = y + FLOOR;
-        p.ring(x, f, z, 0, r, MIND_DEEP, 0.4, false);
-        p.ring(x, f + OVER, z, 0, r * k, MIND, 0.3, false);
-        for (int i = 0; i < 3; i++) {
-            double at = r * (1 - part(t, 1.7, i / 3.0));
-            if (at > 0.6) {
-                p.quarters("moves_bosses", "ring.mind", x, f + 2 * OVER, z, at, (int) (t * 8), WHITE, at > r * 0.85 ? 0.5 : 0.75, false);
-            }
-        }
-        int n = 26;
-        for (int i = 0; i < n; i++) {
-            double b = 2 * Math.PI * i / n;
-            p.upright("moves_bosses", "fire7.mind", x + Math.cos(b) * r, y, z + Math.sin(b) * r, 0.7 + 0.7 * k * (0.6 + 0.4 * hash(i, 81)),
-                    (int) (t * 12) + i * 3, WHITE, 1);
-        }
-        rising(p, x, y, z, r * 0.6, 2.4, 24, 1.3, t, 1, MIND_HOT, MIND, 0x6C6CFF, MIND_LIGHT);
-    }
-
-    static void mindShut(GuardPen p, double x, double y, double z, double r, double age) {
-        double k = age / 0.5;
-        if (k >= 1) return;
-        for (int i = 0; i < 3; i++) {
-            p.quarters("moves_bosses", "hoop.mind", x, y + FLOOR + OVER * i, z, r * (1 - 0.8 * smooth(k)) * (1 - 0.18 * i), 0, WHITE,
-                    quarter(1 - k), false);
-        }
-        for (int i = 0; i < 30; i++) {
-            double b = i * 2.4;
-            double out = r * Math.sqrt((i + 0.5) / 30);
-            p.upright("moves_bosses", "fire7.mind", x + Math.cos(b) * out, y, z + Math.sin(b) * out, 1.7 * (1 - k), (int) (k * 8) + i,
-                    WHITE, 1);
-        }
-    }
-
-    static void grip(GuardPen p, double x, double y, double z, double w, double h, double floor, double t) {
-        double r = Math.max(0.6, w * 0.8);
-        for (int i = 0; i < 4; i++) {
-            double k = part(t, 0.8, i / 4.0);
-            hoop(p, x, y + h * k, z, r + 0.15 * Math.sin(Math.PI * k), 0.125, i % 2 == 0 ? MIND : MIND_LIGHT, k > 0.8 ? 0.5 : 0.75);
-        }
-        p.sprite("moves", "corona", x, y + h / 2, z, 3.2, 0, 0, MIND, 0.5, true);
-        p.ring(x, floor + FLOOR, z, 0, 0.9, MIND_HOT, 0.35, false);
-        p.ring(x, floor + FLOOR + OVER, z, 0.77, 0.9, MIND_LIGHT, 1, false);
-        for (int i = 0; i < 14; i++) {
-            double k = part(t, 0.7, i / 14.0);
-            double b = i * 2.4 + t * 2;
-            p.dot(x + Math.cos(b) * r, floor + (y + h - floor) * k, z + Math.sin(b) * r, TEXEL * 3,
-                    i % 3 == 0 ? MIND_HOT : i % 3 == 1 ? MIND : MIND_LIGHT, 1, false);
-        }
-    }
-
-    static void slam(GuardPen p, double x, double y, double z, double age) {
-        double k = age / 0.8;
-        if (k >= 1) return;
-        p.flat("moves_ground", "cracks.fissure", x, y + FLOOR, z, 4, 0, 3, WHITE, quarter(1 - k), false);
-        for (int i = 0; i < 2; i++) {
-            double out = (3.6 - i) * smooth(clamp01(k * 1.6));
-            if (k < 0.65) {
-                p.quarters("moves_bosses", "hoop.mind", x, y + FLOOR + OVER * (i + 1), z, Math.max(0.3, out), 0, WHITE,
-                        quarter(1 - k * 1.4), false);
-            }
-        }
-        if (age < 0.25) p.sprite("moves", "burst", x, y + 0.6, z, 4.5, 0, 0, MIND_HOT, 1 - age / 0.25, true);
-        for (int i = 0; i < 16; i++) {
-            double b = 2 * Math.PI * i / 16;
-            double v = 2.5 + 3 * hash(i, 82);
-            double up = 5 + 3 * hash(i, 83);
-            double high = up * age - 12 * age * age;
-            if (high > -0.1) {
-                p.sprite("moves_shared2", "rock.bit", x + Math.cos(b) * v * age, y + 0.1 + high, z + Math.sin(b) * v * age, 0.4, i, i,
-                        WHITE, 1, false);
-            }
-            if (i % 2 == 0) {
-                p.sprite("moves_shared2", "dust", x + Math.cos(b) * (0.6 + 1.4 * k), y + 0.35 + 0.3 * k, z + Math.sin(b) * (0.6 + 1.4 * k),
-                        1.1, 0, (int) (k * 6), WHITE, 1, false);
-            }
-        }
-    }
 
     private static final int ICE = 0x86D4FF;
     private static final int ICE_LIGHT = 0xDCF6FF;
-    private static final int ICE_DEEP = 0x3C8CD8;
+    private static final int ICE_DARK = 0x3C8CD8;
+    private MindFx() {}
 
-    static void breath(GuardPen p, double mx, double my, double mz, double x, double y, double z, double wx, double wz, double far,
-            double k, boolean set, double t) {
-        for (int i = 0; i < 24; i++) {
-            double q = part(t, 0.55 + 0.2 * hash(i, 91), hash(i, 92));
-            double b = 2 * Math.PI * hash(i, 93);
-            double e = Math.PI * (hash(i, 94) - 0.5);
-            double out = 3 * (1 - q);
-            p.dot(mx + Math.cos(b) * Math.cos(e) * out, my + Math.sin(e) * out, mz + Math.sin(b) * Math.cos(e) * out,
-                    TEXEL * (i % 3 == 0 ? 4 : 3), i % 2 == 0 ? ICE : WHITE, 1, false);
-        }
-        p.sprite("moves_ice", "mist.ice", mx, my, mz, 0.6 + 1.3 * k, (int) (t * 6) * 4, 1, WHITE, 0.75, false);
-        if (!set) return;
-        for (int i = 0; i < 60; i++) {
-            double on = far * (i + 0.5) / 60;
-            double side = FreezeAct.WIDE * 0.85 * (2 * hash(i, 95) - 1);
-            if (on > far * k) break;
-            double px = x + wx * on - wz * side;
-            double pz = z + wz * on + wx * side;
-            p.sprite("moves_ice", "mist.ice", px, y + 0.3, pz, 0.9, i % 4 * 4, (int) (t * 5 + i) % 3, WHITE, 0.5, false);
-            if (i % 2 == 0) p.upright("moves_ice", "spire.ice", px, y, pz, 0.35, i, WHITE, 1);
+    private static double getRadius(double width) { return Math.max(0.9, width * 0.62) + 0.3; }
+
+    private static void drawRisingDots(GuardPen pen, double radius, double maxHeight, int count, double period, double time, double alpha,
+            int... rgb) {
+        for (int i = 0; i < count; i++) {
+            double dotPeriod = period * (0.8 + 0.4 * hash(i, 1));
+            double progress = getLoopProgress(time, dotPeriod, hash(i, 2));
+            double pixels = progress > 0.7 ? 2 : 3;
+            double dotAlpha = progress > 0.85 ? 0.5 * alpha : alpha;
+            pen.around(TAU * hash(getLoopCount(time, dotPeriod, hash(i, 2)) * 31 + i, 3), radius * (0.85 + 0.35 * hash(i, 4)),
+                    maxHeight * progress).drawDot(pixels, rgb[i % rgb.length], dotAlpha);
         }
     }
 
-    static void cold(GuardPen p, double x, double y, double z, double wx, double wz, double far, double age, double t) {
-        double life = 0.9;
-        if (age > life) return;
-        for (int i = 0; i < 90; i++) {
-            double on = far * (i + 0.5) / 90;
-            double side = FreezeAct.WIDE * (2 * hash(i, 96) - 1);
-            double since = age - 0.15 * on / far;
-            double px = x + wx * on - wz * side;
-            double pz = z + wz * on + wx * side;
-            if (since < 0) continue;
-            double grown = clamp01(since / 0.1) * clamp01((life - age) / 0.2);
-            p.upright("moves_ice", "spire.ice", px, y, pz, (0.9 + 1.3 * hash(i, 97)) * grown, i, WHITE, 1);
-            if (i % 5 == 0) {
-                p.flat("moves_ice", "frost", px, y + FLOOR + 0.002 * i / 5, pz, 2.6, i, 0, WHITE,
-                        0.75 * quarter(clamp01((life - age) / 0.3)), false);
+    private static double getNewAngle(double time, double period, int i, int count, int salt) {
+        return TAU * hash(getLoopCount(time, period, i / (double) count) * 31 + i, salt);
+    }
+
+    static void drawBulkUp(GuardPen pen, Vec3 pos, double width, double height, double age, double visibility, double time) {
+        double radius = getRadius(width);
+        double alpha = toQuarters(visibility);
+        if (alpha <= 0) return;
+
+        pen.startFrom(pos);
+        for (int burst = 0; burst < 2; burst++) {
+            double progress = (age - 0.05 - 0.28 * burst) / 0.42;
+            double ringRadius = radius * (1 + 1.3 * smooth(progress));
+            if (progress < 0 || progress > 1) continue;
+            pen.onFloor(1).drawRing(ringRadius - 0.25, ringRadius, BULK_UP_LIGHT, toQuarters(1 - progress));
+            pen.drawHoop(ringRadius * 0.8, height * 0.45, 0.1875, BULK_UP, toQuarters(1 - progress));
+            for (int side = -1; side <= 1; side += 2) {
+                double sideOffset = side * (width * 0.55 + 0.5 + 0.5 * progress);
+                int turnStep = side > 0 ? 3 : 13;
+                double fade = progress > 0.75 ? 0.5 : 1;
+                pen.at(pen.right[0] * sideOffset, height * (0.72 + 0.1 * burst), pen.right[2] * sideOffset)
+                        .drawSprite("moves_acts", "flex.bulk", 1.3 + 0.35 * burst, turnStep, 0, fade);
             }
-            if (i % 3 == 0 && since < 0.5) {
-                p.sprite("moves_ice", "mist.ice", px, y + 0.7 + 1.4 * since, pz, 1.6, i % 4 * 4, (int) (since * 12), WHITE,
-                        since > 0.35 ? 0.5 : 0.75, false);
+            for (int i = 0; i < 8; i++) {
+                pen.around(TAU * i / 8, ringRadius, 0.35).drawSprite("moves_acts", "puff.bulk", 0.8, 0, (int) (progress * 6), 1);
             }
-            if (i % 2 == 0 && since < 0.35) {
-                p.streak(px + wx * 3 * since, y + 0.4 + 1.6 * hash(i, 98), pz + wz * 3 * since, wx, 0, wz, 2.4, TEXEL * 2,
-                        i % 4 == 0 ? WHITE : ICE, 1, false);
+        }
+
+        pen.onFloor(0).drawRing(radius - 0.19, radius, BULK_UP_DARK, 0.75 * alpha);
+        for (int i = 0; i < 2; i++) {
+            double progress = getLoopProgress(time, 2.2, i / 2.0);
+            int rgb = i == 0 ? BULK_UP : BULK_UP_LIGHT;
+            double hoopAlpha = 0.5;
+            if (progress < 0.15 || progress > 0.8) hoopAlpha = 0.25;
+            pen.drawHoop(radius * (1 - 0.15 * progress), height * 0.95 * progress, 0.125, rgb, alpha * hoopAlpha);
+        }
+        drawRisingDots(pen, radius, height * 0.8, 12, 1.1, time, alpha, BULK_UP, BULK_UP_LIGHT, 0xFF2A2A);
+    }
+
+    static void drawCalmMind(GuardPen pen, Vec3 pos, double width, double height, double age, double visibility, double time) {
+        double radius = getRadius(width) + 0.15;
+        double alpha = toQuarters(visibility);
+        if (alpha <= 0) return;
+
+        pen.startFrom(pos);
+        for (int i = 0; i < 3; i++) {
+            double progress = (age - 0.18 * i) / 0.7;
+            double ringRadius = radius + 2.6 * (1 - smooth(progress));
+            if (progress > 0 && progress < 1) {
+                pen.onFloor(1).drawRing(ringRadius - 0.19, ringRadius, i % 2 == 0 ? CALM_MIND_LIGHT : WHITE,
+                        0.25 + toQuarters(progress) * 0.75);
             }
+        }
+
+        pen.onFloor(0).drawRing(radius - 0.19, radius, CALM_MIND_DARK, 0.75 * alpha);
+        for (int i = 0; i < 2; i++) {
+            double progress = getLoopProgress(time, 3, i / 2.0);
+            int rgb = i == 0 ? CALM_MIND : CALM_MIND_LIGHT;
+            double hoopAlpha = 0.5;
+            if (progress < 0.15 || progress > 0.85) hoopAlpha = 0.25;
+            pen.drawHoop(radius * (0.85 + 0.15 * progress), height * (0.95 - 0.9 * progress), 0.125, rgb, alpha * hoopAlpha);
+        }
+
+        for (int i = 0; i < 6; i++) {
+            pen.around(TAU * i / 6 + time * 0.9, radius, height * (0.5 + 0.12 * Math.sin(time * 1.4 + i * 2)))
+                    .drawSprite("moves_auras", "bead.calm", 0.32, alpha);
         }
     }
 
-    static void ice(GuardPen p, double x, double y, double z, double w, double h, double age, double k, double t) {
-        double half = w / 2 + 0.28;
-        double grown = clamp01(age / 0.12);
-        double ex = p.eye[0] - x;
-        double ez = p.eye[2] - z;
-        double n = Math.max(1e-6, Math.hypot(ex, ez));
-        double c = ex / n;
-        double s = ez / n;
-        sheet(p, x - c * half, z - s * half, -s, c, y, half * 1.2, (h + 0.45) * grown, 0.75, 0, 3);
-        sheet(p, x + c * half, z + s * half, -s, c, y, half, (h + 0.2) * grown, 0.5, k, 7);
+    static void drawDetect(GuardPen pen, Vec3 pos, double width, double height, int dodgesLeft, double age, double time) {
+        double radius = getRadius(width);
+        double openRadius = radius * clamp01(age / 0.25);
+        pen.startFrom(pos).onFloor(0).drawRing(openRadius - 0.19, openRadius, DETECT, 0.75);
+        for (int i = 0; i < 8; i++) {
+            if ((i + (int) (time * 5)) % 4 != 0) pen.drawArc(TAU * i / 8, TAU * i / 8 + 0.5, radius, 0.08, 0.1875, DETECT_LIGHT, 0.5);
+        }
+        for (int i = 0; i < dodgesLeft; i++) {
+            pen.around(TAU * i / dodgesLeft + time * 1.6, Math.max(0.7, width * 0.45) + 0.2, height + 0.35)
+                    .drawSprite("moves_auras", "glint.detect", 0.9, 0, (int) (time * 8) + i, 1);
+        }
+        if (age < 0.5) pen.up(height * 0.85).drawSprite("moves_auras", "glint.detect", 2 * Math.sin(Math.PI * age / 0.5), 0, 1, 1);
+    }
+
+    static void drawDetectDodge(GuardPen pen, Vec3 pos, double width, double height, double sideX, double sideZ, double distance,
+            double age) {
+        double progress = age / 0.45;
+        double ringRadius = width * 0.5 + 1.2 * progress;
+        if (progress >= 1) return;
+        pen.startFrom(pos);
         for (int i = 0; i < 9; i++) {
-            double b = 2 * Math.PI * i / 9;
-            p.upright("moves_ice", "spire.ice", x + Math.cos(b) * (half + 0.3), y, z + Math.sin(b) * (half + 0.3),
-                    (0.5 + 0.5 * hash(i, 104)) * clamp01(age / 0.12), i, WHITE, 1);
+            int rgb = DETECT;
+            if (i % 3 == 0) rgb = WHITE;
+            else if (i % 3 == 1) rgb = DETECT_LIGHT;
+            pen.along(sideX, sideZ, distance * smooth(progress * 1.6) * (0.7 + 0.5 * hash(i, 12)), width * (hash(i, 13) - 0.5),
+                    height * (0.1 + 0.85 * hash(i, 11))).drawStreak(sideX, 0, sideZ, distance * (0.9 - 0.6 * progress), TEXEL * (2 + i % 2),
+                    rgb, 1 - progress);
+        }
+        pen.up(height * 0.55).drawGlow("star", 2.4 * (1 - progress), DETECT_LIGHT, 1);
+        pen.onFloor(1).drawRing(ringRadius - 0.125, ringRadius, DETECT_LIGHT, toQuarters(1 - progress));
+    }
+
+    static void drawTeleportReady(GuardPen pen, Vec3 pos, double width, double height, double age, double time) {
+        double radius = getRadius(width);
+        double fadeIn = toQuarters(clamp01(age / 0.3));
+        pen.startFrom(pos).onFloor(0).drawRing(radius - 0.25, radius, TELEPORT[2], fadeIn);
+        for (int i = 0; i < 4; i++) {
+            double progress = getLoopProgress(time, 1.3, i / 4.0);
+            pen.drawHoop(radius, height * progress, 0.125, TELEPORT[i % 3], fadeIn * (progress > 0.8 ? 0.5 : 1));
+        }
+        for (int i = 0; i < 10; i++) {
+            pen.around(i * 2.4 + time, radius + 0.15, height * getLoopProgress(time, 1, i / 10.0))
+                    .drawSprite("moves_auras2", "bit.tele", 0.3, fadeIn);
+        }
+    }
+
+    static void drawTeleportRest(GuardPen pen, Vec3 pos, double width, double progress) {
+        double radius = getRadius(width);
+        pen.startFrom(pos).onFloor(0).drawRing(0, radius * progress, TELEPORT[2], 0.5);
+        pen.onFloor(1).drawRing(radius - 0.125, radius, TELEPORT[0], 0.5);
+    }
+
+    static void drawTeleportSlit(GuardPen pen, Vec3 pos, double height, boolean isArriving, double age) {
+        double progress = age / 0.45;
+        double openness = isArriving ? smooth(progress * 2) : 1 - smooth(progress * 1.6);
+        if (progress >= 1) return;
+
+        pen.startFrom(pos);
+        if (progress < 0.65) pen.drawUpright("moves_acts", "slit.tele", height * (0.4 + 0.8 * openness), 0);
+        double spread = isArriving ? 1.8 * (1 - smooth(progress)) : 0.3 + 1.6 * smooth(progress);
+        for (int i = 0; i < 30; i++) {
+            pen.around(TAU * hash(i, 21), spread * (0.5 + 0.8 * hash(i, 22)), height * hash(i, 23) + 0.6 * progress)
+                    .drawSprite("moves_auras2", "bit.tele", 0.32, progress > 0.75 ? 0.5 : 1);
+        }
+
+        for (int i = 0; i < 2; i++) {
+            double ringRadius = 0.6 + (2.6 - 0.8 * i) * (isArriving ? 1 - progress : progress);
+            pen.onFloor(i).drawRing(ringRadius - 0.19, ringRadius, TELEPORT[i], toQuarters(1 - progress));
+        }
+    }
+
+    static void drawWishStar(GuardPen pen, Vec3 pos, double size, double time) {
+        pen.startFrom(pos).drawGlow("corona", size * 2.2, 0xE0A020, 0.5);
+        pen.drawSprite("moves_auras2", "star.wish", size * (getLoopProgress(time, 1.6, 0) < 0.15 ? 1.1 : 1), 1);
+        for (int i = 0; i < 3; i++) {
+            pen.aroundUpright(getNewAngle(time, 1.2, i, 3, 31), size * (0.7 + 0.4 * hash(i, 32)))
+                    .drawGlow("star", 0.6 * Math.sin(Math.PI * getLoopProgress(time, 1.2, i / 3.0)), PASTEL[(i + 2) % 6], 1);
         }
         for (int i = 0; i < 6; i++) {
-            double q = part(t, 1.4, i / 6.0);
-            double b = i * 2.4;
-            p.dot(x + Math.cos(b) * (half + 0.2), y + h * (1 - q), z + Math.sin(b) * (half + 0.2), TEXEL * 2, ICE_LIGHT, 0.75, false);
+            double progress = getLoopProgress(time, 1.8, i / 6.0);
+            double pixels = progress > 0.6 ? 2 : 3;
+            double fade = progress > 0.8 ? 0.5 : 1;
+            pen.around(getNewAngle(time, 1.8, i, 6, 33), size * 0.35, -size * 0.4 - 0.9 * progress).drawDot(pixels, PASTEL[i], fade);
         }
     }
 
-    private static void sheet(GuardPen p, double fx, double fz, double ax, double az, double y, double half, double high, double a,
-            double k, long salt) {
-        int many = Math.max(4, (int) Math.round(2 * half / 0.125));
-        for (int i = 0; i < many; i++) {
-            double at = (i + 0.5) / many;
-            double one = 1 - Math.abs(at - 0.36) * 1.15;
-            double two = 0.86 - Math.abs(at - 0.78) * 1.6;
-            double top = Math.round(high * Math.min(1, Math.max(one, two) - 0.06 * hash(i, salt)) / TEXEL) * TEXEL;
-            double from = -half + i * 0.125;
-            if (top <= 0.125) continue;
-            face(p, fx, fz, ax, az, from, from + 0.125, y, top, i < 2 ? ICE_LIGHT : i >= many - 2 ? ICE_DEEP : ICE, a);
-            face(p, fx, fz, ax, az, from, from + 0.125, y + top, 0.0625, WHITE, 1);
-            if (hash(i, salt + 1) > 0.55) {
-                face(p, fx, fz, ax, az, from, from + 0.0625, y + top * (0.2 + 0.5 * hash(i, salt + 2)), 0.3125, WHITE, 0.75);
+    static void drawWishStarTrail(GuardPen pen, Vec3 pos, double trailHeight, double time) {
+        pen.startFrom(pos);
+        for (int i = 0; i < 12; i++) {
+            double progress = (i + getLoopProgress(time, 0.1, 0)) / 12;
+            pen.at(0.25 * (hash(i, 34) - 0.5), 0.4 + trailHeight * progress, 0.25 * (hash(i, 35) - 0.5))
+                    .drawDot(progress > 0.5 ? 2 : 4, PASTEL[i % 6], 1 - 0.75 * progress);
+        }
+    }
+
+    static void drawWishHeal(GuardPen pen, Vec3 pos, double width, double height, double age, double duration, double time) {
+        double radius = getRadius(width) + 0.1;
+        double visibility = clamp01((duration - age) / 0.4);
+        double alpha = toQuarters(visibility);
+        if (visibility <= 0) return;
+
+        pen.startFrom(pos);
+        if (age < 0.6) {
+            for (int i = 0; i < 2; i++) {
+                double progress = clamp01((age - 0.12 * i) / 0.48);
+                double ringRadius = radius * (0.5 + 1.6 * smooth(progress));
+                pen.onFloor(i).drawRing(ringRadius - 0.25, ringRadius, i == 0 ? 0xFFE4A0 : PASTEL[3], toQuarters(1 - progress));
             }
         }
-        double on = 0;
-        for (int i = 0; i < (int) (k * 9) - 2; i++) {
-            on = Math.max(-half + 0.2, Math.min(half - 0.3, on + (hash(i, salt + 3) > 0.5 ? 0.125 : -0.125)));
-            face(p, fx, fz, ax, az, on, on + 0.0625, y + high * (0.12 + 0.1 * i), high * 0.1, WHITE, 1);
+        if (age < 0.3) pen.up(height * 0.7).drawGlow("burst", 5, 0xFFE4A0, 1 - age / 0.3);
+        pen.onFloor(0).drawRing(0, radius, PASTEL[3], 0.25 * alpha);
+        drawRisingDots(pen, radius * 0.8, height, 26, 0.9, time, alpha, PASTEL[3], WHITE, PASTEL[2], PASTEL[4]);
+        for (int i = 0; i < 7; i++) {
+            pen.around(getNewAngle(time, 0.8, i, 7, 36), radius * 0.7,
+                    height * (0.2 + 0.8 * hash(getLoopCount(time, 0.8, i / 7.0) + i, 37)))
+                    .drawGlow("star", 0.9 * Math.sin(Math.PI * getLoopProgress(time, 0.8, i / 7.0)), PASTEL[3], visibility);
         }
     }
 
-    private static void face(GuardPen p, double fx, double fz, double ax, double az, double from, double to, double y, double high, int rgb,
-            double a) {
-        p.panel(fx + ax * from, fz + az * from, fx + ax * to, fz + az * to, y, high, rgb, a, false);
+    private static void drawGroundRing(GuardPen pen, Vec3 pos, double heightAboveGround, double radius, int rgb, int lightRgb,
+            double alpha) {
+        pen.startFrom(pos.add(0, -heightAboveGround, 0)).onFloor(0).drawRing(0, radius, rgb, 0.35 * alpha);
+        pen.onFloor(1).drawRing(radius - 0.125, radius, lightRgb, 0.75 * alpha);
+        pen.startFrom(pos);
     }
 
-    static void breaks(GuardPen p, double x, double y, double z, double h, double age, double t) {
-        double k = age / 0.9;
-        if (k >= 1) return;
-        if (age < 0.25) p.sprite("moves", "burst", x, y + h / 2, z, 5, 0, 0, ICE, 1 - age / 0.25, true);
-        if (age < 0.5) {
-            p.ring(x, y + FLOOR, z, 3 * smooth(age / 0.5) - 0.25, 3 * smooth(age / 0.5), ICE_LIGHT, quarter(1 - age / 0.5), false);
+    private static void drawHeart(GuardPen pen, double size, double alpha) {
+        pen.drawSprite("moves_marks", "heart.charm", size, alpha);
+    }
+
+    static void drawCharmForming(GuardPen pen, Vec3 pos, double progress, double time) {
+        pen.startFrom(pos);
+        for (int i = 0; i < 6; i++) {
+            double heartProgress = getLoopProgress(time, 0.5, i / 6.0);
+            drawHeart(pen.aroundUpright(TAU * i / 6 + time * 3, 1.4 * (1 - heartProgress)), 0.35 + 0.2 * heartProgress,
+                    heartProgress < 0.2 ? 0.5 : 1);
         }
-        for (int i = 0; i < 40; i++) {
-            double b = i * 2.4;
-            double v = 2 + 4 * hash(i, 105);
-            double up = 1.5 + 5 * hash(i, 106);
-            double high = h * hash(i, 107) + up * age - 11 * age * age;
-            if (high > 0) {
-                p.sprite("moves_ice", "chip.ice", x + Math.cos(b) * v * age, y + high, z + Math.sin(b) * v * age,
-                        0.45 + 0.35 * hash(i, 108), (int) (t * 10 + i) * 4, i, WHITE, 1, false);
+        drawHeart(pen.up(0), 0.5 + 0.9 * progress, 1);
+    }
+
+    static void drawHeart(GuardPen pen, Vec3 pos, Vec3 direction, double radius, double visibility, double time) {
+        double size = 2 * radius * (getLoopProgress(time, 0.7, 0) < 0.12 ? 1.12 : 1) * (0.5 + 0.5 * visibility);
+        double alpha = toQuarters(visibility);
+        drawGroundRing(pen, pos, CharmAct.HEIGHT, radius, ROSE_DARK, ROSE_LIGHT, alpha);
+        pen.drawGlow("corona", size * 1.9, ROSE_DARK, 0.5 * alpha);
+        drawHeart(pen.up(0.08 * Math.sin(time * 4)), size, alpha);
+        for (int i = 0; i < 6; i++) {
+            double progress = getLoopProgress(time, 0.9, i / 6.0);
+            long heartSeed = getLoopCount(time, 0.9, i / 6.0) * 31 + i;
+            drawHeart(pen.at(0.5 * (hash(heartSeed, 41) - 0.5) - direction.x * 0.9 * progress,
+                    0.5 * (hash(heartSeed, 42) - 0.5) + 0.3 * progress, 0.5 * (hash(heartSeed, 43) - 0.5) - direction.z * 0.9 * progress),
+                    0.45 * (1 - 0.6 * progress), alpha * (progress > 0.7 ? 0.5 : 1));
+        }
+    }
+
+    static void drawHeartEnd(GuardPen pen, Vec3 pos, boolean hasHit, double age) {
+        double progress = age / 0.6;
+        if (progress >= 1) return;
+
+        pen.startFrom(pos);
+        if (hasHit) {
+            pen.drawSprite("moves_acts", "ring", 0.8 + 2.4 * smooth(progress), 0, 0, ROSE, toQuarters(1 - progress), false);
+            pen.drawGlow("star", 2.6 * (1 - progress), ROSE_LIGHT, 1);
+        }
+        int count = hasHit ? 12 : 6;
+        for (int i = 0; i < count; i++) {
+            double spread = hasHit ? 1.7 : 0.7;
+            double fade = progress > 0.7 ? 0.5 : 1;
+            drawHeart(pen.aroundUpright(TAU * i / count, spread * smooth(progress), 0.3 * progress), 0.5 * (1 - 0.5 * progress), fade);
+        }
+    }
+
+    static void drawCharmed(GuardPen pen, Vec3 pos, double height, double visibility, double time) {
+        pen.startFrom(pos);
+        for (int i = 0; i < 3; i++) {
+            double progress = getLoopProgress(time, 2.1, i / 3.0);
+            drawHeart(pen.around(getNewAngle(time, 2.1, i, 3, 44), 0.45, height * 0.6 + 0.9 * progress), 0.3,
+                    (progress > 0.8 || progress < 0.1 ? 0.5 : 1) * toQuarters(visibility));
+        }
+    }
+
+    private static void drawConfuseLights(GuardPen pen, double spread, double size, double alpha, double time) {
+        for (int i = 0; i < 3; i++) {
+            double angle = TAU * i / 3 + time * 4.2;
+            int frame = (int) (time * 10) + i;
+            for (int trail = 4; trail > 0; trail--) {
+                pen.aroundUpright(angle - trail * 0.22, spread).drawSprite("moves_balls", "orb.wisp", size * (1 - trail * 0.15), 0, frame,
+                        GHOST[i], alpha * (1 - 0.2 * trail), false);
             }
+            pen.aroundUpright(angle, spread).drawGlow("corona", size * 2.6, GHOST[i], 0.75 * alpha);
+            pen.drawSprite("moves_balls", "orb.wisp", size, 0, frame, GHOST_LIGHT[i], alpha, false);
         }
+    }
+
+    static void drawConfuseForming(GuardPen pen, Vec3 pos, double progress, double time) {
+        drawConfuseLights(pen.startFrom(pos), 1.6 - 1.2 * smooth(progress), 0.3 + 0.3 * progress, 1, time);
+    }
+
+    static void drawConfuseBall(GuardPen pen, Vec3 pos, Vec3 direction, double radius, double visibility, double time) {
+        double alpha = toQuarters(visibility);
+        drawGroundRing(pen, pos, ConfuseAct.HEIGHT, radius, GHOST[0], GHOST_LIGHT[0], alpha);
+        drawConfuseLights(pen, radius * 0.52, 0.62, alpha, time);
         for (int i = 0; i < 9; i++) {
-            double b = 2 * Math.PI * i / 9;
-            double out = 0.5 + 1.5 * smooth(k);
-            p.sprite("moves_ice", "mist.ice", x + Math.cos(b) * out, y + 0.6 + 0.5 * k, z + Math.sin(b) * out, 1.2, i % 4 * 4,
-                    (int) (k * 6), WHITE, k > 0.6 ? 0.5 : 1, false);
+            double progress = getLoopProgress(time, 1, i / 9.0);
+            long dotSeed = getLoopCount(time, 1, i / 9.0) * 31 + i;
+            double pixels = progress > 0.6 ? 2 : 3;
+            double fade = progress > 0.7 ? 0.5 : 1;
+            pen.at(0.7 * (hash(dotSeed, 51) - 0.5) - direction.x * progress, 0.7 * (hash(dotSeed, 52) - 0.5),
+                    0.7 * (hash(dotSeed, 53) - 0.5) - direction.z * progress).drawDot(pixels, GHOST_LIGHT[i % 3], alpha * fade);
+        }
+    }
+
+    static void drawConfuseEnd(GuardPen pen, Vec3 pos, boolean hasHit, double age) {
+        double progress = age / 0.5;
+        if (progress >= 1) return;
+        pen.startFrom(pos);
+        for (int i = 0; i < 3 && hasHit; i++) {
+            pen.drawSprite("moves_acts", "ring", 0.6 + (1.4 + 0.7 * i) * smooth(progress), 0, 0, GHOST[i], toQuarters(1 - progress), false);
+        }
+        for (int i = 0; i < 18; i++) {
+            double spread = hasHit ? 1.6 : 0.6;
+            double fade = progress > 0.7 ? 0.5 : 1;
+            pen.aroundUpright(i * 2.4, spread * smooth(progress) * (0.5 + 0.5 * hash(i, 54))).drawDot(3, GHOST_LIGHT[i % 3], fade);
+        }
+    }
+
+    static void drawConfused(GuardPen pen, Vec3 pos, double width, double height, double visibility, double time) {
+        double radius = Math.max(0.42, width * 0.4);
+        double alpha = toQuarters(visibility);
+        pen.startFrom(pos);
+        for (int i = 0; i < 3; i++) {
+            double angle = TAU * i / 3 + time * 3;
+            for (int trail = 3; trail > 0; trail--) {
+                pen.around(angle - trail * 0.25, radius, height + 0.22).drawDot(2, GHOST[i], alpha * (1 - 0.25 * trail));
+            }
+            pen.around(angle, radius, height + 0.22).drawSprite("moves_balls", "orb.wisp", 0.28, 0, (int) (time * 10) + i, GHOST_LIGHT[i],
+                    alpha, false);
+        }
+    }
+
+    private static void drawSoulFlame(GuardPen pen, double size, int frame, double alpha) {
+        pen.drawSprite("moves_balls", "wisp.soul", size, 0, frame, alpha);
+    }
+
+    static void drawWispForming(GuardPen pen, Vec3 pos, double progress, double time) {
+        pen.startFrom(pos).drawGlow("corona", 1.5 + 2 * progress, SOUL, 0.5);
+        drawSoulFlame(pen, 0.5 + 1.3 * smooth(progress), (int) (time * 12), 1);
+        for (int i = 0; i < 10; i++) {
+            pen.aroundUpright(i * 2.4, 1.5 * (1 - getLoopProgress(time, 0.55, i / 10.0))).drawDot(3, i % 2 == 0 ? SOUL : SOUL_LIGHT, 1);
+        }
+    }
+
+    static void drawWisp(GuardPen pen, Vec3 pos, Vec3 direction, double radius, double time) {
+        drawGroundRing(pen, pos, WillOWispAct.HEIGHT, radius, SOUL, SOUL_LIGHT, 1);
+        for (int i = 6; i > 0; i--) {
+            double alpha = 1;
+            if (i > 4) alpha = 0.5;
+            else if (i > 2) alpha = 0.75;
+            drawSoulFlame(pen.at(-direction.x * i * 0.035, 0.04 * i, -direction.z * i * 0.035), 1.5 - 0.17 * i,
+                    (int) (time * 12) + i, alpha);
+        }
+        pen.up(0).drawGlow("corona", 3, SOUL, 0.75);
+        drawSoulFlame(pen, 1.9, (int) (time * 12), 1);
+    }
+
+    static void drawWispEnd(GuardPen pen, Vec3 pos, boolean hasHit, double age) {
+        double progress = age / 0.5;
+        if (progress >= 1) return;
+        pen.startFrom(pos);
+        if (hasHit) pen.drawGlow("burst", 4, SOUL, 1 - progress);
+        for (int i = 0; i < 9; i++) {
+            double spread = hasHit ? 1.3 : 0.5;
+            double fade = progress > 0.7 ? 0.5 : 1;
+            drawSoulFlame(pen.around(TAU * i / 9, spread * smooth(progress), 0.5 * progress - 0.4), 0.8 * (1 - 0.6 * progress),
+                    (int) (progress * 8) + i, fade);
+        }
+    }
+
+    static void drawBurning(GuardPen pen, Vec3 pos, double height, double visibility, double time) {
+        pen.startFrom(pos);
+        for (int i = 0; i < 7; i++) {
+            pen.around(TAU * i / 7 + 0.4 * hash(i, 61), 0.42, 0)
+                    .drawUpright("moves_balls", "wisp.soul", (0.55 + 0.3 * hash(i, 62)) * (0.4 + 0.6 * toQuarters(visibility)),
+                    (int) (time * 12) + i * 3);
+        }
+        for (int i = 0; i < 4; i++) {
+            double progress = getLoopProgress(time, 0.9, i / 4.0);
+            drawSoulFlame(pen.around(getNewAngle(time, 0.9, i, 4, 63), 0.35, height * (0.3 + 0.8 * progress)), 0.4 * (1 - 0.5 * progress),
+                    (int) (time * 12) + i, visibility > 0.1 ? 1 : 0.5);
+        }
+    }
+
+    private static int getTranceColour(int i) {
+        return i % 2 == 0 ? TRANCE : TRANCE_LIGHT;
+    }
+
+    static void drawGaze(GuardPen pen, Vec3 pos, Vec3 direction, double height, boolean isLocked, double progress, double time) {
+        double distance = HypnosisAct.GAZE_RANGE;
+        int edgeRgb = TRANCE_LIGHT;
+        if (isLocked && getLoopProgress(time, progress > 0.6 ? 0.16 : 0.32, 0) < 0.5) edgeRgb = WHITE;
+        pen.startFrom(pos).onFloor(0).drawWedge(0, distance, direction.x, direction.z, GAZE_HALF_ANGLE, TRANCE_DARK, 0.5);
+        if (isLocked) pen.onFloor(1).drawWedge(0, distance * progress, direction.x, direction.z, GAZE_HALF_ANGLE, TRANCE, 0.35);
+        for (int i = 0; i < 5; i++) {
+            double waveDistance = distance * getLoopProgress(time, 1.8, i / 5.0);
+            pen.onFloor(2).drawWedge(Math.max(0, waveDistance - 0.5), waveDistance, direction.x, direction.z, GAZE_HALF_ANGLE,
+                    getTranceColour(i), 0.5);
+        }
+
+        pen.onFloor(3).drawWedge(distance - 0.375, distance, direction.x, direction.z, GAZE_HALF_ANGLE, edgeRgb, 1);
+        for (int side = -1; side <= 1; side += 2) {
+            double cos = Math.cos(GAZE_HALF_ANGLE), sin = Math.sin(GAZE_HALF_ANGLE) * side;
+            double dx = direction.x * cos - direction.z * sin;
+            double dz = direction.x * sin + direction.z * cos;
+            for (double edgeDistance = 1.2; edgeDistance < distance; edgeDistance += 0.5) {
+                pen.onFloor(3).moveBy(dx * edgeDistance, dz * edgeDistance).drawPlate(0.125, edgeRgb, 1);
+            }
+        }
+        drawGazeRings(pen, direction, height, time);
+    }
+
+    private static void drawGazeRings(GuardPen pen, Vec3 direction, double height, double time) {
+        for (int i = 0; i < 4; i++) {
+            double progress = getLoopProgress(time, 1.2, i / 4.0);
+            pen.along(direction.x, direction.z, 0.6 + 5 * progress, 0, height * 0.8 - 0.6 * progress)
+                    .drawSprite("moves_acts", "ring", 0.5 + 2.2 * progress, 0, 0, getTranceColour(i), progress > 0.75 ? 0.5 : 1, false);
+        }
+        pen.along(direction.x, direction.z, 0.6, 0, height * 0.8).drawGlow("star", 1.5 + 0.4 * Math.sin(time * 9), TRANCE_LIGHT, 1);
+    }
+
+    static void drawCommanding(GuardPen pen, Vec3 pos, Vec3 direction, double height, double time) {
+        drawGazeRings(pen.startFrom(pos), direction, height, time * 0.7);
+    }
+
+    static void drawGazeFlash(GuardPen pen, Vec3 pos, Vec3 direction, double age) {
+        double progress = age / 0.4;
+        pen.startFrom(pos).onFloor(0).drawWedge(0, HypnosisAct.GAZE_RANGE, direction.x, direction.z, GAZE_HALF_ANGLE,
+                progress < 0.3 ? TRANCE_LIGHT : TRANCE, 0.75 * toQuarters(1 - progress));
+    }
+
+    static void drawEntranced(GuardPen pen, Vec3 pos, double width, double height, double visibility, double time) {
+        double radius = Math.max(0.5, width * 0.6) + 0.12;
+        double alpha = toQuarters(visibility);
+        pen.startFrom(pos);
+        for (int i = 0; i < 3; i++) {
+            double progress = getLoopProgress(time, 1.1, i / 3.0);
+            pen.drawHoop(radius, (height + 0.35) * (1 - progress), 0.125, getTranceColour(i), alpha * (progress > 0.8 ? 0.5 : 0.75));
+        }
+        for (int i = 0; i < 2; i++) {
+            pen.up(height + 0.55).drawSprite("moves_acts", "ring", 0.9 * (1 - getLoopProgress(time, 0.9, i / 2.0)) + 0.15, 0, 0,
+                    getTranceColour(i), alpha, false);
+        }
+    }
+
+    static void drawResisted(GuardPen pen, Vec3 pos, double width, double age) {
+        double progress = age / 0.6;
+        if (progress >= 1) return;
+        pen.startFrom(pos);
+        for (int i = 0; i < 10; i++) {
+            pen.around(TAU * i / 10, width * 0.5 + 0.2 + 0.9 * smooth(progress), 0.4 - 0.7 * progress * progress)
+                    .drawDot(3, getTranceColour(i), progress > 0.6 ? 0.5 : 1);
+        }
+        pen.up(0.3).drawSprite("moves_acts", "ring", width + 0.4 + 0.8 * progress, 0, 0, TRANCE_LIGHT, toQuarters(1 - progress), false);
+    }
+
+    static void drawGleamGathering(GuardPen pen, Vec3 pos, Vec3 arenaCentre, double radius, double progress, double time) {
+        double orbSize = 0.5 + 2.1 * smooth(progress);
+        double speedUp = 1 + 2 * progress;
+        pen.startFrom(pos).drawGlow("corona", orbSize * 2.6, GLEAM, 0.5 + 0.25 * toQuarters(progress));
+        for (int i = 0; i < 12 && i < 3 + 9 * progress; i++) {
+            double angle = TAU * i / 12 + Math.floor(time * 6) * 0.13;
+            pen.aroundFacingCamera(angle, orbSize * (0.7 + 0.25 * (i % 2)))
+                    .drawSprite("moves", "ray", orbSize * 1.1, (int) Math.round((TAU / 4 - angle) / (TAU / 16)), 0, SHEEN[i % 4],
+                    0.75, true);
+        }
+
+        pen.up(0).drawSprite("moves", "orb.gleam", orbSize, 0, (int) (time * 10), 1);
+        for (int i = 0; i < 40 && i <= 14 + 26 * progress; i++) {
+            double sparkPeriod = 0.9 / speedUp + 0.3 * hash(i, 71);
+            double sparkProgress = getLoopProgress(time, sparkPeriod, hash(i, 72));
+            double sparkDistance = 5 * (1 - sparkProgress * sparkProgress);
+            double angle = TAU * hash(getLoopCount(time, sparkPeriod, hash(i, 72)) * 31 + i, 73);
+            double elevation = Math.PI * (hash(i, 74) - 0.4);
+            pen.around(angle, Math.cos(elevation) * sparkDistance,
+                    Math.max(arenaCentre.y + 0.1 - pos.y, Math.sin(elevation) * sparkDistance))
+                    .drawSpark(i % 3 == 0 ? 4 : 3, SHEEN[i % 4], 1);
+        }
+        if (progress > 0.35) pen.startFrom(arenaCentre).onFloor(0).drawRing(0, radius, GLEAM, progress > 0.7 ? 0.5 : 0.25);
+    }
+
+    static void drawGleamFlash(GuardPen pen, Vec3 pos, Vec3 arenaCentre, double radius, double age, double time) {
+        double progress = age / 1.1;
+        if (progress >= 1) return;
+
+        if (age < 0.35) pen.startFrom(pos).drawGlow("burst", 12, GLEAM_LIGHT, 1 - age / 0.35);
+        pen.startFrom(new Vec3(pos.x, arenaCentre.y, pos.z));
+        for (int i = 0; i < 28; i++) {
+            pen.around(TAU * i / 28, 1.6 + 2.2 * smooth(progress), 0)
+                    .drawUpright("moves", "aurora", 2.6 * (1 - 0.5 * progress), (int) (time * 12) + i, WHITE, toQuarters(1 - progress));
+        }
+
+        pen.startFrom(arenaCentre).onFloor(0).drawRing(0, radius, GLEAM_LIGHT, 0.75 * toQuarters(1 - progress));
+        for (int i = 0; i < 46; i++) {
+            double distance = radius * 0.9 * Math.sqrt((i + 0.5) / 46);
+            double sinceReached = age - 0.35 * distance / radius;
+            if (sinceReached > 0 && sinceReached < 0.6) {
+                pen.around(i * 2.4, distance, 0.5 + 2.5 * hash(i, 75))
+                        .drawGlow("star", 1.4 * Math.sin(Math.PI * sinceReached / 0.6), SHEEN[i % 4], 1);
+            }
+        }
+    }
+
+    static void drawLiftRing(GuardPen pen, Vec3 pos, double radius, double progress, double time) {
+        pen.startFrom(pos).onFloor(0).drawRing(0, radius, MIND_DARK, 0.4);
+        pen.onFloor(1).drawRing(0, radius * progress, MIND, 0.3);
+        for (int i = 0; i < 3; i++) {
+            double ringRadius = radius * (1 - getLoopProgress(time, 1.7, i / 3.0));
+            if (ringRadius > 0.6) {
+                pen.onFloor(2).drawQuarters("moves_bosses", "ring.mind", ringRadius, (int) (time * 8), WHITE,
+                        ringRadius > radius * 0.85 ? 0.5 : 0.75);
+            }
+        }
+        for (int i = 0; i < 26; i++) {
+            pen.around(TAU * i / 26, radius, 0).drawUpright("moves_bosses", "fire7.mind", 0.7 + 0.7 * progress * (0.6 + 0.4 * hash(i, 81)),
+                    (int) (time * 12) + i * 3);
+        }
+        drawRisingDots(pen, radius * 0.6, 2.4, 24, 1.3, time, 1, MIND_HOT, MIND, 0x6C6CFF, MIND_LIGHT);
+    }
+
+    static void drawLiftRingClosing(GuardPen pen, Vec3 pos, double radius, double age) {
+        double progress = age / 0.5;
+        if (progress >= 1) return;
+        pen.startFrom(pos);
+        for (int i = 0; i < 3; i++) {
+            pen.onFloor(i).drawQuarters("moves_bosses", "hoop.mind", radius * (1 - 0.8 * smooth(progress)) * (1 - 0.18 * i), 0, WHITE,
+                    toQuarters(1 - progress));
+        }
+        for (int i = 0; i < 30; i++) {
+            pen.around(i * 2.4, radius * Math.sqrt((i + 0.5) / 30), 0)
+                    .drawUpright("moves_bosses", "fire7.mind", 1.7 * (1 - progress), (int) (progress * 8) + i);
+        }
+    }
+
+    static void drawLifted(GuardPen pen, Vec3 pos, double width, double height, double floorY, double time) {
+        double radius = Math.max(0.6, width * 0.8);
+        pen.startFrom(pos);
+        for (int i = 0; i < 4; i++) {
+            double progress = getLoopProgress(time, 0.8, i / 4.0);
+            int rgb = i % 2 == 0 ? MIND : MIND_LIGHT;
+            double hoopAlpha = progress > 0.8 ? 0.5 : 0.75;
+            pen.drawHoop(radius + 0.15 * Math.sin(Math.PI * progress), height * progress, 0.125, rgb, hoopAlpha);
+        }
+
+        pen.up(height / 2).drawGlow("corona", 3.2, MIND, 0.5);
+        pen.startFrom(new Vec3(pos.x, floorY, pos.z)).onFloor(0).drawRing(0, 0.9, MIND_HOT, 0.35);
+        pen.onFloor(1).drawRing(0.77, 0.9, MIND_LIGHT, 1);
+        for (int i = 0; i < 14; i++) {
+            int rgb = MIND_LIGHT;
+            if (i % 3 == 0) rgb = MIND_HOT;
+            else if (i % 3 == 1) rgb = MIND;
+            pen.around(i * 2.4 + time * 2, radius, (pos.y + height - floorY) * getLoopProgress(time, 0.7, i / 14.0)).drawDot(3, rgb, 1);
+        }
+    }
+
+    static void drawSlam(GuardPen pen, Vec3 pos, double age) {
+        double progress = age / 0.8;
+        if (progress >= 1) return;
+
+        pen.startFrom(pos).onFloor(0).drawFlat("moves_ground", "cracks.fissure", 4, 0, 3, toQuarters(1 - progress));
+        if (progress < 0.65) {
+            for (int i = 0; i < 2; i++) {
+                pen.onFloor(i + 1).drawQuarters("moves_bosses", "hoop.mind", Math.max(0.3, (3.6 - i) * smooth(progress * 1.6)), 0, WHITE,
+                        toQuarters(1 - progress * 1.4));
+            }
+        }
+        if (age < 0.25) pen.up(0.6).drawGlow("burst", 4.5, MIND_HOT, 1 - age / 0.25);
+        for (int i = 0; i < 16; i++) {
+            double angle = TAU * i / 16;
+            double rockHeight = (5 + 3 * hash(i, 83)) * age - 12 * age * age;
+            if (rockHeight > -0.1) {
+                pen.around(angle, (2.5 + 3 * hash(i, 82)) * age, 0.1 + rockHeight).drawSprite("moves_shared2", "rock.bit", 0.4, i, i, 1);
+            }
+            if (i % 2 == 0) {
+                pen.around(angle, 0.6 + 1.4 * progress, 0.35 + 0.3 * progress)
+                        .drawSprite("moves_shared2", "dust", 1.1, 0, (int) (progress * 6), 1);
+            }
+        }
+    }
+
+    static void drawFreezeBreath(GuardPen pen, Vec3 mouth, Vec3 pos, Vec3 direction, double length, double progress, boolean isLocked,
+            double time) {
+        GuardFx.drawIceBreath(pen, mouth, 24, 0.55, 3, 91, 3, ICE, 0.6 + 1.3 * progress, time);
+        pen.startFrom(pos);
+        for (int i = 0; i < 60 && isLocked; i++) {
+            double distance = length * (i + 0.5) / 60;
+            double sideOffset = FreezeDryAct.BREATH_RADIUS * 0.85 * (2 * hash(i, 95) - 1);
+            if (distance > length * progress) return;
+            pen.along(direction.x, direction.z, distance, sideOffset, 0.3)
+                    .drawSprite("moves_ice", "mist.ice", 0.9, i % 4 * 4, (int) (time * 5 + i) % 3, 0.5);
+            if (i % 2 == 0) pen.along(direction.x, direction.z, distance, sideOffset, 0).drawUpright("moves_ice", "spire.ice", 0.35, i);
+        }
+    }
+
+    static void drawFreeze(GuardPen pen, Vec3 pos, Vec3 direction, double length, double age) {
+        double secondsLeft = 0.9 - age;
+        pen.startFrom(pos);
+        if (secondsLeft < 0) return;
+        for (int i = 0; i < 90; i++) {
+            double distance = length * (i + 0.5) / 90;
+            double sideOffset = FreezeDryAct.BREATH_RADIUS * (2 * hash(i, 96) - 1);
+            double sinceReached = age - 0.15 * distance / length;
+            if (sinceReached < 0) continue;
+            pen.along(direction.x, direction.z, distance, sideOffset, 0)
+                    .drawUpright("moves_ice", "spire.ice", (0.9 + 1.3 * hash(i,
+                    97)) * clamp01(sinceReached / 0.1) * clamp01(secondsLeft / 0.2), i);
+            if (i % 5 == 0) {
+                pen.onFloor(i / 30.0).moveBy(direction.x * distance - direction.z * sideOffset,
+                        direction.z * distance + direction.x * sideOffset)
+                        .drawFlat("moves_ice", "frost", 2.6, i, 0, 0.75 * toQuarters(secondsLeft / 0.3));
+            }
+            if (i % 3 == 0 && sinceReached < 0.5) {
+                pen.along(direction.x, direction.z, distance, sideOffset, 0.7 + 1.4 * sinceReached)
+                        .drawSprite("moves_ice", "mist.ice", 1.6, i % 4 * 4, (int) (sinceReached * 12), sinceReached > 0.35 ? 0.5 : 0.75);
+            }
+            if (i % 2 == 0 && sinceReached < 0.35) {
+                pen.along(direction.x, direction.z, distance + 3 * sinceReached, sideOffset, 0.4 + 1.6 * hash(i, 98))
+                        .drawStreak(direction.x, 0, direction.z, 2.4, TEXEL * 2, i % 4 == 0 ? WHITE : ICE, 1);
+            }
+        }
+    }
+
+    static void drawIceBlock(GuardPen pen, Vec3 pos, double width, double height, double age, double crackProgress, double time) {
+        double halfWidth = width / 2 + 0.28;
+        double growth = clamp01(age / 0.12);
+        double toEyeX = pen.eye[0] - pos.x, toEyeZ = pen.eye[2] - pos.z;
+        double eyeDistance = Math.max(1e-6, Math.hypot(toEyeX, toEyeZ));
+        double facingX = toEyeX / eyeDistance, facingZ = toEyeZ / eyeDistance;
+        pen.startFrom(pos);
+        drawIceSheet(pen, -halfWidth, facingX, facingZ, halfWidth * 1.2, (height + 0.45) * growth, 0.75, 0, 3);
+        drawIceSheet(pen, halfWidth, facingX, facingZ, halfWidth, (height + 0.2) * growth, 0.5, crackProgress, 7);
+        for (int i = 0; i < 9; i++) {
+            pen.around(TAU * i / 9, halfWidth + 0.3, 0).drawUpright("moves_ice", "spire.ice", (0.5 + 0.5 * hash(i, 104)) * growth, i);
+        }
+        for (int i = 0; i < 6; i++) {
+            pen.around(i * 2.4, halfWidth + 0.2, height * (1 - getLoopProgress(time, 1.4, i / 6.0))).drawDot(2, ICE_LIGHT, 0.75);
+        }
+    }
+
+    private static void drawIceSheet(GuardPen pen, double offset, double facingX, double facingZ, double halfWidth, double height,
+            double alpha, double crackProgress, long salt) {
+        int stripCount = Math.max(4, (int) Math.round(2 * halfWidth / 0.125));
+        for (int i = 0; i < stripCount; i++) {
+            double across = (i + 0.5) / stripCount;
+            double stripStart = -halfWidth + i * 0.125;
+            double heightShare = Math.max(1 - Math.abs(across - 0.36) * 1.15, 0.86 - Math.abs(across - 0.78) * 1.6);
+            double top = Math.round(height * Math.min(1, heightShare - 0.06 * hash(i, salt)) / TEXEL) * TEXEL;
+            if (top <= 0.125) continue;
+            int rgb = ICE;
+            if (i < 2) rgb = ICE_LIGHT;
+            else if (i >= stripCount - 2) rgb = ICE_DARK;
+            drawIceStrip(pen, offset, facingX, facingZ, stripStart, 0.125, 0, top, rgb, alpha);
+            drawIceStrip(pen, offset, facingX, facingZ, stripStart, 0.125, top, 0.0625, WHITE, 1);
+            if (hash(i, salt + 1) > 0.55) {
+                drawIceStrip(pen, offset, facingX, facingZ, stripStart, 0.0625, top * (0.2 + 0.5 * hash(i, salt + 2)), 0.3125, WHITE, 0.75);
+            }
+        }
+
+        double crackStart = 0;
+        for (int i = 0; i < (int) (crackProgress * 9) - 2; i++) {
+            crackStart = Math.max(-halfWidth + 0.2, Math.min(halfWidth - 0.3, crackStart + (hash(i, salt + 3) > 0.5 ? 0.125 : -0.125)));
+            drawIceStrip(pen, offset, facingX, facingZ, crackStart, 0.0625, height * (0.12 + 0.1 * i), height * 0.1, WHITE, 1);
+        }
+    }
+
+    private static void drawIceStrip(GuardPen pen, double offset, double facingX, double facingZ, double start, double width, double bottom,
+            double height, int rgb, double alpha) {
+        double end = start + width;
+        pen.drawPanel(facingX * offset - facingZ * start, facingZ * offset + facingX * start, facingX * offset - facingZ * end,
+                facingZ * offset + facingX * end, bottom, height, rgb, alpha);
+    }
+
+    static void drawIceBreaking(GuardPen pen, Vec3 pos, double height, double age, double time) {
+        double progress = age / 0.9;
+        double ringRadius = 3 * smooth(age / 0.5);
+        if (progress >= 1) return;
+
+        pen.startFrom(pos);
+        if (age < 0.25) pen.up(height / 2).drawGlow("burst", 5, ICE, 1 - age / 0.25);
+        pen.onFloor(0).drawRing(ringRadius - 0.25, ringRadius, ICE_LIGHT, toQuarters(1 - age / 0.5));
+        for (int i = 0; i < 40; i++) {
+            double chipHeight = height * hash(i, 107) + (1.5 + 5 * hash(i, 106)) * age - 11 * age * age;
+            if (chipHeight > 0) {
+                pen.around(i * 2.4, (2 + 4 * hash(i, 105)) * age, chipHeight)
+                        .drawSprite("moves_ice", "chip.ice", 0.45 + 0.35 * hash(i, 108), (int) (time * 10 + i) * 4, i, 1);
+            }
+        }
+
+        for (int i = 0; i < 9; i++) {
+            pen.around(TAU * i / 9, 0.5 + 1.5 * smooth(progress), 0.6 + 0.5 * progress)
+                    .drawSprite("moves_ice", "mist.ice", 1.2, i % 4 * 4, (int) (progress * 6), progress > 0.6 ? 0.5 : 1);
         }
     }
 }

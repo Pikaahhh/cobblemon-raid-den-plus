@@ -2,22 +2,15 @@ package dev.raiddenplus.megafight;
 
 import java.util.Set;
 
-/** How a slow wave rolls along its line. */
 final class RollingWave {
     static final Set<String> MOVES = Set.of("sludgewave");
-    static final double SPEED = 4;
-    static final double AHEAD = 0.16;
-    static final double TRAILS = 0.3;
-    static final double THICK = 1;
+    static final double MIDDLE_AHEAD = 0.16;
+    static final double SIDES_BEHIND = 0.3;
+    static final double THICKNESS = 1;
+    private static final double SPEED = 4;
 
-    private RollingWave() {
-    }
+    private RollingWave() {}
 
-    static double on(double seconds) {
-        return Math.max(0, seconds) * SPEED;
-    }
-
-    static double time(double blocks) {
-        return Math.max(0, blocks) / SPEED;
-    }
+    static double getDistance(double seconds) { return Math.max(0, seconds) * SPEED; }
+    static double getSeconds(double blocks) { return Math.max(0, blocks) / SPEED; }
 }

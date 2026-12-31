@@ -6,17 +6,11 @@ import dev.raiddenplus.compat.StandardDens;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.*;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.NbtUtils;
-import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.*;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -26,184 +20,178 @@ import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
-/** Cleans up what's left in worlds from earlier versions of the Mega dens. */
+// Mega dens used to be their own thing. This turns the ones in old saves into crystals
 final class OldMegaDens extends SavedData {
-    private static final String DENS = "raid_den_plus_mega_dens";
-    private static final String HOMES = "raid_den_plus_mega_homes";
+    private static final String DENS_FILE = "raid_den_plus_mega_dens";
+    private static final String HOMES_FILE = "raid_den_plus_mega_homes";
     private static final SavedData.Factory<OldMegaDens> DEN_TYPE = new SavedData.Factory<>(OldMegaDens::new,
             (tag, registries) -> new OldMegaDens(tag), null);
-    private static final int EVERY = 20;
-    private static final int SEARCH = 24;
-    private static final int SEARCH_UP = 6;
-    private static final int GRID = 1024;
-    private static final int NEAR = 32;
-    private static final int FLOOR = 64;
+    private static final int CHECK_TICKS = 20;
+    private static final int SEARCH_RADIUS = 24;
+    private static final int SEARCH_HEIGHT = 6;
 
-    private record Den(BlockPos spot, @Nullable BlockPos crystal) {
-    }
+    private static final int ARENA_SPACING = 1024;
+    private static final int ARENA_RADIUS = 32;
+    private static final int ARENA_FLOOR_Y = 64;
+
+    private static final Map<ServerLevel, OldMegaDens> REMAINING = new HashMap<>();
+
+    private record Den(BlockPos spot, @Nullable BlockPos crystal) {}
 
     private final List<Den> dens = new ArrayList<>();
 
-    private OldMegaDens() {
-    }
+    private OldMegaDens() {}
 
     private OldMegaDens(CompoundTag tag) {
-        Set<BlockPos> free = new HashSet<>();
-        for (Tag each : tag.getList("decided", Tag.TAG_COMPOUND)) {
-            if (((CompoundTag) each).getBoolean("mega")) NbtUtils.readBlockPos((CompoundTag) each, "pos").ifPresent(free::add);
-        }
-        List<Den> without = new ArrayList<>();
-        for (Tag each : tag.getList("dens", Tag.TAG_COMPOUND)) {
-            BlockPos spot = NbtUtils.readBlockPos((CompoundTag) each, "spot").orElse(null);
-            BlockPos crystal = NbtUtils.readBlockPos((CompoundTag) each, "crystal").orElse(null);
-            if (spot == null) continue;
-            free.remove(crystal);
-            (crystal == null ? without : dens).add(new Den(spot, crystal));
-        }
-        for (Den den : without) {
-            BlockPos best = null;
-            for (BlockPos pos : free) {
-                int dx = Math.abs(pos.getX() - den.spot.getX());
-                int dy = Math.abs(pos.getY() - den.spot.getY());
-                int dz = Math.abs(pos.getZ() - den.spot.getZ());
-                if (Math.max(dx, dz) <= SEARCH && dy <= SEARCH_UP && (best == null || pos.distSqr(den.spot) < best.distSqr(den.spot)))
-                    best = pos;
+        Set<BlockPos> unclaimed = new HashSet<>();
+        for (Tag crystalTag : tag.getList("decided", Tag.TAG_COMPOUND)) {
+            if (((CompoundTag) crystalTag).getBoolean("mega")) {
+                NbtUtils.readBlockPos((CompoundTag) crystalTag, "pos").ifPresent(unclaimed::add);
             }
-            if (best == null) continue;
-            free.remove(best);
-            dens.add(new Den(den.spot, best));
+        }
+
+        List<Den> withoutCrystal = new ArrayList<>();
+        for (Tag denTag : tag.getList("dens", Tag.TAG_COMPOUND)) {
+            BlockPos spot = NbtUtils.readBlockPos((CompoundTag) denTag, "spot").orElse(null);
+            BlockPos crystal = NbtUtils.readBlockPos((CompoundTag) denTag, "crystal").orElse(null);
+            if (spot == null) continue;
+            unclaimed.remove(crystal);
+            (crystal == null ? withoutCrystal : dens).add(new Den(spot, crystal));
+        }
+
+        // Some never saved which crystal was theirs so they get the nearest one
+        for (Den den : withoutCrystal) {
+            BlockPos nearest = unclaimed.stream().filter(pos -> Math.abs(pos.getX() - den.spot.getX()) <= SEARCH_RADIUS
+                    && Math.abs(pos.getZ() - den.spot.getZ()) <= SEARCH_RADIUS && Math.abs(pos.getY() - den.spot.getY()) <= SEARCH_HEIGHT)
+                    .min(Comparator.comparingDouble(pos -> pos.distSqr(den.spot))).orElse(null);
+            if (nearest == null) continue;
+            unclaimed.remove(nearest);
+            dens.add(new Den(den.spot, nearest));
         }
     }
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
-        ListTag list = new ListTag();
+        ListTag denList = new ListTag();
         for (Den den : dens) {
-            CompoundTag t = new CompoundTag();
-            t.put("spot", NbtUtils.writeBlockPos(den.spot));
-            t.put("crystal", NbtUtils.writeBlockPos(den.crystal));
-            list.add(t);
+            CompoundTag denTag = new CompoundTag();
+            denTag.put("spot", NbtUtils.writeBlockPos(den.spot));
+            denTag.put("crystal", NbtUtils.writeBlockPos(den.crystal));
+            denList.add(denTag);
         }
-        tag.put("dens", list);
+        tag.put("dens", denList);
         return tag;
     }
-
-    private static final Map<ServerLevel, OldMegaDens> LEFT = new HashMap<>();
 
     static void register() {
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             for (ServerLevel level : server.getAllLevels()) {
-                OldMegaDens old = level.getDataStorage().get(DEN_TYPE, DENS);
-                if (old == null) continue;
-                RaidDenPlus.LOGGER.info("{} Mega dens from before are to be crystals again in {}", old.dens.size(),
+                OldMegaDens oldDens = level.getDataStorage().get(DEN_TYPE, DENS_FILE);
+                if (oldDens == null) continue;
+                RaidDenPlus.LOGGER.info("{} Mega dens from before are to be crystals again in {}", oldDens.dens.size(),
                         level.dimension().location());
-                LEFT.put(level, old);
+                REMAINING.put(level, oldDens);
             }
         });
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> LEFT.clear());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> REMAINING.clear());
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            if (LEFT.isEmpty() || server.getTickCount() % EVERY != 0) return;
-            LEFT.entrySet().removeIf(each -> done(each.getKey(), each.getValue()));
+            if (REMAINING.isEmpty() || server.getTickCount() % CHECK_TICKS != 0) return;
+            REMAINING.entrySet().removeIf(entry -> restoreDens(entry.getKey(), entry.getValue()));
         });
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> server.execute(() -> home(handler.getPlayer())));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> server.execute(() -> sendHome(handler.getPlayer())));
     }
 
-    private static boolean done(ServerLevel level, OldMegaDens old) {
-        if (old.dens.removeIf(den -> back(level, den))) old.setDirty();
-        if (!old.dens.isEmpty()) return false;
-        old.setDirty(false);
-        delete(level, DENS);
+    private static boolean restoreDens(ServerLevel level, OldMegaDens oldDens) {
+        if (oldDens.dens.removeIf(den -> restoreDen(level, den))) oldDens.setDirty();
+        if (!oldDens.dens.isEmpty()) return false;
+        // Keeps it from getting saved again
+        oldDens.setDirty(false);
+        deleteFile(level, DENS_FILE);
         return true;
     }
 
-    private static boolean back(ServerLevel level, Den den) {
-        Boolean there = put(level, den.crystal);
-        if (there == null) return false;
-        if (!there) there = put(level, den.spot);
-        if (there == null) return false;
-        if (there) {
-            RaidDenPlus.LOGGER.debug("The Mega den at {} is a crystal again, at {}", den.spot.toShortString(), den.crystal.toShortString());
-        } else {
-            RaidDenPlus.LOGGER.debug("The Mega den at {} is gone: its crystal's place at {} is built over", den.spot.toShortString(),
-                    den.crystal.toShortString());
-        }
-        return true;
+    private static boolean restoreDen(ServerLevel level, Den den) {
+        Boolean placed = placeCrystal(level, den.crystal);
+        if (Boolean.FALSE.equals(placed)) placed = placeCrystal(level, den.spot);
+        return placed != null;
     }
 
-    private static @Nullable Boolean put(ServerLevel level, BlockPos pos) {
-        BlockPos below = pos.below();
+    // Null means the chunk isn't loaded and it has to try again later
+    private static @Nullable Boolean placeCrystal(ServerLevel level, BlockPos pos) {
         if (level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) return null;
         BlockState state = level.getBlockState(pos);
         if (state.getBlock() instanceof RaidCrystalBlock) return true;
+        BlockPos below = pos.below();
         if (!state.canBeReplaced() || !state.getFluidState().isEmpty()
-                || !level.getBlockState(below).isFaceSturdy(level, below, Direction.UP))
+                || !level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)) {
             return false;
+        }
         if (!level.getEntitiesOfClass(Player.class, new AABB(pos)).isEmpty()) return null;
-        return level.setBlock(pos, StandardDens.crystal(level), Block.UPDATE_ALL);
+        return level.setBlock(pos, StandardDens.createCrystalState(level), Block.UPDATE_ALL);
     }
 
-    private static void delete(ServerLevel level, String name) {
+    private static void deleteFile(ServerLevel level, String name) {
         try {
             Files.deleteIfExists(DimensionType.getStorageFolder(level.dimension(), level.getServer().getWorldPath(LevelResource.ROOT))
-                    .resolve("data")
-                    .resolve(name + ".dat"));
+                    .resolve("data").resolve(name + ".dat"));
         } catch (IOException e) {
             RaidDenPlus.LOGGER.warn("Couldn't delete the old Mega den file {}", name, e);
         }
     }
 
-    private static final class Homes extends SavedData {
-        static final SavedData.Factory<Homes> TYPE = new SavedData.Factory<>(Homes::new, (tag, registries) -> {
-            Homes homes = new Homes();
-            homes.list.addAll(tag.getList("homes", Tag.TAG_COMPOUND));
+    private static final class OldArenaPlayers extends SavedData {
+        static final SavedData.Factory<OldArenaPlayers> TYPE = new SavedData.Factory<>(OldArenaPlayers::new, (tag, registries) -> {
+            OldArenaPlayers homes = new OldArenaPlayers();
+            homes.entries.addAll(tag.getList("homes", Tag.TAG_COMPOUND));
             return homes;
         }, null);
-        final ListTag list = new ListTag();
+        final ListTag entries = new ListTag();
 
         @Override
         public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
-            tag.put("homes", list);
+            tag.put("homes", entries);
             return tag;
         }
     }
 
-    private static void home(ServerPlayer player) {
-        MinecraftServer server = player.server;
-        ServerLevel overworld = server.overworld();
-        Homes homes = overworld.getDataStorage().get(Homes.TYPE, HOMES);
-        if (homes == null || homes.list.isEmpty()) return;
-        for (int i = 0; i < homes.list.size(); i++) {
-            CompoundTag t = homes.list.getCompound(i);
-            if (!t.hasUUID("player") || !t.getUUID("player").equals(player.getUUID())) continue;
-            homes.list.remove(i);
+    // For players who left the game inside one of the old arenas
+    private static void sendHome(ServerPlayer player) {
+        ServerLevel overworld = player.server.overworld();
+        OldArenaPlayers homes = overworld.getDataStorage().get(OldArenaPlayers.TYPE, HOMES_FILE);
+        if (homes == null || homes.entries.isEmpty()) return;
+        for (int i = 0; i < homes.entries.size(); i++) {
+            CompoundTag home = homes.entries.getCompound(i);
+            if (!home.hasUUID("player") || !home.getUUID("player").equals(player.getUUID())) continue;
+            homes.entries.remove(i);
             homes.setDirty();
-            Vec3 at = player.position();
-            double x = at.x - Math.round(at.x / GRID) * (double) GRID;
-            double z = at.z - Math.round(at.z / GRID) * (double) GRID;
-            if (player.level() != overworld || Math.hypot(x, z) > NEAR || Math.abs(at.y - FLOOR) > NEAR) break;
-            ResourceLocation id = ResourceLocation.tryParse(t.getString("dimension"));
-            ServerLevel to = id == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, id));
-            if (to == null) break;
-            player.teleportTo(to, t.getDouble("x"), t.getDouble("y"), t.getDouble("z"), t.getFloat("yaw"), t.getFloat("pitch"));
-            player.resetFallDistance();
-            RaidDenPlus.LOGGER.debug("{} logged out in an old Mega arena: back to where they came from", player.getScoreboardName());
+            if (isInOldArena(player)) teleportHome(player, home);
             break;
         }
-        if (homes.list.isEmpty()) {
-            homes.setDirty(false);
-            delete(overworld, HOMES);
-        }
+        if (!homes.entries.isEmpty()) return;
+        homes.setDirty(false);
+        deleteFile(overworld, HOMES_FILE);
+    }
+
+    private static boolean isInOldArena(ServerPlayer player) {
+        double x = player.getX() - Math.round(player.getX() / ARENA_SPACING) * (double) ARENA_SPACING;
+        double z = player.getZ() - Math.round(player.getZ() / ARENA_SPACING) * (double) ARENA_SPACING;
+        return player.level() == player.server.overworld() && Math.hypot(x, z) <= ARENA_RADIUS
+                && Math.abs(player.getY() - ARENA_FLOOR_Y) <= ARENA_RADIUS;
+    }
+
+    private static void teleportHome(ServerPlayer player, CompoundTag home) {
+        ResourceLocation id = ResourceLocation.tryParse(home.getString("dimension"));
+        ServerLevel level = null;
+        if (id != null) level = player.server.getLevel(ResourceKey.create(Registries.DIMENSION, id));
+        if (level == null) return;
+        player.teleportTo(level, home.getDouble("x"), home.getDouble("y"), home.getDouble("z"), home.getFloat("yaw"),
+                home.getFloat("pitch"));
+        player.resetFallDistance();
     }
 }

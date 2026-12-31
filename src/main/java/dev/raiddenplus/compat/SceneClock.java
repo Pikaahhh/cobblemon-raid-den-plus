@@ -2,28 +2,23 @@ package dev.raiddenplus.compat;
 
 import net.minecraft.client.Minecraft;
 
-/** The clock the raid's scenes, intro, cheer shot and action shots run on. */
+// A clock that pauses when the game does or you'd miss half the scene
 public final class SceneClock {
-    private static long pausedFor;
+    private static long totalPaused;
     private static long pausedAt = -1;
-
-    private SceneClock() {
-    }
 
     public static long nanos() {
         long now = System.nanoTime();
         if (Minecraft.getInstance().isPaused()) {
             if (pausedAt < 0) pausedAt = now;
-            return pausedAt - pausedFor;
+            return pausedAt - totalPaused;
         }
         if (pausedAt >= 0) {
-            pausedFor += now - pausedAt;
+            totalPaused += now - pausedAt;
             pausedAt = -1;
         }
-        return now - pausedFor;
+        return now - totalPaused;
     }
 
-    public static double seconds() {
-        return nanos() / 1e9;
-    }
+    public static double seconds() { return nanos() / 1e9; }
 }

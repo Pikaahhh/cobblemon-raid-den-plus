@@ -1,347 +1,342 @@
 package dev.raiddenplus.maxmove;
 
 import static dev.raiddenplus.maxmove.MaxMoveFx.*;
+import static dev.raiddenplus.maxmove.MaxMoveKit.*;
 import static dev.raiddenplus.maxmove.MoveShapes.*;
 
-/** Max Geyser's effect, timed like Sword and Shield's. */
-final class MoveGeyser extends MaxMoveFx.Move {
-    static final double RINGS = 11 / 60.0;
+class MoveGeyser extends Move {
+    static final double BUBBLES = 11 / 60.0;
     static final double MUZZLE = 78 / 60.0;
-    static final double BEAM_AT = 105 / 60.0;
-    static final double HEAD = 151 / 60.0;
+    static final double JET_START = 105 / 60.0;
+
+    static final double JET_DIVES = 151 / 60.0;
     static final double HIT = 202 / 60.0;
     static final double BOOM = 242 / 60.0;
-    static final double LAST = 337 / 60.0;
-    private static final int CYAN = 0x5AD8FF;
-    private static final int BLUE = 0x2C8CFF;
-    private static final int PALE = 0xD8F6FF;
-    private static final int[] WATER = {CYAN, PALE, BLUE, 0xFFFFFF};
+    static final double SHOCKWAVE = 337 / 60.0;
 
-    private static final int TOP = 330 * CELL;
-    private static final int SPRAY = TOP;
-    private static final int JET = TOP + 256;
-    private static final int LIGHT = TOP + 288;
-    private static final int CUPS = TOP + 320;
-    private static final int ORBS = TOP + 416;
-    private static final int SMALL = TOP + 480;
-    private static final int GROUND = TOP + 512;
-    private static final int LOOP = 240;
-    private static final double[][] SWELL = {{0, 0.12}, {0.41, 0.3}, {0.58, 0.84}, {0.75, 1}, {1, 1}};
-    private static final double[][] OPEN = {{0, 0.41}, {0.1, 0.72}, {0.28, 0.9}, {1, 1.05}};
-    private static final double[][][] COLUMN = {{{1.05, 2.9}, {0.8, 2.0}, {0.62, 1.0}, {0.5, 0}},
+    static final int CYAN = 0x5AD8FF;
+    static final int BLUE = 0x2C8CFF;
+    static final int PALE = 0xD8F6FF;
+    static final int[] WATER = {CYAN, PALE, BLUE, WHITE};
+
+    private static final int SPRAY_Y = 330 * CELL_SIZE;
+    private static final int JET_Y = SPRAY_Y + 256;
+    private static final int JET_LIGHT_Y = SPRAY_Y + 288;
+    private static final int CUPS_Y = SPRAY_Y + 320;
+    private static final int ORBS_Y = SPRAY_Y + 416;
+    private static final int SMALL_SPRITES_Y = SPRAY_Y + 480;
+    private static final int GROUND_Y = SPRAY_Y + 512;
+    private static final double[][] BUBBLE_SIZE_KEYS = {{0, 0.12}, {0.41, 0.3}, {0.58, 0.84}, {0.75, 1}, {1, 1}};
+    private static final double[][] CUP_SIZE_KEYS = {{0, 0.41}, {0.1, 0.72}, {0.28, 0.9}, {1, 1.05}};
+    private static final double[][][] SPRAY_PROFILES = {{{1.05, 2.9}, {0.8, 2.0}, {0.62, 1.0}, {0.5, 0}},
             {{1.9, 2.2}, {1.35, 1.5}, {0.95, 0.75}, {0.7, 0}}, {{2.5, 1.25}, {1.9, 0.85}, {1.35, 0.4}, {0.95, 0}}};
 
     MoveGeyser() {
-        super("maxgeyser", "Max Geyser", 765, 7.1);
+        this(userShot(0, MUZZLE, createPose(24, 2.4, 0.45, 0.5, 50), createPose(20, 2.15, 0.5, 0.5, 47)),
+                userShot(MUZZLE, JET_DIVES, createPose(66, 1.9, 0.5, 0.6, 58, 0.06), createPose(74, 2.3, 0.5, 0.7, 60, 0.12)),
+                targetShot(JET_DIVES, HIT + 0.05, createPose(46, 4.6, 0.4, 1.3, 64), createPose(40, 4.3, 0.45, 1.0, 62)),
+                targetShot(HIT + 0.05, SHOCKWAVE, createPose(34, 4.1, 0.8, 0.9, 62), createPose(22, 5.0, 1.4, 1.1, 64)),
+                targetShot(SHOCKWAVE, 7.1, createPose(18, 5.0, 1.6, 0.5, 62), createPose(12, 6.0, 1.9, 0.4, 64)));
+    }
+
+    MoveGeyser(Shot... shots) {
+        super("Max Geyser", 7.1, MUZZLE, flinchAt(HIT, SHOCKWAVE), shots, playAlways("geyser", 4 / 60.0),
+                playOnHit("geyser_shock", SHOCKWAVE));
     }
 
     @Override
-    public double launch() {
-        return MUZZLE;
+    void drawUser(Scene scene, Painter painter, double t) {
+        double[] mouth = scene.getMoveStart(0.2, 0.3);
+        if (t < JET_START + 0.9) drawMuzzle(scene, painter, t, mouth);
+        if (t >= JET_START && t < HIT + 0.75) drawJet(scene, painter, t, mouth);
     }
 
-    @Override
-    public Beat[] beats() {
-        return new Beat[]{new Beat("the water orb at the mouth", 0), new Beat("bubbles swell round it", RINGS),
-                new Beat("it flares, a chain of rings", MUZZLE), new Beat("the jet out", BEAM_AT),
-                new Beat("it comes down at the target", HEAD), new Beat("hit: water and rock", HIT), new Beat("the great spray", BOOM),
-                new Beat("shock: water over the field", LAST), new Beat("rain", 6.2)};
-    }
-
-    @Override
-    public Cue[] sounds() {
-        return new Cue[]{new Cue("geyser", 4 / 60.0, Cue.ALWAYS), new Cue("geyser_shock", LAST, Cue.HIT)};
-    }
-
-    @Override
-    public MaxMoveCam.Shot[] shots() {
-        return new MaxMoveCam.Shot[]{
-                MaxMoveCam.shot(0, MUZZLE, MaxMoveCam.USER, MaxMoveCam.pose(24, 2.4, 0.45, 0.5, 50),
-                        MaxMoveCam.pose(20, 2.15, 0.5, 0.5, 47)),
-                MaxMoveCam.shot(MUZZLE, HEAD, MaxMoveCam.USER, MaxMoveCam.pose(66, 1.9, 0.5, 0.6, 58, 0.06),
-                        MaxMoveCam.pose(74, 2.3, 0.5, 0.7, 60, 0.12)),
-                MaxMoveCam.shot(HEAD, HIT + 0.05, MaxMoveCam.TARGET, MaxMoveCam.pose(46, 4.6, 0.4, 1.3, 64),
-                        MaxMoveCam.pose(40, 4.3, 0.45, 1.0, 62)),
-                MaxMoveCam.shot(HIT + 0.05, LAST, MaxMoveCam.TARGET, MaxMoveCam.pose(34, 4.1, 0.8, 0.9, 62),
-                        MaxMoveCam.pose(22, 5.0, 1.4, 1.1, 64)),
-                MaxMoveCam.shot(LAST, 7.1, MaxMoveCam.TARGET, MaxMoveCam.pose(18, 5.0, 1.6, 0.5, 62),
-                        MaxMoveCam.pose(12, 6.0, 1.9, 0.4, 64))};
-    }
-
-    @Override
-    public void draw(Scene s, double t, Painter p) {
-        double[] mouth = s.atStart(0.2, 0.3);
-        if (t < BEAM_AT + 0.9) user(s, p, t, mouth);
-        if (t >= BEAM_AT && t < HIT + 0.75) jet(s, p, t, mouth);
-        for (Body b : s.targets.length > 0 ? s.targets : new Body[]{s.user}) {
-            target(s, p, b, t);
+    private static void drawMuzzle(Scene scene, Painter painter, double t, double[] mouth) {
+        double userSize = scene.getUserSize();
+        double charge = smooth(t / MUZZLE);
+        double radius = userSize * (0.07 + 0.17 * charge);
+        double sinceMuzzle = t - MUZZLE;
+        if (t < JET_START + 0.15) {
+            double pulse;
+            if (sinceMuzzle < 0) pulse = 1 + 0.05 * Math.floor(Math.sin(t * 18) * 1.5 + 0.5);
+            else pulse = 1.12 - 0.5 * smooth((t - JET_START) / 0.15);
+            painter.drawGlow(mouth, radius * 1.9, BLUE, 0.45 + 0.35 * charge);
+            drawSprite(painter, mouth, radius * pulse, 0, 64 * ((int) (t * 9) % 4), ORBS_Y, 64, UNTINTED);
         }
-    }
 
-    private static void user(Scene s, Painter p, double t, double[] mouth) {
-        double ku = s.ku();
-        double full = smooth(t / MUZZLE);
-        double r = ku * (0.07 + 0.17 * full);
-        if (t < BEAM_AT + 0.15) {
-            double beat = t < MUZZLE ? 1 + 0.05 * Math.floor(Math.sin(t * 18) * 1.5 + 0.5) : 1.12 - 0.5 * smooth((t - BEAM_AT) / 0.15);
-            p.glow(mouth, r * 1.9, BLUE, 0.45 + 0.35 * full);
-            sprite(p, mouth, r * beat, r * beat, 0, 64 * ((int) (t * 9) % 4), ORBS, 64, 64, WHITE, false);
-        }
-        if (t < MUZZLE) {
+        if (sinceMuzzle < 0) {
             for (int i = 0; i < 70; i++) {
-                double u = aged(t, MUZZLE * 0.95 * hash(s.seed + 91, i), 0.24);
-                if (u < 0) continue;
-                double az = 2 * Math.PI * hash(s.seed + 92, i);
-                double far = ku * (0.45 + 0.8 * hash(s.seed + 93, i));
-                double d = r + far * (1 - u * u);
-                double l = ku * (0.10 + 0.12 * hash(s.seed + 94, i));
-                double[] out = add(mul(p.right, Math.cos(az)), mul(p.up, Math.sin(az)));
-                double[] q = add(mouth, mul(out, d));
-                if (q[1] > s.user.y()) {
-                    p.ribbon(SOLID, q, add(q, mul(out, l)), ku * 0.006, argb(WATER[i % 4], quarter(u * 3)), false);
+                double progress = getLifeProgress(t, MUZZLE * 0.95 * scene.hash(91, i), 0.24);
+                if (progress < 0) continue;
+                double[] outward = getTurnedAxes(painter.right, painter.up, 1, scene.randomAngle(92, i))[0];
+                double[] pos = add(mouth, mul(outward, radius + userSize * (0.45 + 0.8 * scene.hash(93, i)) * (1 - progress * progress)));
+                if (pos[1] > scene.user.y()) {
+                    painter.drawRibbon(SOLID, pos, add(pos, mul(outward, userSize * (0.10 + 0.12 * scene.hash(94, i)))), userSize * 0.006,
+                            argb(WATER[i % 4], toQuarters(progress * 3)), false);
                 }
             }
         }
-        for (int i = 0; i < 120 && t < MUZZLE + 0.12; i++) {
-            double born = RINGS + 0.62 * hash(s.seed + 101, i);
-            double u = (t - born) / 0.9;
-            if (u < 0) continue;
-            double az = 2 * Math.PI * hash(s.seed + 102, i);
-            double el = Math.asin(2 * hash(s.seed + 103, i) - 1);
-            double in = inCubic((t - MUZZLE + 0.12) / 0.24);
-            double far = ku * (0.42 + 0.75 * hash(s.seed + 104, i)) * (0.85 + 0.15 * u) * (1 - in);
-            double[] at = add(mouth, new double[]{Math.cos(az) * Math.cos(el) * far, Math.sin(el) * far * 0.8 + ku * 0.06 * u,
-                    Math.sin(az) * Math.cos(el) * far});
-            if (at[1] < s.user.y() + ku * 0.05) continue;
-            double size = p.fit(at, ku * (i % 9 == 0 ? 0.10 : 0.022 + 0.036 * hash(s.seed + 105, i)) * keyed(SWELL, Math.min(1, u)));
-            sprite(p, at, size * (1 + 0.06 * Math.sin(t * 14 + i)), size * (1 - 0.06 * Math.sin(t * 14 + i)), 0, 32 * (i % 2), SMALL, 32,
-                    32, argb(0xFFFFFF, quarter(1 - in * 0.5)), false);
-        }
-        double flare = t < MUZZLE ? 0 : t < MUZZLE + 0.06 ? (t - MUZZLE) / 0.06 : 1 - (t - MUZZLE - 0.06) / 0.36;
-        if (flare > 0) {
-            double near = p.nearFade(mouth);
-            p.spin(RAYS, mouth, p.fit(mouth, ku * 0.75), 0.4, argb(CYAN, quarter(flare) * near), true);
-            p.spin(FLASH, mouth, p.fit(mouth, ku * 0.5), 0, argb(0xFFFFFF, quarter(flare) * near), true);
-        }
-        double since = t - MUZZLE;
-        if (since >= 0 && since < 0.6) {
-            for (int i = 0; i < 4; i++) {
-                double out = ku * (0.08 + (0.22 + 0.24 * i) * outCubic(since / 0.3));
-                double rr = ku * (0.40 - 0.07 * i) * (0.6 + 0.4 * outCubic(since / 0.2));
-                double a = quarter((0.6 - since) / 0.2);
-                double[] q = add(mouth, mul(s.fwd, out));
-                p.plane(RING, q, mul(s.side, rr), new double[]{0, rr, 0}, argb(i % 2 == 0 ? CYAN : PALE, a), true);
-                if (i > 0) {
-                    plane(p, q, mul(s.fwd, rr * 0.20), new double[]{0, rr * 0.42, 0}, 64 * ((int) (t * 12 + i) % 4), ORBS, 64, 64,
-                            argb(0xFFFFFF, a), false);
-                }
+
+        if (t < MUZZLE + 0.12) {
+            for (int i = 0; i < 120; i++) {
+                double progress = (t - (BUBBLES + 0.62 * scene.hash(101, i))) / 0.9;
+                double pullIn = easeIn((sinceMuzzle + 0.12) / 0.24);
+                if (progress < 0) continue;
+                double[] dir = getDirection(scene.randomAngle(102, i), Math.asin(2 * scene.hash(103, i) - 1));
+                double distance = userSize * (0.42 + 0.75 * scene.hash(104, i)) * (0.85 + 0.15 * progress) * (1 - pullIn);
+                double[] pos = add(mouth, new double[]{dir[0] * distance, dir[1] * distance * 0.8 + userSize * 0.06 * progress,
+                        dir[2] * distance});
+                if (pos[1] < scene.user.y() + userSize * 0.05) continue;
+                double size = painter.limitGlowSize(pos,
+                        userSize * (i % 9 == 0 ? 0.10 : 0.022 + 0.036 * scene.hash(105, i)) * interpolateKeys(BUBBLE_SIZE_KEYS, progress));
+                double wobble = 0.06 * Math.sin(t * 14 + i);
+                drawSprite(painter, pos, size * (1 + wobble), size * (1 - wobble), 0, 32 * (i % 2), SMALL_SPRITES_Y, 32,
+                        white(toQuarters(1 - pullIn * 0.5)));
             }
         }
-        double[] way = way(s, s.target(), mouth, 0.02, 0.05);
+
+        double flare = toQuarters(getFlashStrength(sinceMuzzle, 0.06, 0.36)) * painter.getNearFade(mouth);
+        painter.drawTurned(RAYS, mouth, painter.limitGlowSize(mouth, userSize * 0.75), 0.4, argb(CYAN, flare), true);
+        painter.drawTurned(FLASH, mouth, painter.limitGlowSize(mouth, userSize * 0.5), 0, white(flare), true);
+        for (int i = 0; i < 4 && sinceMuzzle >= 0 && sinceMuzzle < 0.6; i++) {
+            double ringRadius = userSize * (0.40 - 0.07 * i) * (0.6 + 0.4 * easeOut(sinceMuzzle / 0.2));
+            double alpha = toQuarters((0.6 - sinceMuzzle) / 0.2);
+            double[] pos = add(mouth, mul(scene.forward, userSize * (0.08 + (0.22 + 0.24 * i) * easeOut(sinceMuzzle / 0.3))));
+            painter.drawPlane(RING, pos, scene.getUprightAxes(ringRadius, 0), argb(i % 2 == 0 ? CYAN : PALE, alpha), true);
+            if (i > 0) {
+                drawPlane(painter, pos, mul(scene.forward, ringRadius * 0.20), up(ringRadius * 0.42), 64 * ((int) (t * 12 + i) % 4), ORBS_Y,
+                        64, 64, white(alpha));
+            }
+        }
+
+        double[] direction = getJetDirection(scene, scene.getTarget(), mouth, 0.02, 0.05);
         for (int i = 0; i < 5; i++) {
-            double u = aged(t, BEAM_AT - 0.02 + (i < 3 ? 0.05 * i : 0.16 * (i - 1)), i < 3 ? 0.5 : 0.42);
-            if (u < 0) continue;
-            double rr = ku * (0.40 + 0.15 * (i % 3)) * keyed(OPEN, u) * (1 + 0.35 * u);
-            double out = ku * (0.05 + 0.36 * i * 0.7 + 0.35 * outCubic(u));
-            double deep = rr * 0.55;
-            bowl(p, add(mouth, mul(way, out)), way, new double[][]{{rr, -deep}, {rr * 0.92, -deep * 0.45}, {rr * 0.45, 0}}, i * 1.7 + 2 * u,
-                    24, 0, CUPS + 32 * Math.min(2, (int) (u * 3)), 256, 32, argb(0xFFFFFF, quarter((1 - u) / 0.3)));
+            double startDelay = i < 3 ? 0.05 * i : 0.16 * (i - 1);
+            double life = i < 3 ? 0.5 : 0.42;
+            double progress = getLifeProgress(t, JET_START - 0.02 + startDelay, life);
+            if (progress < 0) continue;
+            double ringRadius = userSize * (0.40 + 0.15 * (i % 3)) * interpolateKeys(CUP_SIZE_KEYS, progress) * (1 + 0.35 * progress);
+            double depth = ringRadius * 0.55;
+            double[] pos = add(mouth, mul(direction, userSize * (0.05 + 0.36 * i * 0.7 + 0.35 * easeOut(progress))));
+            double[][] profile = {{ringRadius, -depth}, {ringRadius * 0.92, -depth * 0.45}, {ringRadius * 0.45, 0}};
+            drawCup(painter, pos, direction, profile, i * 1.7 + 2 * progress, (int) (progress * 3), toQuarters((1 - progress) / 0.3));
         }
     }
 
-    private static double[] at(Scene s, Body b, double[] mouth, double u) {
-        double[] aim = b.at(0.4);
-        double[] out = lerp(mouth, aim, 0.38);
-        double[] over = lerp(mouth, aim, 0.74);
-        out[1] = lerp(mouth[1], aim[1], 0.2) + s.dist * 0.08;
-        over[1] = Math.max(mouth[1], aim[1]) + Math.max(s.dist * 0.62, s.kt(b) * 2.1);
-        double v = 1 - u;
-        double c0 = v * v * v;
-        double c1 = 3 * v * v * u;
-        double c2 = 3 * v * u * u;
-        double c3 = u * u * u;
-        return new double[]{c0 * mouth[0] + c1 * out[0] + c2 * over[0] + c3 * aim[0],
-                c0 * mouth[1] + c1 * out[1] + c2 * over[1] + c3 * aim[1], c0 * mouth[2] + c1 * out[2] + c2 * over[2] + c3 * aim[2]};
+    private static double[] getJetPos(Scene scene, Body body, double[] mouth, double progress) {
+        double[] aimPos = body.atHeight(0.4);
+        double[] firstBend = lerp(mouth, aimPos, 0.38);
+        double[] secondBend = lerp(mouth, aimPos, 0.74);
+        firstBend[1] = lerp(mouth[1], aimPos[1], 0.2) + scene.distance * 0.08;
+        secondBend[1] = Math.max(mouth[1], aimPos[1]) + Math.max(scene.distance * 0.62, scene.getTargetSize(body) * 2.1);
+        double remaining = 1 - progress;
+        return add(add(add(mul(mouth, remaining * remaining * remaining), mul(firstBend, 3 * remaining * remaining * progress)),
+                mul(secondBend, 3 * remaining * progress * progress)), mul(aimPos, progress * progress * progress));
     }
 
-    private static double[] way(Scene s, Body b, double[] mouth, double u0, double u1) {
-        return norm(sub(at(s, b, mouth, u1), at(s, b, mouth, u0)));
+    private static double[] getJetDirection(Scene scene, Body body, double[] mouth, double startProgress, double endProgress) {
+        return normalise(sub(getJetPos(scene, body, mouth, endProgress), getJetPos(scene, body, mouth, startProgress)));
     }
 
-    private static void jet(Scene s, Painter p, double t, double[] mouth) {
-        Body b = s.target();
-        double ku = s.ku();
-        double kt = s.kt(b);
-        double w0 = ku * 0.23;
-        double w1 = Math.max(kt * 0.30, Math.min(kt * 0.36, w0 + s.dist * 0.10));
-        double head = t < HEAD ? 0.62 * Math.pow((t - BEAM_AT) / (HEAD - BEAM_AT), 1.4)
-                : lerp(0.62, 1, Math.pow(clamp01((t - HEAD) / (HIT - HEAD)), 1.5));
-        double tail = inCubic((t - HIT - 0.05) / 0.62);
+    private static void drawCup(Painter painter, double[] middle, double[] axis, double[][] profile, double turn, int frame, double alpha) {
+        double[] side = normalise(Math.abs(axis[1]) > 0.95 ? new double[]{1, 0, 0} : cross(axis, up(1)));
+        double[] up = cross(side, axis);
+        for (int i = 0; i < 24; i++) {
+            double startAngle = turn + 2 * Math.PI * i / 24;
+            double endAngle = startAngle + 2 * Math.PI / 24;
+            double pixelWidth = ATLAS_WIDTH / 24.0;
+            double[] startDirection = add(mul(side, Math.cos(startAngle)), mul(up, Math.sin(startAngle)));
+            double[] endDirection = add(mul(side, Math.cos(endAngle)), mul(up, Math.sin(endAngle)));
+            for (int j = 0; j < 2; j++) {
+                double[] top = add(middle, mul(axis, profile[j][1])), bottom = add(middle, mul(axis, profile[j + 1][1]));
+                double[] corners = createQuad(add(bottom, mul(startDirection, profile[j + 1][0])),
+                        add(bottom, mul(endDirection, profile[j + 1][0])), add(top, mul(endDirection, profile[j][0])),
+                        add(top, mul(startDirection, profile[j][0])));
+                int y = CUPS_Y + 32 * Math.min(2, frame) + j * 16;
+                painter.drawAtlasPart(corners, i * pixelWidth, y, (i + 1) * pixelWidth, y + 16,
+                        multiplyAlpha(white(alpha), getNearFade(painter, getMiddle(corners))), false);
+            }
+        }
+    }
+
+    private static void drawJet(Scene scene, Painter painter, double t, double[] mouth) {
+        Body body = scene.getTarget();
+        double userSize = scene.getUserSize();
+        double targetSize = scene.getTargetSize(body);
+        double startRadius = userSize * 0.23;
+        double endRadius = Math.max(targetSize * 0.30, Math.min(targetSize * 0.36, startRadius + scene.distance * 0.10));
+        double head;
+        if (t < JET_DIVES) head = 0.62 * Math.pow((t - JET_START) / (JET_DIVES - JET_START), 1.4);
+        else head = lerp(0.62, 1, Math.pow(clamp01((t - JET_DIVES) / (HIT - JET_DIVES)), 1.5));
+        double tail = easeIn((t - HIT - 0.05) / 0.62);
         if (head <= tail + 0.01) return;
-        int n = 44;
-        double[][] q = new double[n + 1][];
-        double[] w = new double[n + 1];
-        double[] run = new double[n + 1];
-        for (int i = 0; i <= n; i++) {
-            double u = tail + (head - tail) * i / n;
-            q[i] = at(s, b, mouth, u);
-            w[i] = lerp(w0, w1, u) * (0.92 + 0.10 * Math.sin(u * 40 - t * 30));
-            if (i > 0) run[i] = run[i - 1] + len(sub(q[i], q[i - 1])) / (Math.PI * lerp(w0, w1, u)) * 32;
+        int last = 44;
+        double[][] points = new double[last + 1][];
+        double[] radii = new double[last + 1];
+        double[] pixelsAlong = new double[last + 1];
+        for (int i = 0; i <= last; i++) {
+            double progress = tail + (head - tail) * i / last;
+            points[i] = getJetPos(scene, body, mouth, progress);
+            radii[i] = lerp(startRadius, endRadius, progress) * (0.92 + 0.10 * Math.sin(progress * 40 - t * 30));
+            if (i > 0) {
+                pixelsAlong[i] = pixelsAlong[i - 1] + lengthOf(sub(points[i], points[i - 1]))
+                        / (Math.PI * lerp(startRadius, endRadius, progress)) * 32;
+            }
         }
-        double squeeze = Math.min(1, 15.0 * n / Math.max(1, run[n]));
-        for (int i = 0; i <= n; i++) {
-            double front = (run[n] - run[i]) / 40;
-            double back = tail > 0 ? run[i] / 90 : 9;
-            w[i] *= Math.sqrt(clamp01(front / 0.6 + 0.04)) * (0.1 + 0.9 * Math.sqrt(clamp01(back)));
-            w[i] = Math.min(w[i], 0.13 * len(sub(q[i], p.eye)));
-            run[i] *= squeeze;
+
+        double squeeze = Math.min(1, 15.0 * last / Math.max(1, pixelsAlong[last]));
+        double totalPixels = pixelsAlong[last];
+        for (int i = 0; i <= last; i++) {
+            double frontDistance = (totalPixels - pixelsAlong[i]) / 40;
+            double backDistance = tail > 0 ? pixelsAlong[i] / 90 : 9;
+            radii[i] *= Math.sqrt(clamp01(frontDistance / 0.6 + 0.04)) * (0.1 + 0.9 * Math.sqrt(clamp01(backDistance)));
+            radii[i] = Math.min(radii[i], 0.13 * lengthOf(sub(points[i], painter.cameraPos)));
+            pixelsAlong[i] *= squeeze;
         }
-        tube(p, q, w, run, 1, JET, LOOP, t * 90, WHITE);
-        tube(p, q, w, run, 1.05, LIGHT, LOOP, t * 190, WHITE);
+
+        drawHalfTube(painter, points, radii, pixelsAlong, 1, JET_Y, t * 90, true);
+        drawHalfTube(painter, points, radii, pixelsAlong, 1.05, JET_LIGHT_Y, t * 190, true);
         if (t < HIT) {
-            double[] way = way(s, b, mouth, Math.max(0, head - 0.03), head);
-            double wide = lerp(w0, w1, head);
+            double[] direction = getJetDirection(scene, body, mouth, Math.max(0, head - 0.03), head);
+            double headRadius = lerp(startRadius, endRadius, head);
             for (int i = 0; i < 3; i++) {
-                double beat = (t * 3.4 + i / 3.0) % 1;
-                double r = wide * (1.35 + 1.1 * beat);
-                double deep = r * 0.8;
-                bowl(p, add(q[n], mul(way, wide * (0.25 - 1.2 * beat))), way,
-                        new double[][]{{r, -deep}, {r * 0.86, -deep * 0.35}, {r * 0.35, 0}}, i * 2 + t * 5, 24, 0,
-                        CUPS + 32 * (int) (beat * 3), 256, 32, argb(0xFFFFFF, quarter((1 - beat) / 0.35)));
+                double cupProgress = (t * 3.4 + i / 3.0) % 1;
+                double radius = headRadius * (1.35 + 1.1 * cupProgress);
+                double depth = radius * 0.8;
+                double[][] profile = {{radius, -depth}, {radius * 0.86, -depth * 0.35}, {radius * 0.35, 0}};
+                drawCup(painter, add(points[last], mul(direction, headRadius * (0.25 - 1.2 * cupProgress))), direction, profile,
+                        i * 2 + t * 5, (int) (cupProgress * 3), toQuarters((1 - cupProgress) / 0.35));
             }
-            if (t > HEAD) p.light(q[n], Math.min(wide * 2.2, p.fit(q[n], wide * 2.2)), PALE, 0.5);
+            if (t > JET_DIVES) painter.drawLight(points[last], painter.limitGlowSize(points[last], headRadius * 2.2), PALE, 0.5);
         }
+
         for (int i = 0; i < 26; i++) {
-            double u = (t * 1.7 + hash(s.seed + 111, i)) % 1;
-            double along = tail + (head - tail) * hash(s.seed + 112, i + 26L * (long) (t * 1.7 + hash(s.seed + 111, i)));
-            double wide = lerp(w0, w1, along);
-            double az = 2 * Math.PI * hash(s.seed + 113, i);
-            double[] c = add(at(s, b, mouth, along), add(mul(p.right, Math.cos(az) * wide * (1 + 1.2 * u)),
-                    mul(p.up, Math.sin(az) * wide * (1 + 1.2 * u) - wide * 1.5 * u * u)));
-            p.sprite(DROP, c, p.fit(c, wide * 0.22 * (1 - 0.5 * u)), argb(WATER[i % 4], 0.9), false);
+            double cycles = t * 1.7 + scene.hash(111, i);
+            double progress = cycles % 1;
+            double along = tail + (head - tail) * scene.hash(112, i + 26L * (long) cycles);
+            double jetRadius = lerp(startRadius, endRadius, along);
+            double angle = scene.randomAngle(113, i);
+            double[] pos = add(getJetPos(scene, body, mouth, along),
+                    add(mul(painter.right, Math.cos(angle) * jetRadius * (1 + 1.2 * progress)),
+                    mul(painter.up, Math.sin(angle) * jetRadius * (1 + 1.2 * progress) - jetRadius * 1.5 * progress * progress)));
+            painter.drawSprite(DROP, pos, painter.limitGlowSize(pos, jetRadius * 0.22 * (1 - 0.5 * progress)),
+                    argb(WATER[i % 4], 0.9), false);
         }
     }
 
-    private static void target(Scene s, Painter p, Body b, double t) {
+    @Override
+    void drawTarget(Scene scene, Painter painter, Body body, double t) {
         if (t < HIT) return;
-        double kt = s.kt(b);
-        double foot = Math.max(1, b.w() * 0.55 / (kt * 0.5));
-        double lift = 0.014 + kt * 0.0015;
-        double since = t - HIT;
-        double up = t - BOOM;
-        double[] feet = {b.x(), b.y() + 0.02, b.z()};
-        double gone = quarter(1 - (t - LAST - 0.1) / 0.4);
-        if (gone > 0) {
-            int f = since < 0.1 ? 0 : up < 0.6 ? 1 : up < 1.3 ? 2 : 3;
-            double half = kt * foot * (since < 0.1 ? 1.5 : 1.7 + 0.5 * outCubic(since / 0.4) + 1.1 * outCubic(up / 0.45));
-            ground(p, feet, half, 0.4, 128 * (f % 2), GROUND + 128 * (f / 2), 128, argb(0xFFFFFF, gone));
-            if (f == 1) {
-                ground(p, new double[]{feet[0], feet[1] + lift, feet[2]}, half * 0.7, 2.2, 128 * ((int) (t * 12) % 2), GROUND, 128,
-                        argb(0xFFFFFF, gone));
+
+        double targetSize = scene.getTargetSize(body);
+        double widthScale = Math.max(1, body.width() * 0.55 / (targetSize * 0.5));
+        double sinceHit = t - HIT;
+        double sinceBoom = t - BOOM;
+        double sinceShockwave = t - SHOCKWAVE;
+        double[] feet = body.feet(0.02);
+        double opacity = toQuarters(1 - (sinceShockwave - 0.1) / 0.4);
+        if (opacity > 0) {
+            int frame;
+            if (sinceHit < 0.1) frame = 0;
+            else frame = 1 + getStep(new double[]{0, 0.6, 1.3}, sinceBoom);
+            double halfSize = targetSize * widthScale * (sinceHit < 0.1 ? 1.5
+                    : 1.7 + 0.5 * easeOut(sinceHit / 0.4) + 1.1 * easeOut(sinceBoom / 0.45));
+            drawGroundFrame(painter, feet, halfSize, 0.4, GROUND_Y, frame, opacity);
+            if (frame == 1) {
+                drawGroundFrame(painter, body.feet(0.02, 0.014 + targetSize * 0.0015), halfSize * 0.7, 2.2, GROUND_Y,
+                        (int) (t * 12) % 2, opacity);
             }
-            spray(p, t, kt, foot, feet, gone);
-            rock(s, p, b, t, kt, foot);
+            drawSpray(painter, t, targetSize, widthScale, feet, opacity);
+            drawRocks(scene, painter, body, t, targetSize, widthScale);
         }
-        double flash = since < 0.05 ? since / 0.05 : 1 - (since - 0.05) / 0.12;
-        if (flash > 0) p.lightOn(b, 0.4, kt * 0.9, PALE, flash);
-        burst(s, p, b.at(0.3), kt * 4.2, kt * 5, 26, since, 0.9, DROP, kt * 0.10, WATER, false, 121);
-        burst(s, p, b.at(0.3), kt * 6.5, kt * 8, 44, up, 1.2, DROP, kt * 0.11, WATER, false, 122);
-        if (b == s.target()) shock(s, p, t - LAST, CYAN, PALE, 3.8);
-        if (s.hit && t >= LAST) {
-            field(p, b, kt, t - LAST, 0, GROUND + 128, 128, 0, CUPS, 32, 3, 0.55);
-            double u = t - LAST;
-            double reach = kt * (0.6 + 3.6 * outCubic(Math.min(1, u / 1.0)));
-            double left = 1 - smooth((u - 0.9) / 0.5);
-            if (left > 0) {
-                rising(s, p, feet, reach, kt * 1.2, 24, 0.8, t, LAST, LAST + 1.2, BUBBLE, kt * 0.06, new int[]{PALE, CYAN}, 131);
-            }
-            rain(s, p, b, t, 6.0, 7.1, kt);
-        }
+
+        painter.drawLightOn(body, 0.4, targetSize * 0.9, PALE, getFlashStrength(sinceHit, 0.05, 0.12));
+        drawBurst(scene, painter, body.atHeight(0.3), targetSize * 4.2, targetSize * 5, 26, sinceHit, 0.9, DROP, targetSize * 0.10, WATER,
+                false, 121);
+        drawBurst(scene, painter, body.atHeight(0.3), targetSize * 6.5, targetSize * 8, 44, sinceBoom, 1.2, DROP, targetSize * 0.11, WATER,
+                false, 122);
+        if (body == scene.getTarget()) drawShock(scene, painter, sinceShockwave, 3.8, 0x96FFFF, DROP, 0xC8F6FF);
+        if (!scene.isHit || sinceShockwave < 0) return;
+        drawShockField(painter, body, targetSize, sinceShockwave, 0, GROUND_Y + 128, CUPS_Y, 3, 0.55);
+        if (sinceShockwave < 1.4) drawBubbles(scene, painter, targetSize, feet, t);
+        drawRain(scene, painter, body, t, targetSize);
     }
 
-    private static void spray(Painter p, double t, double kt, double foot, double[] feet, double gone) {
-        double since = t - HIT;
-        double up = t - BOOM;
+    static void drawBubbles(Scene scene, Painter painter, double targetSize, double[] feet, double t) {
+        drawRising(scene, painter, feet, targetSize * (0.6 + 3.6 * easeOut(t - SHOCKWAVE)), targetSize * 1.2, 24, 0.8, t, SHOCKWAVE,
+                SHOCKWAVE + 1.2, BUBBLE, targetSize * 0.06, new int[]{PALE, CYAN}, 131);
+    }
+
+    private static void drawSpray(Painter painter, double t, double targetSize, double widthScale, double[] feet, double opacity) {
+        double sinceHit = t - HIT;
+        double sinceBoom = t - BOOM;
         for (int i = 0; i < 3; i++) {
-            double grow = up < 0.03 * i ? (i == 0 ? 0 : 0.42 * outCubic((since - 0.02 * i) / 0.15) * (1 + 0.06 * Math.sin(t * 30 + i)))
-                    : lerp(i == 0 ? 0.2 : 0.42, 1, outCubic((up - 0.03 * i) / 0.22));
-            if (grow <= 0) continue;
-            double sink = smooth((up - 0.85 - 0.08 * i) / 0.9);
-            double wide = foot * (0.75 + 0.25 * grow) * (1 + 0.10 * Math.max(0, up));
-            double high = grow * (1 - 0.62 * sink) * (0.6 + 0.4 * foot);
-            int f = up > 1.15 ? 3 : up > 0.75 ? 2 : (int) (t * 11 + i) % 2;
-            double[][] prof = new double[4][];
+            double growth;
+            if (sinceBoom >= 0.03 * i) growth = lerp(i == 0 ? 0.2 : 0.42, 1, easeOut((sinceBoom - 0.03 * i) / 0.22));
+            else if (i == 0) growth = 0;
+            else growth = 0.42 * easeOut((sinceHit - 0.02 * i) / 0.15) * (1 + 0.06 * Math.sin(t * 30 + i));
+            if (growth <= 0) continue;
+            double sink = smooth((sinceBoom - 0.85 - 0.08 * i) / 0.9);
+            double width = widthScale * (0.75 + 0.25 * growth) * (1 + 0.10 * Math.max(0, sinceBoom));
+            double height = growth * (1 - 0.62 * sink) * (0.6 + 0.4 * widthScale);
+            double[][] profile = new double[4][];
             for (int j = 0; j < 4; j++) {
-                prof[j] = new double[]{COLUMN[i][j][0] * kt * wide * (1 + 0.16 * sink * (3 - j)), COLUMN[i][j][1] * kt * high};
+                profile[j] = new double[]{SPRAY_PROFILES[i][j][0] * targetSize * width * (1 + 0.16 * sink * (3 - j)),
+                        SPRAY_PROFILES[i][j][1] * targetSize * height};
             }
-            wall(p, feet, prof, i * 1.9 + Math.floor(t * 11) * 0.8, 0, SPRAY + 64 * f, 256, 64, argb(0xFFFFFF, gone), false, BOTH);
+            int sprayRow;
+            if (sinceBoom > 1.15) sprayRow = 3;
+            else if (sinceBoom > 0.75) sprayRow = 2;
+            else sprayRow = (int) (t * 11 + i) % 2;
+            drawWall(painter, feet, profile, i * 1.9 + Math.floor(t * 11) * 0.8, SPRAY_Y + 64 * sprayRow, 64, opacity);
         }
+
         for (int i = 0; i < 2; i++) {
-            double u = aged(t, BOOM + 0.1 * i, 0.75);
-            if (u < 0) continue;
-            double r = kt * foot * (1.2 + 2.3 * outCubic(u));
-            double h = kt * 0.5 * (1 - 0.45 * u);
-            wall(p, feet, new double[][]{{r * 1.12, h}, {r, 0}}, i * 2, 0, CUPS + 32 * Math.min(2, (int) (u * 3)), 256, 32,
-                    argb(0xFFFFFF, quarter((1 - u) / 0.3)), false, BOTH);
+            double progress = getLifeProgress(t, BOOM + 0.1 * i, 0.75);
+            double radius = targetSize * widthScale * (1.2 + 2.3 * easeOut(progress));
+            if (progress >= 0) {
+                drawWall(painter, feet, new double[][]{{radius * 1.12, targetSize * 0.5 * (1 - 0.45 * progress)}, {radius, 0}}, i * 2,
+                        CUPS_Y + 32 * Math.min(2, (int) (progress * 3)), 32, toQuarters((1 - progress) / 0.3));
+            }
         }
     }
 
-    private static void rock(Scene s, Painter p, Body b, double t, double kt, double foot) {
-        double since = t - HIT;
-        double up = t - BOOM;
-        for (int i = 0; i < 8 && up < 0; i++) {
-            double az = 2 * Math.PI * (i + 0.4 * hash(s.seed + 141, i)) / 8;
-            double r = kt * foot * (0.75 + 0.35 * hash(s.seed + 142, i));
-            double size = kt * (0.30 + 0.20 * hash(s.seed + 143, i));
-            double rise = outCubic((since - 0.02 * i) / 0.3);
-            if (rise <= 0) continue;
-            p.block(ROCK, new double[]{b.x() + Math.cos(az) * r, b.y() + size * (1.9 * rise - 0.9), b.z() + Math.sin(az) * r}, size * 0.75,
-                    size * 1.15, size * 0.6, az, 0.35 + 0.3 * hash(s.seed + 144, i), 0xFF8A93A8);
+    private static void drawRocks(Scene scene, Painter painter, Body body, double t, double targetSize, double widthScale) {
+        double sinceHit = t - HIT;
+        double sinceBoom = t - BOOM;
+        for (int i = 0; i < 8 && sinceBoom < 0; i++) {
+            double angle = scene.getSliceAngle(i, 0.4, 141, 8);
+            double size = targetSize * (0.30 + 0.20 * scene.hash(143, i));
+            double rise = easeOut((sinceHit - 0.02 * i) / 0.3);
+            if (rise > 0) {
+                painter.drawBlock(ROCK, body.pointAround(angle, targetSize * widthScale * (0.75 + 0.35 * scene.hash(142, i)),
+                        body.y() + size * (1.9 * rise - 0.9)), size * 0.75, size * 1.15, size * 0.6, angle, 0.35 + 0.3 * scene.hash(144, i),
+                        0xFF8A93A8);
+            }
         }
-        if (up < 0) return;
+
+        if (sinceBoom < 0) return;
         for (int i = 0; i < 110; i++) {
-            double life = 0.9 + 0.7 * hash(s.seed + 145, i);
-            double u = up / life;
-            if (u >= 1) continue;
-            double az = 2 * Math.PI * hash(s.seed + 146, i);
-            double v = kt * foot * (0.9 + 2.5 * hash(s.seed + 147, i));
-            double vy = kt * (2.2 + 4.2 * hash(s.seed + 148, i));
-            double y = vy * up - 0.5 * kt * 5.2 * up * up;
-            if (y < 0) continue;
-            double slow = up * (1 - 0.3 * u);
-            double size = kt * (i % 7 == 0 ? 0.24 : 0.07 + 0.09 * hash(s.seed + 149, i));
-            double[] at = {b.x() + Math.cos(az) * (kt * foot * 0.4 + v * slow), b.y() + y,
-                    b.z() + Math.sin(az) * (kt * foot * 0.4 + v * slow)};
-            sprite(p, at, size, size, Math.floor((hash(s.seed + 150, i) + up * 1.3) * 8) * Math.PI / 4, 128 + 32 * (i & 3), SMALL, 32, 32,
-                    WHITE, false);
+            double progress = sinceBoom / (0.9 + 0.7 * scene.hash(145, i));
+            double y = targetSize * (2.2 + 4.2 * scene.hash(148, i)) * sinceBoom - 0.5 * targetSize * 5.2 * sinceBoom * sinceBoom;
+            if (progress >= 1 || y < 0) continue;
+            double[] pos = body.pointAround(scene.randomAngle(146, i),
+                    targetSize * widthScale * 0.4 + targetSize * widthScale * (0.9 + 2.5 * scene.hash(147,
+                    i)) * (sinceBoom * (1 - 0.3 * progress)), body.y() + y);
+            drawSprite(painter, pos, targetSize * (i % 7 == 0 ? 0.24 : 0.07 + 0.09 * scene.hash(149, i)),
+                    Math.floor((scene.hash(150, i) + sinceBoom * 1.3) * 8) * Math.PI / 4, 128 + 32 * (i & 3), SMALL_SPRITES_Y,
+                    32, UNTINTED);
         }
     }
 
-    static void rocks(Scene s, Painter p, Body b, double since, double kt, int n, double size, double speed, int argb, long salt) {
-        if (since < 0 || since > 1.7) return;
-        for (int i = 0; i < n; i++) {
-            double az = 2 * Math.PI * hash(s.seed + salt, i);
-            double v = kt * (2.2 + 1.6 * hash(s.seed + salt + 1, i)) * speed;
-            double up = kt * (3.5 + 2.5 * hash(s.seed + salt + 2, i)) * speed;
-            double g = kt * 9 * speed * speed;
-            double y = up * since - 0.5 * g * since * since;
-            if (y < -0.2 && since > 0.3) continue;
-            double[] c = {b.x() + Math.cos(az) * v * since * 0.6, b.y() + Math.max(0, y) + kt * 0.1,
-                    b.z() + Math.sin(az) * v * since * 0.6};
-            double h = kt * size * (1 + hash(s.seed + salt + 3, i));
-            p.block(ROCK, c, h, h * 0.8, h, since * 4 + i, since * 3, argb);
-        }
-    }
-
-    static void rain(Scene s, Painter p, Body b, double t, double from, double to, double kt) {
-        double a = window(t, from, to, 0.3, 0.4);
-        if (a <= 0) return;
+    static void drawRain(Scene scene, Painter painter, Body body, double t, double targetSize) {
+        double alpha = fadeInOut(t, 6.0, 7.1, 0.3, 0.4);
+        if (alpha <= 0) return;
         for (int i = 0; i < 40; i++) {
-            double az = 2 * Math.PI * hash(s.seed + 151, i);
-            double d = kt * 4 * Math.sqrt(hash(s.seed + 152, i));
-            double fall = ((t * 2.2 + hash(s.seed + 153, i)) % 1);
-            double[] top = {b.x() + Math.cos(az) * d, b.y() + kt * (4.5 - 4.5 * fall), b.z() + Math.sin(az) * d};
-            p.ribbon(STREAK, top, add(top, new double[]{0, -kt * 0.5, 0}), kt * 0.03, argb(0xB8E4FF, 0.5 * a), true);
+            double fallProgress = (t * 2.2 + scene.hash(153, i)) % 1;
+            double[] top = body.pointAround(scene.randomAngle(151, i), targetSize * 4 * Math.sqrt(scene.hash(152, i)),
+                    body.y() + targetSize * (4.5 - 4.5 * fallProgress));
+            painter.drawRibbon(STREAK, top, add(top, up(-targetSize * 0.5)), targetSize * 0.03, argb(0xB8E4FF, 0.5 * alpha), true);
         }
     }
 }

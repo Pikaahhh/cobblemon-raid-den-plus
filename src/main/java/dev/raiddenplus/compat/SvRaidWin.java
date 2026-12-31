@@ -1,64 +1,46 @@
 package dev.raiddenplus.compat;
 
-import com.cobblemon.mod.common.Cobblemon;
-import com.cobblemon.mod.common.CobblemonEntities;
+import com.cobblemon.mod.common.*;
 import com.cobblemon.mod.common.api.Priority;
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
 import com.cobblemon.mod.common.api.events.CobblemonEvents;
-import com.cobblemon.mod.common.api.events.pokemon.PokemonCapturedEvent;
 import com.cobblemon.mod.common.api.pokeball.catching.CaptureContext;
-import com.cobblemon.mod.common.api.storage.pc.ConstantsKt;
-import com.cobblemon.mod.common.api.storage.pc.PCStore;
 import com.cobblemon.mod.common.api.types.tera.TeraTypes;
 import com.cobblemon.mod.common.battles.BattleRegistry;
 import com.cobblemon.mod.common.entity.pokeball.EmptyPokeBallEntity;
+import com.cobblemon.mod.common.entity.pokeball.EmptyPokeBallEntity.CaptureState;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
-import com.cobblemon.mod.common.item.PokeBallItem;
+import com.cobblemon.mod.common.platform.events.PlatformEvents;
 import com.cobblemon.mod.common.pokemon.Pokemon;
-import com.cobblemon.mod.common.util.PlayerExtensionsKt;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.necro.raid.dens.common.data.raid.RaidBoss;
-import com.necro.raid.dens.common.data.raid.RaidTier;
-import com.necro.raid.dens.common.network.RaidDenNetworkMessages;
 import com.necro.raid.dens.common.raids.RaidInstance;
-import com.necro.raid.dens.common.registry.CustomRaidRegistries;
-import com.necro.raid.dens.common.util.IRaidAccessor;
-import com.necro.raid.dens.common.util.IRaidTeleporter;
-import com.necro.raid.dens.common.util.RaidUtils;
+import com.necro.raid.dens.common.util.*;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battle.BattleHold;
-import dev.raiddenplus.compat.svwin.RaidCatchInvoker;
+import dev.raiddenplus.dev.DevBuild;
 import dev.raiddenplus.dev.DevCommands;
 import dev.raiddenplus.megafight.MegaRaids;
 import dev.raiddenplus.megafight.RogueMark;
 import dev.raiddenplus.solo.SoloEntities;
-import io.netty.buffer.ByteBuf;
 import kotlin.Unit;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
-import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
-import net.fabricmc.fabric.api.event.player.UseBlockCallback;
-import net.fabricmc.fabric.api.event.player.UseEntityCallback;
-import net.fabricmc.fabric.api.event.player.UseItemCallback;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.event.player.*;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
-import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -70,344 +52,294 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
-import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.*;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.phys.EntityHitResult;
-import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.*;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-import java.util.WeakHashMap;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Server side of a won raid. */
 public final class SvRaidWin {
-    public static final String PREFIX = "sv_raid_win_";
-    public static final String YES = PREFIX + "yes";
-    public static final String NO = PREFIX + "no";
-    static final String KEY = "sv_raid_win";
+    static final String COPY_KEY = "sv_raid_win";
     static final String RAID_DIMENSION = "cobblemonraiddens:raid_dimension";
-    private static final int ASK_AFTER = 30;
-    private static final int REASK = 40;
-    private static final int POOF_TO_REWARDS = 40;
-    private static final int BATTLE_STOP = 100;
-    static final int BEATEN_TICKS = 112;
-    static final int BEATEN_SWAP = 28;
-    static final int NO_CATCH_POOF = 33;
-    static final int NO_CATCH_TICKS = 74;
-    private static final int THROW_AFTER = 10;
-    private static final int CATCH_IDLE = 600;
-    private static final int CATCH_MAX_WAIT = 2400;
-    private static final int CATCH_REASK = 20;
-    private static final int CATCH_MAX = 300;
-    private static final int FLIGHT_MIN = 3;
-    private static final int FLIGHT_MAX = 40;
-    private static final double DRAG = 0.99;
-    private static final double GONE = 24;
-    private static final int SAFE_READING = 1200;
+    private static final int BEATEN_TICKS = 112;
+    private static final int BEATEN_SWAP_TICKS = 28;
+    private static final int NO_CATCH_POOF_TICKS = 33;
+    private static final int NO_CATCH_TICKS = 74;
+    private static final int ASK_DELAY_TICKS = 30;
+    private static final int POOF_TO_REWARDS_TICKS = 40;
+    private static final int MAX_BATTLE_TICKS = 100;
+    private static final int SAFE_READING_TICKS = 1200;
+    private static final int THROW_DELAY_TICKS = 10;
+    private static final int NO_BALLS_ASK_AGAIN_TICKS = 20;
+    private static final int MAX_CATCH_TICKS = 300;
+    private static final double MAX_HOME_DISTANCE = 24;
 
-    public record Catch(boolean on) implements CustomPacketPayload {
-        public static final Type<Catch> TYPE = new Type<>(RaidDenPlus.id("sv_raid_catch"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Catch> CODEC = StreamCodec.composite(ByteBufCodecs.BOOL, Catch::on,
-                Catch::new);
+    public record CatchPacket(boolean canThrow) implements CustomPacketPayload {
+        public static final Type<CatchPacket> TYPE = new Type<>(RaidDenPlus.id("sv_raid_catch"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, CatchPacket> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BOOL, CatchPacket::canThrow,
+                CatchPacket::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
     public record Rewards(Component name, int stars, String tera, List<RewardItem> items, boolean preview, boolean caught, String species,
             List<String> aspects) implements CustomPacketPayload {
         public static final Type<Rewards> TYPE = new Type<>(RaidDenPlus.id("sv_raid_rewards"));
-        private static final StreamCodec<RegistryFriendlyByteBuf, List<RewardItem>> ITEMS = RewardItem.STREAM_CODEC
+        static final StreamCodec<RegistryFriendlyByteBuf, List<RewardItem>> ITEMS = RewardItem.STREAM_CODEC
                 .apply(ByteBufCodecs.list());
-        private static final StreamCodec<ByteBuf, List<String>> STRINGS = ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list());
-        public static final StreamCodec<RegistryFriendlyByteBuf, Rewards> CODEC = StreamCodec.of((buf, r) -> {
-            ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf, r.name());
-            ByteBufCodecs.VAR_INT.encode(buf, r.stars());
-            ByteBufCodecs.STRING_UTF8.encode(buf, r.tera());
-            ITEMS.encode(buf, r.items());
-            ByteBufCodecs.BOOL.encode(buf, r.preview());
-            ByteBufCodecs.BOOL.encode(buf, r.caught());
-            ByteBufCodecs.STRING_UTF8.encode(buf, r.species());
-            STRINGS.encode(buf, r.aspects());
-        }, buf -> new Rewards(ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf), ByteBufCodecs.VAR_INT.decode(buf),
-                ByteBufCodecs.STRING_UTF8.decode(buf), ITEMS.decode(buf), ByteBufCodecs.BOOL.decode(buf), ByteBufCodecs.BOOL.decode(buf),
-                ByteBufCodecs.STRING_UTF8.decode(buf), STRINGS.decode(buf)));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Rewards> CODEC = StreamCodec.of((buf, rewards) -> {
+            ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf, rewards.name);
+            buf.writeVarInt(rewards.stars).writeUtf(rewards.tera);
+            ITEMS.encode(buf, rewards.items);
+            buf.writeBoolean(rewards.preview).writeBoolean(rewards.caught).writeUtf(rewards.species);
+            buf.writeCollection(rewards.aspects, FriendlyByteBuf::writeUtf);
+        }, buf -> new Rewards(ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf), buf.readVarInt(), buf.readUtf(), ITEMS.decode(buf),
+                buf.readBoolean(), buf.readBoolean(), buf.readUtf(), buf.readList(FriendlyByteBuf::readUtf)));
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record Next() implements CustomPacketPayload {
-        public static final Type<Next> TYPE = new Type<>(RaidDenPlus.id("sv_raid_next"));
-        public static final StreamCodec<FriendlyByteBuf, Next> CODEC = StreamCodec.unit(new Next());
+    public record NextPacket() implements CustomPacketPayload {
+        public static final Type<NextPacket> TYPE = new Type<>(RaidDenPlus.id("sv_raid_next"));
+        public static final StreamCodec<FriendlyByteBuf, NextPacket> CODEC = StreamCodec.unit(new NextPacket());
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    private enum Stage {
-        WAIT, ASK, CATCH, BALL, CAUGHT, POOF, LEAVING, HOME, REWARDS
+    public interface CustomWinScene {
+        String getTypeCard();
+        boolean isCopyDue();
+        boolean isBossSwapDue();
+        boolean isAskDue(ServerPlayer player);
+        void startLeaving(ServerPlayer player);
+        int getFadeTicks();
+        boolean isHomeDue(ServerPlayer player);
+        void onArrivedHome(ServerPlayer player);
+        boolean isStoneDue(ServerPlayer player);
+        boolean areRewardsDue(ServerPlayer player);
+        @Nullable String getStone();
+        Component getBossName();
+        void sendHome(ServerPlayer player);
+        void onPlayerLeft(ServerPlayer player);
     }
 
-    private static final class Win {
+    enum Stage { WAIT, ASK, CATCH, BALL, CAUGHT, POOF, LEAVING, HOME, REWARDS }
+
+    static final class Win {
         final UUID player;
         final RaidBoss raidBoss;
         final PokemonEntity boss;
-        ServerLevel level;
         final Component name;
         final int stars;
         final String tera;
-        @Nullable
-        Pokemon reward;
-        @Nullable
-        PokemonEntity copy;
+        final String type;
+        final boolean isHost;
+        final boolean isMax;
+        final @Nullable Pokemon reward;
+        final @Nullable CustomWinScene outside;
+        ServerLevel level;
+        @Nullable PokemonEntity copy; // A copy of the boss that only they can see
+        @Nullable EmptyPokeBallEntity ball;
         Stage stage = Stage.WAIT;
-        long at;
-        long reaskAt = -1;
-        long free = -1;
+        long stageTime = tick;
+        long battleEndedAt = -1;
+        long askAgainAt = -1;
         long poofAt = -1;
-        long catchAt;
-        boolean host, max;
-        long sceneEnd;
-        boolean success;
-        boolean itemShown;
-        boolean given, dressed, swapped, pokemonGiven, teraShown, recalled;
-        @Nullable
-        EmptyPokeBallEntity ball;
-        int flight;
-        float scale;
-        Set<String> aspects = Set.of();
-        String type;
-        @Nullable
-        Outside outside;
-        boolean begun, exp, changed;
-        boolean away;
-        Vec3 out = Vec3.ZERO;
-        long shownAt;
-        boolean handed, held;
-        boolean owed;
+        long catchStartedAt;
+        long sceneEndsAt;
+        long rewardsShownAt;
+        int flightTicksLeft;
+        boolean begun;
+        boolean copyCreated;
+        boolean bossHidden;
+        boolean keepsTeraLook;
+        boolean isCaught;
+        boolean recalled;
+        boolean isHome;
+        boolean rewardsGiven;
+        boolean pokemonGiven;
+        boolean expGiven;
+        boolean stoneOffered;
+        boolean stoneInHand;
+        boolean looksLikeBoss;
+        boolean heldItemVisible;
+        float ownScale;
+        Set<String> ownAspects = Set.of();
+        Vec3 homePos = Vec3.ZERO;
 
-        Win(UUID player, RaidBoss raidBoss, PokemonEntity boss, Component name, int stars, String tera, @Nullable Pokemon reward, long at) {
-            this.player = player;
+        Win(ServerPlayer player, RaidBoss raidBoss, PokemonEntity boss, String tera, @Nullable Pokemon reward, boolean isHost,
+                @Nullable CustomWinScene outside) {
+            this.player = player.getUUID();
             this.raidBoss = raidBoss;
             this.boss = boss;
-            this.level = (ServerLevel) boss.level();
-            this.name = name;
-            this.stars = stars;
             this.tera = tera;
-            this.type = tera;
             this.reward = reward;
-            this.at = at;
-            this.max = level.dimension().location().toString().equals(RAID_DIMENSION) && MaxCatch.on(level, boss.position());
+            this.isHost = isHost;
+            this.outside = outside;
+            level = (ServerLevel) boss.level();
+            name = boss.getPokemon().getSpecies().getTranslatedName();
+            stars = WinRewards.getStars(raidBoss);
+            Pokemon rewardPokemon = reward == null ? boss.getPokemon() : reward;
+            type = outside == null ? tera : rewardPokemon.getPrimaryType().getName().toLowerCase(Locale.ROOT);
+            isMax = SvRaidReturn.isInRaid(level) && MaxCatch.isInMaxDen(level, boss.position());
         }
-    }
 
-    private static final Map<UUID, Win> WINS = new ConcurrentHashMap<>();
-    private static final Map<UUID, Vec3> LAST_BOSS = new ConcurrentHashMap<>();
-
-    static @Nullable Vec3 lastBossSpot(UUID player) {
-        return LAST_BOSS.get(player);
-    }
-
-    static boolean inWin(Entity boss) {
-        if (WINS.isEmpty() || boss.getServer() == null) return false;
-        for (Win win : WINS.values()) {
-            if (win.boss != boss) continue;
-            ServerPlayer player = boss.getServer().getPlayerList().getPlayer(win.player);
-            if (player != null && !player.isRemoved() && player.level() == boss.level()) return true;
+        boolean hasCopy() { return copy != null && !copy.isRemoved(); }
+        Entity getShownEntity() {
+            return hasCopy() ? copy : boss;
         }
-        return false;
+        boolean isCatching() { return stage == Stage.CATCH || stage == Stage.BALL; }
     }
 
-    static @Nullable PokemonEntity copyOf(UUID player) {
-        Win win = WINS.get(player);
-        return win == null || win.copy == null || win.copy.isRemoved() ? null : win.copy;
-    }
-
-    private static final Map<Entity, Set<UUID>> HIDDEN = Collections.synchronizedMap(new WeakHashMap<>());
-    private static final Set<UUID> PREVIEW = ConcurrentHashMap.newKeySet();
-    private static @Nullable RaidInstance stopping;
-    private static final Set<RaidInstance> STANDING = Collections.newSetFromMap(new WeakHashMap<>());
-    private static final List<ServerPlayer> STOPPING = new ArrayList<>();
-    private static final Map<UUID, Pokemon> CLAIMED = new HashMap<>();
-    private static final Map<RaidInstance, Set<UUID>> WON = new WeakHashMap<>();
-    private static long tick;
+    static final Map<UUID, Win> WINS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Vec3> LAST_BOSS_POS = new ConcurrentHashMap<>();
+    static final Map<Entity, Set<UUID>> HIDDEN_FROM = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<RaidInstance, Set<UUID>> RAID_WINNERS = new WeakHashMap<>();
+    private static final Set<RaidInstance> STANDING_RAIDS = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final List<ServerPlayer> STOPPING_PLAYERS = new ArrayList<>();
+    private static final Map<UUID, Pokemon> CLAIMED_REWARDS = new HashMap<>();
+    private static @Nullable RaidInstance stoppingRaid;
+    static long tick;
 
     public static void register() {
-        PayloadTypeRegistry.playS2C().register(Catch.TYPE, Catch.CODEC);
-        PayloadTypeRegistry.playS2C().register(Rewards.TYPE, Rewards.CODEC);
-        PayloadTypeRegistry.playC2S().register(Next.TYPE, Next.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(Next.TYPE, (payload, context) -> next(context.player()));
+        Packets.registerToClient(CatchPacket.TYPE, CatchPacket.CODEC);
+        Packets.registerToClient(Rewards.TYPE, Rewards.CODEC);
+        Packets.registerToServer(NextPacket.TYPE, NextPacket.CODEC, (payload, context) -> onNext(context.player()));
         SvRaidReturn.register();
         KeptItems.register();
         SvRaidFx.register();
         MaxCatch.register();
         TeraCatch.register();
-        SvRaidRewards.init();
-        SvRaidExp.init();
+        SvRaidRewards.register();
+        SvRaidExp.register();
         SvRaidStars.init();
-        SvRaidCleanup.init();
+        SvRaidCleanup.register();
         ServerTickEvents.END_SERVER_TICK.register(SvRaidWin::tick);
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> left(handler.getPlayer(), "logged out"));
+        // Whatever they caught has to be in the party by now since Cobblemon saves it straight after
+        PlatformEvents.SERVER_PLAYER_LOGOUT.subscribe(Priority.HIGH, event -> {
+            onPlayerLeft(event.getPlayer());
+            return Unit.INSTANCE;
+        });
+
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             for (Win win : List.copyOf(WINS.values())) {
-                ServerPlayer player = win.outside == null ? null : server.getPlayerList().getPlayer(win.player);
-                if (player != null) left(player, "stopped with the server");
+                ServerPlayer player = null;
+                if (win.outside != null) player = server.getPlayerList().getPlayer(win.player);
+                if (player != null) onPlayerLeft(player);
             }
         });
-        ServerLifecycleEvents.SERVER_STOPPED.register(stopped -> {
-            WINS.clear();
-            HIDDEN.clear();
-            PREVIEW.clear();
-            LAST_BOSS.clear();
-            WON.clear();
-            STANDING.clear();
-            stopping = null;
+
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            for (Map<?, ?> map : List.of(WINS, HIDDEN_FROM, LAST_BOSS_POS, RAID_WINNERS)) map.clear();
+            STANDING_RAIDS.clear();
+            stoppingRaid = null;
         });
         CobblemonEvents.THROWN_POKEBALL_HIT.subscribe(Priority.HIGHEST, event -> {
-            PokemonEntity target = event.getPokemon();
-            if (byCopy(target) != null || !HIDDEN.isEmpty() && HIDDEN.containsKey(target)) event.cancel();
-            return Unit.INSTANCE;
+            if (findWinByCopy(event.getPokemon()) != null || HIDDEN_FROM.containsKey(event.getPokemon())) event.cancel();
         });
         CobblemonEvents.POKE_BALL_CAPTURE_CALCULATED.subscribe(Priority.LOWEST, event -> {
-            Win win = byCopy(event.getPokemonEntity());
-            if (win != null && win.stage == Stage.BALL) {
-                event.setCaptureResult(new CaptureContext(3, true, false));
-                RaidDenPlus.LOGGER.debug("{}'s ball: a sure catch", event.getThrower().getName().getString());
-            }
-            return Unit.INSTANCE;
+            Win win = findWinByCopy(event.getPokemonEntity());
+            if (win != null && win.stage == Stage.BALL) event.setCaptureResult(new CaptureContext(3, true, false));
         });
+
         CobblemonEvents.POKEMON_CAPTURED.subscribe(Priority.HIGHEST, event -> {
             ServerPlayer player = event.getPlayer();
             Win win = WINS.get(player.getUUID());
-            if (win == null || win.stage != Stage.CATCH && win.stage != Stage.BALL || win.reward == null
-                    || !win.reward.getUuid().equals(event.getPokemon().getUuid()))
-                return Unit.INSTANCE;
-            undress(win);
+            if (win == null || !win.isCatching() || win.reward == null || !win.reward.getUuid().equals(event.getPokemon().getUuid())) {
+                return;
+            }
+            RaidCatching.restoreLook(win);
             win.copy = null;
             win.pokemonGiven = true;
             if (win.outside != null) RogueMark.give(event.getPokemon());
             win.stage = Stage.CAUGHT;
-            win.at = tick;
-            quietRecall(player, win, "caught");
-            RaidDenPlus.LOGGER.debug("{} caught {} (level {}, Tera {})", player.getName().getString(),
-                    event.getPokemon().getSpecies().getName(), event.getPokemon().getLevel(), win.tera);
-            return Unit.INSTANCE;
+            recallQuietly(player, win);
         });
+
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> !(entity instanceof ServerPlayer player)
-                || source.is(DamageTypeTags.BYPASSES_INVULNERABILITY) || !safe(player));
-        AttackBlockCallback.EVENT
-                .register((player, level, hand, pos, side) -> busy(player) ? InteractionResult.FAIL : InteractionResult.PASS);
-        AttackEntityCallback.EVENT
-                .register((player, level, hand, entity, hit) -> busy(player) ? InteractionResult.FAIL : InteractionResult.PASS);
-        UseBlockCallback.EVENT.register((player, level, hand, hit) -> busy(player) ? InteractionResult.FAIL : InteractionResult.PASS);
-        UseEntityCallback.EVENT
-                .register((player, level, hand, entity, hit) -> busy(player) ? InteractionResult.FAIL : InteractionResult.PASS);
-        UseItemCallback.EVENT.register((player, level, hand) -> busy(player) ? InteractionResultHolder.fail(player.getItemInHand(hand))
-                : InteractionResultHolder.pass(player.getItemInHand(hand)));
-        DevCommands.register(dev -> dev.then(command())
-                .then(hpCommand())
-                .then(shinyCommand())
-                .then(previewCommand())
-                .then(MaxCatch.command())
-                .then(TeraCatch.command()));
+                || source.is(DamageTypeTags.BYPASSES_INVULNERABILITY) || !isSafe(player));
+        AttackBlockCallback.EVENT.register((player, level, hand, pos, side) -> blockInteraction(player));
+        AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) -> blockInteraction(player));
+        UseBlockCallback.EVENT.register((player, level, hand, hit) -> blockInteraction(player));
+        UseEntityCallback.EVENT.register((player, level, hand, entity, hit) -> blockInteraction(player));
+        UseItemCallback.EVENT.register((player, level, hand) -> new InteractionResultHolder<>(blockInteraction(player),
+                player.getItemInHand(hand)));
+        if (DevBuild.isDevBuild()) DevCommands.register(SvRaidWin::addDevCommands);
     }
 
-    public static boolean keeps(@Nullable Entity entity) {
-        if (!(entity instanceof PokemonEntity pokemon) || entity.level().isClientSide()) return false;
-        if (!entity.level().dimension().location().toString().equals(RAID_DIMENSION) || !entity.level().isLoaded(entity.blockPosition()))
-            return false;
-        return ((IRaidAccessor) pokemon).crd_getRaidId() != null
-                && (SvRaidDens.isOurs(entity.level(), entity.position()) || MegaRaids.regular(entity));
+    private static void addDevCommands(LiteralArgumentBuilder<CommandSourceStack> dev) {
+        var stars = Commands.argument("stars", IntegerArgumentType.integer(1, 7));
+        var type = Commands.argument("type", StringArgumentType.word());
+        dev.then(Commands.literal("raidwin").executes(context -> hurtCommand(context, 0)));
+        dev.then(Commands.literal("raidhp")
+                .then(Commands.argument("percent", IntegerArgumentType.integer(1, 99))
+                        .executes(context -> hurtCommand(context, IntegerArgumentType.getInteger(context, "percent")))));
+        dev.then(Commands.literal("raidshiny")
+                .executes(context -> WinRewards.testShinyRolls(context, 20000))
+                .then(Commands.argument("rolls", IntegerArgumentType.integer(1, 200000))
+                        .executes(context -> WinRewards.testShinyRolls(context, IntegerArgumentType.getInteger(context, "rolls")))));
+        dev.then(Commands.literal("raidrewards").executes(context -> WinRewards.previewRewards(context, 6, "electric"))
+                .then(stars.executes(context -> WinRewards.previewRewards(context, SvRaidRewards.getStars(context), "electric"))
+                .then(type.executes(context -> WinRewards.previewRewards(context, SvRaidRewards.getStars(context),
+                StringArgumentType.getString(context, "type"))))));
+
+        dev.then(MaxCatch.createDevCommand()).then(TeraCatch.command());
     }
 
-    public static boolean holdsUp(PokemonEntity entity, Pokemon pokemon) {
-        return pokemon.getCurrentHealth() <= 0 && keeps(entity);
+    public static boolean keepsBoss(@Nullable Entity entity) {
+        if (!(entity instanceof PokemonEntity) || entity.level().isClientSide()) return false;
+        if (!SvRaidReturn.isInRaid(entity.level()) || !entity.level().isLoaded(entity.blockPosition())) return false;
+        return ((IRaidAccessor) entity).crd_getRaidId() != null
+                && (SvRaidDens.isInOurDen(entity.level(), entity.position()) || MegaRaids.hasNormalBattles(entity));
     }
 
-    public static boolean skipsFaint(@Nullable PokemonEntity entity, Pokemon pokemon) {
-        if (!keeps(entity)) return false;
-        RaidDenPlus.LOGGER.debug("Raid boss {} (entity {}) at 0 HP stays standing: its faint is skipped", pokemon.getSpecies().getName(),
-                entity.getId());
-        return true;
-    }
-
-    public static void stopping(RaidInstance raid, boolean success) {
+    public static void beforeRaidStops(RaidInstance raid, boolean success) {
         if (!success || raid.isFinished()) return;
-        PokemonEntity boss = raid.getBossEntity();
-        if (!keeps(boss) && MegaRaids.staging(raid) == null) return;
-        stopping = raid;
-        STANDING.add(raid);
-        STOPPING.clear();
-        STOPPING.addAll(raid.session().activePlayers());
-        CLAIMED.clear();
-        List<String> names = new ArrayList<>();
-        for (ServerPlayer player : STOPPING) {
-            names.add(player.getName().getString());
-        }
-        RaidDenPlus.LOGGER.debug("{} beaten in a Scarlet/Violet den by {}: it stays standing; Raid Dens' rewards are replaced",
-                boss.getPokemon().getSpecies().getName(), names);
+        if (!keepsBoss(raid.getBossEntity()) && MegaRaids.getWinScene(raid) == null) return;
+        stoppingRaid = raid;
+        STANDING_RAIDS.add(raid);
+        STOPPING_PLAYERS.clear();
+        STOPPING_PLAYERS.addAll(raid.session().activePlayers());
+        CLAIMED_REWARDS.clear();
     }
 
-    public static boolean keepsStanding(RaidInstance raid) {
-        return raid != null && (raid == stopping || STANDING.contains(raid));
+    public static boolean keepsBossStanding(RaidInstance raid) {
+        return raid != null && (raid == stoppingRaid || STANDING_RAIDS.contains(raid));
     }
 
-    public static boolean claim(ServerPlayer player, @Nullable Pokemon reward) {
-        if (stopping == null || !STOPPING.contains(player)) return false;
-        CLAIMED.put(player.getUUID(), reward);
+    // Raid Dens was about to just hand it over but they have to catch it first
+    public static boolean claimReward(ServerPlayer player, @Nullable Pokemon reward) {
+        if (stoppingRaid == null || !STOPPING_PLAYERS.contains(player)) return false;
+        CLAIMED_REWARDS.put(player.getUUID(), reward);
         return true;
     }
 
-    public static void stopped(RaidInstance raid, boolean success) {
-        if (raid == null || raid != stopping) return;
-        stopping = null;
+    public static void afterRaidStops(RaidInstance raid) {
+        if (raid == null || raid != stoppingRaid) return;
+
+        stoppingRaid = null;
         try {
             PokemonEntity boss = raid.getBossEntity();
-            SvRaidCleanup.kept(boss);
+            SvRaidCleanup.keepBoss(boss);
             RaidBoss raidBoss = raid.boss();
             boss.getPokemon().heal();
-            int stars = stars(raidBoss);
-            String tera = tera(boss.getPokemon());
-            Component name = boss.getPokemon().getSpecies().getTranslatedName();
-            List<ServerPlayer> expTo = new ArrayList<>();
-            for (ServerPlayer player : STOPPING) {
-                if (player.isRemoved() || player.hasDisconnected()) continue;
-                if (player.level() != boss.level()) {
-                    RaidDenPlus.LOGGER.debug("{} isn't in the den any more: no win for them", player.getName().getString());
-                    continue;
-                }
-                if (!WON.computeIfAbsent(raid, r -> new HashSet<>()).add(player.getUUID())) {
-                    RaidDenPlus.LOGGER.debug("{} has already won this raid", player.getName().getString());
-                    continue;
-                }
-                Pokemon reward = CLAIMED.get(player.getUUID());
-                if (reward == null) reward = buildReward(raidBoss, player);
-                Outside stage = MegaRaids.staging(raid);
-                if (stage != null) {
-                    outside(player, raidBoss, boss, stars, SvRaidAccess.hosted(raid, player), reward, stage);
+            String tera = WinRewards.getTera(boss.getPokemon());
+            List<ServerPlayer> expPlayers = new ArrayList<>();
+            for (ServerPlayer player : STOPPING_PLAYERS) {
+                if (player.isRemoved() || player.hasDisconnected() || player.level() != boss.level()) continue;
+                if (!RAID_WINNERS.computeIfAbsent(raid, key -> new HashSet<>()).add(player.getUUID())) continue;
+                Pokemon reward = CLAIMED_REWARDS.get(player.getUUID());
+                if (reward == null) reward = WinRewards.buildReward(raidBoss, player);
+                CustomWinScene outside = MegaRaids.getWinScene(raid);
+                boolean isHost = SvRaidAccess.isHost(raid, player);
+                if (outside != null) {
+                    if (WINS.containsKey(player.getUUID())) continue;
+                    if (reward != null) reward.setTeraType(TeraTypes.forElementalType(reward.getPrimaryType()));
+                    addWin(player, new Win(player, raidBoss, boss, "", reward, isHost, outside));
                     continue;
                 }
                 if (reward != null && !MaxRaids.isMaxDen(boss.level(), boss.position())) {
@@ -418,911 +350,324 @@ public final class SvRaidWin {
                                 e.toString());
                     }
                 }
-                Win win = new Win(player.getUUID(), raidBoss, boss, name, stars, tera, reward, tick);
-                win.host = SvRaidAccess.hosted(raid, player);
-                WINS.put(player.getUUID(), win);
-                LAST_BOSS.put(player.getUUID(), boss.position());
-                expTo.add(player);
+                Win win = new Win(player, raidBoss, boss, tera, reward, isHost, null);
+                addWin(player, win);
+                expPlayers.add(player);
                 BattleHold.lock(player);
-                SvRaidFx.play(player, SvRaidFx.BEATEN, boss, boss.position(), tera, name, 0);
-                RaidDenPlus.LOGGER.debug("{}: {} star(s), Tera {}, reward {} (level {})", player.getName().getString(), stars, tera,
-                        reward == null ? "none" : reward.getSpecies().getName(), reward == null ? 0 : reward.getLevel());
+                SvRaidFx.playScene(player, SvRaidFx.BEATEN, boss, boss.position(), tera, win.name, 0);
             }
-            for (PokemonBattle battle : new ArrayList<>(raid.getBattles())) {
-                if (!battle.getEnded()) battle.stop();
-            }
-            SvRaidExp.won(expTo, boss.getPokemon(), stars);
+            for (PokemonBattle battle : new ArrayList<>(raid.getBattles())) if (!battle.getEnded()) battle.stop();
+            SvRaidExp.giveToWinners(expPlayers, boss.getPokemon(), WinRewards.getStars(raidBoss));
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't start the raid win for {}; they get no reward",
-                    STOPPING.stream().map(p -> p.getName().getString()).toList(), e);
+                    STOPPING_PLAYERS.stream().map(player -> player.getName().getString()).toList(), e);
         } finally {
-            STOPPING.clear();
-            CLAIMED.clear();
+            STOPPING_PLAYERS.clear();
+            CLAIMED_REWARDS.clear();
         }
     }
 
-    public interface Outside {
-        String card();
-
-        boolean copyDue();
-
-        boolean changeDue();
-
-        boolean askDue(ServerPlayer player);
-
-        void leaves(ServerPlayer player);
-
-        int fades();
-
-        boolean homeDue(ServerPlayer player);
-
-        void outside(ServerPlayer player);
-
-        boolean stoneDue(ServerPlayer player);
-
-        boolean rewardsDue(ServerPlayer player);
-
-        @Nullable
-        String stone();
-
-        Component boss();
-
-        void home(ServerPlayer player);
-
-        void left(ServerPlayer player);
-    }
-
-    private static void outside(ServerPlayer player, RaidBoss raidBoss, PokemonEntity boss, int stars, boolean host,
-            @Nullable Pokemon reward, Outside outside) {
-        if (WINS.containsKey(player.getUUID())) return;
-        Pokemon shown = reward != null ? reward : boss.getPokemon();
-        if (reward != null) reward.setTeraType(TeraTypes.forElementalType(reward.getPrimaryType()));
-        Win win = new Win(player.getUUID(), raidBoss, boss, boss.getPokemon().getSpecies().getTranslatedName(), stars, "", reward, tick);
-        win.type = shown.getPrimaryType().getName().toLowerCase(Locale.ROOT);
-        win.host = host;
-        win.outside = outside;
+    private static void addWin(ServerPlayer player, Win win) {
         WINS.put(player.getUUID(), win);
-        LAST_BOSS.put(player.getUUID(), boss.position());
-        RaidDenPlus.LOGGER.debug("{}: {} star(s), a Mega raid, reward {} {} (level {})", player.getName().getString(), stars,
-                reward == null ? "none" : reward.getSpecies().getName(), reward == null ? "" : reward.getAspects(),
-                reward == null ? 0 : reward.getLevel());
+        LAST_BOSS_POS.put(player.getUUID(), win.boss.position());
     }
 
-    public static void begins(ServerPlayer player) {
+    public static void beginWin(ServerPlayer player) {
         Win win = WINS.get(player.getUUID());
         if (win == null || win.outside == null || win.begun) return;
         win.begun = true;
-        win.at = tick;
+        win.stageTime = tick;
         if (player.level() == win.level && !player.isDeadOrDying()) BattleHold.lock(player);
-        exp(player, win);
+        WinRewards.giveExp(player, win);
     }
 
-    public static @Nullable Outside outside(UUID player) {
-        Win win = WINS.get(player);
-        return win == null ? null : win.outside;
+    static @Nullable Vec3 getLastBossPos(UUID player) { return LAST_BOSS_POS.get(player); }
+    public static boolean hasWin(UUID player) { return WINS.containsKey(player); }
+    static boolean isWinning(ServerPlayer player) { return hasWin(player.getUUID()); }
+
+    public static boolean isRaiding(ServerPlayer player) {
+        if (isWinning(player)) return true;
+        RaidInstance raid = SvRaidAccess.getRaidOf(player);
+        return raid != null && SvRaidAccess.isInOurDen(raid);
     }
 
-    private static boolean safe(ServerPlayer player) {
-        Win win = WINS.get(player.getUUID());
-        return win != null && win.away && (win.stage != Stage.REWARDS || tick - win.shownAt < SAFE_READING);
-    }
-
-    private static boolean busy(Player player) {
-        Win win = player instanceof ServerPlayer ? WINS.get(player.getUUID()) : null;
-        return win != null && win.outside != null && win.stage != Stage.CATCH && win.stage != Stage.REWARDS;
-    }
-
-    public static boolean going(UUID player) {
-        return WINS.containsKey(player);
-    }
-
-    private static void exp(ServerPlayer player, Win win) {
-        if (win.outside == null || win.exp) return;
-        win.exp = true;
-        SvRaidExp.won(List.of(player), win.boss.getPokemon(), win.stars);
-    }
-
-    private static boolean waits(ServerPlayer player, Win win) {
-        return win.outside != null && (!win.begun || player.isDeadOrDying());
-    }
-
-    public static boolean hiddenFrom(Entity entity, ServerPlayer viewer) {
-        if (!HIDDEN.isEmpty()) {
-            Set<UUID> from = HIDDEN.get(entity);
-            if (from != null && from.contains(viewer.getUUID())) return true;
-        }
-        if (!WINS.isEmpty() && entity instanceof EmptyPokeBallEntity ball && ball.getOwner() instanceof ServerPlayer thrower
-                && thrower != viewer) {
-            Win win = WINS.get(thrower.getUUID());
-            return win != null && (win.stage == Stage.CATCH || win.stage == Stage.BALL || win.stage == Stage.CAUGHT);
+    static boolean isBossOfWin(Entity boss) {
+        if (boss.getServer() == null) return false;
+        for (Win win : WINS.values()) {
+            ServerPlayer player = null;
+            if (win.boss == boss) player = boss.getServer().getPlayerList().getPlayer(win.player);
+            if (player != null && !player.isRemoved() && player.level() == boss.level()) return true;
         }
         return false;
     }
 
-    private static void hide(Win win) {
-        HIDDEN.computeIfAbsent(win.boss, e -> ConcurrentHashMap.newKeySet()).add(win.player);
-        SoloEntities.refresh(win.boss);
+    static @Nullable PokemonEntity getCopy(UUID player) {
+        Win win = WINS.get(player);
+        if (win != null && win.hasCopy()) return win.copy;
+        return null;
+    }
+
+    static @Nullable Win findWinByCopy(@Nullable Entity entity) {
+        if (entity == null) return null;
+        return WINS.values().stream().filter(win -> win.copy == entity).findFirst().orElse(null);
+    }
+
+    public static @Nullable CustomWinScene getOutside(UUID player) {
+        Win win = WINS.get(player);
+        if (win == null) return null;
+        return win.outside;
+    }
+
+    private static boolean isSafe(ServerPlayer player) {
+        Win win = WINS.get(player.getUUID());
+        return win != null && win.isHome && (win.stage != Stage.REWARDS || tick - win.rewardsShownAt < SAFE_READING_TICKS);
+    }
+
+    private static InteractionResult blockInteraction(Player player) {
+        Win win = player instanceof ServerPlayer ? WINS.get(player.getUUID()) : null;
+        boolean isBusy = win != null && win.outside != null && win.stage != Stage.CATCH && win.stage != Stage.REWARDS;
+        return isBusy ? InteractionResult.FAIL : InteractionResult.PASS;
+    }
+
+    public static boolean isHiddenFrom(Entity entity, ServerPlayer viewer) {
+        Set<UUID> hiddenPlayers = HIDDEN_FROM.get(entity);
+        if (hiddenPlayers != null && hiddenPlayers.contains(viewer.getUUID())) return true;
+        if (!(entity instanceof EmptyPokeBallEntity ball) || !(ball.getOwner() instanceof ServerPlayer thrower) || thrower == viewer) {
+            return false;
+        }
+        Win win = WINS.get(thrower.getUUID());
+        return win != null && (win.isCatching() || win.stage == Stage.CAUGHT);
+    }
+
+    private static void hideBoss(Win win) {
+        HIDDEN_FROM.computeIfAbsent(win.boss, entity -> ConcurrentHashMap.newKeySet()).add(win.player);
+        SoloEntities.refreshViewers(win.boss);
     }
 
     private static void tick(MinecraftServer server) {
         tick++;
-        if (tick % 200 == 0 && !HIDDEN.isEmpty()) {
-            synchronized (HIDDEN) {
-                HIDDEN.keySet().removeIf(Entity::isRemoved);
+        if (tick % 200 == 0) {
+            synchronized (HIDDEN_FROM) {
+                HIDDEN_FROM.keySet().removeIf(Entity::isRemoved);
             }
         }
-        if (WINS.isEmpty()) return;
         for (Win win : List.copyOf(WINS.values())) {
             ServerPlayer player = server.getPlayerList().getPlayer(win.player);
-            if (player == null) {
-                if (!win.owed) WINS.remove(win.player);
-                continue;
+            if (player == null) WINS.remove(win.player);
+            else if (win.stage != Stage.REWARDS && (player.level() != win.level
+                    || win.isHome && player.position().distanceToSqr(win.homePos) > MAX_HOME_DISTANCE * MAX_HOME_DISTANCE)) {
+                onPlayerLeft(player);
+            } else if (win.outside == null || win.begun && !player.isDeadOrDying()) tickWin(player, win);
+        }
+    }
+
+    private static void tickWin(ServerPlayer player, Win win) {
+        switch (win.stage) {
+            case WAIT -> tickBeaten(player, win, tick - win.stageTime);
+            case ASK -> {
+                BattleHold.lock(player);
+                if (win.askAgainAt < 0 || tick < win.askAgainAt) return;
+                win.askAgainAt = -1;
+                RaidCatching.askToCatch(player, win);
             }
-            if (win.owed) {
-                if (!player.isDeadOrDying()) left(player, "is up again");
-                continue;
+            case CATCH -> {
+                if (!win.hasCopy()) RaidCatching.spawnCopy(player, win);
+                if (win.copy == null) {
+                    RaidCatching.endCatch(player, win);
+                    return;
+                }
+                if (win.ball == null && tick - win.catchStartedAt == THROW_DELAY_TICKS) RaidCatching.throwBallForPlayer(player, win);
+                if (win.stage == Stage.CATCH && win.hasCopy()) {
+                    if (win.outside != null) RaidCatching.tickFlight(player, win, win.copy);
+                    else RaidCatching.startThrownScene(player, win);
+                }
+                if (win.stage == Stage.CATCH && win.ball == null) RaidCatching.tickThrowWait(player, win);
             }
-            if (win.stage != Stage.REWARDS
-                    && (player.level() != win.level || win.away && player.position().distanceToSqr(win.out) > GONE * GONE)) {
-                left(player, "left the den");
-                continue;
+            case BALL -> {
+                RaidCatching.returnSpareBalls(player, win);
+                if (win.outside == null) {
+                    if (tick >= win.sceneEndsAt) RaidCatching.finishCatchScene(player, win);
+                } else if (win.ball == null || win.ball.isRemoved() || win.ball.getCaptureState() == CaptureState.BROKEN_FREE
+                        || tick - win.stageTime >= MAX_CATCH_TICKS) RaidCatching.finishCatch(player, win);
             }
-            if (waits(player, win)) continue;
-            switch (win.stage) {
-                case WAIT -> {
-                    BattleHold.lock(player);
-                    PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
-                    if (battle != null) {
-                        win.free = -1;
-                        if (tick - win.at > BATTLE_STOP && !battle.getEnded()) battle.stop();
-                    } else if (win.free < 0) {
-                        win.free = tick;
-                        if (win.outside == null) quietRecall(player, win, "gone with the battle (the win)");
-                    } else if (win.outside != null) {
-                        outsideScene(player, win);
-                    } else if (!win.swapped && (tick - win.at >= BEATEN_SWAP || win.boss.isRemoved())) {
-                        swap(player, win, tick - win.at < BEATEN_SWAP);
-                    } else if (win.teraShown && tick - win.at >= BEATEN_SWAP) {
-                        win.teraShown = false;
-                        if (win.reward != null) {
-                            Set<String> look = new HashSet<>(win.reward.getForcedAspects());
-                            look.removeIf(a -> SvRaidIntro.teraLook(a) || a.equals("msd:dmax") || a.equals(MaxRaids.GMAX_LOOK));
-                            win.reward.setForcedAspects(look);
-                        }
-                        RaidDenPlus.LOGGER.debug("{}: the copy's Tera look off (the beaten scene's frame 85)",
-                                player.getName().getString());
-                    } else if (win.swapped && win.stage == Stage.WAIT && tick - win.at >= BEATEN_TICKS && tick - win.free >= ASK_AFTER) {
-                        ask(player, win);
-                    }
+            case CAUGHT -> RaidCatching.endCatch(player, win);
+            case POOF -> {
+                if (win.poofAt >= 0 && tick >= win.poofAt) {
+                    win.poofAt = -1;
+                    playPoof(player, win.getShownEntity());
+                    RaidCatching.removeCopy(win);
+                    recallQuietly(player, win);
                 }
-                case ASK -> {
-                    BattleHold.lock(player);
-                    if (win.reaskAt >= 0 && tick >= win.reaskAt) {
-                        win.reaskAt = -1;
-                        question(player, win);
-                    }
+                if (win.poofAt < 0 && tick >= win.stageTime) RaidCatching.endCatch(player, win);
+            }
+            case LEAVING -> {
+                if (!win.outside.isHomeDue(player)) return;
+                win.outside.sendHome(player);
+                win.isHome = true;
+                win.level = player.serverLevel();
+                win.homePos = player.position();
+                win.stage = Stage.HOME;
+                BattleHold.lock(player);
+                win.outside.onArrivedHome(player);
+            }
+            case HOME -> {
+                if (!win.stoneOffered && !win.rewardsGiven && win.outside.isStoneDue(player)) {
+                    win.stoneOffered = true;
+                    win.stoneInHand = SvRaidRewards.putInHand(player, win.outside.getStone());
                 }
-                case CATCH -> {
-                    if (win.copy == null || win.copy.isRemoved()) {
-                        spawnCopy(player, win);
-                        if (win.copy == null) over(player, win);
-                    }
-                    if (win.stage == Stage.CATCH && win.ball == null && tick - win.catchAt == THROW_AFTER) throwForThem(player, win);
-                    if (win.stage == Stage.CATCH && win.copy != null && !win.copy.isRemoved()) {
-                        if (win.outside != null) {
-                            flight(player, win, win.copy);
-                        } else {
-                            thrown(player, win, win.copy);
-                        }
-                    }
-                    if (win.stage == Stage.CATCH && win.ball == null) catchWait(player, win);
-                }
-                case BALL -> {
-                    spares(player, win);
-                    if (win.outside != null) {
-                        catching(player, win);
-                    } else if (tick >= win.sceneEnd) {
-                        sceneDone(player, win);
-                    }
-                }
-                case CAUGHT -> {
-                    if (tick >= win.at) over(player, win);
-                }
-                case POOF -> {
-                    if (win.poofAt >= 0 && tick >= win.poofAt) {
-                        win.poofAt = -1;
-                        PokemonEntity copy = win.copy;
-                        if (copy != null && !copy.isRemoved()) {
-                            poof(player, copy.position(), copy.getBbWidth(), copy.getBbHeight());
-                        } else {
-                            poof(player, win.boss.position(), win.boss.getBbWidth(), win.boss.getBbHeight());
-                        }
-                        SoloEntities.remove(player.getUUID(), KEY);
-                        win.copy = null;
-                        undress(win);
-                        quietRecall(player, win, "gone in its puff of smoke");
-                    }
-                    if (win.poofAt < 0 && tick >= win.at) over(player, win);
-                }
-                case LEAVING -> {
-                    if (win.outside.homeDue(player)) goesHome(player, win);
-                }
-                case HOME -> {
-                    if (!win.handed && !win.given && win.outside.stoneDue(player)) {
-                        win.handed = true;
-                        win.held = SvRaidRewards.hand(player, win.outside.stone());
-                    }
-                    if (win.outside.rewardsDue(player)) rewards(player, win);
-                }
-                case REWARDS -> {
-                    if (win.away && tick - win.shownAt >= SAFE_READING
-                            && !player.level().dimension().location().toString().equals(RAID_DIMENSION))
-                        WINS.remove(win.player);
+                if (win.outside.areRewardsDue(player)) WinRewards.showRewards(player, win);
+            }
+            case REWARDS -> {
+                if (win.isHome && tick - win.rewardsShownAt >= SAFE_READING_TICKS && !SvRaidReturn.isInRaid(player.level())) {
+                    WINS.remove(win.player);
                 }
             }
         }
     }
 
-    private static void outsideScene(ServerPlayer player, Win win) {
-        if (!win.swapped && win.outside.copyDue()) {
-            win.swapped = true;
-            spawnCopy(player, win);
-            RaidDenPlus.LOGGER.debug("{}: their copy of {} is there ({})", player.getName().getString(), win.name.getString(),
-                    win.copy == null ? "none made" : "entity " + win.copy.getId());
-        }
-        if (win.swapped && !win.changed && win.outside.changeDue()) {
-            win.changed = true;
-            hide(win);
-        }
-        if (!win.changed || !win.outside.askDue(player)) return;
-        if (win.copy != null) {
-            ask(player, win);
-        } else {
-            over(player, win);
-        }
-    }
-
-    private static void over(ServerPlayer player, Win win) {
-        if (win.outside == null) {
-            rewards(player, win);
-            return;
-        }
-        SoloEntities.remove(win.player, KEY);
-        win.copy = null;
-        undress(win);
-        win.stage = Stage.LEAVING;
-        win.outside.leaves(player);
-    }
-
-    private static void goesHome(ServerPlayer player, Win win) {
-        win.outside.home(player);
-        win.away = true;
-        win.level = player.serverLevel();
-        win.out = player.position();
-        win.stage = Stage.HOME;
+    private static void tickBeaten(ServerPlayer player, Win win, long age) {
         BattleHold.lock(player);
-        win.outside.outside(player);
+        PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
+        if (battle != null) {
+            win.battleEndedAt = -1;
+            if (age > MAX_BATTLE_TICKS && !battle.getEnded()) battle.stop();
+        } else if (win.battleEndedAt < 0) {
+            win.battleEndedAt = tick;
+            if (win.outside == null) recallQuietly(player, win);
+        } else if (win.outside != null) {
+            tickOutsideScene(player, win);
+        } else if (!win.copyCreated && (age >= BEATEN_SWAP_TICKS || win.boss.isRemoved())) {
+            win.copyCreated = true;
+            hideBoss(win);
+            win.keepsTeraLook = age < BEATEN_SWAP_TICKS;
+            RaidCatching.spawnCopy(player, win);
+            if (win.copy != null) return;
+            playPoof(player, win.boss);
+            win.stage = Stage.POOF;
+            win.stageTime = tick + POOF_TO_REWARDS_TICKS;
+        } else if (win.keepsTeraLook && age >= BEATEN_SWAP_TICKS) {
+            win.keepsTeraLook = false;
+            if (win.reward == null) return;
+            Set<String> aspects = new HashSet<>(win.reward.getForcedAspects());
+            aspects.removeIf(RaidCatching::isRaidLook);
+            win.reward.setForcedAspects(aspects);
+        } else if (age >= BEATEN_TICKS && tick - win.battleEndedAt >= ASK_DELAY_TICKS) RaidCatching.askToCatch(player, win);
     }
 
-    private static void swap(ServerPlayer player, Win win, boolean early) {
-        win.swapped = true;
-        hide(win);
-        win.teraShown = early;
-        spawnCopy(player, win);
-        RaidDenPlus.LOGGER.debug("{}: their copy of {} stands in ({}){}", player.getName().getString(), win.name.getString(),
-                win.copy == null ? "none made" : "entity " + win.copy.getId(),
-                early ? ", early: the boss was already gone, in its Tera look till frame 85" : "");
-        if (win.copy == null) noCopy(player, win);
-    }
-
-    private static void noCopy(ServerPlayer player, Win win) {
-        poof(player, win.boss.position(), win.boss.getBbWidth(), win.boss.getBbHeight());
-        win.stage = Stage.POOF;
-        win.at = tick + POOF_TO_REWARDS;
-        RaidDenPlus.LOGGER.debug("{}: no reward Pokémon, so no question; the rewards", player.getName().getString());
-    }
-
-    private static void ask(ServerPlayer player, Win win) {
-        win.stage = Stage.ASK;
-        boolean balls = question(player, win);
-        RaidDenPlus.LOGGER.debug("{} asked whether to capture {}{}", player.getName().getString(), win.name.getString(),
-                balls ? "" : " (no Poké Balls: No alone)");
-    }
-
-    private static boolean question(ServerPlayer player, Win win) {
-        boolean balls = hasBalls(player);
-        if (!balls) {
-            player.displayClientMessage(Component.translatable("raid_den_plus.sv_raid.no_balls").withStyle(ChatFormatting.RED), true);
+    private static void tickOutsideScene(ServerPlayer player, Win win) {
+        if (!win.copyCreated && win.outside.isCopyDue()) {
+            win.copyCreated = true;
+            RaidCatching.spawnCopy(player, win);
         }
-        String species = win.name.getContents() instanceof TranslatableContents translatable ? translatable.getKey() : win.name.getString();
-        RaidDenNetworkMessages.REWARD_PACKET.accept(player, 1F, species);
-        return balls;
+        if (win.copyCreated && !win.bossHidden && win.outside.isBossSwapDue()) {
+            win.bossHidden = true;
+            hideBoss(win);
+        }
+        if (!win.bossHidden || !win.outside.isAskDue(player)) return;
+        if (win.copy != null) RaidCatching.askToCatch(player, win);
+        else RaidCatching.endCatch(player, win);
     }
 
-    public static boolean respond(ServerPlayer player, boolean catchIt) {
+    public static boolean answerCatchPrompt(ServerPlayer player, boolean wantsCatch) {
         Win win = WINS.get(player.getUUID());
         if (win == null) return false;
         if (win.stage != Stage.ASK) return true;
-        if (catchIt && !hasBalls(player)) {
-            player.displayClientMessage(Component.translatable("raid_den_plus.sv_raid.no_balls").withStyle(ChatFormatting.RED), true);
-            win.reaskAt = tick + CATCH_REASK;
+
+        if (wantsCatch && !CarriedBalls.any(player)) {
+            RaidCatching.sayNoBalls(player);
+            win.askAgainAt = tick + NO_BALLS_ASK_AGAIN_TICKS;
             return true;
         }
-        answer(player, catchIt ? YES : NO);
-        return true;
-    }
-
-    private static void spawnCopy(ServerPlayer player, Win win) {
-        Pokemon reward = win.reward;
-        if (reward == null) {
-            win.copy = null;
-            return;
-        }
-        if (win.boss.isRemoved()) {
-            RaidDenPlus.LOGGER.debug("{}: the boss entity is already gone ({}); their copy goes where it stood",
-                    player.getName().getString(), win.boss.getRemovalReason());
-        }
-        try {
-            dress(win);
-            PokemonEntity copy = new PokemonEntity(win.level, reward, CobblemonEntities.POKEMON);
-            copy.moveTo(win.boss.getX(), win.boss.getY(), win.boss.getZ(), win.boss.getYRot(), win.boss.getXRot());
-            copy.setYHeadRot(win.boss.getYHeadRot());
-            copy.setYBodyRot(win.boss.yBodyRot);
-            copy.setNoAi(true);
-            copy.setNoGravity(true);
-            copy.setPersistenceRequired();
-            copy.setInvulnerable(true);
-            copy.getEntityData().set(PokemonEntity.getUNBATTLEABLE(), true);
-            copy.getEntityData().set(PokemonEntity.getCOUNTS_TOWARDS_SPAWN_CAP(), false);
-            win.copy = SoloEntities.spawnFor(player.getUUID(), win.level, KEY, copy);
-        } catch (RuntimeException e) {
-            win.copy = null;
-            undress(win);
-            RaidDenPlus.LOGGER.warn("Couldn't create {}'s copy of the raid boss", player.getName().getString(), e);
-        }
-    }
-
-    private static void dress(Win win) {
-        if (win.dressed || win.reward == null) return;
-        Pokemon reward = win.reward;
-        Pokemon boss = win.boss.getPokemon();
-        win.scale = reward.getScaleModifier();
-        win.aspects = new HashSet<>(reward.getForcedAspects());
-        reward.setScaleModifier(boss.getScaleModifier());
-        Set<String> look = new HashSet<>(win.aspects);
-        if (win.outside == null) {
-            for (String aspect : boss.getForcedAspects()) {
-                if (win.teraShown || !SvRaidIntro.teraLook(aspect) && !aspect.equals("msd:dmax") && !aspect.equals(MaxRaids.GMAX_LOOK))
-                    look.add(aspect);
-            }
-        }
-        look.add("raid-boss");
-        reward.setForcedAspects(look);
-        win.itemShown = reward.getHeldItemVisible();
-        if (win.outside != null) reward.setHeldItemVisible(false);
-        win.dressed = true;
-    }
-
-    private static void undress(Win win) {
-        if (!win.dressed || win.reward == null) return;
-        win.reward.setScaleModifier(win.scale);
-        win.reward.setForcedAspects(new HashSet<>(win.aspects));
-        win.reward.setHeldItemVisible(win.itemShown);
-        win.dressed = false;
-    }
-
-    private static void answer(ServerPlayer player, String option) {
-        Win win = WINS.get(player.getUUID());
-        if (win == null || win.stage != Stage.ASK) return;
-        win.reaskAt = -1;
-        if (option.equals(YES) && !hasBalls(player)) {
-            player.displayClientMessage(Component.translatable("raid_den_plus.sv_raid.no_balls").withStyle(ChatFormatting.RED), true);
-            RaidDenPlus.LOGGER.debug("{} said Yes with no Poké Balls: taken as No", player.getName().getString());
-            option = NO;
-        }
-        if (option.equals(YES)) {
-            boolean there = win.copy != null && !win.copy.isRemoved();
-            if (!there) spawnCopy(player, win);
-            win.stage = Stage.CATCH;
-            win.catchAt = tick;
-            ServerPlayNetworking.send(player, new Catch(true));
-            RaidDenPlus.LOGGER.debug("{} chose Catch", player.getName().getString());
-            if (there && win.outside == null) {
-                throwForThem(player, win);
-                if (win.stage == Stage.CATCH) thrown(player, win, win.copy);
-            }
-        } else if (option.equals(NO)) {
-            PokemonEntity copy = win.copy;
-            Entity shown = copy != null && !copy.isRemoved() ? copy : win.boss;
-            SvRaidFx.play(player, SvRaidFx.NO_CATCH, shown, shown.position(), win.tera, win.name, 0);
+        win.askAgainAt = -1;
+        if (!wantsCatch) {
+            SvRaidFx.playScene(player, SvRaidFx.NO_CATCH, win.getShownEntity(), win.getShownEntity().position(), win.tera, win.name, 0);
             win.stage = Stage.POOF;
-            win.poofAt = tick + NO_CATCH_POOF;
-            win.at = tick + NO_CATCH_TICKS - (win.outside == null ? 0 : win.outside.fades() + 2);
-            RaidDenPlus.LOGGER.debug("{} said No: {} glows and goes in a puff of smoke", player.getName().getString(),
-                    win.name.getString());
+            win.poofAt = tick + NO_CATCH_POOF_TICKS;
+            win.stageTime = tick + NO_CATCH_TICKS - (win.outside == null ? 0 : win.outside.getFadeTicks() + 2);
+            return true;
         }
-    }
 
-    public static boolean ballHit(EmptyPokeBallEntity ball, HitResult what) {
-        if (WINS.isEmpty() || ball.getCaptureState() != EmptyPokeBallEntity.CaptureState.NOT
-                || !(ball.getOwner() instanceof ServerPlayer player))
-            return false;
-        Win win = WINS.get(player.getUUID());
-        if (win == null || win.stage != Stage.CATCH && win.stage != Stage.BALL) return false;
-        if (win.stage != Stage.CATCH || win.copy == null || win.copy.isRemoved()) return true;
-        if (win.outside == null) {
-            sceneThrow(player, win, ball, win.copy);
-        } else if ((win.ball == null || win.ball == ball) && what instanceof EntityHitResult on
-                && (on.getEntity() == win.copy || byCopy(on.getEntity()) != null || HIDDEN.containsKey(on.getEntity()))) {
-            hit(player, win, ball, win.copy, what.getLocation());
+        boolean hadCopy = win.hasCopy();
+        if (!hadCopy) RaidCatching.spawnCopy(player, win);
+        win.stage = Stage.CATCH;
+        win.catchStartedAt = tick;
+        ServerPlayNetworking.send(player, new CatchPacket(true));
+        if (hadCopy && win.outside == null) {
+            RaidCatching.throwBallForPlayer(player, win);
+            if (win.stage == Stage.CATCH) RaidCatching.startThrownScene(player, win);
         }
         return true;
     }
 
-    private static void flight(ServerPlayer player, Win win, PokemonEntity copy) {
-        EmptyPokeBallEntity ball = win.ball;
-        if (ball == null) {
-            for (EmptyPokeBallEntity each : balls(player)) {
-                if (each.getCaptureState() != EmptyPokeBallEntity.CaptureState.NOT) continue;
-                win.ball = each;
-                win.success = true;
-                win.flight = aim(each, copy);
-                RaidDenPlus.LOGGER.debug("{} threw a {} at their {} from {} blocks", player.getName().getString(), MaxCatch.ballId(each),
-                        win.name.getString(), Math.round(each.position().distanceTo(copy.position())));
-                return;
-            }
-            return;
-        }
-        spares(player, win);
-        if (ball.isRemoved()) {
-            RaidDenPlus.LOGGER.debug("{}'s ball went on its way to their {}: caught now", player.getName().getString(),
-                    win.name.getString());
-            caught(player, win);
-        } else if (--win.flight <= 0) {
-            hit(player, win, ball, copy, copy.position().add(0, copy.getBbHeight() * 0.5, 0));
-        }
-    }
-
-    private static int aim(EmptyPokeBallEntity ball, PokemonEntity copy) {
-        Vec3 at = ball.position();
-        Vec3 go = ball.getDeltaMovement();
-        double falls = ball.getGravity();
-        for (int i = 1; i <= FLIGHT_MAX; i++) {
-            Vec3 next = at.add(go);
-            if (copy.getBoundingBox().contains(at) || copy.getBoundingBox().clip(at, next).isPresent()) return i + 3;
-            if (ball.level()
-                    .clip(new ClipContext(at, next, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, ball))
-                    .getType() != HitResult.Type.MISS)
-                break;
-            at = next;
-            go = go.scale(DRAG).add(0, -falls, 0);
-        }
-        Vec3 way = copy.position().add(0, copy.getBbHeight() * 0.5, 0).subtract(ball.position());
-        int ticks = Math.clamp((int) Math.ceil(way.length() / Math.max(0.5, ball.getDeltaMovement().length())), FLIGHT_MIN, FLIGHT_MAX);
-        double moved = 0;
-        double fallen = 0;
-        double keep = 1;
-        double fall = 0;
-        for (int i = 0; i < ticks; i++) {
-            moved += keep;
-            fallen += fall;
-            keep *= DRAG;
-            fall = fall * DRAG + 1;
-        }
-        ball.setDeltaMovement(way.add(0, falls * fallen, 0).scale(1 / moved));
-        ball.hasImpulse = true;
-        RaidDenPlus.LOGGER.debug("The throw would have missed: sent on to the Pokémon, {} ticks", ticks);
-        return ticks + 2;
-    }
-
-    private static void hit(ServerPlayer player, Win win, EmptyPokeBallEntity ball, PokemonEntity copy, Vec3 at) {
-        win.stage = Stage.BALL;
-        win.ball = ball;
-        win.success = true;
-        win.at = tick;
-        ServerPlayNetworking.send(player, new Catch(false));
-        try {
-            ball.setCapturingPokemon(copy);
-            ball.getEntityData().set(EmptyPokeBallEntity.Companion.getHIT_VELOCITY(), ball.getDeltaMovement().normalize());
-            ball.getEntityData().set(EmptyPokeBallEntity.Companion.getHIT_TARGET_POSITION(), at);
-            ((RaidCatchInvoker) (Object) ball).raid_den_plus$attemptCatch(copy);
-            RaidDenPlus.LOGGER.debug("{}'s ball hit their {}: Cobblemon's catch", player.getName().getString(), win.name.getString());
-        } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't start {}'s catch of {}; giving it to them", player.getName().getString(),
-                    win.name.getString(), e);
-            caught(player, win);
-        }
-    }
-
-    private static void catching(ServerPlayer player, Win win) {
-        EmptyPokeBallEntity ball = win.ball;
-        String wrong = ball == null || ball.isRemoved() ? "its ball is gone"
-                : ball.getCaptureState() == EmptyPokeBallEntity.CaptureState.BROKEN_FREE ? "its ball opened"
-                        : tick - win.at >= CATCH_MAX ? "it hasn't ended" : null;
-        if (wrong == null) return;
-        RaidDenPlus.LOGGER.debug("{}'s catch of {} went wrong ({}): caught now", player.getName().getString(), win.name.getString(), wrong);
-        caught(player, win);
-    }
-
-    private static void thrown(ServerPlayer player, Win win, PokemonEntity copy) {
-        for (EmptyPokeBallEntity ball : balls(player)) {
-            if (ball.getCaptureState() != EmptyPokeBallEntity.CaptureState.NOT) continue;
-            sceneThrow(player, win, ball, copy);
-            return;
-        }
-    }
-
-    private static void sceneThrow(ServerPlayer player, Win win, EmptyPokeBallEntity ball, PokemonEntity copy) {
-        win.stage = Stage.BALL;
-        win.ball = ball;
-        win.at = tick;
-        ServerPlayNetworking.send(player, new Catch(false));
-        Vec3 from = ball.position();
-        String id = MaxCatch.ballId(ball);
-        CaptureContext result;
-        try {
-            result = MaxCatch.result(player, ball, copy);
-        } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Raid catch logic failed for {}; treating it as caught", player.getName().getString(), e);
-            result = new CaptureContext(3, true, false);
-        }
-        win.success = result.isSuccessfulCapture();
-        ball.discard();
-        if (win.max) MaxCatch.send(player, copy, id, from, result, false);
-        win.sceneEnd = tick + (win.max ? MaxCatch.ticks(MaxCatch.shakes(result), win.success)
-                : TeraCatch.send(player, copy, id, win.tera, result, false));
-        RaidDenPlus.LOGGER.debug("{} threw a {} at their {} from {} blocks: " + "{} after a capture scene of {} ticks",
-                player.getName().getString(), id, win.name.getString(), Math.round(from.distanceTo(copy.position())),
-                win.success ? "caught" : "breaks free", win.sceneEnd - tick);
-    }
-
-    private static void sceneDone(ServerPlayer player, Win win) {
-        win.sceneEnd = Long.MAX_VALUE;
-        if (win.success) {
-            RaidDenPlus.LOGGER.debug("{}: the capture has played: {} caught", player.getName().getString(), win.name.getString());
-            caught(player, win);
-            win.at = tick;
-            return;
-        }
-        SoloEntities.remove(player.getUUID(), KEY);
-        win.copy = null;
-        undress(win);
-        quietRecall(player, win, "broke free and went");
-        RaidDenPlus.LOGGER.debug("{}: the capture has played: {} broke free; the rewards", player.getName().getString(),
-                win.name.getString());
-        rewards(player, win);
-    }
-
-    private static List<EmptyPokeBallEntity> balls(ServerPlayer player) {
-        return player.level()
-                .getEntitiesOfClass(EmptyPokeBallEntity.class, player.getBoundingBox().inflate(48),
-                        b -> !b.isRemoved() && b.getOwner() == player);
-    }
-
-    private static void spares(ServerPlayer player, Win win) {
-        if (win.ball == null) return;
-        for (EmptyPokeBallEntity ball : balls(player)) {
-            if (ball == win.ball || ball.getCaptureState() != EmptyPokeBallEntity.CaptureState.NOT) continue;
-            ball.discard();
-            if (player.hasInfiniteMaterials()) continue;
-            KeptItems.give(player, new ItemStack(ball.getPokeBall().item()));
-        }
-    }
-
-    private static void caught(ServerPlayer player, Win win) {
-        if (win.reward == null) {
-            SoloEntities.remove(player.getUUID(), KEY);
-            win.copy = null;
-            over(player, win);
-            return;
-        }
-        givePokemon(player, win);
-        if (win.stage != Stage.CAUGHT) {
-            win.stage = Stage.CAUGHT;
-            win.at = tick;
-        }
-    }
-
-    private static void givePokemon(ServerPlayer player, Win win) {
-        Pokemon pokemon = win.reward;
-        EmptyPokeBallEntity ball = win.ball;
-        if (ball != null && !ball.isRemoved()) ball.discard();
-        SoloEntities.remove(player.getUUID(), KEY);
-        win.copy = null;
-        quietRecall(player, win, "caught");
-        undress(win);
-        if (ball != null && ball.getCaptureFuture().getNow(false)) win.pokemonGiven = true;
-        if (pokemon == null || win.pokemonGiven) return;
-        win.pokemonGiven = true;
-        try {
-            if (ball != null) {
-                pokemon.setCaughtBall(ball.getPokeBall());
-                for (var effect : ball.getPokeBall().getEffects()) {
-                    effect.apply(player, pokemon);
-                }
-            }
-        } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("The ball's effects on {}'s caught {} failed", player.getName().getString(),
-                    pokemon.getSpecies().getName(), e);
-        }
-        try {
-            makeRoom(player);
-            PlayerExtensionsKt.party(player).add(pokemon);
-            if (ball != null) CobblemonEvents.POKEMON_CAPTURED.post(new PokemonCapturedEvent(pokemon, player, ball));
-        } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Giving {} their caught {} failed", player.getName().getString(), pokemon.getSpecies().getName(), e);
-        }
-        RaidDenPlus.LOGGER.debug("{} caught {} (level {}, Tera {}), given here", player.getName().getString(),
-                pokemon.getSpecies().getName(), pokemon.getLevel(), win.tera);
-    }
-
-    private static void makeRoom(ServerPlayer player) {
-        if (PlayerExtensionsKt.party(player).getFirstAvailablePosition() != null) return;
-        PCStore pc = PlayerExtensionsKt.pc(player);
-        if (pc.getFirstAvailablePosition() != null) return;
-        int waiting = pc.getBackupStore().getPokemon().size();
-        pc.resize(pc.getBoxes().size() + 1 + waiting / ConstantsKt.POKEMON_PER_BOX, true, pokemon -> Unit.INSTANCE);
-        pc.sendTo(player);
-        RaidDenPlus.LOGGER.info("{}'s party and PC were full: their PC has {} boxes now, for the Pokémon they caught",
-                player.getName().getString(), pc.getBoxes().size());
-    }
-
-    private static void catchWait(ServerPlayer player, Win win) {
-        long waited = tick - win.catchAt;
-        if (waited <= 0 || waited % 20 != 0) return;
-        String why = !hasBalls(player) ? "no Poké Balls left"
-                : !holdsBall(player) && waited >= CATCH_IDLE ? "no ball in hand or thrown for " + waited / 20 + " s"
-                        : waited >= CATCH_MAX_WAIT ? "no ball thrown for " + waited / 20 + " s" : null;
-        if (why != null) reask(player, win, why, REASK);
-    }
-
-    private static void reask(ServerPlayer player, Win win, String why, int after) {
-        win.stage = Stage.ASK;
-        win.reaskAt = tick + after;
-        ServerPlayNetworking.send(player, new Catch(false));
-        RaidDenPlus.LOGGER.debug("{}: back to the capture question ({})", player.getName().getString(), why);
-    }
-
-    private static void throwForThem(ServerPlayer player, Win win) {
-        if (win.copy == null || !balls(player).isEmpty()) return;
-        player.lookAt(EntityAnchorArgument.Anchor.EYES, win.copy.position().add(0, win.copy.getBbHeight() * 0.5, 0));
-        if (throwBall(player)) return;
-        player.displayClientMessage(Component.translatable("cobblemon.battle.throw_pokeball_prompt"), true);
-        RaidDenPlus.LOGGER.debug("{}'s ball couldn't be thrown for them: they throw it", player.getName().getString());
-    }
-
-    private static boolean throwBall(ServerPlayer player) {
-        boolean free = player.hasInfiniteMaterials();
-        ItemStack ball = CarriedBalls.take(player, free);
-        if (ball.isEmpty()) return false;
-        Inventory inv = player.getInventory();
-        int slot = inv.selected;
-        ItemStack held = inv.items.get(slot);
-        inv.items.set(slot, ball);
-        try {
-            player.gameMode.useItem(player, player.serverLevel(), ball, InteractionHand.MAIN_HAND);
-            player.swing(InteractionHand.MAIN_HAND, true);
-        } finally {
-            ItemStack left = inv.items.get(slot);
-            inv.items.set(slot, held);
-            if (!free) KeptItems.give(player, left);
-            player.inventoryMenu.sendAllDataToRemote();
-        }
-        return !balls(player).isEmpty();
-    }
-
-    private static boolean holdsBall(ServerPlayer player) {
-        return player.getMainHandItem().getItem() instanceof PokeBallItem || player.getOffhandItem().getItem() instanceof PokeBallItem;
-    }
-
-    private static boolean hasBalls(ServerPlayer player) {
-        return CarriedBalls.any(player);
-    }
-
-    private static void poof(ServerPlayer player, Vec3 at, float width, float height) {
-        ServerLevel level = (ServerLevel) player.level();
-        double r = Math.max(0.3, width * 0.4);
-        double h = Math.max(0.6, height);
-        int layers = Math.max(2, Math.min(6, (int) Math.ceil(h / 0.8)));
+    private static void playPoof(ServerPlayer player, Entity entity) {
+        ServerLevel level = player.serverLevel();
+        Vec3 pos = entity.position();
+        double radius = Math.max(0.3, entity.getBbWidth() * 0.4);
+        double height = Math.max(0.6, entity.getBbHeight());
+        int layers = Math.max(2, Math.min(6, (int) Math.ceil(height / 0.8)));
         for (int i = 0; i < layers; i++) {
-            double y = at.y + h * (i + 0.5) / layers;
-            level.sendParticles(player, ParticleTypes.POOF, true, at.x, y, at.z, 10 + (int) (r * 8), r, h / layers * 0.5, r, 0.04);
-            level.sendParticles(player, ParticleTypes.CLOUD, true, at.x, y, at.z, 4 + (int) (r * 4), r * 0.8, h / layers * 0.4, r * 0.8,
-                    0.02);
+            double y = pos.y + height * (i + 0.5) / layers;
+            level.sendParticles(player, ParticleTypes.POOF, true, pos.x, y, pos.z, 10 + (int) (radius * 8), radius, height / layers * 0.5,
+                    radius, 0.04);
+            level.sendParticles(player, ParticleTypes.CLOUD, true, pos.x, y, pos.z, 4 + (int) (radius * 4), radius * 0.8,
+                    height / layers * 0.4, radius * 0.8, 0.02);
         }
         player.connection.send(new ClientboundSoundPacket(
                 Holder.direct(SoundEvent.createVariableRangeEvent(ResourceLocation.withDefaultNamespace("entity.generic.extinguish_fire"))),
-                SoundSource.NEUTRAL, at.x, at.y + h / 2, at.z, 0.7f, 1.2f, level.getRandom().nextLong()));
+                SoundSource.NEUTRAL, pos.x, pos.y + height / 2, pos.z, 0.7f, 1.2f, level.getRandom().nextLong()));
     }
 
-    static boolean winning(ServerPlayer player) {
-        return WINS.containsKey(player.getUUID());
-    }
-
-    public static boolean raiding(ServerPlayer player) {
-        if (WINS.containsKey(player.getUUID())) return true;
-        RaidInstance raid = SvRaidAccess.raidOf(player);
-        return raid != null && SvRaidAccess.ours(raid);
-    }
-
-    private static void quietRecall(ServerPlayer player, Win win, String why) {
+    static void recallQuietly(ServerPlayer player, Win win) {
         if (win.recalled) return;
         win.recalled = true;
-        List<String> mine = new ArrayList<>();
         for (Pokemon pokemon : Cobblemon.INSTANCE.getStorage().getParty(player)) {
-            PokemonEntity out = pokemon == null ? null : pokemon.getEntity();
-            if (out == null || out.isRemoved()) continue;
-            mine.add(pokemon.getSpecies().getName());
-            pokemon.recall();
+            PokemonEntity entity = pokemon == null ? null : pokemon.getEntity();
+            if (entity != null && !entity.isRemoved()) pokemon.recall();
         }
-        int helpers = SvRaidHelpers.quietRecall(player.getUUID());
-        RaidDenPlus.LOGGER.debug("{}: the boss {}; their Pokémon sent away quietly {} and {} helper Pokémon", player.getName().getString(),
-                why, mine, helpers);
+        SvRaidHelpers.recallQuietly(win.player);
     }
 
-    private static void rewards(ServerPlayer player, Win win) {
-        quietRecall(player, win, "done with (the rewards)");
-        SvRaidRewards.Got got = win.given ? SvRaidRewards.Got.NOTHING : roll(player, win);
-        win.given = true;
-        win.shownAt = tick;
-        SvRaidRewards.give(player, win.held ? got.butFirst() : got, win.outside != null);
-        boolean caught = win.stage == Stage.CAUGHT || win.pokemonGiven;
-        Pokemon shown = caught && win.reward != null ? win.reward : win.boss.getPokemon();
-        win.stage = Stage.REWARDS;
-        SoloEntities.remove(player.getUUID(), KEY);
-        BattleHold.unlock(player);
-        ServerPlayNetworking.send(player, new Rewards(win.outside == null || caught ? win.name : win.outside.boss(), win.stars, win.outside == null ? win.tera : win.outside.card(), got.items(),
-                false, caught, shown.getSpecies().getResourceIdentifier().toString(), List.copyOf(shown.getAspects())));
-        RaidDenPlus.LOGGER.debug("{}'s rewards ({} star(s)): {}", player.getName().getString(), win.stars, got);
-    }
-
-    private static SvRaidRewards.Got roll(ServerPlayer player, Win win) {
-        SvRaidRewards.Got got = SvRaidRewards.roll(player, win.raidBoss, win.stars, win.type, beaten(win), win.host, win.max,
-                win.outside != null);
-        return win.outside == null ? got : SvRaidRewards.first(win.outside.stone(), got);
-    }
-
-    private static Pokemon beaten(Win win) {
-        return win.outside != null && win.reward != null ? win.reward : win.boss.getPokemon();
-    }
-
-    private static void next(ServerPlayer player) {
-        if (PREVIEW.remove(player.getUUID())) {
-            RaidDenPlus.LOGGER.debug("{}: the rewards preview closed", player.getName().getString());
-            return;
-        }
+    private static void onNext(ServerPlayer player) {
         Win win = WINS.get(player.getUUID());
         if (win == null || win.stage != Stage.REWARDS) return;
         WINS.remove(player.getUUID());
-        SoloEntities.remove(player.getUUID(), KEY);
-        if (win.outside != null) {
-            win.outside.home(player);
-        } else {
-            home(player);
-        }
+        SoloEntities.remove(player.getUUID(), COPY_KEY);
+        if (win.outside != null) win.outside.sendHome(player);
+        else sendHome(player);
     }
 
-    public static void home(ServerPlayer player) {
+    public static void sendHome(ServerPlayer player) {
         try {
             RaidUtils.leaveRaid(player);
-            if (player.level().dimension().location().toString().equals(RAID_DIMENSION)) {
-                if (!SvRaidReturn.home(player, "the rewards' Next")) ((IRaidTeleporter) player).crd_returnHome();
-                RaidDenPlus.LOGGER.debug("{} back home from the raid", player.getName().getString());
+            if (SvRaidReturn.isInRaid(player.level()) && !SvRaidReturn.sendHome(player, "the rewards' Next")) {
+                ((IRaidTeleporter) player).crd_returnHome();
             }
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't send {} home through Raid Dens", player.getName().getString(), e);
         }
     }
 
-    private static void left(ServerPlayer player, String why) {
-        PREVIEW.remove(player.getUUID());
+    private static void onPlayerLeft(ServerPlayer player) {
         Win win = WINS.remove(player.getUUID());
         if (win == null) return;
         if (win.outside != null) {
-            exp(player, win);
-            if (player.isDeadOrDying() && !win.given) {
-                win.owed = true;
-                WINS.put(win.player, win);
-                SoloEntities.remove(win.player, KEY);
-                return;
-            }
-            win.outside.left(player);
+            WinRewards.giveExp(player, win);
+            win.outside.onPlayerLeft(player);
         }
-        SoloEntities.remove(player.getUUID(), KEY);
+        SoloEntities.remove(win.player, COPY_KEY);
         BattleHold.unlock(player);
-        if ((win.stage == Stage.BALL || win.stage == Stage.CATCH) && win.success) givePokemon(player, win);
-        undress(win);
-        quietRecall(player, win, "left behind (" + why + ")");
-        if (win.given || win.stage == Stage.REWARDS) return;
-        win.given = true;
-        SvRaidRewards.Got got = roll(player, win);
-        SvRaidRewards.give(player, win.held ? got.butFirst() : got, win.outside != null);
-        RaidDenPlus.LOGGER.debug("{} {} before the rewards screen, so given now: {}", player.getName().getString(), why, got);
+        if (win.isCatching() && win.isCaught) RaidCatching.givePokemon(player, win);
+        RaidCatching.restoreLook(win);
+        recallQuietly(player, win);
+        if (!win.rewardsGiven && win.stage != Stage.REWARDS) WinRewards.giveRewards(player, win);
     }
 
-    private static @Nullable Win byCopy(@Nullable Entity entity) {
-        if (entity == null || WINS.isEmpty()) return null;
-        for (Win win : WINS.values()) {
-            if (win.copy == entity) return win;
-        }
-        return null;
-    }
+    static int getRaidStars(RaidInstance raid) { return WinRewards.getStars(raid.boss()); }
 
-    private static @Nullable Pokemon buildReward(@Nullable RaidBoss raidBoss, ServerPlayer player) {
-        if (raidBoss == null) return null;
-        try {
-            return raidBoss.getRewardPokemon(player);
-        } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Raid Dens couldn't create {}'s reward Pokémon", player.getName().getString(), e);
-            return null;
-        }
-    }
-
-    static int raidStars(RaidInstance raid) {
-        return stars(raid.boss());
-    }
-
-    private static int stars(@Nullable RaidBoss raidBoss) {
-        return raidBoss == null ? 1 : raidBoss.getTier().ordinal() + 1;
-    }
-
-    private static String tera(Pokemon pokemon) {
-        try {
-            return pokemon.getTeraType().showdownId();
-        } catch (RuntimeException e) {
-            return "normal";
-        }
-    }
-
-    private static LiteralArgumentBuilder<CommandSourceStack> command() {
-        return Commands.literal("raidwin").executes(SvRaidWin::winNow);
-    }
-
-    private static LiteralArgumentBuilder<CommandSourceStack> shinyCommand() {
-        return Commands.literal("raidshiny")
-                .executes(ctx -> shinies(ctx, 20000))
-                .then(Commands.argument("rolls", IntegerArgumentType.integer(1, 200000))
-                        .executes(ctx -> shinies(ctx, IntegerArgumentType.getInteger(ctx, "rolls"))));
-    }
-
-    private static int shinies(CommandContext<CommandSourceStack> ctx, int rolls) {
-        ServerPlayer player = ctx.getSource().getPlayer();
-        if (player == null) return 0;
-        Set<RaidTier> done = new HashSet<>();
-        for (ResourceLocation id : List.copyOf(CustomRaidRegistries.RAID_REGISTRY.getAll())) {
-            RaidTier tier = SvRaidTiers.tierOf(id);
-            if (tier == null || !done.add(tier)) continue;
-            CustomRaidRegistries.RAID_REGISTRY.requestRaidBoss(id).thenAccept(found -> ctx.getSource().getServer().execute(() -> {
-                RaidBoss boss = found.orElse(null);
-                int shiny = 0;
-                for (int i = 0; boss != null && i < rolls; i++) {
-                    Pokemon made = buildReward(boss, player);
-                    if (made != null && made.getShiny()) shiny++;
-                }
-                String said = "Shiny rolls: " + tier + " " + id + ", set to 1 in " + (boss == null ? "no boss" : boss.getShinyRate()) + ": "
-                        + shiny + " shiny of " + rolls;
-                RaidDenPlus.LOGGER.debug(said);
-                player.sendSystemMessage(Component.literal(said));
-            }));
-        }
-        return done.size();
-    }
-
-    private static LiteralArgumentBuilder<CommandSourceStack> previewCommand() {
-        return Commands.literal("raidrewards")
-                .executes(ctx -> preview(ctx, 6, "electric"))
-                .then(Commands.argument("stars", IntegerArgumentType.integer(1, 7))
-                        .executes(ctx -> preview(ctx, IntegerArgumentType.getInteger(ctx, "stars"), "electric"))
-                        .then(Commands.argument("type", StringArgumentType.word())
-                                .executes(ctx -> preview(ctx, IntegerArgumentType.getInteger(ctx, "stars"),
-                                        StringArgumentType.getString(ctx, "type")))));
-    }
-
-    public static boolean finishAtOne(RaidInstance raid, ServerPlayer player, PokemonBattle battle) {
+    public static boolean tryFinishBoss(RaidInstance raid, ServerPlayer player, PokemonBattle battle) {
         if (player == null || battle == null) return false;
         try {
-            finish(raid, player, battle);
-            RaidDenPlus.LOGGER.debug("The shared battle's boss was beaten at 1 HP (by {})", player.getName().getString());
+            finishBoss(raid, player, battle);
             return true;
         } catch (RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't finish the raid boss at 1 HP", e);
@@ -1330,74 +675,33 @@ public final class SvRaidWin {
         }
     }
 
-    private static void finish(RaidInstance raid, ServerPlayer player, PokemonBattle battle) {
+    private static void finishBoss(RaidInstance raid, ServerPlayer player, PokemonBattle battle) {
         raid.syncHealth(player, battle, raid.getMaxHealth() + 1f);
         PokemonEntity boss = raid.getBossEntity();
         if (boss != null) boss.getPokemon().setCurrentHealth(0);
     }
 
-    private static LiteralArgumentBuilder<CommandSourceStack> hpCommand() {
-        return Commands.literal("raidhp")
-                .then(Commands.argument("percent", IntegerArgumentType.integer(1, 99))
-                        .executes(ctx -> hpNow(ctx, IntegerArgumentType.getInteger(ctx, "percent"))));
-    }
-
-    private static int hpNow(CommandContext<CommandSourceStack> ctx, int percent) {
-        ServerPlayer player = ctx.getSource().getPlayer();
+    private static int hurtCommand(CommandContext<CommandSourceStack> context, int percent) {
+        ServerPlayer player = context.getSource().getPlayer();
         if (player == null) return 0;
+
+        String problem = null;
         try {
-            RaidInstance duel = MegaRaids.duelOf(player);
-            RaidInstance raid = duel != null ? duel : SvRaidAccess.raidOf(player);
+            RaidInstance raid = percent == 0 ? SvRaidAccess.getRaidOf(player) : SvRaidTimer.getRaid(player);
             PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
-            if (raid == null || battle == null) {
-                ctx.getSource().sendFailure(Component.literal("Not battling a raid boss (start the raid's battle first)."));
-                return 0;
-            }
-            float current = raid.getCurrentHealth();
-            float target = raid.getMaxHealth() * percent / 100f;
-            if (target >= current) {
-                ctx.getSource().sendFailure(Component.literal("The raid's HP is already at or below " + percent + "%."));
-                return 0;
-            }
-            raid.syncHealth(player, battle, current - target);
-            RaidDenPlus.LOGGER.debug("Dev raid HP by {}: {} -> {} ({}%)", player.getName().getString(), Math.round(current),
-                    Math.round(raid.getCurrentHealth()), percent);
-            return 1;
+            float damage = 0;
+            if (raid != null) damage = raid.getCurrentHealth() - raid.getMaxHealth() * percent / 100f;
+            if (raid == null || battle == null) problem = "Not battling a raid boss (start the raid's battle first).";
+            else if (percent == 0) finishBoss(raid, player, battle);
+            else if (damage > 0) raid.syncHealth(player, battle, damage);
+            else problem = "The raid's HP is already at or below " + percent + "%.";
         } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Dev raid HP failed", e);
-            ctx.getSource().sendFailure(Component.literal("Couldn't: " + e));
-            return 0;
+            RaidDenPlus.LOGGER.warn("Dev raid {} failed", percent == 0 ? "win" : "HP", e);
+            problem = "Couldn't: " + e;
         }
-    }
 
-    private static int winNow(CommandContext<CommandSourceStack> ctx) {
-        ServerPlayer player = ctx.getSource().getPlayer();
-        if (player == null) return 0;
-        try {
-            RaidInstance raid = SvRaidAccess.raidOf(player);
-            PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
-            if (raid == null || battle == null) {
-                ctx.getSource().sendFailure(Component.literal("Not battling a raid boss (start the raid's battle first)."));
-                return 0;
-            }
-            finish(raid, player, battle);
-            RaidDenPlus.LOGGER.debug("Dev raid win by {}: shared HP set to 0", player.getName().getString());
-            return 1;
-        } catch (RuntimeException e) {
-            RaidDenPlus.LOGGER.warn("Dev raid win failed", e);
-            ctx.getSource().sendFailure(Component.literal("Couldn't: " + e));
-            return 0;
-        }
-    }
-
-    static int preview(CommandContext<CommandSourceStack> ctx, int stars, String type) {
-        ServerPlayer player = ctx.getSource().getPlayer();
-        if (player == null) return 0;
-        SvRaidRewards.Got got = SvRaidRewards.roll(player, stars, type, null, true, type.equalsIgnoreCase(MaxRaids.STELLAR));
-        PREVIEW.add(player.getUUID());
-        ServerPlayNetworking.send(player, new Rewards(Component.translatable("cobblemon.species.magnezone.name"), stars, type, got.items(),
-                true, false, "cobblemon:magnezone", List.of()));
-        RaidDenPlus.LOGGER.debug("A {} star card preview for {}: {}", stars, player.getName().getString(), got);
-        return 1;
+        if (problem != null) context.getSource().sendFailure(Component.literal(problem));
+        if (problem == null) return 1;
+        return 0;
     }
 }

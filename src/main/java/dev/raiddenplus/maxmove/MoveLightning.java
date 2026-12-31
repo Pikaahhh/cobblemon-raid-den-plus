@@ -1,257 +1,211 @@
 package dev.raiddenplus.maxmove;
 
 import static dev.raiddenplus.maxmove.MaxMoveFx.*;
-import static dev.raiddenplus.maxmove.MoveSheets.*;
+import static dev.raiddenplus.maxmove.MaxMoveKit.*;
+import static dev.raiddenplus.maxmove.MoveShapes.*;
 
-/** Max Lightning's effect, timed like Sword and Shield's. */
-final class MoveLightning extends MaxMoveFx.Move {
+class MoveLightning extends Move {
     static final double SHOUT = 30 / 60.0;
     static final double CLOUD_AT = 70 / 60.0;
     static final double WIND_AT = 150 / 60.0;
     static final double BOLT_AT = 160 / 60.0;
     static final double STRIKE = 195 / 60.0;
-    static final double LAST = 285 / 60.0;
-    private static final int YELLOW = 0xFFE83C;
-    private static final int PALE = 0xFFFAC8;
-    private static final int WHITE = 0xFFFFFF;
-    private static final int ORANGE = 0xFFB030;
-    private static final int[] SPARKS = {YELLOW, PALE, WHITE};
-    private static final int[] SLABS = {0x6A6450, 0x46422E, 0x5A5648};
+    static final double SHOCKWAVE = 285 / 60.0;
 
-    private static final int T = TOP + 41 * CELL;
-    private static final int CLOUDS = T;
-    private static final int BALLS = T + 128;
-    private static final int BOLTS = T + 256;
-    private static final int CRACKLES = T + 384;
-    private static final int GROUNDS = T + 416;
-    private static final int RINGS = T + 672;
-    private static final int WINDS = T + 928;
-    private static final int TONGUES = T + 1056;
-    private static final int DOMES = T + 1184;
-    private static final int TOPS = T + 1216;
+    static final int YELLOW = 0xFFE83C;
+    static final int PALE = 0xFFFAC8;
+    static final int ORANGE = 0xFFB030;
+    static final int[] SPARKS = {YELLOW, PALE, WHITE};
+
+    private static final int CLOUDS_Y = 421 * CELL_SIZE;
+    private static final int BALLS_Y = CLOUDS_Y + 128;
+    private static final int BOLTS_Y = CLOUDS_Y + 256;
+    private static final int CRACKLES_Y = CLOUDS_Y + 384;
+    private static final int GROUNDS_Y = CLOUDS_Y + 416;
+    private static final int RINGS_Y = CLOUDS_Y + 672;
+    private static final int WINDS_Y = CLOUDS_Y + 928;
+    private static final int TONGUES_Y = CLOUDS_Y + 1056;
+    private static final int DOMES_Y = CLOUDS_Y + 1184;
+    private static final int DOME_TOPS_Y = CLOUDS_Y + 1216;
+    private static final double[] RING_FILL = {0.56, 0.82, 0.95, 0.98};
 
     MoveLightning() {
-        super("maxlightning", "Max Lightning", 759, 6.1);
+        this(userShot(0, CLOUD_AT, createPose(14, 2.2, 0.35, 0.55, 58), createPose(8, 1.9, 0.35, 0.6, 56)),
+                targetShot(CLOUD_AT, WIND_AT, createPose(28, 2.4, 0.2, 2.4, 62), createPose(22, 2.9, 0.22, 2.2, 62)),
+                targetShot(WIND_AT, STRIKE, createPose(20, 4.8, 0.5, 1.75, 62), createPose(17, 5.2, 0.55, 1.65, 62)),
+                targetShot(STRIKE, SHOCKWAVE, createPose(14, 4.6, 0.9, 1.5, 62), createPose(8, 5.2, 1.0, 1.7, 64)),
+                targetShot(SHOCKWAVE, 6.1, createPose(4, 5.6, 2.1, 0.7, 62), createPose(-2, 6.6, 2.4, 0.6, 64)));
+    }
+
+    MoveLightning(Shot... shots) {
+        super("Max Lightning", 6.1, SHOUT, flinchAt(STRIKE, SHOCKWAVE), shots, playAlways("lightning", 6 / 60.0),
+                playOnHit("lightning_shock", 248 / 60.0));
     }
 
     @Override
-    public double launch() {
-        return SHOUT;
-    }
+    void drawUser(Scene scene, Painter painter, double t) {
+        double userSize = scene.getUserSize();
+        double opacity = fadeInOut(t, 0, CLOUD_AT + 0.3, 0.2, 0.3);
+        double pulse = 0.75 + 0.25 * (Math.floor(t * 15) % 2);
+        if (opacity <= 0) return;
 
-    @Override
-    public Beat[] beats() {
-        return new Beat[]{new Beat("the user lit up", 0), new Beat("its roar", SHOUT),
-                new Beat("the storm cloud over the target", CLOUD_AT), new Beat("the wind down", WIND_AT),
-                new Beat("the bolt down", BOLT_AT), new Beat("hit: the great strike", STRIKE),
-                new Beat("shock: lightning over the field", LAST)};
-    }
-
-    @Override
-    public Cue[] sounds() {
-        return new Cue[]{new Cue("lightning", 6 / 60.0, Cue.ALWAYS), new Cue("lightning_shock", 248 / 60.0, Cue.HIT)};
-    }
-
-    @Override
-    public MaxMoveCam.Shot[] shots() {
-        return new MaxMoveCam.Shot[]{
-                MaxMoveCam.shot(0, CLOUD_AT, MaxMoveCam.USER, MaxMoveCam.pose(14, 2.2, 0.35, 0.55, 58),
-                        MaxMoveCam.pose(8, 1.9, 0.35, 0.6, 56)),
-                MaxMoveCam.shot(CLOUD_AT, WIND_AT, MaxMoveCam.TARGET, MaxMoveCam.pose(28, 2.4, 0.2, 2.4, 62),
-                        MaxMoveCam.pose(22, 2.9, 0.22, 2.2, 62)),
-                MaxMoveCam.shot(WIND_AT, STRIKE, MaxMoveCam.TARGET, MaxMoveCam.pose(20, 4.8, 0.5, 1.75, 62),
-                        MaxMoveCam.pose(17, 5.2, 0.55, 1.65, 62)),
-                MaxMoveCam.shot(STRIKE, LAST, MaxMoveCam.TARGET, MaxMoveCam.pose(14, 4.6, 0.9, 1.5, 62),
-                        MaxMoveCam.pose(8, 5.2, 1.0, 1.7, 64)),
-                MaxMoveCam.shot(LAST, 6.1, MaxMoveCam.TARGET, MaxMoveCam.pose(4, 5.6, 2.1, 0.7, 62),
-                        MaxMoveCam.pose(-2, 6.6, 2.4, 0.6, 64))};
-    }
-
-    @Override
-    public void draw(Scene s, double t, Painter p) {
-        user(s, p, t);
-        for (Body b : s.targets.length > 0 ? s.targets : new Body[]{s.user}) {
-            target(s, p, b, t);
-        }
-    }
-
-    private static void user(Scene s, Painter p, double t) {
-        double ku = s.ku();
-        double lit = window(t, 0, CLOUD_AT + 0.3, 0.2, 0.3);
-        if (lit <= 0) return;
-        Body u = s.user;
-        double beat = 0.75 + 0.25 * (Math.floor(t * 15) % 2);
-        p.pillar(RAYS, u.feet(), Math.max(u.w() * 0.6, ku * 0.3), ku * 2.1, argb(YELLOW, 0.4 * lit * beat), true);
-        wall(p, add(u.feet(), new double[]{0, 0.03, 0}), u.half() + ku * 0.1, 1.15, ku * 0.4 * lit, 0, 1,
-                TONGUES + 32 * Math.floorMod((int) Math.floor(t * 15), 4), argb(WHITE, 1), false, BOTH);
-        double[] over = {u.x(), u.y() + u.h() * 0.9, u.z()};
-        p.pillar(SOLID, over, ku * (0.035 + 0.015 * beat), ku * 1.5, argb(PALE, 0.8 * lit), true);
-        p.pillar(SOLID, over, ku * 0.1, ku * 1.3, argb(YELLOW, 0.35 * lit * beat), true);
-        double[] heart = s.atStart(0.05, 0.3);
-        p.sprite(GLOW, heart, p.fit(heart, ku * 0.4), argb(YELLOW, 0.25 * lit * near(p, heart, 0.3)), true);
+        Body user = scene.user;
+        painter.drawPillar(RAYS, user.feet(), Math.max(user.width() * 0.6, userSize * 0.3), userSize * 2.1,
+                argb(YELLOW, 0.4 * opacity * pulse), true);
+        drawWall(painter, user.feet(0.03), user.getHalfWidth() + userSize * 0.1, 1.15, userSize * 0.4 * opacity, 0, 1,
+                TONGUES_Y + 32 * getLoopFrame(t, 15, 4), UNTINTED, BOTH_SIDES);
+        painter.drawPillar(SOLID, user.atHeight(0.9), userSize * (0.035 + 0.015 * pulse), userSize * 1.5, argb(PALE, 0.8 * opacity), true);
+        painter.drawPillar(SOLID, user.atHeight(0.9), userSize * 0.1, userSize * 1.3, argb(YELLOW, 0.35 * opacity * pulse), true);
+        double[] front = scene.getMoveStart(0.05, 0.3);
+        painter.drawSprite(GLOW, front, painter.limitGlowSize(front, userSize * 0.4),
+                argb(YELLOW, 0.25 * opacity * getNearFade(painter, front, 0.3)), true);
         for (int i = 0; i < 6; i++) {
-            double cyc = t / 0.4 + i / 6.0 + 0.4;
-            double age = cyc - Math.floor(cyc);
-            long id = (long) Math.floor(cyc) * 6 + i;
-            double az = 2 * Math.PI * hash(s.seed + 201, id);
-            double r = u.w() * 0.5 + 0.12 * ku;
-            spark(p, new double[]{u.x() + Math.cos(az) * r, u.y() + u.h() * (0.15 + 0.8 * hash(s.seed + 203, id)),
-                    u.z() + Math.sin(az) * r}, ku * 0.17, age, id, lit);
+            double cycles = t / 0.4 + i / 6.0 + 0.4;
+            long id = (long) Math.floor(cycles) * 6 + i;
+            double[] pos = user.pointAround(scene.randomAngle(201, id), user.width() * 0.5 + 0.12 * userSize,
+                    user.y() + user.height() * (0.15 + 0.8 * scene.hash(203, id)));
+            drawSpark(painter, pos, userSize * 0.17, fraction(cycles), id, opacity);
         }
-        rising(s, p, u.feet(), u.w() * 0.7, u.h(), 20, 0.6, t, 0, CLOUD_AT, GLOW, 0.035 * ku, SPARKS, 202);
-        double roar = (t - SHOUT) / 0.5;
-        if (roar > 0 && roar < 1) {
-            ringOut(p, new double[]{u.x(), u.y() + 0.04, u.z()}, ku * (0.5 + 0.9 * outCubic(roar)), roar, 0);
+
+        drawRising(scene, painter, user.feet(), user.width() * 0.7, user.height(), 20, 0.6, t, 0, CLOUD_AT, GLOW, 0.035 * userSize,
+                SPARKS, 202);
+        double roarProgress = (t - SHOUT) / 0.5;
+        if (roarProgress > 0 && roarProgress < 1) {
+            drawRing(painter, user.feet(0.04), userSize * (0.5 + 0.9 * easeOut(roarProgress)), roarProgress, 0);
         }
     }
 
-    private static void spark(Painter p, double[] at, double half, double age, long id, double a) {
-        int f = 1 + (int) (age * 6);
-        card(p, at, half, Math.PI / 2 * (id & 3), 32 * f, CRACKLES, 32, argb(WHITE, a * near(p, at, half)), false);
+    private static void drawSpark(Painter painter, double[] pos, double halfSize, double age, long id, double alpha) {
+        drawFadingCard(painter, pos, halfSize, Math.PI / 2 * (id & 3), 32 * (1 + (int) (age * 6)), CRACKLES_Y, 32, alpha);
     }
 
-    private static void ringOut(Painter p, double[] at, double r, double u, double turn) {
-        int f = Math.min(3, (int) (u * 4));
-        flat(p, at, r / RING_FILL[f], turn, 128 * (f % 2), RINGS + 128 * (f / 2), 128, argb(WHITE, u > 0.9 ? 0.5 : 1), false);
+    private static void drawRing(Painter painter, double[] pos, double radius, double progress, double turn) {
+        int frame = Math.min(3, (int) (progress * 4));
+        drawGroundFrame(painter, pos, radius / RING_FILL[frame], turn, RINGS_Y, frame, progress > 0.9 ? 0.5 : 1);
     }
 
-    private static final double[] RING_FILL = {0.56, 0.82, 0.95, 0.98};
-    private static final double SKY = 3.5;
-    private static final double CRACKED = 2.7;
-
-    private void target(Scene s, Painter p, Body b, double t) {
+    @Override
+    void drawTarget(Scene scene, Painter painter, Body body, double t) {
         if (t < CLOUD_AT) return;
-        double kt = s.kt(b);
-        double[] sky = {b.x(), b.y() + kt * SKY, b.z()};
-        double[] feet = {b.x(), b.y() + 0.04, b.z()};
-        double cloud = window(t, CLOUD_AT, LAST + 0.25, 0.3, 0.25);
-        if (cloud > 0) {
-            double close = outCubic((t - CLOUD_AT) / 0.9);
-            double half = kt * (1.5 + 1.1 * close);
-            double turn = Math.floor(t * 12) / 12 * 0.5;
-            flat(p, add(sky, new double[]{0, kt * 0.55, 0}), half * 1.18, turn * 0.7 + 1.3, kt * 0.5, 0, 0, CLOUDS, 128,
-                    argb(0xC8CAD4, cloud), false);
-            flat(p, add(sky, new double[]{0, kt * 0.12, 0}), half, turn, kt * 0.45, 0, 0, CLOUDS, 128, argb(WHITE, cloud), false);
-            flat(p, sky, half * 0.52, -turn * 1.8, kt * 0.12, 0, 128, CLOUDS, 128, argb(WHITE, cloud), false);
-            double gather = smooth((t - CLOUD_AT - 0.6) / 0.5);
-            if (gather > 0) {
-                int f = Math.floorMod((int) Math.floor(t * 15), 8);
-                double r = kt * 0.55 * gather * (t > STRIKE ? 1.25 : 1);
-                p.light(sky, r * 1.9, YELLOW, 0.5 * cloud);
-                card(p, sky, r, 0, 64 * (f % 4), BALLS + 64 * (f / 4), 64, argb(WHITE, cloud), false);
-            }
-            for (int i = 0; i < 4; i++) {
-                double cyc = t / 0.35 + i * 0.25;
-                double age = cyc - Math.floor(cyc);
-                long id = (long) Math.floor(cyc) * 4 + i;
-                double az = 2 * Math.PI * hash(s.seed + 214, id);
-                double d = kt * (0.6 + 1.1 * hash(s.seed + 215, id));
-                spark(p, new double[]{sky[0] + Math.cos(az) * d, sky[1] - kt * 0.05, sky[2] + Math.sin(az) * d}, kt * 0.3, age, id, cloud);
-            }
-        }
+
+        double targetSize = scene.getTargetSize(body);
+        double[] cloudPos = body.feet(targetSize * 3.5);
+        double[] feet = body.feet(0.04);
+        drawCloud(scene, painter, t, targetSize, cloudPos);
         for (int i = 0; i < 3; i++) {
-            double u = (t - WIND_AT - i * 0.11) / 0.62;
-            if (u <= 0 || u >= 1) continue;
-            wall(p, feet, kt * lerp(0.9, 3.4, outCubic(u)), 1.35, kt * lerp(0.6, 1.1, u), i * 1.7 + 0.3 * u, 1, WINDS + 32 * (int) (u * 4),
-                    argb(WHITE, quarter((1 - u) / 0.3)), false, u < 0.25 ? BOTH : FAR);
+            double progress = (t - WIND_AT - i * 0.11) / 0.62;
+            if (progress > 0 && progress < 1) {
+                drawWall(painter, feet, targetSize * lerp(0.9, 3.4, easeOut(progress)), 1.35, targetSize * lerp(0.6, 1.1, progress),
+                        i * 1.7 + 0.3 * progress, 1, WINDS_Y + 32 * (int) (progress * 4), white(toQuarters((1 - progress) / 0.3)),
+                        progress < 0.25 ? BOTH_SIDES : FAR_SIDE);
+            }
         }
+
         if (t >= BOLT_AT && t < STRIKE + 0.08) {
-            double u = (t - BOLT_AT) / (STRIKE - BOLT_AT);
-            double r = kt * 1.15 * keyed(u);
-            p.ribbon(STREAK, sky, feet, kt * 0.06, argb(WHITE, 0.95), true);
-            flat(p, new double[]{b.x(), b.y() + r * 1.05 + kt * 0.25, b.z()}, kt * 0.62, Math.floor(t * 20) * Math.PI / 8, 64, TOPS, 64,
-                    argb(WHITE, 1), false);
-            if (u < 1) {
-                p.sprite(GLOW, b.at(0.1), r * 1.7, argb(YELLOW, 0.3), true);
-                shell(p, feet, r, r, 0, DOMES, 0, TOPS, argb(WHITE, 1), false, NEAR);
+            double progress = (t - BOLT_AT) / (STRIKE - BOLT_AT);
+            double growth;
+            if (progress < 0.12) growth = lerp(0.1, 0.3, progress / 0.12);
+            else if (progress < 0.45) growth = lerp(0.3, 0.78, (progress - 0.12) / 0.33);
+            else growth = lerp(0.78, 1, (progress - 0.45) / 0.55);
+            double radius = targetSize * 1.15 * growth;
+            painter.drawRibbon(STREAK, cloudPos, feet, targetSize * 0.06, white(0.95), true);
+            drawFlat(painter, body.feet(radius * 1.05, targetSize * 0.25), targetSize * 0.62, Math.floor(t * 20) * Math.PI / 8, 64,
+                    DOME_TOPS_Y, 64, 1);
+            if (progress < 1) {
+                painter.drawSprite(GLOW, body.atHeight(0.1), radius * 1.7, argb(YELLOW, 0.3), true);
+                drawShell(painter, feet, radius, radius, 0, DOMES_Y, 0, DOME_TOPS_Y, UNTINTED, NEAR_SIDE);
             }
             for (int i = 0; i < 8; i++) {
-                double cyc = t / 0.22 + i / 8.0;
-                double age = cyc - Math.floor(cyc);
-                long id = (long) Math.floor(cyc) * 8 + i;
-                double az = 2 * Math.PI * hash(s.seed + 216, id);
-                double el = 1.2 * hash(s.seed + 217, id);
-                double d = r * 1.12;
-                spark(p, new double[]{b.x() + Math.cos(az) * Math.cos(el) * d, b.y() + Math.sin(el) * d + 0.1 * kt,
-                        b.z() + Math.sin(az) * Math.cos(el) * d}, kt * 0.36, age, id, 1);
+                double cycles = t / 0.22 + i / 8.0;
+                long id = (long) Math.floor(cycles) * 8 + i;
+                double[] direction = mul(getDirection(scene.randomAngle(216, id), 1.2 * scene.hash(217, id)), radius * 1.12);
+                drawSpark(painter, add(add(body.feet(), direction), up(0.1 * targetSize)), targetSize * 0.36, fraction(cycles), id, 1);
             }
         }
-        if (t >= STRIKE) {
-            double since = t - STRIKE;
-            double left = window(t, STRIKE, LAST + 0.2, 0, 0.2);
-            double flash = since < 0.05 ? since / 0.05 : 1 - (since - 0.05) / 0.25;
-            if (flash > 0) p.lightOn(b, 0.4, kt * 1.4, PALE, flash);
-            double rays = window(t, STRIKE, STRIKE + 0.45, 0.02, 0.3);
-            for (int i = 0; i < 10 && rays > 0; i++) {
-                double az = 2 * Math.PI * (i + hash(s.seed + 225, i)) / 10;
-                double el = Math.toRadians(10 + 55 * hash(s.seed + 226, i));
-                double len = kt * (2.0 + 1.5 * hash(s.seed + 227, i));
-                double out = outCubic(since / 0.2);
-                double[] dir = {Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)};
-                double[] from = b.at(0.2);
-                p.ribbon(STREAK, add(from, mul(dir, kt * 0.3 + len * 0.4 * out)), add(from, mul(dir, kt * 0.3 + len * out)), kt * 0.06,
-                        argb(i % 2 == 0 ? YELLOW : ORANGE, 0.85 * rays), true);
-            }
-            if (t < LAST + 0.5) {
-                int f = since < 0.05 ? 0 : since < 0.28 ? 1 : since < 0.95 ? 2 : 3;
-                flat(p, feet, kt * CRACKED, 0.4, 128 * (f % 2), GROUNDS + 128 * (f / 2), 128, argb(WHITE, quarter((LAST + 0.5 - t) / 0.25)),
-                        false);
-            }
-            chunks(s, p, b.at(0.15), kt * 2.6, kt * 5.5, kt * 7, 14, kt * 0.15, since, 1.5, ROCK, SLABS, 141);
-            if (left > 0) {
-                long step = (long) Math.floor(t * 20);
-                double foot = b.y() - kt * 0.1;
-                double tall = sky[1] - foot;
-                double w = tall / 4 * (since < 0.1 ? 0.6 + 4 * since : 1);
-                p.sprite(GLOW, b.at(0.6), kt * 2.0, argb(YELLOW, 0.22 * left), true);
-                pillar(p, new double[]{b.x(), foot, b.z()}, w * 128 / 84, tall, 64 * (int) (step & 3),
-                        BOLTS + (int) (44 * hash(s.seed + 220, step)), 64, 84, argb(WHITE, left), false);
-                for (int i = 0; i < 2; i++) {
-                    long id = step / 2 * 2 + i;
-                    if (hash(s.seed + 221, id) < 0.55) continue;
-                    double az = 2 * Math.PI * hash(s.seed + 222, id);
-                    double d = kt * (0.7 + 0.8 * hash(s.seed + 223, id));
-                    ribbon(p, new double[]{b.x() + Math.cos(az) * d, foot, b.z() + Math.sin(az) * d},
-                            add(sky, new double[]{Math.cos(az) * d * 0.3, 0, Math.sin(az) * d * 0.3}), w * 0.4, 64 * (int) (id + 1 & 3),
-                            BOLTS, 64, 128, argb(WHITE, left), false);
-                }
-                for (int i = 0; i < 7; i++) {
-                    double cyc = t / 0.3 + i / 7.0;
-                    double age = cyc - Math.floor(cyc);
-                    long id = (long) Math.floor(cyc) * 7 + i;
-                    double az = 2 * Math.PI * hash(s.seed + 231, id);
-                    double d = kt * (0.7 + 1.2 * hash(s.seed + 232, id));
-                    spark(p, new double[]{b.x() + Math.cos(az) * d,
-                            b.y() + kt * (0.2 + 2.2 * hash(s.seed + 233, id) * hash(s.seed + 234, id)), b.z() + Math.sin(az) * d},
-                            kt * 0.36, age, id, left);
-                }
-            }
+
+        if (t >= STRIKE) drawStrike(scene, painter, body, t, targetSize, cloudPos, feet);
+        drawShock(scene, painter, t - SHOCKWAVE, 3.8, 0xFFFF39, SPARK, 0xFFF46A);
+        double sinceShockwave = t - SHOCKWAVE;
+        if (!scene.isHit || sinceShockwave < 0) return;
+        for (int i = 0; i < 2; i++) {
+            double progress = sinceShockwave - 0.18 * i;
+            double radius = targetSize * (1.0 + 3.6 * easeOut(progress)) * (1 - 0.35 * i);
+            if (progress <= 0 || progress >= 1) continue;
+            drawRing(painter, add(feet, up(targetSize * 0.02 * i)), radius, progress, i * 1.3);
+            drawWall(painter, feet, radius * 0.6, 1.25, targetSize * (0.75 - 0.45 * progress), i * 2.1 + progress, 1,
+                    TONGUES_Y + 32 * getLoopFrame(t, 15, 4), white(toQuarters((1 - progress) / 0.2)), BOTH_SIDES);
         }
-        shock(s, p, t - LAST, YELLOW, PALE, 3.8);
-        if (s.hit && t >= LAST) {
-            for (int i = 0; i < 2; i++) {
-                double u = (t - LAST - 0.18 * i) / 1.0;
-                if (u <= 0 || u >= 1) continue;
-                double r = kt * (1.0 + 3.6 * outCubic(u)) * (1 - 0.35 * i);
-                ringOut(p, new double[]{feet[0], feet[1] + kt * 0.02 * i, feet[2]}, r, u, i * 1.3);
-                wall(p, feet, r * 0.6, 1.25, kt * (0.75 - 0.45 * u), i * 2.1 + u, 1,
-                        TONGUES + 32 * Math.floorMod((int) Math.floor(t * 15), 4), argb(WHITE, quarter((1 - u) / 0.2)), false, BOTH);
-            }
-            double left = window(t, LAST, LAST + 1.15, 0, 0.2);
-            double u = t - LAST;
-            long step = (long) Math.floor(t * 20);
-            for (int i = 0; i < 2 && left > 0; i++) {
-                double az = i * Math.PI + 0.8 + 2.2 * u;
-                double d = kt * (1.2 + 1.6 * outCubic(u));
-                double tall = kt * 4;
-                pillar(p, new double[]{b.x() + Math.cos(az) * d, b.y(), b.z() + Math.sin(az) * d}, tall / 4 * 0.55, tall,
-                        64 * (int) (step + i & 3), BOLTS, 64, 128, argb(WHITE, left), false);
-            }
-            rising(s, p, feet, kt * 2.8, kt * 1.8, 26, 0.6, t, LAST, LAST + 0.7, GLOW, kt * 0.07, SPARKS, 241);
+
+        for (int i = 0; i < 2; i++) {
+            drawPillar(painter, body.pointAround(i * Math.PI + 0.8 + 2.2 * sinceShockwave,
+                    targetSize * (1.2 + 1.6 * easeOut(sinceShockwave)), body.y()), targetSize * 0.55, targetSize * 4,
+                    64 * (int) ((long) Math.floor(t * 20) + i & 3), BOLTS_Y, 64, 128,
+                    white(fadeInOut(t, SHOCKWAVE, SHOCKWAVE + 1.15, 0, 0.2)));
+        }
+        drawRising(scene, painter, feet, targetSize * 2.8, targetSize * 1.8, 26, 0.6, t, SHOCKWAVE, SHOCKWAVE + 0.7, GLOW, targetSize * 0.07,
+                SPARKS, 241);
+    }
+
+    private static void drawCloud(Scene scene, Painter painter, double t, double targetSize, double[] cloudPos) {
+        double opacity = fadeInOut(t, CLOUD_AT, SHOCKWAVE + 0.25, 0.3, 0.25);
+        double charge = smooth((t - CLOUD_AT - 0.6) / 0.5);
+        if (opacity <= 0) return;
+
+        double halfSize = targetSize * (1.5 + 1.1 * easeOut((t - CLOUD_AT) / 0.9));
+        double turn = Math.floor(t * 12) / 12 * 0.5;
+        drawFlat(painter, add(cloudPos, up(targetSize * 0.55)), halfSize * 1.18, turn * 0.7 + 1.3, targetSize * 0.5, 0, 0, CLOUDS_Y, 128, 8,
+                argb(0xC8CAD4, opacity));
+        drawFlat(painter, add(cloudPos, up(targetSize * 0.12)), halfSize, turn, targetSize * 0.45, 0, 0, CLOUDS_Y, 128, 8, white(opacity));
+        drawFlat(painter, cloudPos, halfSize * 0.52, -turn * 1.8, targetSize * 0.12, 0, 128, CLOUDS_Y, 128, 8, white(opacity));
+        if (charge > 0) {
+            int frame = getLoopFrame(t, 15, 8);
+            double radius = targetSize * 0.55 * charge * (t > STRIKE ? 1.25 : 1);
+            painter.drawLight(cloudPos, radius * 1.9, YELLOW, 0.5 * opacity);
+            drawSolidCard(painter, cloudPos, radius, 0, 64 * (frame % 4), BALLS_Y + 64 * (frame / 4), 64, opacity);
+        }
+
+        for (int i = 0; i < 4; i++) {
+            double cycles = t / 0.35 + i * 0.25;
+            long id = (long) Math.floor(cycles) * 4 + i;
+            drawSpark(painter, pointAround(cloudPos, scene.randomAngle(214, id), targetSize * (0.6 + 1.1 * scene.hash(215, id)),
+                    cloudPos[1] - targetSize * 0.05), targetSize * 0.3, fraction(cycles), id, opacity);
         }
     }
 
-    private static double keyed(double u) {
-        return u < 0.12 ? lerp(0.1, 0.3, u / 0.12) : u < 0.45 ? lerp(0.3, 0.78, (u - 0.12) / 0.33) : lerp(0.78, 1, (u - 0.45) / 0.55);
+    private static void drawStrike(Scene scene, Painter painter, Body body, double t, double targetSize, double[] cloudPos, double[] feet) {
+        double sinceStrike = t - STRIKE;
+        double opacity = fadeInOut(t, STRIKE, SHOCKWAVE + 0.2, 0, 0.2);
+        painter.drawLightOn(body, 0.4, targetSize * 1.4, PALE, getFlashStrength(sinceStrike, 0.05, 0.25));
+        drawRays(scene, painter, body.atHeight(0.2), targetSize, sinceStrike, fadeInOut(t, STRIKE, STRIKE + 0.45, 0.02, 0.3), 10, 55, 2,
+                YELLOW, ORANGE, 225);
+        drawGroundFrame(painter, feet, targetSize * 2.7, 0.4, GROUNDS_Y, getStep(new double[]{0, 0.05, 0.28, 0.95}, sinceStrike),
+                toQuarters((SHOCKWAVE + 0.5 - t) / 0.25));
+        drawChunks(scene, painter, body.atHeight(0.15), targetSize * 2.6, targetSize * 5.5, targetSize * 7, 14, targetSize * 0.15,
+                sinceStrike, 1.5, new int[]{0x6A6450, 0x46422E, 0x5A5648}, 141);
+        if (opacity <= 0) return;
+        long boltStep = (long) Math.floor(t * 20);
+        double groundY = body.y() - targetSize * 0.1;
+        double height = cloudPos[1] - groundY;
+        double boltWidth = height / 4 * (sinceStrike < 0.1 ? 0.6 + 4 * sinceStrike : 1);
+        painter.drawSprite(GLOW, body.atHeight(0.6), targetSize * 2.0, argb(YELLOW, 0.22 * opacity), true);
+        drawPillar(painter, body.feet(-targetSize * 0.1), boltWidth * 128 / 84, height, 64 * (int) (boltStep & 3),
+                BOLTS_Y + (int) (44 * scene.hash(220, boltStep)), 64, 84, white(opacity));
+        for (int i = 0; i < 2; i++) {
+            long id = boltStep / 2 * 2 + i;
+            if (scene.hash(221, id) < 0.55) continue;
+            double angle = scene.randomAngle(222, id);
+            double distance = targetSize * (0.7 + 0.8 * scene.hash(223, id));
+            drawRibbon(painter, body.pointAround(angle, distance, groundY),
+                    add(cloudPos, new double[]{Math.cos(angle) * distance * 0.3, 0, Math.sin(angle) * distance * 0.3}), boltWidth * 0.4,
+                    64 * (int) (id + 1 & 3), BOLTS_Y, 64, 128, opacity);
+        }
+
+        for (int i = 0; i < 7; i++) {
+            double cycles = t / 0.3 + i / 7.0;
+            long id = (long) Math.floor(cycles) * 7 + i;
+            double sparkY = body.y() + targetSize * (0.2 + 2.2 * scene.hash(233, id) * scene.hash(234, id));
+            drawSpark(painter, body.pointAround(scene.randomAngle(231, id), targetSize * (0.7 + 1.2 * scene.hash(232, id)), sparkY),
+                    targetSize * 0.36, fraction(cycles), id, opacity);
+        }
     }
 }

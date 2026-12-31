@@ -6,9 +6,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 import java.util.List;
 
-/** A model part's own cubes, for measuring a posed model as drawn. */
 @Mixin(ModelPart.class)
 public interface ModelPartCubesAccessor {
-    @Accessor("cubes")
-    List<ModelPart.Cube> raid_den_plus$cubes();
+    @Accessor("cubes") List<ModelPart.Cube> raid_den_plus$cubes();
 }

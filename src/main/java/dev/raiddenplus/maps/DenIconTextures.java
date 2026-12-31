@@ -3,233 +3,178 @@ package dev.raiddenplus.maps;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.raiddenplus.RaidDenPlus;
+import dev.raiddenplus.mega.TeraLayers;
+import dev.raiddenplus.screen.PokemonIcons;
+import dev.raiddenplus.screen.RaidModel;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.PackType;
-import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.util.FastColor;
+import net.minecraft.util.FastColor.ABGR32;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
+import java.io.*;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
-/** The den map icons, made from the dependencies' own textures whenever resources load, so this mod ships none of their art. */
+// Made from the other mods' textures when resources load. None of their art is in our files
 public final class DenIconTextures implements SimpleSynchronousResourceReloadListener {
     private static final String RAID_DENS = "cobblemonraiddens";
     private static final ResourceLocation GEOMETRY = ResourceLocation.fromNamespaceAndPath(RAID_DENS, "geo/raid_crystal_block.geo.json");
     private static final ResourceLocation CANDY = ResourceLocation.fromNamespaceAndPath("mega_showdown", "textures/item/dynamax_candy.png");
     private static final ResourceLocation MEGA_GAUGE = RaidDenPlus.id("textures/gui/megafight/mega_gauge.png");
-    private static final int GAUGE_CELL = 72;
-    private static final int CELL_SYMBOL = 1;
-    private static final List<String> TYPES = List.of("normal", "fighting", "flying", "poison", "ground", "rock", "bug", "ghost", "steel",
-            "fire", "water", "grass", "electric", "psychic", "ice", "dragon", "dark", "fairy");
-    private static final int OUTLINE = 0x000000;
-    private static final int CANDY_EDGE = 0x140A14;
-    private static final int GREY_EDGE = 0x1B1B1B;
-    private static final int MARKED = 0xFFC828;
-    private static final int FIT = 14;
+    private static final int GAUGE_CELL_SIZE = 72;
+    private static final int MAX_ICON_SIZE = 14;
+    private static final int OUTLINE_COLOUR = 0x000000;
+    private static final int CANDY_OUTLINE = 0x140A14;
+    private static final int INACTIVE_OUTLINE = 0x1B1B1B;
+    private static final int MARKED_OUTLINE = 0xFFC828;
     private static final Map<ResourceLocation, NativeImage> IMAGES = new HashMap<>();
 
     public static void register() {
         ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(new DenIconTextures());
     }
 
-    public static @Nullable NativeImage image(ResourceLocation texture) {
-        return IMAGES.get(texture);
-    }
-
-    @Override
-    public ResourceLocation getFabricId() {
-        return RaidDenPlus.id("den_icons");
-    }
+    public static @Nullable NativeImage getImage(ResourceLocation texture) { return IMAGES.get(texture); }
+    @Override public ResourceLocation getFabricId() { return RaidDenPlus.id("den_icons"); }
 
     @Override
     public void onResourceManagerReload(ResourceManager manager) {
-        crystals(manager);
-        candy(manager);
-        megaSymbol(manager);
-    }
+        RaidModel.SILHOUETTE_TEXTURES.clear();
+        TeraLayers.SOLID_TEXTURES.clear();
+        addCrystals(manager);
+        try (InputStream stream = manager.open(CANDY); NativeImage candy = NativeImage.read(stream); NativeImage grey = toGreyscale(candy)) {
+            addIcon("raid_den_stellar", candy, true, CANDY_OUTLINE);
+            addIcon("raid_den_max_inactive", grey, true, INACTIVE_OUTLINE);
+        } catch (IOException e) {
+            RaidDenPlus.LOGGER.warn("Couldn't read Mega Showdown's Dynamax Candy texture, so Max dens have no map icon", e);
+        }
 
-    private static void megaSymbol(ResourceManager manager) {
-        try (InputStream in = open(manager, MEGA_GAUGE);
-                NativeImage gauge = NativeImage.read(in);
-                NativeImage cell = new NativeImage(GAUGE_CELL, GAUGE_CELL, true)) {
-            for (int y = 0; y < GAUGE_CELL && y < gauge.getHeight(); y++) {
-                for (int x = 0; x < GAUGE_CELL && CELL_SYMBOL * GAUGE_CELL + x < gauge.getWidth(); x++) {
-                    cell.setPixelRGBA(x, y, gauge.getPixelRGBA(CELL_SYMBOL * GAUGE_CELL + x, y));
+        try (InputStream stream = manager.open(MEGA_GAUGE); NativeImage gauge = NativeImage.read(stream);
+                NativeImage symbol = new NativeImage(GAUGE_CELL_SIZE, GAUGE_CELL_SIZE, true)) {
+            for (int y = 0; y < GAUGE_CELL_SIZE && y < gauge.getHeight(); y++) {
+                for (int x = 0; x < GAUGE_CELL_SIZE && GAUGE_CELL_SIZE + x < gauge.getWidth(); x++) {
+                    symbol.setPixelRGBA(x, y, gauge.getPixelRGBA(GAUGE_CELL_SIZE + x, y));
                 }
             }
-            for (boolean grey : new boolean[]{false, true}) {
-                NativeImage icon = shrink(cell, grey);
-                String name = grey ? "raid_den_mega_inactive" : "raid_den_mega";
-                put(name, outlined(icon, grey ? GREY_EDGE : OUTLINE));
-                put(name + "_marked", outlined(icon, MARKED));
-                icon.close();
+            try (NativeImage icon = shrinkToIcon(symbol); NativeImage grey = toGreyscale(icon)) {
+                addIcon("raid_den_mega", icon, false, OUTLINE_COLOUR);
+                addIcon("raid_den_mega_inactive", grey, false, INACTIVE_OUTLINE);
             }
         } catch (IOException e) {
             RaidDenPlus.LOGGER.warn("Couldn't read the Mega gauge texture, so Mega dens have no map icon", e);
         }
     }
 
-    private static void crystals(ResourceManager manager) {
+    private static void addCrystals(ResourceManager manager) {
         CrystalIcon model;
-        try (InputStream in = open(manager, GEOMETRY)) {
-            model = new CrystalIcon(JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject());
+        try (Reader reader = manager.openAsReader(GEOMETRY)) {
+            model = new CrystalIcon(JsonParser.parseReader(reader).getAsJsonObject());
         } catch (IOException | RuntimeException e) {
             RaidDenPlus.LOGGER.warn("Couldn't read Raid Dens' crystal model, so Tera dens have no map icon", e);
             return;
         }
-        for (String type : TYPES) {
-            crystal(manager, model, "raid_crystal_block_" + type, "raid_den_" + type, false);
+        for (String type : PokemonIcons.TERA_TYPES) {
+            addCrystal(manager, model, "raid_crystal_block_" + type,
+                    type.equals("stellar") ? "raid_den_tera_stellar" : "raid_den_" + type, false);
         }
-        crystal(manager, model, "raid_crystal_block_stellar", "raid_den_tera_stellar", false);
-        crystal(manager, model, "raid_crystal_block", "raid_den_inactive", true);
+        addCrystal(manager, model, "raid_crystal_block", "raid_den_inactive", true);
     }
 
-    private static void crystal(ResourceManager manager, CrystalIcon model, String texture, String name, boolean grey) {
-        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(RAID_DENS, "textures/block/" + texture + ".png");
-        try (InputStream in = open(manager, id); NativeImage skin = NativeImage.read(in); NativeImage drawn = model.draw(skin)) {
-            NativeImage icon = shrink(drawn, grey);
-            put(name, outlined(icon, OUTLINE));
-            put(name + "_marked", outlined(icon, MARKED));
-            icon.close();
+    private static void addCrystal(ResourceManager manager, CrystalIcon model, String textureName, String name, boolean inactive) {
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(RAID_DENS, "textures/block/" + textureName + ".png");
+        try (InputStream stream = manager.open(id); NativeImage skin = NativeImage.read(stream); NativeImage rendered = model.draw(skin);
+                NativeImage icon = shrinkToIcon(rendered); NativeImage grey = toGreyscale(icon)) {
+            addIcon(name, inactive ? grey : icon, false, OUTLINE_COLOUR);
         } catch (IOException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't read Raid Dens' {} texture for a den map icon", texture, e);
+            RaidDenPlus.LOGGER.warn("Couldn't read Raid Dens' {} texture for a den map icon", textureName, e);
         }
     }
 
-    private static void candy(ResourceManager manager) {
-        try (InputStream in = open(manager, CANDY); NativeImage candy = NativeImage.read(in)) {
-            put("raid_den_stellar", edged(candy, false, CANDY_EDGE));
-            put("raid_den_stellar_marked", edged(candy, false, MARKED));
-            put("raid_den_max_inactive", edged(candy, true, GREY_EDGE));
-            put("raid_den_max_inactive_marked", edged(candy, true, MARKED));
-        } catch (IOException e) {
-            RaidDenPlus.LOGGER.warn("Couldn't read Mega Showdown's Dynamax Candy texture, so Max dens have no map icon", e);
-        }
+    private static void addIcon(String name, NativeImage icon, boolean inside, int outlineColour) {
+        addTexture(name, addOutline(icon, inside, outlineColour));
+        addTexture(name + "_marked", addOutline(icon, inside, MARKED_OUTLINE));
     }
 
-    private static InputStream open(ResourceManager manager, ResourceLocation id) throws IOException {
-        Optional<Resource> resource = manager.getResource(id);
-        if (resource.isEmpty()) throw new IOException("missing " + id);
-        return resource.get().open();
-    }
-
-    private static void put(String name, NativeImage image) {
+    private static void addTexture(String name, NativeImage image) {
         ResourceLocation id = RaidDenPlus.id("textures/map/" + name + ".png");
         NativeImage old = IMAGES.put(id, image);
         Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));
-        if (old != null && old != image) old.close();
+        if (old != null) old.close();
     }
 
-    private static NativeImage shrink(NativeImage drawn, boolean grey) {
-        int minX = drawn.getWidth();
-        int minY = drawn.getHeight();
+    private static NativeImage shrinkToIcon(NativeImage image) {
+        int minX = image.getWidth();
+        int minY = image.getHeight();
         int maxX = -1;
         int maxY = -1;
-        for (int y = 0; y < drawn.getHeight(); y++) {
-            for (int x = 0; x < drawn.getWidth(); x++) {
-                if (FastColor.ABGR32.alpha(drawn.getPixelRGBA(x, y)) == 0) continue;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                if (!isOpaque(image, x, y)) continue;
                 minX = Math.min(minX, x);
                 minY = Math.min(minY, y);
                 maxX = Math.max(maxX, x);
                 maxY = Math.max(maxY, y);
             }
         }
-        NativeImage out = new NativeImage(16, 16, true);
-        if (maxX < 0) return out;
-        int w = maxX - minX + 1;
-        int h = maxY - minY + 1;
-        double k = (double) FIT / Math.max(w, h);
-        int ow = Math.max(1, (int) Math.round(w * k));
-        int oh = Math.max(1, (int) Math.round(h * k));
-        int left = (16 - ow) / 2;
-        int top = 15 - oh;
-        for (int oy = 0; oy < oh; oy++) {
-            for (int ox = 0; ox < ow; ox++) {
-                int x0 = minX + (int) (ox * w / (double) ow);
-                int x1 = minX + Math.max((int) ((ox + 1) * w / (double) ow), (int) (ox * w / (double) ow) + 1);
-                int y0 = minY + (int) (oy * h / (double) oh);
-                int y1 = minY + Math.max((int) ((oy + 1) * h / (double) oh), (int) (oy * h / (double) oh) + 1);
-                long r = 0;
-                long g = 0;
-                long b = 0;
-                long a = 0;
-                long n = 0;
+
+        NativeImage icon = new NativeImage(16, 16, true);
+        if (maxX < 0) return icon;
+        int width = maxX - minX + 1, height = maxY - minY + 1;
+        double scale = (double) MAX_ICON_SIZE / Math.max(width, height);
+        int iconWidth = Math.max(1, (int) Math.round(width * scale));
+        int iconHeight = Math.max(1, (int) Math.round(height * scale));
+        for (int iconY = 0; iconY < iconHeight; iconY++) {
+            for (int iconX = 0; iconX < iconWidth; iconX++) {
+                int x0 = iconX * width / iconWidth;
+                int x1 = Math.max((iconX + 1) * width / iconWidth, x0 + 1);
+                int y0 = iconY * height / iconHeight;
+                int y1 = Math.max((iconY + 1) * height / iconHeight, y0 + 1);
+                int r = 0, g = 0, b = 0;
+                int a = 0;
                 for (int y = y0; y < y1; y++) {
                     for (int x = x0; x < x1; x++) {
-                        int c = drawn.getPixelRGBA(x, y);
-                        int alpha = FastColor.ABGR32.alpha(c);
-                        r += (long) FastColor.ABGR32.red(c) * alpha;
-                        g += (long) FastColor.ABGR32.green(c) * alpha;
-                        b += (long) FastColor.ABGR32.blue(c) * alpha;
+                        int colour = image.getPixelRGBA(minX + x, minY + y);
+                        int alpha = ABGR32.alpha(colour);
+                        r += ABGR32.red(colour) * alpha;
+                        g += ABGR32.green(colour) * alpha;
+                        b += ABGR32.blue(colour) * alpha;
                         a += alpha;
-                        n++;
                     }
                 }
-                if (n == 0 || a * 100 / (255 * n) < 38) continue;
-                int colour = FastColor.ABGR32.color(255, (int) (b / a), (int) (g / a), (int) (r / a));
-                out.setPixelRGBA(left + ox, top + oy, grey ? grey(colour) : colour);
+                if (a * 100 / (255 * (x1 - x0) * (y1 - y0)) < 38) continue;
+                icon.setPixelRGBA((16 - iconWidth) / 2 + iconX, 15 - iconHeight + iconY, ABGR32.color(255, b / a, g / a, r / a));
             }
         }
-        return out;
+        return icon;
     }
 
-    private static NativeImage outlined(NativeImage icon, int outline) {
-        NativeImage out = new NativeImage(icon.getWidth(), icon.getHeight(), true);
-        out.copyFrom(icon);
-        int colour = abgr(outline);
+    private static NativeImage addOutline(NativeImage icon, boolean inside, int rgb) {
+        NativeImage outlined = new NativeImage(icon.getWidth(), icon.getHeight(), true);
         for (int y = 0; y < icon.getHeight(); y++) {
             for (int x = 0; x < icon.getWidth(); x++) {
-                if (!opaque(icon, x, y)
-                        && (opaque(icon, x - 1, y) || opaque(icon, x + 1, y) || opaque(icon, x, y - 1) || opaque(icon, x, y + 1))) {
-                    out.setPixelRGBA(x, y, colour);
-                }
+                boolean isOpaque = isOpaque(icon, x, y);
+                boolean isEdge = isOpaque == inside && (isOpaque(icon, x - 1, y) != inside || isOpaque(icon, x + 1, y) != inside
+                        || isOpaque(icon, x, y - 1) != inside || isOpaque(icon, x, y + 1) != inside);
+                if (isEdge) outlined.setPixelRGBA(x, y, ABGR32.fromArgb32(0xFF000000 | rgb));
+                else if (isOpaque) outlined.setPixelRGBA(x, y, icon.getPixelRGBA(x, y));
             }
         }
-        return out;
+        return outlined;
     }
 
-    private static NativeImage edged(NativeImage candy, boolean grey, int edge) {
-        int w = candy.getWidth();
-        int h = candy.getHeight();
-        int colour = abgr(edge);
-        NativeImage out = new NativeImage(w, h, true);
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                int pixel = candy.getPixelRGBA(x, y);
-                if (FastColor.ABGR32.alpha(pixel) == 0) continue;
-                boolean onEdge = !opaque(candy, x - 1, y) || !opaque(candy, x + 1, y) || !opaque(candy, x, y - 1)
-                        || !opaque(candy, x, y + 1);
-                out.setPixelRGBA(x, y, onEdge ? colour : grey ? grey(pixel) : pixel);
-            }
-        }
-        return out;
+    private static boolean isOpaque(NativeImage image, int x, int y) {
+        return x >= 0 && y >= 0 && x < image.getWidth() && y < image.getHeight() && ABGR32.alpha(image.getPixelRGBA(x, y)) > 0;
     }
 
-    private static boolean opaque(NativeImage image, int x, int y) {
-        return x >= 0 && y >= 0 && x < image.getWidth() && y < image.getHeight() && FastColor.ABGR32.alpha(image.getPixelRGBA(x, y)) > 0;
-    }
-
-    private static int grey(int abgr) {
-        int r = FastColor.ABGR32.red(abgr);
-        int g = FastColor.ABGR32.green(abgr);
-        int b = FastColor.ABGR32.blue(abgr);
-        int v = Math.round((0.299f * r + 0.587f * g + 0.114f * b) * 0.55f + 20f);
-        return FastColor.ABGR32.color(FastColor.ABGR32.alpha(abgr), v, v, v);
-    }
-
-    private static int abgr(int rgb) {
-        return FastColor.ABGR32.color(255, rgb & 0xFF, (rgb >> 8) & 0xFF, (rgb >> 16) & 0xFF);
+    private static NativeImage toGreyscale(NativeImage image) {
+        return image.mappedCopy(abgr -> {
+            float brightness = 0.299f * ABGR32.red(abgr) + 0.587f * ABGR32.green(abgr) + 0.114f * ABGR32.blue(abgr);
+            int value = Math.round(brightness * 0.55f + 20f);
+            return ABGR32.color(ABGR32.alpha(abgr), value, value, value);
+        });
     }
 }

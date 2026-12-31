@@ -5,83 +5,77 @@ import net.minecraft.world.phys.Vec3;
 import java.util.HashSet;
 import java.util.Set;
 
-/** Mega Alakazam's Teleport, beside its attacks. */
 final class TeleportAct extends MindAct {
     static final int READY = 1;
-    static final int RESTS = 2;
-    static final int GOES = 3;
-    static final int COMES = 4;
-    static final int LASTS = 400;
-    static final int REST = 70;
-    static final int GONE = 9;
-    static final int SETTLES = 16;
-    private static final double FAR = 8;
-    private static final double CLEAR = 5;
-    private static final int AHEAD = 3;
-    private static final int TRIES = 40;
+    static final int RESTING = 2;
+    static final int VANISH = 3;
+    static final int REAPPEAR = 4;
+    static final int MAX_TICKS = 400;
+    static final int REST_TICKS = 70;
+    static final int GONE_TICKS = 9;
+    static final int SETTLE_TICKS = 16;
+    private static final int MAX_TRIES = 40;
+    private static final double MIN_TELEPORT_DISTANCE = 8;
+    private static final double ROOM_TO_OTHERS = 5;
 
-    private final Set<MoveAction> slipped = new HashSet<>();
-    private long ready = fight.tick + 20;
-    private long back = -1;
-    private boolean shown;
-    private Vec3 spot = Vec3.ZERO;
+    private final Set<MoveAction> dodgedActions = new HashSet<>();
+    private long readyAt = fight.tick + 20;
+    private long returnsAt = -1;
+    private boolean isShownReady;
+    private Vec3 destination = Vec3.ZERO;
 
     TeleportAct(MegaFight fight, ZaMoves.Move move) {
         super(fight, move, MoveAction.Placement.AROUND_USER);
-        says(move);
-        charges(move);
-        fight.pose(boss, "teleport", MegaFightAnims.STATUS);
-        begins(RESTS, boss.entity.position(), Vec3.ZERO, 0, 20, 0, 0);
+        logMove(move);
+        playChargeSound(move);
+        fight.packets.sendPose(boss, "teleport", MegaFightAnims.STATUS);
+        beginPhase(RESTING, bossPos(), 0, 20);
     }
 
-    private boolean can() {
-        return back < 0 && fight.tick >= ready && !fight.bossBusy();
+    private boolean canTeleport() {
+        return returnsAt < 0 && fight.tick >= readyAt && !fight.turns.isBossBusy();
     }
 
     @Override
-    boolean evades(Shot hit) {
-        if (slipped.contains(hit.action)) return true;
-        if (!can()) return false;
-        goes(hit.action);
+    boolean tryEvade(Shot shot) {
+        if (dodgedActions.contains(shot.action)) return true;
+        if (!canTeleport()) return false;
+        vanish(shot.action);
         return true;
     }
 
-    private void goes(MoveAction from) {
-        slipped.add(from);
-        Vec3 was = boss.entity.position();
-        spot = elsewhere(was);
-        back = fight.tick + GONE;
-        ready = back + REST;
-        shown = false;
-        fight.bossWaits(GONE + SETTLES);
+    private void vanish(MoveAction dodgedAction) {
+        dodgedActions.add(dodgedAction);
+        destination = findDestination();
+        returnsAt = fight.tick + GONE_TICKS;
+        readyAt = returnsAt + REST_TICKS;
+        isShownReady = false;
+        fight.turns.delayBoss(GONE_TICKS + SETTLE_TICKS);
         boss.stopSlide();
-        boss.gone = true;
-        boss.entity.setInvisible(true);
-        releases(move, boss.centre());
-        tell(GOES, was, spot.subtract(was), boss.entity.getBbHeight(), GONE, 0, 0);
+        setHidden(true);
+        playReleaseSound(move);
+        sendPhase(VANISH, bossPos(), destination.subtract(bossPos()), boss.entity.getBbHeight(), GONE_TICKS, 0, 0);
     }
 
-    private Vec3 elsewhere(Vec3 was) {
-        Vec3 best = was;
-        double most = -1;
-        for (int i = 0; i < TRIES; i++) {
-            double turn = fight.random.nextDouble() * Math.PI * 2;
-            double out = Math.sqrt(fight.random.nextDouble()) * (fight.wallRadius - boss.halfWidth() - 2);
-            Vec3 at = fight.inside(fight.wallCentre.add(Math.cos(turn) * out, 0, Math.sin(turn) * out), boss.halfWidth());
-            double room = at.subtract(was).horizontalDistance() - FAR + CLEAR;
-            for (Fighter f : fight.fighters.values()) {
-                Vec3 p = fight.standing(f);
-                if (p != null) room = Math.min(room, p.subtract(at).horizontalDistance() - boss.halfWidth());
-                Combatant c = f.active();
-                if (c != null) {
-                    room = Math.min(room,
-                            c.entity.position().subtract(at).horizontalDistance() - boss.halfWidth() - c.halfWidth() + CLEAR - 1);
+    private Vec3 findDestination() {
+        Vec3 best = bossPos();
+        double mostRoom = -1;
+        for (int i = 0; i < MAX_TRIES; i++) {
+            Vec3 pos = fight.arena.keepInArena(randomArenaPos(fight.wallRadius - boss.halfWidth() - 2), boss.halfWidth());
+            double room = pos.subtract(bossPos()).horizontalDistance() - MIN_TELEPORT_DISTANCE + ROOM_TO_OTHERS;
+            for (Fighter fighter : fight.fighters.values()) {
+                if (fight.trainers.getTrainerPos(fighter) instanceof Vec3 trainerPos) {
+                    room = Math.min(room, trainerPos.subtract(pos).horizontalDistance() - boss.halfWidth());
+                }
+                if (fighter.activePartner() instanceof Combatant combatant) {
+                    room = Math.min(room, combatant.entity.position().subtract(pos)
+                            .horizontalDistance() - boss.halfWidth() - combatant.halfWidth() + ROOM_TO_OTHERS - 1);
                 }
             }
-            if (room >= CLEAR) return at;
-            if (room > most) {
-                most = room;
-                best = at;
+            if (room >= ROOM_TO_OTHERS) return pos;
+            if (room > mostRoom) {
+                mostRoom = room;
+                best = pos;
             }
         }
         return best;
@@ -89,51 +83,43 @@ final class TeleportAct extends MindAct {
 
     @Override
     boolean step() {
-        age++;
-        if (back >= 0) {
-            if (fight.tick == back - GONE + 2) fight.stepTo(boss, spot);
-            if (fight.tick < back) return false;
-            back = -1;
-            seen();
-            Vec3 at = null;
-            for (Fighter f : fight.fighters.values()) {
-                if (at == null) at = fight.standing(f);
-            }
-            if (at != null) boss.face(at);
-            sound(boss.centre(), MegaFightSounds.release(move, true), 0.8, 1.15);
-            tell(COMES, spot, Vec3.ZERO, boss.entity.getBbHeight(), REST, 0, 0);
+        if (returnsAt >= 0) {
+            if (fight.tick == returnsAt - GONE_TICKS + 2) fight.arena.moveTo(boss, destination);
+            if (fight.tick >= returnsAt) reappear();
             return false;
         }
-        if (can()) {
-            for (Shot s : fight.shots()) {
-                if (!s.flies || s.spent || s.action.user.owner == null || s.action.turned() || slipped.contains(s.action)) continue;
-                if (boss.box().inflate(s.radius).clip(s.pos, s.pos.add(s.velocity.scale(AHEAD))).isEmpty()) continue;
-                goes(s.action);
-                return false;
-            }
+
+        for (Shot shot : fight.shots.live) {
+            if (!canTeleport() || dodgedActions.contains(shot.action) || !isAboutToHit(shot)) continue;
+            vanish(shot.action);
+            return false;
         }
-        if (can() != shown) {
-            shown = !shown;
-            tell(shown ? READY : RESTS, boss.entity.position(), Vec3.ZERO, 0, shown ? LASTS : (int) Math.max(1, ready - fight.tick), 0, 0);
+        if (canTeleport() != isShownReady) {
+            isShownReady = !isShownReady;
+            int sentPhase = isShownReady ? READY : RESTING;
+            int ticks = MAX_TICKS;
+            if (!isShownReady) ticks = (int) Math.max(1, readyAt - fight.tick);
+            sendPhase(sentPhase, bossPos(), 0, ticks);
         }
-        if (age < LASTS) return false;
-        drop();
-        return true;
+        return phaseTicks >= MAX_TICKS && finish();
     }
 
-    private void seen() {
-        boss.gone = false;
-        boss.entity.setInvisible(false);
+    private void reappear() {
+        returnsAt = -1;
+        setHidden(false);
+        getTrainerPositions().stream().findFirst().ifPresent(boss::face);
+        playSound(boss.centre(), MegaFightSounds.getReleaseSound(move, true), 0.8, 1.15);
+        sendPhase(REAPPEAR, destination, boss.entity.getBbHeight(), REST_TICKS);
     }
 
     @Override
-    void drop() {
-        if (back >= 0) {
-            fight.stepTo(boss, spot);
-            seen();
+    void cleanUp() {
+        if (returnsAt >= 0) {
+            fight.arena.moveTo(boss, destination);
+            setHidden(false);
         }
-        back = -1;
-        slipped.clear();
-        super.drop();
+        returnsAt = -1;
+        dodgedActions.clear();
+        super.cleanUp();
     }
 }

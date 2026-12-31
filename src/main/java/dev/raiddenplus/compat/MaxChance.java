@@ -3,16 +3,13 @@ package dev.raiddenplus.compat;
 import com.cobblemon.mod.common.Cobblemon;
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
 import com.cobblemon.mod.common.api.battles.model.actor.BattleActor;
-import com.cobblemon.mod.common.battles.BattleRegistry;
-import com.cobblemon.mod.common.battles.MoveActionResponse;
-import com.cobblemon.mod.common.battles.ShowdownActionResponse;
-import com.cobblemon.mod.common.battles.ShowdownMoveset;
+import com.cobblemon.mod.common.battles.*;
 import com.cobblemon.mod.common.battles.actor.PlayerBattleActor;
 import com.github.yajatkaul.mega_showdown.gimmick.GimmickTurnCheck;
 import com.necro.raid.dens.common.raids.RaidInstance;
+import dev.raiddenplus.Packets;
 import dev.raiddenplus.RaidDenPlus;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import dev.raiddenplus.dev.DevBuild;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -22,181 +19,136 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-import java.util.WeakHashMap;
+import java.util.*;
 
-/** Sword's one-Dynamax-per-raid rule for Max raids. */
+// The chance to Dynamax moves to the next raider each round until someone uses it, same as Sword
 public final class MaxChance {
-    static final int DYNAMAX_TURNS = 4;
-    static final String GATHERED = "raid_den_plus.max_raid.energy_gathered";
-    static final String CAN = "raid_den_plus.max_raid.can_dynamax";
-    private static final ResourceLocation BAND = ResourceLocation.fromNamespaceAndPath("cobblemon", "dynamax_band");
-    private static final Map<RaidInstance, Chance> RAIDS = new WeakHashMap<>();
+    private static final int DYNAMAX_TURNS = 4;
+    private static final ResourceLocation DYNAMAX_BAND = ResourceLocation.fromNamespaceAndPath("cobblemon", "dynamax_band");
+    private static final Map<RaidInstance, Chance> CHANCES = new WeakHashMap<>();
 
-    public record Signal(int entity) implements CustomPacketPayload {
+    public record Signal(int entityId) implements CustomPacketPayload {
         public static final Type<Signal> TYPE = new Type<>(RaidDenPlus.id("max_raid_signal"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Signal> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT,
-                Signal::entity, Signal::new);
+        public static final StreamCodec<RegistryFriendlyByteBuf, Signal> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, Signal::entityId,
+                Signal::new);
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
     private static final class Chance {
         final List<UUID> order = new ArrayList<>();
-        @Nullable
-        UUID holder, announced, user;
-        @Nullable
-        PokemonBattle userBattle;
+        @Nullable UUID holder;
+        @Nullable UUID announced;
+        @Nullable UUID user;
+        @Nullable PokemonBattle userBattle;
+
         int userTurn;
-        int round = 1;
         boolean started;
     }
 
-    private MaxChance() {
-    }
-
     public static void register() {
-        PayloadTypeRegistry.playS2C().register(Signal.TYPE, Signal.CODEC);
-        MaxSignalDev.register();
+        Packets.registerToClient(Signal.TYPE, Signal.CODEC);
+        if (DevBuild.isDevBuild()) MaxSignalDev.register();
     }
 
-    private static Chance chance(RaidInstance raid) {
-        Chance c = RAIDS.computeIfAbsent(raid, k -> new Chance());
-        for (ServerPlayer p : SvRaidAccess.players(raid)) {
-            if (!c.order.contains(p.getUUID())) c.order.add(p.getUUID());
+    private static Chance getChance(RaidInstance raid) {
+        Chance chance = CHANCES.computeIfAbsent(raid, key -> new Chance());
+        for (ServerPlayer player : SvRaidAccess.getPlayers(raid)) {
+            if (!chance.order.contains(player.getUUID())) chance.order.add(player.getUUID());
         }
-        if (!c.started && c.user == null) {
-            c.started = true;
-            c.holder = next(raid, c, -1, false);
-            RaidDenPlus.LOGGER.debug("Max raid Dynamax order is {}; round 1 goes to {}", names(raid, c.order), name(raid, c.holder));
+        if (!chance.started && chance.user == null) {
+            chance.started = true;
+            chance.holder = findNextHolder(raid, chance, -1, false);
         }
-        return c;
+        return chance;
     }
 
-    private static @Nullable UUID next(RaidInstance raid, Chance c, int from, boolean fight) {
-        List<ServerPlayer> in = SvRaidAccess.players(raid);
-        for (int step = 1; step <= c.order.size(); step++) {
-            UUID id = c.order.get(Math.floorMod(from + step, c.order.size()));
-            ServerPlayer p = find(in, id);
-            if (p != null && hasBand(p) && (!fight || fighting(p))) return id;
+    private static @Nullable UUID findNextHolder(RaidInstance raid, Chance chance, int lastIndex, boolean mustBeFighting) {
+        List<ServerPlayer> players = SvRaidAccess.getPlayers(raid);
+        for (int step = 1; step <= chance.order.size(); step++) {
+            UUID id = chance.order.get(Math.floorMod(lastIndex + step, chance.order.size()));
+            if (players.stream().anyMatch(player -> player.getUUID().equals(id) && hasBand(player)
+                    && (!mustBeFighting || isFighting(player)))) {
+                return id;
+            }
         }
         return null;
     }
 
-    private static boolean fighting(ServerPlayer player) {
+    private static boolean isFighting(ServerPlayer player) {
         PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
         return battle != null && !battle.getEnded();
     }
 
-    private static @Nullable ServerPlayer find(List<ServerPlayer> in, @Nullable UUID id) {
-        if (id == null) return null;
-        for (ServerPlayer p : in) {
-            if (p.getUUID().equals(id)) return p;
-        }
-        return null;
-    }
-
-    static void roundOver(RaidInstance raid) {
+    static void onRoundOver(RaidInstance raid) {
         if (!MaxRaids.isMax(raid)) return;
-        Chance c = chance(raid);
-        c.round++;
-        if (c.user != null) return;
-        UUID was = c.holder;
-        c.holder = next(raid, c, was == null ? -1 : c.order.indexOf(was), true);
-        RaidDenPlus.LOGGER.debug("Max raid Dynamax chance for round {} goes to {}{}", c.round, name(raid, c.holder),
-                c.holder != null && c.holder.equals(was) ? " again" : "");
+        Chance chance = getChance(raid);
+        if (chance.user == null) chance.holder = findNextHolder(raid, chance, chance.order.indexOf(chance.holder), true);
     }
 
-    public static void check(ServerPlayer player) {
-        RaidInstance raid = SvRaidAccess.raidOf(player);
+    public static void updateBand(ServerPlayer player) {
+        RaidInstance raid = SvRaidAccess.getRaidOf(player);
         if (raid == null || !MaxRaids.isMax(raid)) return;
-        Chance c = chance(raid);
-        boolean may;
-        if (c.user != null) {
+
+        Chance chance = getChance(raid);
+        boolean canDynamax;
+        // Once a player uses it only they have the band until Dynamax ends
+        if (chance.user != null) {
             PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
-            may = c.user.equals(player.getUUID()) && battle != null && battle == c.userBattle
-                    && battle.getTurn() <= c.userTurn + DYNAMAX_TURNS;
+            canDynamax = chance.user.equals(player.getUUID()) && battle != null && battle == chance.userBattle
+                    && battle.getTurn() <= chance.userTurn + DYNAMAX_TURNS;
         } else {
-            if (c.holder == null) c.holder = next(raid, c, -1, false);
-            may = player.getUUID().equals(c.holder);
+            if (chance.holder == null) chance.holder = findNextHolder(raid, chance, -1, false);
+            canDynamax = player.getUUID().equals(chance.holder);
         }
-        var keys = Cobblemon.INSTANCE.getPlayerDataManager().getGenericData(player).getKeyItems();
-        if (!may) {
-            keys.remove(BAND);
+
+        Set<ResourceLocation> keyItems = Cobblemon.INSTANCE.getPlayerDataManager().getGenericData(player).getKeyItems();
+        if (!canDynamax) {
+            keyItems.remove(DYNAMAX_BAND);
             return;
         }
-        keys.add(BAND);
-        if (c.user == null && !player.getUUID().equals(c.announced) && keys.contains(BAND)) announce(raid, c, player);
+        keyItems.add(DYNAMAX_BAND);
+        if (chance.user == null && !player.getUUID().equals(chance.announced)) announce(raid, chance, player);
     }
 
-    private static void announce(RaidInstance raid, Chance c, ServerPlayer player) {
-        c.announced = player.getUUID();
+    private static void announce(RaidInstance raid, Chance chance, ServerPlayer player) {
+        chance.announced = player.getUUID();
         PokemonBattle battle = BattleRegistry.getBattleByParticipatingPlayer(player);
         if (battle != null) {
-            battle.broadcastChatMessage(Component.translatable(GATHERED, player.getName()));
-            battle.broadcastChatMessage(Component.translatable(CAN, player.getName()));
+            battle.broadcastChatMessage(Component.translatable("raid_den_plus.max_raid.energy_gathered", player.getName()));
+            battle.broadcastChatMessage(Component.translatable("raid_den_plus.max_raid.can_dynamax", player.getName()));
         }
-        int sent = 0;
-        if (!hasBand(player)) {
-            RaidDenPlus.LOGGER.debug("Dynamax Energy gathered around {} (round {}), no band so no scene", player.getName().getString(),
-                    c.round);
-            return;
-        }
-        for (ServerPlayer p : SvRaidAccess.players(raid)) {
-            if (!ServerPlayNetworking.canSend(p, Signal.TYPE)) continue;
-            ServerPlayNetworking.send(p, new Signal(player.getId()));
-            sent++;
-        }
-        RaidDenPlus.LOGGER.debug("Dynamax Energy gathered around {} (round {}), scene sent to {} raider(s)", player.getName().getString(),
-                c.round, sent);
+        if (hasBand(player)) SvRaidAccess.getPlayers(raid).forEach(raider -> Packets.send(raider, new Signal(player.getId())));
     }
 
-    public static void picked(BattleActor actor, List<? extends ShowdownActionResponse> responses) {
+    public static void onActionsPicked(BattleActor actor, List<? extends ShowdownActionResponse> responses) {
         if (!(actor instanceof PlayerBattleActor) || responses == null) return;
-        boolean dynamax = false;
-        for (ShowdownActionResponse r : responses) {
-            if (r instanceof MoveActionResponse move && ShowdownMoveset.Gimmick.DYNAMAX.getId().equals(move.getGimmickID())) dynamax = true;
+        if (responses.stream().noneMatch(response -> response instanceof MoveActionResponse move
+                && ShowdownMoveset.Gimmick.DYNAMAX.getId().equals(move.getGimmickID()))) {
+            return;
         }
-        if (!dynamax) return;
+
         PokemonBattle battle;
         try {
             battle = actor.getBattle();
         } catch (RuntimeException e) {
             return;
         }
+
         if (battle == null || battle.getPlayers().isEmpty()) return;
         ServerPlayer player = battle.getPlayers().getFirst();
-        RaidInstance raid = SvRaidAccess.raidOf(player);
+        RaidInstance raid = SvRaidAccess.getRaidOf(player);
         if (raid == null || !MaxRaids.isMax(raid)) return;
-        Chance c = chance(raid);
-        if (c.user != null) return;
-        c.user = player.getUUID();
-        c.userBattle = battle;
-        c.userTurn = battle.getTurn();
-        c.holder = null;
-        RaidDenPlus.LOGGER.debug("{} Dynamaxes in a Max raid (turn {}, round {})", player.getName().getString(), c.userTurn, c.round);
+        Chance chance = getChance(raid);
+        if (chance.user != null) return;
+        chance.user = player.getUUID();
+        chance.userBattle = battle;
+        chance.userTurn = battle.getTurn();
+        chance.holder = null;
     }
 
-    public static boolean hasBand(ServerPlayer player) {
+    private static boolean hasBand(ServerPlayer player) {
         return GimmickTurnCheck.hasGimmick(ShowdownMoveset.Gimmick.DYNAMAX, player);
-    }
-
-    private static String name(RaidInstance raid, @Nullable UUID id) {
-        ServerPlayer p = find(SvRaidAccess.players(raid), id);
-        return p != null ? p.getName().getString() : id == null ? "nobody" : id.toString().substring(0, 8);
-    }
-
-    private static String names(RaidInstance raid, List<UUID> ids) {
-        List<String> out = new ArrayList<>();
-        for (UUID id : ids) {
-            out.add(name(raid, id));
-        }
-        return String.join(", ", out);
     }
 }

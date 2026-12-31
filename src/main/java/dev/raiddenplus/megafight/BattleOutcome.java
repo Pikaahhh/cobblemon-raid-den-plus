@@ -1,124 +1,101 @@
 package dev.raiddenplus.megafight;
 
 import com.cobblemon.mod.common.api.battles.interpreter.BattleMessage;
+import com.cobblemon.mod.common.api.battles.interpreter.Effect;
 import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
 import com.cobblemon.mod.common.battles.dispatch.InstructionSet;
 import com.cobblemon.mod.common.battles.dispatch.InterpreterInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.ActivateInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.BlockInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.CantInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.DamageInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.EndItemInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.FailInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.HitCountInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.ImmuneInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.MissInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.MoveInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.PrepareInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.StartInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.SwitchInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.TurnInstruction;
-import com.cobblemon.mod.common.battles.interpreter.instructions.UpkeepInstruction;
+import com.cobblemon.mod.common.battles.interpreter.instructions.*;
 import com.cobblemon.mod.common.battles.pokemon.BattlePokemon;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
-/** What a move did, read from the battle messages after it. */
 final class BattleOutcome {
-    private static final Set<String> SHIELDS = Set.of("protect", "detect", "banefulbunker", "spikyshield", "kingsshield", "obstruct",
+    private static final Set<String> SHIELD_MOVES = Set.of("protect", "detect", "banefulbunker", "spikyshield", "kingsshield", "obstruct",
             "silktrap", "burningbulwark", "maxguard", "craftyshield", "matblock", "quickguard", "wideguard");
 
-    final boolean failed, charging;
-    final int times;
-    final List<BattlePokemon> struck = new ArrayList<>();
-    final @Nullable BattlePokemon taken;
+    final boolean failed;
+    final boolean charging;
+    boolean hasBegun;
+    int hitCount;
+    @Nullable BattlePokemon pickedUp;
+    final List<BattlePokemon> affected = new ArrayList<>();
     private final Set<UUID> hurt = new HashSet<>();
     private final Set<UUID> missed = new HashSet<>();
-    private final Set<UUID> kept = new HashSet<>();
-    private final boolean misses;
+    private final Set<UUID> blocked = new HashSet<>();
+    private boolean anyMissed;
 
-    final boolean begins;
-
-    private BattleOutcome(InstructionSet all, InterpreterInstruction from, @Nullable BattlePokemon user, String id, PokemonBattle battle) {
-        boolean begins = false;
-        boolean fails = false;
-        boolean prepares = false;
-        boolean atOnce = false;
-        boolean misses = false;
-        int times = 0;
-        BattlePokemon taken = null;
-        for (InterpreterInstruction i : all.getSubsequentInstructions(from)) {
-            if (i instanceof CantInstruction c && from instanceof MoveInstruction && user != null && struck.isEmpty() && !prepares
-                    && c.getMessage().battlePokemon(0, battle) == user && named(c.getMessage()).equals(id))
-                fails = true;
-            if (i instanceof MoveInstruction || i instanceof CantInstruction || i instanceof SwitchInstruction
-                    || i instanceof UpkeepInstruction || i instanceof TurnInstruction)
+    private BattleOutcome(InstructionSet instructions, InterpreterInstruction start, @Nullable BattlePokemon user, String id,
+            PokemonBattle battle) {
+        boolean hasFailed = false;
+        boolean isPreparing = false;
+        boolean skipsCharge = false;
+        for (InterpreterInstruction instruction : instructions.getSubsequentInstructions(start)) {
+            if (instruction instanceof CantInstruction cant && user != null && affected.isEmpty() && !isPreparing
+                    && getPokemon(cant.getMessage(), battle) == user && getEffectId(cant.getMessage()).equals(id)) {
+                hasFailed = true;
+            }
+            if (instruction instanceof MoveInstruction || instruction instanceof CantInstruction || instruction instanceof SwitchInstruction
+                    || instruction instanceof UpkeepInstruction || instruction instanceof TurnInstruction) {
                 break;
-            if (i instanceof FailInstruction) {
-                fails = true;
-            } else if (i instanceof StartInstruction s && named(s.getMessage()).equals(id)) {
-                begins = true;
-            } else if (i instanceof PrepareInstruction p) {
-                prepares = true;
-                taken = p.getMessage().battlePokemon(2, battle);
-            } else if (i instanceof HitCountInstruction h && h.getHitCount() != null) {
-                times = h.getHitCount();
-            } else if (i instanceof EndItemInstruction e && named(e.getMessage()).equals("powerherb")) {
-                atOnce = true;
-            } else if (i instanceof DamageInstruction d && !d.getPublicMessage().hasOptionalArgument("from")) {
-                add(hurt, d.getExpectedTarget());
-            } else if (i instanceof MissInstruction m) {
-                misses = true;
-                add(missed, m.getTarget());
-            } else if (i instanceof ImmuneInstruction m) {
-                add(kept, m.getMessage().battlePokemon(0, battle));
-            } else if (i instanceof BlockInstruction m) {
-                add(kept, m.getMessage().battlePokemon(0, battle));
-            } else if (i instanceof ActivateInstruction a) {
-                String what = named(a.getMessage());
-                if (SHIELDS.contains(what)) {
-                    add(kept, a.getMessage().battlePokemon(0, battle));
-                } else if (what.equals("substitute")) {
-                    add(hurt, a.getMessage().battlePokemon(0, battle));
+            }
+            switch (instruction) {
+                case FailInstruction fail -> hasFailed = true;
+                case StartInstruction started when getEffectId(started.getMessage()).equals(id) -> hasBegun = true;
+                case PrepareInstruction prepare -> {
+                    isPreparing = true;
+                    pickedUp = prepare.getMessage().battlePokemon(2, battle);
+                }
+                case HitCountInstruction hits when hits.getHitCount() != null -> hitCount = hits.getHitCount();
+                case EndItemInstruction endItem when getEffectId(endItem.getMessage()).equals("powerherb") -> skipsCharge = true;
+                case DamageInstruction damage when !damage.getPublicMessage().hasOptionalArgument("from") ->
+                        addTo(hurt, damage.getExpectedTarget());
+                case MissInstruction miss -> {
+                    anyMissed = true;
+                    addTo(missed, miss.getTarget());
+                }
+                case ImmuneInstruction immune -> addTo(blocked, getPokemon(immune.getMessage(), battle));
+                case BlockInstruction block -> addTo(blocked, getPokemon(block.getMessage(), battle));
+                case ActivateInstruction shield when SHIELD_MOVES.contains(getEffectId(shield.getMessage())) ->
+                        addTo(blocked, getPokemon(shield.getMessage(), battle));
+                case ActivateInstruction substitute when getEffectId(substitute.getMessage()).equals("substitute") ->
+                        addTo(hurt, getPokemon(substitute.getMessage(), battle));
+                default -> {
                 }
             }
         }
-        this.begins = begins;
-        this.times = times;
-        this.misses = misses;
-        this.taken = taken;
-        failed = fails && hurt.isEmpty() && !(prepares && atOnce);
-        charging = prepares && !atOnce && struck.isEmpty();
+        failed = hasFailed && hurt.isEmpty() && !(isPreparing && skipsCharge);
+        charging = isPreparing && !skipsCharge && affected.isEmpty();
     }
 
-    static BattleOutcome of(MoveInstruction move, PokemonBattle battle) {
+    static BattleOutcome fromMove(MoveInstruction move, PokemonBattle battle) {
         return new BattleOutcome(move.getInstructionSet(), move, move.getUserPokemon(), move.getEffect().getId(), battle);
     }
 
-    static BattleOutcome after(InstructionSet all, InterpreterInstruction from, PokemonBattle battle) {
-        return new BattleOutcome(all, from, null, "", battle);
+    static BattleOutcome fromInstructions(InstructionSet instructions, InterpreterInstruction start, PokemonBattle battle) {
+        return new BattleOutcome(instructions, start, null, "", battle);
     }
 
-    static String named(BattleMessage m) {
-        var effect = m.effectAt(1);
-        return effect == null ? "" : effect.getId();
+    static String getEffectId(BattleMessage message) {
+        return message.effectAt(1) instanceof Effect effect ? effect.getId() : "";
     }
 
-    private void add(Set<UUID> to, @Nullable BattlePokemon p) {
-        if (p == null) return;
-        to.add(p.getUuid());
-        if (!struck.contains(p)) struck.add(p);
+    static @Nullable BattlePokemon getPokemon(BattleMessage message, PokemonBattle battle) {
+        return message.battlePokemon(0, battle);
     }
 
-    BattleStage.Result on(BattlePokemon target) {
+    private void addTo(Set<UUID> group, @Nullable BattlePokemon pokemon) {
+        if (pokemon == null) return;
+        group.add(pokemon.getUuid());
+        if (!affected.contains(pokemon)) affected.add(pokemon);
+    }
+
+    BattleStage.Result getResult(BattlePokemon target) {
         UUID id = target.getUuid();
         if (hurt.contains(id)) return BattleStage.Result.HIT;
-        if (kept.contains(id)) return BattleStage.Result.BLOCKED;
-        return missed.contains(id) || misses && missed.isEmpty() ? BattleStage.Result.MISS : BattleStage.Result.HIT;
+        if (blocked.contains(id)) return BattleStage.Result.BLOCKED;
+        if (missed.contains(id) || anyMissed && missed.isEmpty()) return BattleStage.Result.MISS;
+        return BattleStage.Result.HIT;
     }
 }

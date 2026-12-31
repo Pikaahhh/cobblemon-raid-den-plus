@@ -1,229 +1,198 @@
 package dev.raiddenplus.megafight;
 
-import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** Mega Latios's and Mega Latias's Luster Purge. */
 final class LusterAct extends BossAct {
     static final int RISE = 1;
     static final int GATHER = 2;
     static final int PURGE = 3;
-    static final int BACK = 4;
+    static final int RETURN = 4;
+
     static final int RING = 8;
-    private static final int RISES = 30;
-    private static final int GATHERS = 130;
-    private static final int BACKS = 30;
-    private static final int BURST = 12;
-    static final int SIGN = 24;
-    static final double THICK = 1.5;
-    static final double PACE = 0.45;
-    static final double STARTS = 1.5;
-    static final double GAP = 18;
-    static final double EACH = 45;
-    private static final double TALL = 1.4;
-    private static final double TRAINER = 35;
-    private static final double PARTNER = 0.45;
-    private static final int GRACE = 3;
-    private static final double LOW = 1.4;
-    private static final double HIGH = 5;
-    private static final double EDGE = 1.5;
+    static final int RING_WARNING_TICKS = 24;
+    private static final int RISE_TICKS = 30;
+    private static final int GATHER_TICKS = 130;
+    private static final int RETURN_TICKS = 30;
+    private static final int BURST_TICKS = 12;
+    private static final int GRACE_TICKS = 3;
 
-    private record Ring(long at, double gap, Shot shot) {
-    }
+    static final double RING_THICKNESS = 1.5;
+    static final double RING_SPEED = 0.45;
+    static final double RING_START_RADIUS = 1.5;
 
-    private final int many, apart;
-    private final double glides;
-    private final int side;
+    static final double GAP_DEGREES = 18;
+    static final double SECTOR_DEGREES = 45;
+    private static final double RING_HEIGHT = 1.4;
+    private static final double TRAINER_DAMAGE = 35;
+    private static final double PARTNER_DAMAGE_SCALE = 0.45;
+    private static final double GATHER_HEIGHT = 1.4;
+    private static final double PURGE_HEIGHT = 5;
+    private static final double EDGE_MARGIN = 1.5;
+
+    private record Ring(long startTick, double gapAngle, Shot shot) {}
+
+    private final int ringCount;
+    private final int ticksBetweenRings;
+    private final int orbitDirection;
+    private final double orbitSpeed;
+    private final double floorY = fight.arena.getFloorY(fight.wallCentre);
     private final List<Ring> rings = new ArrayList<>();
-    private Vec3 from;
-    private Vec3 to = Vec3.ZERO;
-    private Vec3 spot = Vec3.ZERO;
-    private double round;
-    private int sent;
-    private double lastGap;
 
-    static BossActs.Maker maker(int many, int apart, double glides) {
-        return (fight, move) -> new LusterAct(fight, move, many, apart, glides);
+    private Vec3 glideStart = bossPos();
+    private Vec3 glideEnd;
+    private Vec3 burstPos = Vec3.ZERO;
+    private double orbitAngle;
+    private double lastGapAngle;
+    private int ringsSent;
+
+    static BossActs.Maker createMaker(int ringCount, int ticksBetweenRings, double orbitSpeed) {
+        return (fight, move) -> new LusterAct(fight, move, ringCount, ticksBetweenRings, orbitSpeed);
     }
 
-    private LusterAct(MegaFight fight, ZaMoves.Move move, int many, int apart, double glides) {
+    private LusterAct(MegaFight fight, ZaMoves.Move move, int ringCount, int ticksBetweenRings, double orbitSpeed) {
         super(fight, move, MoveAction.Placement.AROUND_USER);
-        this.many = many;
-        this.apart = apart;
-        this.glides = glides;
-        action.damageScale = PARTNER;
-        side = fight.random.nextBoolean() ? 1 : -1;
-        from = boss.entity.position();
-        Vec3 off = from.subtract(fight.wallCentre);
-        round = off.horizontalDistance() < 0.5 ? fight.random.nextDouble() * 2 * Math.PI : Math.atan2(off.z, off.x);
-        to = edge(LOW);
-        begin(RISE);
+        this.ringCount = ringCount;
+        this.ticksBetweenRings = ticksBetweenRings;
+        this.orbitSpeed = orbitSpeed;
+        action.damageScale = PARTNER_DAMAGE_SCALE;
+        orbitDirection = fight.random.nextBoolean() ? 1 : -1;
+        Vec3 offset = glideStart.subtract(fight.wallCentre);
+        if (offset.horizontalDistance() < 0.5) orbitAngle = fight.random.nextDouble() * 2 * Math.PI;
+        else orbitAngle = Math.atan2(offset.z, offset.x);
+        glideEnd = getOrbitPos(GATHER_HEIGHT);
+        startPhase(RISE);
     }
 
-    private double out() {
-        return fight.wallRadius - boss.halfWidth() - EDGE;
+    private double getOrbitRadius() { return fight.wallRadius - boss.halfWidth() - EDGE_MARGIN; }
+
+    private int getRingTravelTicks() {
+        return (int) Math.ceil((fight.wallRadius + getOrbitRadius() - RING_START_RADIUS) / RING_SPEED);
     }
 
-    private double floor() {
-        return fight.floor(fight.wallCentre);
+    private Vec3 getOrbitPos(double height) {
+        return new Vec3(fight.wallCentre.x + Math.cos(orbitAngle) * getOrbitRadius(), floorY + height,
+                fight.wallCentre.z + Math.sin(orbitAngle) * getOrbitRadius());
     }
 
-    private Vec3 edge(double high) {
-        return new Vec3(fight.wallCentre.x + Math.cos(round) * out(), floor() + high, fight.wallCentre.z + Math.sin(round) * out());
-    }
-
-    private void begin(int next) {
-        phase = next;
-        age = 0;
-        switch (next) {
+    private void startPhase(int newPhase) {
+        switch (newPhase) {
             case GATHER -> {
-                fight.bigStarted();
-                fight.pose(boss, "lusterpurge_gather", -1);
-                fight.check("");
-                MegaFightSounds.play(fight.level, boss.centre(), MegaFightSounds.charge(move, true), SoundSource.HOSTILE,
-                        MegaFightSounds.BOSS_VOLUME, 1f);
+                fight.turns.onBigMoveStart();
+                fight.packets.sendPose(boss, "lusterpurge_gather", -1);
+                fight.phases.startDamageCheck("");
+                playChargeSound(move);
             }
             case PURGE -> {
-                fight.checkOver();
-                from = boss.entity.position();
-                to = edge(HIGH);
-                spot = new Vec3(from.x, floor(), from.z);
-                fight.pose(boss, "lusterpurge_burst", MegaFightAnims.RELEASE_SPECIAL);
-                fight.log(boss, Component.translatable("raid_den_plus.megafight.log.used", boss.pokemon.getDisplayName(false),
-                        fight.moveName(move)), move);
-                MegaFightSounds.play(fight.level, boss.centre(), MegaFightSounds.BOSS_BIG_RELEASE, SoundSource.HOSTILE,
-                        MegaFightSounds.BOSS_VOLUME, 1f);
-                MegaFightSounds.play(fight.level, boss.centre(), MegaFightSounds.release(move, true), SoundSource.HOSTILE,
-                        MegaFightSounds.BOSS_VOLUME, 1f);
+                fight.damageCheck = null;
+                glideStart = bossPos();
+                glideEnd = getOrbitPos(PURGE_HEIGHT);
+                burstPos = new Vec3(glideStart.x, floorY, glideStart.z);
+                fight.packets.sendPose(boss, "lusterpurge_burst", MegaFightAnims.RELEASE_SPECIAL);
+                logMove(move);
+                playSound(boss.centre(), MegaFightSounds.BOSS_BIG_RELEASE);
+                playReleaseSound(move);
             }
-            case BACK -> {
-                fight.pose(boss, "", -1);
-                from = boss.entity.position();
-                to = fight.inside(from, boss.halfWidth());
-            }
-            default -> {
+            case RETURN -> {
+                fight.packets.sendPose(boss, "", -1);
+                glideStart = bossPos();
+                glideEnd = fight.arena.keepInArena(glideStart, boss.halfWidth());
             }
         }
-        tell(next, boss.entity.position(), Vec3.ZERO, boss.halfWidth(), lasts(next), 0, 0);
+        beginPhase(newPhase, bossPos(), boss.halfWidth(), getPhaseTicks(newPhase));
     }
 
-    private int lasts(int which) {
-        return switch (which) {
-            case RISE -> RISES;
-            case GATHER -> GATHERS;
-            case PURGE -> BURST + SIGN + (many - 1) * apart + (int) Math.ceil((fight.wallRadius + out() - STARTS) / PACE) + 4;
-            default -> BACKS;
+    private int getPhaseTicks(int ofPhase) {
+        return switch (ofPhase) {
+            case RISE -> RISE_TICKS;
+            case GATHER -> GATHER_TICKS;
+            case PURGE -> BURST_TICKS + RING_WARNING_TICKS + (ringCount - 1) * ticksBetweenRings + getRingTravelTicks() + 4;
+            default -> RETURN_TICKS;
         };
     }
 
     @Override
-    boolean tick() {
-        age++;
-        double k = Mth.clamp(age / (double) lasts(phase), 0, 1);
-        double eased = k * k * (3 - 2 * k);
+    boolean step() {
         switch (phase) {
-            case RISE -> glideTo(eased);
             case GATHER -> {
-                double pace = glides * Mth.clamp(Math.min(age, GATHERS - age) / 15.0, 0, 1);
-                round += side * pace / out();
-                fight.stepTo(boss, edge(LOW));
+                double speed = orbitSpeed * Mth.clamp(Math.min(phaseTicks, GATHER_TICKS - phaseTicks) / 15.0, 0, 1);
+                orbitAngle += orbitDirection * speed / getOrbitRadius();
+                fight.arena.moveTo(boss, getOrbitPos(GATHER_HEIGHT));
                 boss.aloft = true;
-                face(fight.wallCentre);
+                faceTowards(fight.wallCentre);
             }
             case PURGE -> {
-                double up = Mth.clamp(age / 20.0, 0, 1);
-                glideTo(up * up * (3 - 2 * up));
-                rings();
+                glide(easeInOut(phaseTicks / 20.0));
+                updateRings();
             }
-            default -> glideTo(eased);
+            default -> glide(easeInOut(phaseTicks / (double) getPhaseTicks(phase)));
         }
-        if (age < lasts(phase)) return false;
-        if (phase == BACK) {
-            drop();
-            return true;
-        }
-        begin(phase + 1);
+
+        if (phaseTicks < getPhaseTicks(phase)) return false;
+        if (phase == RETURN) return finish();
+
+        startPhase(phase + 1);
         return false;
     }
 
-    private void glideTo(double k) {
-        fight.stepTo(boss, from.lerp(to, k));
+    private void glide(double progress) {
+        fight.arena.moveTo(boss, glideStart.lerp(glideEnd, progress));
         boss.aloft = true;
-        face(phase == RISE && k < 0.7 ? to : fight.wallCentre);
+        faceTowards(phase == RISE && progress < 0.7 ? glideEnd : fight.wallCentre);
     }
 
-    private void face(Vec3 at) {
-        if (at.subtract(boss.entity.position()).horizontalDistance() > 0.5) boss.turnTo(at, 3);
+    private void faceTowards(Vec3 pos) {
+        if (pos.subtract(bossPos()).horizontalDistance() > 0.5) boss.turnTo(pos, 3);
     }
 
-    private void rings() {
-        int due = age - BURST - sent * apart;
-        if (due == 0 && sent < many) {
-            double gap = sent == 0 ? fight.random.nextDouble() * EACH : lastGap + EACH / 2 + (fight.random.nextDouble() - 0.5) * 10;
-            lastGap = gap;
-            sent++;
-            send(gap);
+    private void updateRings() {
+        if (ringsSent < ringCount && phaseTicks == BURST_TICKS + ringsSent * ticksBetweenRings) {
+            if (ringsSent++ == 0) lastGapAngle = fight.random.nextDouble() * SECTOR_DEGREES;
+            else lastGapAngle = lastGapAngle + SECTOR_DEGREES / 2 + (fight.random.nextDouble() - 0.5) * 10;
+            sendRing(lastGapAngle);
         }
-        for (Ring r : rings) {
-            r.shot.radius = radius(r);
-        }
+        for (Ring ring : rings) ring.shot.radius = getRadius(ring);
     }
 
-    private void send(double gap) {
-        ZaMoves.Attack attack = move.attacks().getFirst();
-        long at = fight.tick + SIGN;
-        long lasts = (long) Math.ceil((fight.wallRadius + out() - STARTS) / PACE);
-        Shot s = new Shot(action, attack, attack.bullets().getFirst(), spot.add(0, 0.5, 0), Vec3.ZERO, at + lasts, STARTS);
-        s.starts = at;
-        s.quiet = true;
-        s.repeatEvery = 10000;
-        s.trainer = TRAINER;
-        s.grace = GRACE;
-        Ring ring = new Ring(at, gap, s);
-        s.where = box -> hits(box, ring);
+    private void sendRing(double gapAngle) {
+        Shot shot = addShot(action, burstPos.add(0, 0.5, 0), RING_START_RADIUS, RING_WARNING_TICKS + getRingTravelTicks(), TRAINER_DAMAGE,
+                HIT_ONCE_TICKS);
+        shot.startsAt += RING_WARNING_TICKS;
+        shot.quiet = true;
+        shot.graceTicks = GRACE_TICKS;
+        Ring ring = new Ring(shot.startsAt, gapAngle, shot);
+        shot.hitTest = box -> {
+            if (box.minY > burstPos.y + RING_HEIGHT) return false;
+            Vec3 offset = bottomCentre(box).subtract(burstPos);
+            return isTouchingRing(Math.hypot(offset.x, offset.z), Math.toDegrees(Math.atan2(offset.z, offset.x)), halfWidthOf(box),
+                    getRadius(ring), gapAngle);
+        };
         rings.add(ring);
-        fight.add(s);
-        MegaFightSounds.play(fight.level, spot, MegaFightSounds.charge(move, false), SoundSource.HOSTILE, MegaFightSounds.MOVE_VOLUME,
-                1.1f);
-        tell(RING, spot, new Vec3(side, 0, 0), STARTS, SIGN, sent, gap);
+        playSound(burstPos, MegaFightSounds.getChargeSound(move, false), 0.5, 1.1);
+        sendPhase(RING, burstPos, new Vec3(orbitDirection, 0, 0), RING_START_RADIUS, RING_WARNING_TICKS, ringsSent, gapAngle);
     }
 
-    private double radius(Ring r) {
-        return Math.max(STARTS, STARTS + (fight.tick - r.at) * PACE);
+    private double getRadius(Ring ring) {
+        return Math.max(RING_START_RADIUS, RING_START_RADIUS + (fight.tick - ring.startTick) * RING_SPEED);
     }
 
-    private boolean hits(AABB box, Ring r) {
-        if (box.minY > spot.y + TALL) return false;
-        double x = (box.minX + box.maxX) / 2 - spot.x;
-        double z = (box.minZ + box.maxZ) / 2 - spot.z;
-        return touched(Math.hypot(x, z), Math.toDegrees(Math.atan2(z, x)), Math.max(box.getXsize(), box.getZsize()) / 2, radius(r), r.gap);
+    static boolean isTouchingRing(double distance, double angle, double halfWidth, double radius, double gapAngle) {
+        return Math.abs(distance - radius) <= RING_THICKNESS / 2 + halfWidth && !isInGap(angle, gapAngle);
     }
 
-    static boolean touched(double far, double way, double half, double radius, double gap) {
-        return Math.abs(far - radius) <= THICK / 2 + half && !open(way, gap);
-    }
-
-    static boolean open(double way, double gap) {
-        double off = Mth.positiveModulo(way - gap + EACH / 2, EACH) - EACH / 2;
-        return Math.abs(off) <= GAP / 2;
+    static boolean isInGap(double angle, double gapAngle) {
+        return Math.abs(Mth.positiveModulo(angle - gapAngle + SECTOR_DEGREES / 2, SECTOR_DEGREES) - SECTOR_DEGREES / 2) <= GAP_DEGREES / 2;
     }
 
     @Override
-    void drop() {
-        for (Ring r : rings) {
-            r.shot.spent = true;
-        }
+    void cleanUp() {
+        for (Ring ring : rings) endShot(ring.shot);
         rings.clear();
-        if (phase == GATHER || phase == PURGE) fight.pose(boss, "", -1);
-        phase = 0;
-        age = 0;
-        ActsShot.down(fight, boss);
-        tell(0, boss.entity.position(), Vec3.ZERO, 0, 0, 0, 0);
+        if (phase == GATHER || phase == PURGE) fight.packets.sendPose(boss, "", -1);
+        ActsShot.landBoss(fight, boss);
+        sendOff();
     }
 }

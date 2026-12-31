@@ -1,807 +1,648 @@
 package dev.raiddenplus.battleanim;
 
 import dev.raiddenplus.battleanim.gestures.Gesture;
-import dev.raiddenplus.battleanim.styles.SendStyle;
-import dev.raiddenplus.battleanim.styles.SendStyles;
+import org.jetbrains.annotations.Nullable;
 
-import static dev.raiddenplus.battleanim.Motion.curve;
-import static dev.raiddenplus.battleanim.Motion.smooth;
+import static dev.raiddenplus.battleanim.ModelParts.*;
 
-/** Trainer battle animations, in plain Java with no Minecraft types so they can be sampled outside the game. */
 public final class BattleMotions {
-    public static final double LEG = 12;
-    private static final double HIP = 1.9;
-    public static final int HEAD = Motion.HEAD;
-    public static final int BODY = Motion.BODY;
-    public static final int RIGHT_ARM = Motion.RIGHT_ARM;
-    public static final int LEFT_ARM = Motion.LEFT_ARM;
-    public static final int RIGHT_LEG = Motion.RIGHT_LEG;
-    public static final int LEFT_LEG = Motion.LEFT_LEG;
-    static final int X = Motion.X;
-    static final int Y = Motion.Y;
-    static final int Z = Motion.Z;
-    static final int XR = Motion.XR;
-    static final int YR = Motion.YR;
-    static final int ZR = Motion.ZR;
     public static final int NONE = 0;
     public static final int THROW = 1;
     public static final int RECALL = 2;
     public static final int TRANSFORM = 3;
 
-    public static final class Timing {
-        public static final double STANCE_FADE = 0.25;
-        public static final double BREATH = 4.4;
-        public static final double SHIFT_A = 8.7;
-        public static final double SHIFT_B = 13.1;
-        public static final double FLIGHT = 0.5;
-        public static final double CATCH = 0.6;
-        public static final double HOLD_END = 0.9;
-        public static final double BALL_AWAY = 1.2;
-        public static final double RECALL_LENGTH = 1.45;
-        public static final double CUT = 0.25;
-        public static final double EDGE = 0.12;
+    static final double THROW_RELEASE = 0.72;
+    static final double THROW_SECONDS = 1.5;
+    static final double FLIGHT_SECONDS = 0.5;
+    static final double RECALL_BALL_AWAY = 1.2;
 
-        private Timing() {
-        }
-    }
+    static final double RECALL_SECONDS = 1.45;
+    private static final double STANCE_FADE_SECONDS = 0.25;
+    private static final double ACT_FADE_SECONDS = 0.12;
+    private static final double ACT_BLEND_SECONDS = 0.25;
 
-    private BattleMotions() {
-    }
+    private static final double LEG_LENGTH = 12;
+    private static final double HIP_OFFSET = 1.9;
+    private static final double MAX_ARM_SWING = 45;
+    private static final double MAX_HEAD_TIP = 30;
+    private static final double GRIP_DOWN_ARM = 8.5;
+    private static final double BIG_BALL_GAP = 0.3;
+    static final double ORB_SCALE = 1.2;
+    static final double ORB_RADIUS = 5 * 0.5 * ORB_SCALE;
 
-    public static final class Body {
-        public double hipX, hipZ, upY, lean, twist, side, headX, headY, headZ;
-        public final double[] ra = new double[3];
-        public final double[] la = new double[3];
-        public double rfX, rfZ, lfX, lfZ;
+    // How a trainer is standing. Arms are degrees on top of the lean and feet are pixels from the middle
+    public static final class BodyPose {
+        public double hipX, hipZ;
+        public double upperBodyY;
+        public double lean;
+        public double twist;
+        public double sideLean;
+        public double headPitch, headYaw;
+        public double headRoll;
+        public double rightFootX, rightFootZ;
+        public double leftFootX, leftFootZ;
         public double yaw;
-        public double air;
-        public double hold;
-        public double bigR, bigX, bigY, bigZ, bigOn;
-        public double laUp;
-        public double raUp;
-        public double rfUp, lfUp, rfTurn, lfTurn;
-        public double planted;
+        public double jumpHeight;
+        public double gripStrength;
+        public final double[] rightArm = new double[3];
+        public final double[] leftArm = new double[3];
+        public double bigBallRadius;
+        public double bigBallX, bigBallY, bigBallZ;
+        public double bigBallInPlace;
+        public double leftArmLift;
+        public double rightArmLift;
+        public double rightFootLift;
+        public double leftFootLift;
+        public double rightFootTurn;
+        public double leftFootTurn;
+        public double feetPlanted;
         public double hipTurn;
 
-        double[] fields() {
-            return new double[]{hipX, hipZ, upY, lean, twist, side, headX, headY, headZ, ra[0], ra[1], ra[2], la[0], la[1], la[2], rfX, rfZ,
-                    lfX, lfZ, yaw, air, hold, bigR, bigX, bigY, bigZ, bigOn, laUp, rfUp, lfUp, rfTurn, lfTurn, planted, hipTurn, raUp};
-        }
+        static BodyPose between(BodyPose from, BodyPose to, double weight) {
+            if (weight <= 0) return from;
+            if (weight >= 1) return to;
 
-        void set(double[] f) {
-            hipX = f[0];
-            hipZ = f[1];
-            upY = f[2];
-            lean = f[3];
-            twist = f[4];
-            side = f[5];
-            headX = f[6];
-            headY = f[7];
-            headZ = f[8];
+            BodyPose mixed = new BodyPose();
             for (int i = 0; i < 3; i++) {
-                ra[i] = f[9 + i];
-                la[i] = f[12 + i];
+                mixed.rightArm[i] = mixAngle(from.rightArm[i], to.rightArm[i], weight);
+                mixed.leftArm[i] = mixAngle(from.leftArm[i], to.leftArm[i], weight);
             }
-            rfX = f[15];
-            rfZ = f[16];
-            lfX = f[17];
-            lfZ = f[18];
-            yaw = f[19];
-            air = f[20];
-            hold = f[21];
-            bigR = f[22];
-            bigX = f[23];
-            bigY = f[24];
-            bigZ = f[25];
-            bigOn = f[26];
-            laUp = f[27];
-            rfUp = f[28];
-            lfUp = f[29];
-            rfTurn = f[30];
-            lfTurn = f[31];
-            planted = f[32];
-            hipTurn = f[33];
-            raUp = f[34];
+            mixed.lean = mixAngle(from.lean, to.lean, weight);
+            mixed.twist = mixAngle(from.twist, to.twist, weight);
+            mixed.sideLean = mixAngle(from.sideLean, to.sideLean, weight);
+            mixed.headPitch = mixAngle(from.headPitch, to.headPitch, weight);
+            mixed.headYaw = mixAngle(from.headYaw, to.headYaw, weight);
+            mixed.headRoll = mixAngle(from.headRoll, to.headRoll, weight);
+            mixed.yaw = mixAngle(from.yaw, to.yaw, weight);
+            mixed.hipX = mix(from.hipX, to.hipX, weight);
+            mixed.hipZ = mix(from.hipZ, to.hipZ, weight);
+            mixed.upperBodyY = mix(from.upperBodyY, to.upperBodyY, weight);
+            mixed.rightFootX = mix(from.rightFootX, to.rightFootX, weight);
+            mixed.rightFootZ = mix(from.rightFootZ, to.rightFootZ, weight);
+            mixed.leftFootX = mix(from.leftFootX, to.leftFootX, weight);
+            mixed.leftFootZ = mix(from.leftFootZ, to.leftFootZ, weight);
+            mixed.jumpHeight = mix(from.jumpHeight, to.jumpHeight, weight);
+            mixed.gripStrength = mix(from.gripStrength, to.gripStrength, weight);
+            mixed.bigBallRadius = mix(from.bigBallRadius, to.bigBallRadius, weight);
+            mixed.bigBallX = mix(from.bigBallX, to.bigBallX, weight);
+            mixed.bigBallY = mix(from.bigBallY, to.bigBallY, weight);
+            mixed.bigBallZ = mix(from.bigBallZ, to.bigBallZ, weight);
+            mixed.bigBallInPlace = mix(from.bigBallInPlace, to.bigBallInPlace, weight);
+            mixed.leftArmLift = mix(from.leftArmLift, to.leftArmLift, weight);
+            mixed.rightArmLift = mix(from.rightArmLift, to.rightArmLift, weight);
+            // Everything else stays 0 since only the Mega scenes use it
+            return mixed;
         }
 
-        public Body copy() {
-            Body b = new Body();
-            b.set(fields());
-            return b;
-        }
-
-        public static Body mix(Body a, Body b, double w) {
-            if (w <= 0) return a;
-            if (w >= 1) return b;
-            double[] x = a.fields();
-            double[] y = b.fields();
-            for (int i = 0; i < x.length; i++) {
-                double d = y[i] - x[i];
-                if (i >= 3 && i <= 14 || i == 19) d = Math.IEEEremainder(d, 360);
-                x[i] += d * w;
-            }
-            Body m = new Body();
-            m.set(x);
-            return m;
+        // Turns the shortest way from one pose to the next. After a throw the arm would spin all the way back around without this
+        private static double mixAngle(double from, double to, double weight) {
+            return from + Math.IEEEremainder(to - from, 360) * weight;
         }
     }
 
-    public static void stance(Body b, double age) {
-        double breath = Math.sin(age * 2 * Math.PI / Timing.BREATH);
-        double shift = 0.65 * Math.sin(age * 2 * Math.PI / Timing.SHIFT_A) + 0.35 * Math.sin(age * 2 * Math.PI / Timing.SHIFT_B + 1.3);
-        b.lean = 6 - 0.8 * breath;
-        b.upY = -0.25 * breath;
-        b.twist = 12 + 1.2 * Math.sin(age * 2 * Math.PI / 6.3 + 0.7);
-        b.hipZ = -0.5;
-        b.hipX = 0.7 * shift;
-        b.side = -1.4 * shift;
-        b.rfX = -1.9;
-        b.lfX = 1.9;
-        b.rfZ = 1.5;
-        b.lfZ = -2.5;
-        b.ra[0] = -17 + 1.5 * breath;
-        b.ra[2] = 12 + 1.2 * breath;
-        b.la[0] = -30 + 1.0 * breath;
-        b.la[2] = -12 - 1.2 * breath;
-        b.headX = 1 + 0.9 * Math.sin(age * 2 * Math.PI / 5.3 + 1);
-        b.headY = 1.4 * Math.sin(age * 2 * Math.PI / 6.1) + 0.5 * Math.sin(age * 2 * Math.PI / 2.7 + 2);
-        b.headZ = 0.8 * shift;
+    public static void applyStance(BodyPose body, double age) {
+        double breath = wave(age, 4.4, 0);
+        double shift = 0.65 * wave(age, 8.7, 0) + 0.35 * wave(age, 13.1, 1.3);
+        body.lean = 6 - 0.8 * breath;
+        body.upperBodyY = -0.25 * breath;
+        body.twist = 12 + 1.2 * wave(age, 6.3, 0.7);
+        body.hipZ = -0.5;
+        body.hipX = 0.7 * shift;
+        body.sideLean = -1.4 * shift;
+        body.rightFootX = -1.9;
+        body.leftFootX = 1.9;
+        body.rightFootZ = 1.5;
+        body.leftFootZ = -2.5;
+        body.rightArm[0] = -17 + 1.5 * breath;
+        body.rightArm[2] = 12 + 1.2 * breath;
+        body.leftArm[0] = -30 + breath;
+        body.leftArm[2] = -12 - 1.2 * breath;
+        body.headPitch = 1 + 0.9 * wave(age, 5.3, 1);
+        body.headYaw = 1.4 * wave(age, 6.1, 0) + 0.5 * wave(age, 2.7, 2);
+        body.headRoll = 0.8 * shift;
     }
 
-    public static void recall(Body b, double u, double aim) {
-        double c = Timing.CATCH;
-        double h = Timing.HOLD_END;
-        double end = Timing.RECALL_LENGTH;
-        if (u <= 0 || u >= end) return;
-        b.ra[0] += curve(u, 0, 0, 0.08, 9, 0.30, -76, 0.42, -66, c, -63, c + 0.09, -80, c + 0.22, -69, h, -68, 1.12, -16, 1.28, 6, end, 0);
-        b.ra[2] += curve(u, 0, 0, 0.08, 2, 0.30, -6, 0.42, -5, h, -5, 1.12, -1, 1.28, 2, end, 0);
-        b.la[0] += curve(u, 0, 0, 0.30, 24, 0.42, 20, h, 20, 1.2, -4, end, 0);
-        b.la[2] += curve(u, 0, 0, 0.30, -12, 0.42, -10, h, -10, 1.2, 1, end, 0);
-        b.twist += curve(u, 0, 0, 0.08, 3, 0.30, -12, 0.42, -9, h, -9, 1.12, 2, 1.28, 1, end, 0);
-        b.lean += curve(u, 0, 0, 0.30, 4, 0.42, 3, c, 4.5, c + 0.08, 2, c + 0.2, 4, h, 4, 1.12, -0.5, end, 0);
-        b.upY += curve(u, 0, 0, 0.08, 0.25, 0.30, -0.15, 0.42, 0.05, c, 0, c + 0.08, -0.35, c + 0.2, 0, end, 0);
-        b.hipZ += curve(u, 0, 0, 0.30, -0.8, h, -0.8, 1.3, 0.1, end, 0);
-        b.headX += curve(u, 0, 0, 0.30, 5, c, 3, c + 0.08, 1, h, 3, 1.2, -1, end, 0);
-        double towards = aim * curve(u, 0, 0, 0.30, 1, h, 1, 1.25, 0, end, 0);
-        b.twist += 0.4 * towards;
-        b.ra[1] += 0.6 * towards;
-        b.headY += 0.7 * towards;
+    private static double wave(double age, double seconds, double phase) {
+        return Math.sin(age * 2 * Math.PI / seconds + phase);
     }
 
-    public static Motion.Pose pose(Body b) {
-        Motion.Pose q = new Motion.Pose();
-        q.hipX = b.hipX;
-        q.hipZ = b.hipZ;
-        q.upY = b.upY;
-        q.lean = b.lean;
-        q.twist = b.twist;
-        q.side = b.side;
-        q.headX = b.headX;
-        q.headY = b.headY;
-        q.headZ = b.headZ;
-        System.arraycopy(b.ra, 0, q.ra, 0, 3);
-        System.arraycopy(b.la, 0, q.la, 0, 3);
-        double t = Math.toRadians(b.hipTurn);
-        double in = HIP * (1 - Math.cos(t));
-        double along = HIP * Math.sin(t);
-        double right = leg(q.rl, b.rfX - b.hipX - in, b.rfZ - b.hipZ - along);
-        double left = leg(q.ll, b.lfX - b.hipX + in, b.lfZ - b.hipZ + along);
-        double low = Math.max(right, left);
-        q.hipY = LEG - (low + (Math.min(right, left) - low) * b.planted) - b.air;
-        return q;
+    private static void applyThrow(BodyPose body, double time, double aim) {
+        double release = THROW_RELEASE;
+        double end = THROW_SECONDS;
+        if (time <= 0 || time >= end) return;
+
+        body.twist += curve(time, 0, 0, 0.12, -4, 0.30, 12, 0.48, 38, 0.56, 35, 0.64, 8, release, -14, 0.86, -30, 1.0, -26, 1.2, -6, 1.38,
+                2, end, 0);
+        body.lean += curve(time, 0, 0, 0.12, 1.5, 0.30, -2, 0.48, -11, 0.60, -5, release, 8, 0.86, 14, 1.0, 11, 1.25, 2, 1.4, -0.8, end, 0);
+        body.sideLean += curve(time, 0, 0, 0.30, -1, 0.48, -4, 0.62, 0, 0.86, 4, 1.1, 2, end, 0);
+        body.hipZ += curve(time, 0, 0, 0.12, 0.2, 0.48, 1.4, 0.62, -0.6, 0.86, -2.4, 1.05, -2.2, 1.35, 0.15, end, 0);
+        body.hipX += curve(time, 0, 0, 0.48, -0.9, 0.70, 0.2, 0.90, 0.8, end, 0);
+        body.upperBodyY += curve(time, 0, 0, 0.12, 0.35, 0.30, -0.1, 0.48, 0.1, release, 0.35, 0.86, 0.5, 1.1, 0.2, end, 0);
+        body.leftFootZ += curve(time, 0, 0, 0.40, 0.6, 0.50, 0.4, 0.62, -4.0, 0.66, -4.2, 1.05, -4.0, 1.25, -0.6, 1.4, 0.15, end, 0);
+        body.leftFootX += curve(time, 0, 0, 0.62, -0.5, 1.05, -0.5, 1.4, 0, end, 0);
+        body.rightArm[0] += curve(time, 0, 0, 0.12, 10, 0.32, 75, 0.48, 152, 0.60, 146, release, 192, 0.80, 258, 0.92, 318, 1.05, 338, 1.3,
+                357, 1.42, 364, end, 360);
+        body.rightArm[2] += curve(time, 0, 0, 0.12, 2, 0.32, 8, 0.50, 17, 0.57, 1, 0.63, -8, release, -18, 0.82, -19, 0.95, -24, 1.08, -22,
+                1.3, -4, 1.42, 1, end, 0);
+        body.leftArm[0] += curve(time, 0, 0, 0.12, 4, 0.30, -26, 0.48, -64, 0.58, -68, release, -16, 0.82, 29, 0.95, 42, 1.08, 38, 1.3, 4,
+                1.42, -2, end, 0);
+        body.leftArm[2] += curve(time, 0, 0, 0.12, 2, 0.30, -2, 0.48, -6, 0.58, -4, release, -10, 0.82, -12, 0.95, -8, 1.08, -6, 1.3, -1,
+                1.42, 0.5, end, 0);
+        body.headPitch += curve(time, 0, 0, 0.12, 2, 0.48, -1, 0.60, 1, release, -5, 0.86, -9, 1.0, 7, 1.08, 5, 1.3, 1, end, 0);
+        body.headRoll += curve(time, 0, 0, 0.48, -2, 0.60, 3, release, 5, 0.86, 4, 1.05, 2, end, 0);
+        double aimTurn = aim * curve(time, 0, 0, 0.30, 1, 1.1, 1, end, 0);
+        body.twist += 0.5 * aimTurn;
+        body.rightArm[1] += 0.5 * aimTurn * curve(time, 0, 1, 0.48, 1, 0.58, 0.2, 0.80, 0.2, 0.92, 1, end, 1);
+        body.leftArm[1] += 0.5 * aimTurn;
+        body.headYaw += aimTurn * curve(time, 0, 0.3, 0.50, 0.3, 0.62, 0.55, 0.84, 0.6, 1.0, 1.05, 1.1, 0.95, end, 1);
+        body.headYaw += curve(time, 0, 0, 0.46, 0, 0.60, 15, 0.70, 7, 0.80, -4, 0.90, -6, 1.05, 0, end, 0);
     }
 
-    private static void foot(float[] leg, double[] aim, double planted, double air, double up, double turn) {
-        double deep = LEG * Math.cos(Math.toRadians(aim[0])) * Math.cos(Math.toRadians(aim[2]));
-        leg[Y] += (float) ((2 * LEG - deep - air - leg[Y]) * planted - up);
-        if (turn == 0) return;
-        double[] e = Quat.toEuler(Quat.mul(Quat.euler(leg[XR], leg[YR], leg[ZR]), Quat.euler(0, Math.toRadians(turn), 0)));
-        leg[XR] = (float) e[0];
-        leg[YR] = (float) e[1];
-        leg[ZR] = (float) e[2];
+    private static void applyRecall(BodyPose body, double time, double aim) {
+        double caught = 0.6;
+        double lowerStart = 0.9;
+        double end = RECALL_SECONDS;
+        if (time <= 0 || time >= end) return;
+
+        body.rightArm[0] += curve(time, 0, 0, 0.08, 9, 0.30, -76, 0.42, -66, caught, -63, caught + 0.09, -80, caught + 0.22, -69, lowerStart,
+                -68, 1.12, -16, 1.28, 6, end, 0);
+        body.rightArm[2] += curve(time, 0, 0, 0.08, 2, 0.30, -6, 0.42, -5, lowerStart, -5, 1.12, -1, 1.28, 2, end, 0);
+        body.leftArm[0] += curve(time, 0, 0, 0.30, 24, 0.42, 20, lowerStart, 20, 1.2, -4, end, 0);
+        body.leftArm[2] += curve(time, 0, 0, 0.30, -12, 0.42, -10, lowerStart, -10, 1.2, 1, end, 0);
+        body.twist += curve(time, 0, 0, 0.08, 3, 0.30, -12, 0.42, -9, lowerStart, -9, 1.12, 2, 1.28, 1, end, 0);
+        body.lean += curve(time, 0, 0, 0.30, 4, 0.42, 3, caught, 4.5, caught + 0.08, 2, caught + 0.2, 4, lowerStart, 4, 1.12, -0.5, end, 0);
+        body.upperBodyY += curve(time, 0, 0, 0.08, 0.25, 0.30, -0.15, 0.42, 0.05, caught, 0, caught + 0.08, -0.35, caught + 0.2, 0, end, 0);
+        body.hipZ += curve(time, 0, 0, 0.30, -0.8, lowerStart, -0.8, 1.3, 0.1, end, 0);
+        body.headPitch += curve(time, 0, 0, 0.30, 5, caught, 3, caught + 0.08, 1, lowerStart, 3, 1.2, -1, end, 0);
+        double aimTurn = aim * curve(time, 0, 0, 0.30, 1, lowerStart, 1, 1.25, 0, end, 0);
+        body.twist += 0.4 * aimTurn;
+        body.rightArm[1] += 0.6 * aimTurn;
+        body.headYaw += 0.7 * aimTurn;
     }
 
-    static double leg(double[] leg, double dx, double dz) {
-        double n = Math.sqrt(dx * dx + dz * dz);
-        if (n > 0.95 * LEG) {
-            dx *= 0.95 * LEG / n;
-            dz *= 0.95 * LEG / n;
+    static void poseRig(Rig rig, BodyPose body) {
+        double hipTurn = Math.toRadians(body.hipTurn);
+        double legInset = HIP_OFFSET * (1 - Math.cos(hipTurn));
+        double legShift = HIP_OFFSET * Math.sin(hipTurn);
+        double[] rightSwing = getLegSwing(body.rightFootX - body.hipX - legInset, body.rightFootZ - body.hipZ - legShift);
+        double[] leftSwing = getLegSwing(body.leftFootX - body.hipX + legInset, body.leftFootZ - body.hipZ + legShift);
+        double[] hip = {body.hipX, 12 + LEG_LENGTH - mix(Math.max(rightSwing[2], leftSwing[2]), Math.min(rightSwing[2], leftSwing[2]),
+                body.feetPlanted) - body.jumpHeight, body.hipZ};
+        double lean = Math.toRadians(body.lean);
+        double twist = Math.toRadians(body.twist);
+        double side = Math.toRadians(body.sideLean);
+        double[] torso = Quat.fromEuler(lean, twist, side);
+        double[] neck = add(hip, Quat.rotate(torso, new double[]{0, -12, 0}));
+        neck[1] += body.upperBodyY;
+        setPart(rig.parts[BODY], neck, lean, twist, side);
+        float[] head = rig.parts[HEAD];
+        setPart(head, neck, head[X_ROT] + Math.toRadians(body.headPitch + body.lean * 0.4), head[Y_ROT] + Math.toRadians(body.headYaw),
+                Math.toRadians(body.headRoll + body.sideLean * 0.5));
+        for (int part = RIGHT_ARM; part <= LEFT_ARM; part++) {
+            float[] arm = rig.parts[part];
+            double[] armTurn = part == RIGHT_ARM ? body.rightArm : body.leftArm;
+            double[] shoulder = add(hip, Quat.rotate(torso, new double[]{arm[X], arm[Y] - 12, 0}));
+            shoulder[1] += body.upperBodyY;
+            setPart(arm, shoulder, Math.toRadians(armTurn[0]) + lean, Math.toRadians(armTurn[1]) + twist,
+                    Math.toRadians(armTurn[2]) + side);
+            arm[Y] -= (float) (part == RIGHT_ARM ? body.rightArmLift : body.leftArmLift);
         }
-        double dy = Math.sqrt(LEG * LEG - dx * dx - dz * dz);
-        leg[0] = Math.toDegrees(Math.asin(dz / LEG));
-        leg[1] = 0;
-        leg[2] = Math.toDegrees(Math.atan2(-dx, dy));
-        return dy;
+
+        placeLeg(rig.parts[RIGHT_LEG], hip, legInset, legShift, rightSwing, body, body.rightFootLift, body.hipTurn + body.rightFootTurn);
+        placeLeg(rig.parts[LEFT_LEG], hip, -legInset, -legShift, leftSwing, body, body.leftFootLift, body.hipTurn - body.leftFootTurn);
+        if (body.yaw != 0) turnRig(rig, body.yaw);
+        keepArmsOffHead(rig, body.gripStrength);
     }
 
-    public static void build(Motion.Rig r, Body b) {
-        Motion.Pose q = pose(b);
-        Motion.build(r, q);
-        r.part[LEFT_ARM][Y] -= (float) b.laUp;
-        r.part[RIGHT_ARM][Y] -= (float) b.raUp;
-        if (b.hipTurn != 0) {
-            double t = Math.toRadians(b.hipTurn);
-            double in = HIP * (1 - Math.cos(t));
-            double along = HIP * Math.sin(t);
-            r.part[RIGHT_LEG][X] += (float) in;
-            r.part[RIGHT_LEG][Z] += (float) along;
-            r.part[LEFT_LEG][X] -= (float) in;
-            r.part[LEFT_LEG][Z] -= (float) along;
+    private static double[] getLegSwing(double dx, double dz) {
+        double distance = Math.sqrt(dx * dx + dz * dz);
+        if (distance > 0.95 * LEG_LENGTH) {
+            dx *= 0.95 * LEG_LENGTH / distance;
+            dz *= 0.95 * LEG_LENGTH / distance;
         }
-        foot(r.part[RIGHT_LEG], q.rl, b.planted, b.air, b.rfUp, b.hipTurn + b.rfTurn);
-        foot(r.part[LEFT_LEG], q.ll, b.planted, b.air, b.lfUp, b.hipTurn - b.lfTurn);
-        if (b.yaw != 0) turn(r, b.yaw);
-        clearHead(r, b.hold);
+        double down = Math.sqrt(LEG_LENGTH * LEG_LENGTH - dx * dx - dz * dz);
+        return new double[]{Math.asin(dz / LEG_LENGTH), Math.atan2(-dx, down), down};
     }
 
-    public static final double HEAD_SPARE = 0.1;
-    static final double ARM_GIVE = 45;
-    static final double HEAD_GIVE = 30;
+    private static void placeLeg(float[] leg, double[] hip, double legInset, double legShift, double[] swing, BodyPose body, double lift,
+            double turn) {
+        double y = mix(hip[1], 2 * LEG_LENGTH - LEG_LENGTH * Math.cos(swing[0]) * Math.cos(swing[1]) - body.jumpHeight, body.feetPlanted)
+                - lift;
+        setPart(leg, new double[]{leg[X] + hip[0] + legInset, y, hip[2] + legShift}, swing[0], 0, swing[1]);
+        if (turn != 0) setRotation(leg, Quat.multiply(getRotation(leg), Quat.fromEuler(0, Math.toRadians(turn), 0)));
+    }
 
-    static void clearHead(Motion.Rig r, double hold) {
-        for (int arm : new int[]{RIGHT_ARM, LEFT_ARM}) {
-            if (headDepth(r, arm) <= 0) continue;
-            double share = 1 - Math.max(0, Math.min(1, hold));
-            if (share > 0) swingOut(r, arm, share);
-            if (headDepth(r, arm) > 0) tipHead(r, arm);
+    private static void setPart(float[] part, double[] pos, double x, double y, double z) {
+        for (int i = 0; i < 3; i++) part[i] = (float) pos[i];
+        part[X_ROT] = (float) x;
+        part[Y_ROT] = (float) y;
+        part[Z_ROT] = (float) z;
+    }
+
+    // Some poses put the arm through the head so this swings the arm out and tips the head away
+    private static void keepArmsOffHead(Rig rig, double gripStrength) {
+        for (int arm = RIGHT_ARM; arm <= LEFT_ARM; arm++) {
+            if (getHeadOverlap(rig, arm) <= 0) continue;
+            double strength = 1 - Math.max(0, Math.min(1, gripStrength));
+            if (strength > 0) swingOut(rig, arm, strength);
+            if (getHeadOverlap(rig, arm) > 0) tipHead(rig, arm);
         }
     }
 
-    public static double headDepth(Motion.Rig r, int arm) {
-        return headDepth(r, arm, null);
+    private static double[] getMiddle(Rig rig, int part) {
+        if (part == HEAD) return getPointOnPart(rig.parts[HEAD], 0, -4, 0);
+        return getPointOnPart(rig.parts[part], part == RIGHT_ARM ? -1 : 1, 6.5, 0);
     }
 
-    static double headDepth(Motion.Rig r, int arm, double[] away) {
-        float[] a = r.part[arm];
-        float[] h = r.part[HEAD];
-        double x0 = arm == RIGHT_ARM ? -3 : -1;
-        double x1 = arm == RIGHT_ARM ? 1 : 3;
-        double pad = HEAD_SPARE;
-        return boxOverlap(a, new double[]{x0, 3, -2}, new double[]{x1, 10, 2}, h, new double[]{-4 - pad, -8 - pad, -4 - pad},
-                new double[]{4 + pad, pad, 4 + pad}, away);
-    }
+    private static double getHeadOverlap(Rig rig, int arm) {
+        double[] offset = subtract(getMiddle(rig, HEAD), getMiddle(rig, arm));
+        if (dot(offset, offset) > 136) return 0;
 
-    public static double boxOverlap(float[] pa, double[] alo, double[] ahi, float[] pb, double[] blo, double[] bhi, double[] away) {
-        double[] qa = Quat.euler(pa[XR], pa[YR], pa[ZR]);
-        double[] qb = Quat.euler(pb[XR], pb[YR], pb[ZR]);
-        double[][] ua = {Quat.rotate(qa, new double[]{1, 0, 0}), Quat.rotate(qa, new double[]{0, 1, 0}),
-                Quat.rotate(qa, new double[]{0, 0, 1})};
-        double[][] ub = {Quat.rotate(qb, new double[]{1, 0, 0}), Quat.rotate(qb, new double[]{0, 1, 0}),
-                Quat.rotate(qb, new double[]{0, 0, 1})};
-        double[] ha = {(ahi[0] - alo[0]) / 2, (ahi[1] - alo[1]) / 2, (ahi[2] - alo[2]) / 2};
-        double[] hb = {(bhi[0] - blo[0]) / 2, (bhi[1] - blo[1]) / 2, (bhi[2] - blo[2]) / 2};
-        double[] ca = add(new double[]{pa[X], pa[Y], pa[Z]},
-                Quat.rotate(qa, new double[]{(alo[0] + ahi[0]) / 2, (alo[1] + ahi[1]) / 2, (alo[2] + ahi[2]) / 2}));
-        double[] cb = add(new double[]{pb[X], pb[Y], pb[Z]},
-                Quat.rotate(qb, new double[]{(blo[0] + bhi[0]) / 2, (blo[1] + bhi[1]) / 2, (blo[2] + bhi[2]) / 2}));
-        double[] t = sub(cb, ca);
-        double least = Double.MAX_VALUE;
-        double[][] axes = new double[15][];
+        double[][] armAxes = getAxes(rig.parts[arm]);
+        double[][] headAxes = getAxes(rig.parts[HEAD]);
+        double[] armHalfSize = {2, 3.5, 2};
+        double[] headHalfSize = {4.1, 4.1, 4.1};
+        // Checks if the arm goes through the head. They aren't touching if there's a gap along any of these
+        double[][] gapAxes = new double[15][];
         for (int i = 0; i < 3; i++) {
-            axes[i] = ua[i];
-            axes[3 + i] = ub[i];
-            for (int j = 0; j < 3; j++) {
-                double[] c = {ua[i][1] * ub[j][2] - ua[i][2] * ub[j][1], ua[i][2] * ub[j][0] - ua[i][0] * ub[j][2],
-                        ua[i][0] * ub[j][1] - ua[i][1] * ub[j][0]};
-                axes[6 + 3 * i + j] = c;
-            }
+            gapAxes[i] = armAxes[i];
+            gapAxes[3 + i] = headAxes[i];
+            for (int j = 0; j < 3; j++) gapAxes[6 + 3 * i + j] = cross(armAxes[i], headAxes[j]);
         }
-        for (double[] axis : axes) {
-            double n = len(axis);
-            if (n < 1e-6) continue;
-            double[] l = scale(axis, 1 / n);
-            double ra = 0;
-            double rb = 0;
+
+        double smallestOverlap = Double.MAX_VALUE;
+        for (double[] axis : gapAxes) {
+            double length = getLength(axis);
+            if (length < 1e-6) continue;
+            double[] direction = scale(axis, 1 / length);
+            double reach = 0;
             for (int i = 0; i < 3; i++) {
-                ra += ha[i] * Math.abs(dot(ua[i], l));
-                rb += hb[i] * Math.abs(dot(ub[i], l));
+                reach += armHalfSize[i] * Math.abs(dot(armAxes[i], direction)) + headHalfSize[i] * Math.abs(dot(headAxes[i], direction));
             }
-            double o = ra + rb - Math.abs(dot(t, l));
-            if (o < least) {
-                least = o;
-                if (away != null) {
-                    double sign = dot(t, l) > 0 ? -1 : 1;
-                    away[0] = l[0] * sign;
-                    away[1] = l[1] * sign;
-                    away[2] = l[2] * sign;
-                }
-            }
+            double overlap = reach - Math.abs(dot(offset, direction));
+            if (overlap < smallestOverlap) smallestOverlap = overlap;
         }
-        return least;
+        return smallestOverlap;
     }
 
-    private static void swingOut(Motion.Rig r, int arm, double share) {
-        float[] a = r.part[arm];
-        float[] body = r.part[BODY];
-        float[] h = r.part[HEAD];
-        float[] keep = a.clone();
-        double[] q = Quat.euler(a[XR], a[YR], a[ZR]);
-        double[] along = Quat.rotate(q, new double[]{0, 1, 0});
-        double[] mid = add(new double[]{a[X], a[Y], a[Z]}, Quat.rotate(q, new double[]{arm == RIGHT_ARM ? -1 : 1, 6.5, 0}));
-        double[] off = sub(mid, add(new double[]{h[X], h[Y], h[Z]}, Quat.rotate(Quat.euler(h[XR], h[YR], h[ZR]), new double[]{0, -4, 0})));
-        double[] axis = cross(along, scale(off, 1 / Math.max(1e-9, len(off))));
-        if (len(axis) < 0.3) {
-            axis = cross(along, Quat.rotate(Quat.euler(body[XR], body[YR], body[ZR]), new double[]{arm == RIGHT_ARM ? -1 : 1, 0, 0}));
+    private static double[][] getAxes(float[] part) {
+        double[] rotation = getRotation(part);
+        return new double[][]{Quat.rotate(rotation, new double[]{1, 0, 0}), Quat.rotate(rotation, new double[]{0, 1, 0}),
+                Quat.rotate(rotation, new double[]{0, 0, 1})};
+    }
+
+    private static void swingOut(Rig rig, int arm, double strength) {
+        double[] armRotation = getRotation(rig.parts[arm]);
+        double[] armDirection = Quat.rotate(armRotation, new double[]{0, 1, 0});
+        double[] awayFromHead = subtract(getMiddle(rig, arm), getMiddle(rig, HEAD));
+        double[] axis = cross(armDirection, scale(awayFromHead, 1 / Math.max(1e-9, getLength(awayFromHead))));
+        if (getLength(axis) < 0.3) {
+            axis = cross(armDirection, Quat.rotate(getRotation(rig.parts[BODY]), new double[]{arm == RIGHT_ARM ? -1 : 1, 0, 0}));
         }
-        if (len(axis) < 1e-6) return;
-        axis = scale(axis, 1 / len(axis));
-        double lo = 0;
-        double hi = ARM_GIVE;
-        if (turnClears(r, arm, keep, q, axis, hi)) {
-            for (int i = 0; i < 16; i++) {
-                double m = (lo + hi) / 2;
-                if (turnClears(r, arm, keep, q, axis, m)) {
-                    hi = m;
-                } else {
-                    lo = m;
-                }
+        if (getLength(axis) < 1e-6) return;
+        axis = normalise(axis);
+        turnAround(rig.parts[arm], armRotation, axis, findClearingTurn(rig, arm, arm, armRotation, axis, MAX_ARM_SWING) * strength);
+    }
+
+    private static void tipHead(Rig rig, int arm) {
+        float[] head = rig.parts[HEAD];
+        double[] headRotation = getRotation(head);
+        double[] headUp = Quat.rotate(headRotation, new double[]{0, -1, 0});
+        double[] toArm = subtract(getMiddle(rig, arm), new double[]{head[X], head[Y], head[Z]});
+        double[] axis = cross(addScaled(toArm, headUp, -dot(toArm, headUp)), headUp);
+        if (getLength(axis) < 1e-6) return;
+        axis = normalise(axis);
+        turnAround(head, headRotation, axis, findClearingTurn(rig, HEAD, arm, headRotation, axis, MAX_HEAD_TIP));
+    }
+
+    private static double findClearingTurn(Rig rig, int part, int arm, double[] rotation, double[] axis, double maxDegrees) {
+        double low = 0;
+        double high = maxDegrees;
+        turnAround(rig.parts[part], rotation, axis, high);
+        if (getHeadOverlap(rig, arm) > 0) return high;
+        for (int i = 0; i < 16; i++) {
+            double middle = (low + high) / 2;
+            turnAround(rig.parts[part], rotation, axis, middle);
+            if (getHeadOverlap(rig, arm) <= 0) high = middle;
+            else low = middle;
+        }
+        return high;
+    }
+
+    private static void turnAround(float[] part, double[] rotation, double[] axis, double degrees) {
+        double halfAngle = Math.toRadians(degrees) / 2;
+        double[] turn = scale(axis, Math.sin(halfAngle));
+        setRotation(part, Quat.multiply(new double[]{turn[0], turn[1], turn[2], Math.cos(halfAngle)}, rotation));
+    }
+
+    private static void turnRig(Rig rig, double yaw) {
+        double angle = Math.toRadians(yaw);
+        double cos = Math.cos(angle), sin = Math.sin(angle);
+        double[] turn = Quat.fromEuler(0, angle, 0);
+        for (float[] part : rig.parts) {
+            double x = part[X], z = part[Z];
+            part[X] = (float) (x * cos + z * sin);
+            part[Z] = (float) (-x * sin + z * cos);
+            setRotation(part, Quat.multiply(turn, getRotation(part)));
+        }
+    }
+
+    // Mixes a pose into the model. The legs have their own weight since they might still be walking
+    static void blend(Rig rig, BodyPose body, double upperWeight, double legWeight) {
+        blendPose(rig, rig.copy(), body, upperWeight, legWeight);
+    }
+
+    public static void blendWithHead(Rig rig, BodyPose body, double weight) {
+        Rig posed = rig.copy();
+        posed.parts[HEAD] = new float[6];
+        blendPose(rig, posed, body, weight, weight);
+    }
+
+    private static void blendPose(Rig rig, Rig posed, BodyPose body, double upperWeight, double legWeight) {
+        poseRig(posed, body);
+        for (int i = 0; i < 6; i++) {
+            float[] from = rig.parts[i], to = posed.parts[i];
+            double weight = i < RIGHT_LEG ? upperWeight : legWeight;
+            if (weight <= 0) continue;
+            if (weight >= 1) {
+                rig.parts[i] = to;
+                continue;
             }
+            for (int k = X; k <= Z; k++) from[k] = (float) mix(from[k], to[k], weight);
+            setRotation(from, Quat.slerp(getRotation(from), getRotation(to), weight));
         }
-        turnPart(a, keep, q, axis, hi * share);
     }
 
-    private static void tipHead(Motion.Rig r, int arm) {
-        float[] h = r.part[HEAD];
-        float[] a = r.part[arm];
-        float[] keep = h.clone();
-        double[] q = Quat.euler(h[XR], h[YR], h[ZR]);
-        double[] up = Quat.rotate(q, new double[]{0, -1, 0});
-        double[] mid = add(new double[]{a[X], a[Y], a[Z]},
-                Quat.rotate(Quat.euler(a[XR], a[YR], a[ZR]), new double[]{arm == RIGHT_ARM ? -1 : 1, 6.5, 0}));
-        double[] off = sub(mid, new double[]{h[X], h[Y], h[Z]});
-        off = sub(off, scale(up, dot(off, up)));
-        double[] axis = cross(off, up);
-        if (len(axis) < 1e-6) return;
-        axis = scale(axis, 1 / len(axis));
-        double lo = 0;
-        double hi = HEAD_GIVE;
-        turnPart(h, keep, q, axis, hi);
-        if (headDepth(r, arm) <= 0) {
-            for (int i = 0; i < 16; i++) {
-                double m = (lo + hi) / 2;
-                turnPart(h, keep, q, axis, m);
-                if (headDepth(r, arm) <= 0) {
-                    hi = m;
-                } else {
-                    lo = m;
-                }
-            }
+    public static void gripBigBall(BodyPose body, double weight, double fromBelow) {
+        if (weight <= 0 || body.bigBallRadius <= 0) return;
+
+        body.gripStrength = Math.max(body.gripStrength, Math.min(1, weight));
+        double lean = Math.toRadians(body.lean);
+        double twist = Math.toRadians(body.twist);
+        double side = Math.toRadians(body.sideLean);
+        double[] torso = Quat.fromEuler(lean, twist, side);
+        double[] centre = Quat.rotate(torso, new double[]{body.bigBallX, body.bigBallY - 12, body.bigBallZ});
+        double gripRadius = body.bigBallRadius + BIG_BALL_GAP;
+        for (int sign = -1; sign <= 1; sign += 2) {
+            double[] arm = sign < 0 ? body.rightArm : body.leftArm;
+            double[] armRotation = Quat.fromEuler(Math.toRadians(arm[0]) + lean, Math.toRadians(arm[1]) + twist,
+                    Math.toRadians(arm[2]) + side);
+            double[] toBall = subtract(centre, Quat.rotate(torso, new double[]{5 * sign, -10, 0}));
+            double[] idealHand = addScaled(toBall, normalise(Quat.rotate(torso, new double[]{sign, fromBelow, -0.15})), gripRadius);
+            double[] handDirection = normalise(Quat.rotate(armRotation, new double[]{-sign, GRIP_DOWN_ARM, 0}));
+            double[] wantedDirection = normalise(findHandOnBall(toBall, idealHand, armRotation, gripRadius));
+            double[] axis = cross(handDirection, wantedDirection);
+            double[] turn = {axis[0], axis[1], axis[2], 1 + dot(handDirection, wantedDirection)};
+            if (getLength(turn) < 1e-9) continue;
+            double[] angles = Quat.toEuler(Quat.multiply(normalise(turn), armRotation));
+            double[] wantedArm = {Math.toDegrees(angles[0] - lean), Math.toDegrees(angles[1] - twist), Math.toDegrees(angles[2] - side)};
+            for (int i = 0; i < 3; i++) arm[i] += Math.IEEEremainder(wantedArm[i] - arm[i], 360) * Math.min(1, weight);
         }
-        turnPart(h, keep, q, axis, hi);
     }
 
-    private static boolean turnClears(Motion.Rig r, int part, float[] keep, double[] q, double[] axis, double deg) {
-        turnPart(r.part[part], keep, q, axis, deg);
-        return part == HEAD || headDepth(r, part) <= 0;
+    private static double[] findHandOnBall(double[] toBall, double[] idealHand, double[] armRotation, double gripRadius) {
+        double reach = Math.sqrt(1 + GRIP_DOWN_ARM * GRIP_DOWN_ARM);
+        double distance = getLength(toBall);
+        double[] axis = normalise(toBall);
+        if (distance >= reach + gripRadius || distance <= Math.abs(reach - gripRadius)) return scale(axis, reach);
+        double along = (distance * distance + reach * reach - gripRadius * gripRadius) / (2 * distance);
+        double[] centre = scale(axis, along);
+        double[] offset = subtract(idealHand, centre);
+        offset = addScaled(offset, axis, -dot(offset, axis));
+        if (getLength(offset) < 1e-9) offset = Quat.rotate(armRotation, new double[]{0, 0, 1});
+        return addScaled(centre, offset, Math.sqrt(Math.max(0, reach * reach - along * along)) / Math.max(1e-9, getLength(offset)));
     }
 
-    private static void turnPart(float[] p, float[] keep, double[] q, double[] axis, double deg) {
-        double half = Math.toRadians(deg) / 2;
-        double s = Math.sin(half);
-        double[] e = Quat.toEuler(Quat.mul(new double[]{axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(half)}, q));
-        System.arraycopy(keep, 0, p, 0, 6);
-        p[XR] = (float) e[0];
-        p[YR] = (float) e[1];
-        p[ZR] = (float) e[2];
+    static double[] getBigBallPosition(float[] torso, float[] rightArm, boolean slim, BodyPose body) {
+        double[] ballPos = getPointOnPart(torso, body.bigBallX, body.bigBallY, body.bigBallZ);
+        if (body.bigBallInPlace >= 1) return ballPos;
+        double[] palm = getPalmPosition(rightArm, slim);
+        return addScaled(palm, subtract(ballPos, palm), Math.max(0, body.bigBallInPlace));
+    }
+
+    static double[] getPalmPosition(float[] arm, boolean slim) {
+        return getPointOnPart(arm, slim ? -0.5 : -1, 10.5, -0.6);
+    }
+
+    static double[] getOrbPosition(float[] rightArm, boolean slim) {
+        return getPointOnPart(rightArm, slim ? -0.5 : -1, 8 + ORB_RADIUS, 0);
+    }
+
+    static double[] getOrbFrontPosition(float[] rightArm, boolean slim) {
+        return add(getOrbPosition(rightArm, slim), new double[]{0, 0, -ORB_RADIUS});
+    }
+
+    static double[] getStonePosition(float[] arm, boolean left, boolean slim) {
+        int sign = left ? 1 : -1;
+        return add(getPointOnPart(arm, sign * 3.75, 8, 0), new double[]{slim ? -0.5 * sign : 0, 0, 0});
+    }
+
+    static double[] toBlocks(double[] pixels, double bodyYaw, double scale) {
+        double x = -pixels[0] / 16 * scale, z = pixels[2] / 16 * scale;
+        double cos = -Math.cos(Math.toRadians(bodyYaw)), sin = Math.sin(Math.toRadians(bodyYaw));
+        return new double[]{x * cos + z * sin, (1.501 - pixels[1] / 16) * scale, -x * sin + z * cos};
+    }
+
+    private static double[] getPointOnPart(float[] part, double x, double y, double z) {
+        return add(new double[]{part[X], part[Y], part[Z]}, Quat.rotate(getRotation(part), new double[]{x, y, z}));
+    }
+
+    private static double[] getRotation(float[] part) {
+        return Quat.fromEuler(part[X_ROT], part[Y_ROT], part[Z_ROT]);
+    }
+
+    private static void setRotation(float[] part, double[] rotation) {
+        double[] angles = Quat.toEuler(rotation);
+        for (int i = 0; i < 3; i++) part[X_ROT + i] = (float) angles[i];
+    }
+
+    private static double[] add(double[] a, double[] b) { return addScaled(a, b, 1); }
+    private static double[] subtract(double[] a, double[] b) { return addScaled(a, b, -1); }
+    private static double[] normalise(double[] a) { return scale(a, 1 / getLength(a)); }
+    private static double getLength(double[] a) { return Math.sqrt(dot(a, a)); }
+
+    private static double[] addScaled(double[] a, double[] b, double factor) {
+        double[] sum = a.clone();
+        for (int i = 0; i < a.length; i++) sum[i] += b[i] * factor;
+        return sum;
+    }
+
+    private static double[] scale(double[] a, double factor) {
+        double[] scaled = a.clone();
+        for (int i = 0; i < a.length; i++) scaled[i] *= factor;
+        return scaled;
+    }
+
+    private static double dot(double[] a, double[] b) {
+        double sum = 0;
+        for (int i = 0; i < a.length; i++) sum += a[i] * b[i];
+        return sum;
     }
 
     private static double[] cross(double[] a, double[] b) {
         return new double[]{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
     }
 
-    static void turn(Motion.Rig r, double yaw) {
-        double a = Math.toRadians(yaw);
-        double c = Math.cos(a);
-        double s = Math.sin(a);
-        double[] q = Quat.euler(0, a, 0);
-        for (int i = 0; i < 6; i++) {
-            float[] p = r.part[i];
-            double x = p[X];
-            double z = p[Z];
-            p[X] = (float) (x * c + z * s);
-            p[Z] = (float) (-x * s + z * c);
-            double[] e = Quat.toEuler(Quat.mul(q, Quat.euler(p[XR], p[YR], p[ZR])));
-            p[XR] = (float) e[0];
-            p[YR] = (float) e[1];
-            p[ZR] = (float) e[2];
-        }
-    }
+    static final class TrainerTimeline {
+        private final double phase;
+        private double battleStart = Double.NaN;
+        private double battleEnd = Double.NaN;
+        private StartedMotion current;
+        private StartedMotion previous;
 
-    public static void blend(Motion.Rig r, Body b, double w) {
-        blend(r, b, new double[]{w, w, w, w, w, w});
-    }
-
-    public static void blend(Motion.Rig r, Body b, double[] weights) {
-        double most = 0;
-        for (double w : weights) {
-            most = Math.max(most, w);
-        }
-        if (most <= 0) return;
-        Motion.Rig battle = new Motion.Rig();
-        for (int i = 0; i < 6; i++) {
-            System.arraycopy(r.part[i], 0, battle.part[i], 0, 6);
-        }
-        build(battle, b);
-        lay(r, battle, weights);
-    }
-
-    private static void lay(Motion.Rig r, Motion.Rig battle, double[] weights) {
-        for (int i = 0; i < 6; i++) {
-            float[] a = r.part[i];
-            float[] t = battle.part[i];
-            double w = weights[i];
-            if (w <= 0) continue;
-            if (w >= 1) {
-                System.arraycopy(t, 0, a, 0, 6);
-                continue;
+        private record StartedMotion(int kind, double start, double aim, Gesture gesture) {
+            StartedMotion movedEarlier(double seconds) {
+                return new StartedMotion(kind, start - seconds, aim, gesture);
             }
-            for (int k = X; k <= Z; k++) {
-                a[k] = (float) (a[k] + (t[k] - a[k]) * w);
-            }
-            double[] e = Quat.toEuler(Quat.slerp(Quat.euler(a[XR], a[YR], a[ZR]), Quat.euler(t[XR], t[YR], t[ZR]), w));
-            a[XR] = (float) e[0];
-            a[YR] = (float) e[1];
-            a[ZR] = (float) e[2];
-        }
-    }
 
-    public static void act(Motion.Rig r, Body b, double w) {
-        float[] head = r.part[HEAD];
-        float[] look = head.clone();
-        head[XR] = head[YR] = head[ZR] = 0;
-        Motion.Rig built = new Motion.Rig();
-        for (int i = 0; i < 6; i++) {
-            System.arraycopy(r.part[i], 0, built.part[i], 0, 6);
-        }
-        build(built, b);
-        System.arraycopy(look, 0, head, 0, 6);
-        lay(r, built, new double[]{w, w, w, w, w, w});
-    }
-
-    static final double BALL_ALONG = 10.5;
-    static final double BALL_X_WIDE = -1;
-    static final double BALL_X_SLIM = -0.5;
-    static final double BALL_FORWARD = -0.6;
-
-    public static double[] ball(float[] arm, boolean slim) {
-        return along(arm, slim ? BALL_X_SLIM : BALL_X_WIDE, BALL_ALONG, BALL_FORWARD);
-    }
-
-    public static final double HOLD_ALONG = 8.5;
-
-    private static double[] holdTo(double[] face, double[] ideal, double[] rq, double gap) {
-        double reach = Math.sqrt(1 + HOLD_ALONG * HOLD_ALONG);
-        double d = len(face);
-        double[] axis = scale(face, 1 / d);
-        if (d >= reach + gap || d <= Math.abs(reach - gap)) return scale(axis, reach);
-        double along = (d * d + reach * reach - gap * gap) / (2 * d);
-        double h = Math.sqrt(Math.max(0, reach * reach - along * along));
-        double[] centre = scale(axis, along);
-        double[] off = sub(ideal, centre);
-        off = sub(off, scale(axis, dot(off, axis)));
-        double n = len(off);
-        if (n < 1e-9) off = Quat.rotate(rq, new double[]{0, 0, 1});
-        return add(centre, scale(off, h / Math.max(1e-9, len(off))));
-    }
-
-    public static final double BIG_PRESS = 0.3;
-
-    public static void gripBig(Body b, double w, double under) {
-        if (w <= 0 || b.bigR <= 0) return;
-        b.hold = Math.max(b.hold, Math.min(1, w));
-        double lean = Math.toRadians(b.lean);
-        double twist = Math.toRadians(b.twist);
-        double side = Math.toRadians(b.side);
-        double[] body = Quat.euler(lean, twist, side);
-        double[] centre = Quat.rotate(body, new double[]{b.bigX, b.bigY - 12, b.bigZ});
-        double gap = b.bigR + BIG_PRESS;
-        for (int k = 0; k < 2; k++) {
-            boolean right = k == 0;
-            double[] arm = right ? b.ra : b.la;
-            double[] shoulder = Quat.rotate(body, new double[]{right ? -5 : 5, -10, 0});
-            double[] q = Quat.euler(Math.toRadians(arm[0]) + lean, Math.toRadians(arm[1]) + twist, Math.toRadians(arm[2]) + side);
-            double[] face = sub(centre, shoulder);
-            double[] side0 = Quat.rotate(body, new double[]{right ? -1 : 1, under, -0.15});
-            double[] ideal = add(face, scale(side0, gap / len(side0)));
-            double[] to = holdTo(face, ideal, q, gap);
-            double[] now = Quat.rotate(q, new double[]{right ? 1 : -1, HOLD_ALONG, 0});
-            double[] u = scale(now, 1 / len(now));
-            double[] v = scale(to, 1 / len(to));
-            double[] arc = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0], 1 + dot(u, v)};
-            double m = Math.sqrt(arc[0] * arc[0] + arc[1] * arc[1] + arc[2] * arc[2] + arc[3] * arc[3]);
-            if (m < 1e-9) continue;
-            for (int i = 0; i < 4; i++) {
-                arc[i] /= m;
-            }
-            double[] e = Quat.toEuler(Quat.mul(arc, q));
-            double[] held = {Math.toDegrees(e[0] - lean), Math.toDegrees(e[1] - twist), Math.toDegrees(e[2] - side)};
-            for (int i = 0; i < 3; i++) {
-                arm[i] += Math.IEEEremainder(held[i] - arm[i], 360) * Math.min(1, w);
-            }
-        }
-    }
-
-    public static double[] bigAt(float[] body, float[] rightArm, boolean slim, Body b) {
-        double[] big = along(body, b.bigX, b.bigY, b.bigZ);
-        if (b.bigOn >= 1) return big;
-        double[] palm = ball(rightArm, slim);
-        double w = Math.max(0, b.bigOn);
-        return new double[]{palm[0] + (big[0] - palm[0]) * w, palm[1] + (big[1] - palm[1]) * w, palm[2] + (big[2] - palm[2]) * w};
-    }
-
-    public static double[] bigAt(float[] body, double x, double y, double z) {
-        return along(body, x, y, z);
-    }
-
-    public static final double STONE_OUT = 3.75;
-    public static final double STONE_DOWN = 8;
-    public static final double SLIM_HAND = 0.5;
-
-    public static double[] stone(float[] arm, boolean left, boolean slim) {
-        double[] p = along(arm, (left ? 1 : -1) * STONE_OUT, STONE_DOWN, 0);
-        if (slim) p[0] += left ? -SLIM_HAND : SLIM_HAND;
-        return p;
-    }
-
-    public static final double ORB_SCALE = 1.2;
-    public static final double ORB_EMBLEM = 5 * 0.5 * ORB_SCALE;
-
-    public static final double ARM_END = 10;
-    public static final double ORB_RADIUS = 5 * 0.5 * ORB_SCALE;
-    public static final double ORB_SINK = 2;
-
-    public static double[] orb(float[] rightArm, boolean slim) {
-        return along(rightArm, slim ? BALL_X_SLIM : BALL_X_WIDE, ARM_END + ORB_RADIUS - ORB_SINK, 0);
-    }
-
-    public static double[] orbEmblem(float[] rightArm, boolean slim) {
-        double[] c = orb(rightArm, slim);
-        return new double[]{c[0], c[1], c[2] - ORB_EMBLEM};
-    }
-
-    private static double[] add(double[] a, double[] b) {
-        return new double[]{a[0] + b[0], a[1] + b[1], a[2] + b[2]};
-    }
-
-    private static double[] sub(double[] a, double[] b) {
-        return new double[]{a[0] - b[0], a[1] - b[1], a[2] - b[2]};
-    }
-
-    private static double[] scale(double[] a, double k) {
-        return new double[]{a[0] * k, a[1] * k, a[2] * k};
-    }
-
-    private static double dot(double[] a, double[] b) {
-        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    }
-
-    private static double len(double[] a) {
-        return Math.sqrt(dot(a, a));
-    }
-
-    private static double[] along(float[] arm, double x, double y, double z) {
-        double[] p = Quat.rotate(Quat.euler(arm[XR], arm[YR], arm[ZR]), new double[]{x, y, z});
-        return new double[]{arm[X] + p[0], arm[Y] + p[1], arm[Z] + p[2]};
-    }
-
-    public static double[] world(double[] px, double bodyYawDegrees, double scale) {
-        double vx = -px[0] / 16 * scale;
-        double vy = (1.501 - px[1] / 16) * scale;
-        double vz = px[2] / 16 * scale;
-        double yaw = Math.toRadians(bodyYawDegrees);
-        double c = -Math.cos(yaw);
-        double s = Math.sin(yaw);
-        return new double[]{vx * c + vz * s, vy, -vx * s + vz * c};
-    }
-
-    public static final class Track {
-        double on = Double.NaN;
-        double off = Double.NaN;
-        final double phase;
-        Act act, prev;
-
-        record Act(int kind, double start, double aim, SendStyle style, Gesture gesture) {
             double length() {
-                return kind == THROW ? style.length() : kind == TRANSFORM ? gesture.length() : Timing.RECALL_LENGTH;
+                if (kind == THROW) return THROW_SECONDS;
+                return kind == RECALL ? RECALL_SECONDS : gesture.length();
+            }
+
+            void apply(BodyPose body, double now) {
+                double time = now - start;
+                switch (kind) {
+                    case THROW -> applyThrow(body, time, aim);
+                    case RECALL -> applyRecall(body, time, aim);
+                    default -> {
+                        body.gripStrength = 0;
+                        gesture.apply(body, time, aim);
+                    }
+                }
             }
         }
 
-        public Track(double phase) {
-            this.phase = phase;
-        }
+        TrainerTimeline(double phase) { this.phase = phase; }
+        private boolean isInBattle() { return !Double.isNaN(battleStart) && Double.isNaN(battleEnd); }
+        double getSecondsSinceBattle(double now) { return now - battleEnd; }
 
-        public boolean inBattle() {
-            return !Double.isNaN(on) && Double.isNaN(off);
-        }
-
-        public double sinceOff(double now) {
-            return Double.isNaN(off) ? Double.NaN : now - off;
-        }
-
-        public void battle(boolean in, double now) {
-            if (in == inBattle()) return;
-            if (in) {
-                double shown = stanceWeight(now);
-                on = now - Timing.STANCE_FADE * inverseSmooth(shown);
-                off = Double.NaN;
+        void setInBattle(boolean starting, double now) {
+            if (starting == isInBattle()) return;
+            if (starting) {
+                // If it's still fading out this undoes smooth() to carry on from where it was
+                battleStart = now - STANCE_FADE_SECONDS * (0.5 - Math.sin(Math.asin(1 - 2 * getStanceWeight(now)) / 3));
+                battleEnd = Double.NaN;
             } else {
-                off = now;
+                battleEnd = now;
             }
         }
 
-        public void start(int kind, double now, double aim) {
-            start(kind, now, aim, SendStyles.get(SendStyles.OVERHAND));
+        void start(int kind, double now, double aim) { start(kind, now, aim, null); }
+
+        void start(int kind, double now, double aim, @Nullable Gesture gesture) {
+            previous = getCurrentKind(now) == NONE ? null : current;
+            current = new StartedMotion(kind, now, Math.max(-45, Math.min(45, aim)), gesture);
         }
 
-        public void start(int kind, double now, double aim, SendStyle style) {
-            prev = acting(now) != NONE ? act : null;
-            act = new Act(kind, now, Math.max(-45, Math.min(45, aim)), style == null ? SendStyles.get(SendStyles.OVERHAND) : style, null);
+        void skipAhead(double seconds) {
+            current = current.movedEarlier(seconds);
+            if (previous != null) previous = previous.movedEarlier(seconds);
         }
 
-        public void gesture(double now, double aim, Gesture gesture) {
-            prev = acting(now) != NONE ? act : null;
-            SendStyle style = act == null ? SendStyles.get(SendStyles.OVERHAND) : act.style;
-            act = new Act(TRANSFORM, now, Math.max(-45, Math.min(45, aim)), style, gesture);
+        void changeHold(double holdSeconds, double now) {
+            Gesture gesture;
+            if (current == null || current.kind != TRANSFORM) gesture = null;
+            else gesture = current.gesture.retimed(holdSeconds, now - current.start);
+            if (gesture != null) current = new StartedMotion(TRANSFORM, current.start, current.aim, gesture);
         }
 
-        public void skip(double seconds) {
-            if (act == null) return;
-            act = new Act(act.kind, act.start - seconds, act.aim, act.style, act.gesture);
-            prev = null;
+        int getCurrentKind(double now) {
+            if (current != null && now - current.start < current.length()) return current.kind;
+            return NONE;
         }
 
-        public SendStyle style() {
-            return act == null ? SendStyles.get(SendStyles.OVERHAND) : act.style;
+        double getActTime(double now) {
+            if (current == null) return Double.NaN;
+            return now - current.start;
+        }
+        double getActStart() { return current.start; }
+
+        @Nullable Gesture getCurrentGesture(double now) {
+            if (getCurrentKind(now) == TRANSFORM) return current.gesture;
+            return null;
         }
 
-        public int acting(double now) {
-            return act != null && now - act.start < act.length() ? act.kind : NONE;
+        private double getStanceWeight(double now) {
+            if (Double.isNaN(battleStart)) return 0;
+            double fadedIn = smooth((now - battleStart) / STANCE_FADE_SECONDS);
+            if (Double.isNaN(battleEnd)) return fadedIn;
+            return Math.min(fadedIn, 1 - smooth((now - battleEnd) / STANCE_FADE_SECONDS));
         }
 
-        public double actTime(double now) {
-            return act == null ? Double.NaN : now - act.start;
+        double getWeight(double now) {
+            double stanceWeight = getStanceWeight(now);
+            if (getCurrentKind(now) == NONE) return stanceWeight;
+            double time = now - current.start;
+            return Math.max(stanceWeight, Math.min(smooth(time / ACT_FADE_SECONDS),
+                    1 - smooth((time - (current.length() - ACT_FADE_SECONDS)) / ACT_FADE_SECONDS)));
         }
 
-        double stanceWeight(double now) {
-            if (Double.isNaN(on)) return 0;
-            double in = smooth((now - on) / Timing.STANCE_FADE);
-            return Double.isNaN(off) ? in : Math.min(in, 1 - smooth((now - off) / Timing.STANCE_FADE));
+        boolean isDone(double now) {
+            return !isInBattle() && getStanceWeight(now) <= 0 && getCurrentKind(now) == NONE;
         }
 
-        double actWeight(double now) {
-            if (acting(now) == NONE) return 0;
-            double u = now - act.start;
-            double len = act.length();
-            return Math.min(smooth(u / Timing.EDGE), 1 - smooth((u - (len - Timing.EDGE)) / Timing.EDGE));
-        }
-
-        public double weight(double now) {
-            return Math.max(stanceWeight(now), actWeight(now));
-        }
-
-        public boolean done(double now) {
-            return !inBattle() && stanceWeight(now) <= 0 && acting(now) == NONE;
-        }
-
-        public Body body(double now) {
-            Body b = new Body();
-            stance(b, now + phase);
-            if (prev != null && act != null) {
-                double cut = now - act.start;
-                if (cut < Timing.CUT) {
-                    Body p = b.copy();
-                    apply(p, prev, now);
-                    b = Body.mix(p, b, smooth(cut / Timing.CUT));
+        BodyPose computeBody(double now) {
+            BodyPose body = new BodyPose();
+            applyStance(body, now + phase);
+            if (previous != null) {
+                double sinceStart = now - current.start;
+                if (sinceStart < ACT_BLEND_SECONDS) {
+                    BodyPose previousBody = new BodyPose();
+                    applyStance(previousBody, now + phase);
+                    previous.apply(previousBody, now);
+                    body = BodyPose.between(previousBody, body, smooth(sinceStart / ACT_BLEND_SECONDS));
                 } else {
-                    prev = null;
+                    previous = null;
                 }
             }
-            if (act != null) apply(b, act, now);
-            return b;
-        }
-
-        private static void apply(Body b, Act a, double now) {
-            double u = now - a.start;
-            if (a.kind == THROW) {
-                a.style.toss(b, u, a.aim);
-            } else if (a.kind == RECALL) {
-                recall(b, u, a.aim);
-            } else if (a.kind == TRANSFORM) {
-                b.hold = 0;
-                a.gesture.apply(b, u, a.aim);
-            }
-        }
-
-        private static double inverseSmooth(double y) {
-            if (y <= 0) return 0;
-            if (y >= 1) return 1;
-            double lo = 0;
-            double hi = 1;
-            for (int i = 0; i < 30; i++) {
-                double mid = (lo + hi) / 2;
-                if (smooth(mid) < y) {
-                    lo = mid;
-                } else {
-                    hi = mid;
-                }
-            }
-            return (lo + hi) / 2;
+            if (current != null) current.apply(body, now);
+            return body;
         }
     }
 
     public static final class Quat {
-        private Quat() {
-        }
-
-        public static double[] euler(double x, double y, double z) {
+        public static double[] fromEuler(double x, double y, double z) {
             double[] qx = {Math.sin(x / 2), 0, 0, Math.cos(x / 2)};
             double[] qy = {0, Math.sin(y / 2), 0, Math.cos(y / 2)};
             double[] qz = {0, 0, Math.sin(z / 2), Math.cos(z / 2)};
-            return mul(mul(qz, qy), qx);
+            return multiply(multiply(qz, qy), qx);
         }
 
-        public static double[] mul(double[] a, double[] b) {
+        static double[] multiply(double[] a, double[] b) {
             return new double[]{a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
                     a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
                     a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]};
         }
 
-        public static double[] slerp(double[] a, double[] b, double t) {
-            if (t <= 0) return a;
-            if (t >= 1) return b;
-            double dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
-            double sign = 1;
-            if (dot < 0) {
-                dot = -dot;
-                sign = -1;
+        static double[] slerp(double[] a, double[] b, double t) {
+            double dot = dot(a, b);
+            double weightA = 1 - t;
+            double weightB = t;
+            if (Math.abs(dot) <= 0.9995) {
+                double angle = Math.acos(Math.abs(dot));
+                weightA = Math.sin((1 - t) * angle) / Math.sin(angle);
+                weightB = Math.sin(t * angle) / Math.sin(angle);
             }
-            double wa, wb;
-            if (dot > 0.9995) {
-                wa = 1 - t;
-                wb = t;
-            } else {
-                double th = Math.acos(dot);
-                double s = Math.sin(th);
-                wa = Math.sin((1 - t) * th) / s;
-                wb = Math.sin(t * th) / s;
-            }
-            wb *= sign;
-            double[] q = {a[0] * wa + b[0] * wb, a[1] * wa + b[1] * wb, a[2] * wa + b[2] * wb, a[3] * wa + b[3] * wb};
-            double n = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-            for (int i = 0; i < 4; i++) {
-                q[i] /= n;
-            }
-            return q;
+            return normalise(addScaled(scale(a, weightA), b, dot < 0 ? -weightB : weightB));
         }
 
         public static double[] rotate(double[] q, double[] v) {
-            double x = q[0];
-            double y = q[1];
-            double z = q[2];
-            double w = q[3];
-            double tx = 2 * (y * v[2] - z * v[1]);
-            double ty = 2 * (z * v[0] - x * v[2]);
-            double tz = 2 * (x * v[1] - y * v[0]);
-            return new double[]{v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)};
+            double[] t = scale(cross(q, v), 2);
+            return add(addScaled(v, t, q[3]), cross(q, t));
         }
 
-        public static double[] toEuler(double[] q) {
+        static double[] toEuler(double[] q) {
             double x = q[0];
             double y = q[1];
             double z = q[2];
             double w = q[3];
-            double m00 = 1 - 2 * (y * y + z * z);
-            double m10 = 2 * (x * y + z * w);
-            double m20 = 2 * (x * z - y * w);
-            double m21 = 2 * (y * z + x * w);
-            double m22 = 1 - 2 * (x * x + y * y);
-            double m11 = 1 - 2 * (x * x + z * z);
-            double m12 = 2 * (y * z - x * w);
-            double sy = -m20;
-            if (sy >= 0.99999 || sy <= -0.99999) {
-                return new double[]{Math.atan2(-m12, m11), Math.copySign(Math.PI / 2, sy), 0};
+            double sinY = 2 * (y * w - x * z);
+            if (Math.abs(sinY) >= 0.99999) {
+                return new double[]{Math.atan2(2 * (x * w - y * z), 1 - 2 * (x * x + z * z)), Math.copySign(Math.PI / 2, sinY), 0};
             }
-            return new double[]{Math.atan2(m21, m22), Math.asin(sy), Math.atan2(m10, m00)};
+            return new double[]{Math.atan2(2 * (y * z + x * w), 1 - 2 * (x * x + y * y)), Math.asin(sinY),
+                    Math.atan2(2 * (x * y + z * w), 1 - 2 * (y * y + z * z))};
         }
     }
 }

@@ -1,488 +1,319 @@
 package dev.raiddenplus.maxmove;
 
-import java.util.HashMap;
-import java.util.Map;
-
 import static dev.raiddenplus.maxmove.MaxMoveFx.*;
+import static dev.raiddenplus.maxmove.MoveShapes.*;
 
-/** Pieces the Max Moves share: the ending every landed move finishes on, the wind-up on its user, and the shapes they are built from. */
-public final class MaxMoveKit {
-    static final int TOP = 120 * CELL;
-    private static final int RINGS = TOP;
-    private static final int GROUNDS = TOP + 256;
-    private static final int AURA = TOP + 768;
-    private static final int WHIRL = TOP + 896;
-    private static final int CORONA = TOP + 1024;
-    private static final int RING_FRAMES = 8;
-    private static final int GROUND_FRAMES = 8;
-    static final int LOOP = 240;
-    public static final int HEAT = 0;
-    public static final int FLOW = 1;
-    public static final int NONE = -1;
-    static final int NEAR = 1;
-    static final int FAR = 2;
-    static final int BOTH = 3;
-    private static final double[][] ROLL = {{0, 0.086}, {0.11, 0.35}, {0.24, 0.61}, {0.44, 0.85}, {0.70, 1.0}, {1, 1.19}};
-    private static final double RING_LIFE = 140 / 60.0;
-    private static final double RING_EVERY = 15 / 60.0;
+final class MaxMoveKit {
+    static final int KIT_TOP = 120 * CELL_SIZE;
+    static final int HEAT_FLOOR = 0;
+    static final int FLOW_FLOOR = 1;
+    private static final int RINGS_TOP = KIT_TOP;
+    private static final int FLOORS_TOP = KIT_TOP + 256;
+    private static final int AURA_TOP = KIT_TOP + 768;
+    private static final int WHIRL_TOP = KIT_TOP + 896;
+    private static final int CORONA_TOP = KIT_TOP + 1024;
+    private static final double[][] RING_RADIUS_KEYS = {{0, 0.086}, {0.11, 0.35}, {0.24, 0.61}, {0.44, 0.85}, {0.70, 1.0}, {1, 1.19}};
+    private static final double SHOCK_SECONDS = 1.5;
+    private static final double RING_SECONDS = 140 / 60.0;
 
-    public record Look(double[][] body, double[][] light, int floor, int floorBody, int floorLight, int fleck, int fleckColour, int rings,
-            double show) {
-        public Look own() {
-            return bare().rings(0);
-        }
+    // The colours of a ring as it spreads out. Each key is how far through it is, then the colour
+    record Rings(double[][] bodyKeys, double[][] lightKeys) {}
 
-        public Look bare() {
-            return new Look(body, light, NONE, floorBody, floorLight, fleck, fleckColour, rings, show);
-        }
+    private MaxMoveKit() {}
 
-        public Look rings(int n) {
-            return new Look(body, light, floor, floorBody, floorLight, fleck, fleckColour, n, show);
-        }
-
-        public Look faint(double k) {
-            return new Look(body, light, floor, floorBody, floorLight, fleck, fleckColour, rings, k);
-        }
-
-        int bodyAt(double u) {
-            return colour(body, u);
-        }
-
-        int lightAt(double u) {
-            int a = colour(body, u);
-            int b = colour(light, u);
-            return mixRgb(Math.min(255, (a >> 16 & 255) + (b >> 16 & 255)) << 16 | Math.min(255, (a >> 8 & 255) + (b >> 8 & 255)) << 8
-                    | Math.min(255, (a & 255) + (b & 255)), 0xFFFFFF, 0.2);
-        }
+    static void drawShock(Scene scene, Painter painter, double since, double reach, int flashColour, int fleckCell, int fleckColour) {
+        drawShock(scene, painter, since, reach, flashColour, fleckCell, fleckColour, null);
     }
 
-    private static final Map<String, Look> LOOKS = new HashMap<>();
+    static void drawShock(Scene scene, Painter painter, double since, double reach, int flashColour, int fleckCell, int fleckColour,
+            Rings rings) {
+        if (!scene.isHit || since < 0 || since > SHOCK_SECONDS) return;
 
-    public static Look look(double[][] body, double[][] light, int floor, int floorBody, int floorLight, int fleck, int fleckColour) {
-        return new Look(body, light, floor, floorBody, floorLight, fleck, fleckColour, 3, 1);
-    }
-
-    private static double[][] keys(double... k) {
-        double[][] out = new double[k.length / 2][];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = new double[]{k[i * 2], k[i * 2 + 1]};
-        }
-        return out;
-    }
-
-    static {
-        LOOKS.put("maxflare", look(keys(0.05, 0xFFE890, 0.17, 0xFF6900, 0.45, 0xFF3E07),
-                keys(0.08, 0xFFA05B, 0.29, 0xEBD530, 0.66, 0xFF7A20), HEAT, 0xFF4E0C, 0xFFD040, SPARK, 0xFFD040).own());
-        LOOKS.put("maxflutterby", look(keys(0.05, 0x00FFFF, 0.17, 0x00E000, 0.45, 0x1450FF), keys(0, 0xFFFF00, 0.65, 0x00FF3C), HEAT,
-                0x00A878, 0xC8FF9A, SHARD, 0xA8F03C).own());
-        LOOKS.put("maxlightning", look(keys(0, 0xFF3C00, 0.1, 0xFFC400, 0.52, 0xFFE000), keys(0, 0xFF7F00, 0.17, 0xFFFF00, 0.34, 0xFFFF46),
-                HEAT, 0xFFB400, 0xFFF88C, SPARK, 0xFFF46A).own());
-        LOOKS.put("maxstrike", look(keys(0, 0x00FFFF, 0.1, 0x00FFFF, 0.21, 0x44FFB0, 0.34, 0xFF60FF, 0.52, 0xFFE040),
-                keys(0, 0xFF7F00, 0.17, 0xFFFF00, 0.34, 0xFFFF46), NONE, 0, 0, SPARK, 0xE0FCFF));
-        LOOKS.put("maxknuckle",
-                look(keys(0.05, 0xFFE890, 0.17, 0xFF6900, 0.45, 0xFF3200), keys(0, 0xFFFF00, 0.25, 0xFFB020), NONE, 0, 0, SPARK, 0xFFD040));
-        LOOKS.put("maxphantasm",
-                look(keys(0, 0x7A1CE0, 0.5, 0x4D02FF), keys(0, 0xF026B5, 0.54, 0xFF00FF), FLOW, 0x5A14A8, 0xFF78F0, SPARK, 0xFF8CF4).own());
-        LOOKS.put("maxhailstorm", look(keys(0, 0x8DE1FF), keys(0, 0x78C8FF), FLOW, 0x5CB0F0, 0xF0FCFF, HAIL, 0xF0FCFF).own());
-        LOOKS.put("maxooze", look(keys(0, 0x00FFFF, 0.21, 0xFF40FF, 0.53, 0x6420FF), keys(0, 0xFF7F00, 0.17, 0xFFFF00, 0.51, 0xD23EFF),
-                FLOW, 0x7028D0, 0xFF8CFF, BUBBLE, 0xFFB0FF).own());
-        LOOKS.put("maxgeyser", look(keys(0.05, 0x06D5FF, 0.17, 0x06B5FF, 0.45, 0x0F78D0), keys(0.05, 0x80D0FF, 0.45, 0x60A8F0), FLOW,
-                0x0678F0, 0xC8F6FF, DROP, 0xC8F6FF).own());
-        LOOKS.put("maxairstream", look(keys(0, 0x9CA8BC), keys(0, 0xC8E6FF), NONE, 0, 0, SPARK, 0xFFFFFF));
-        LOOKS.put("maxstarfall", look(keys(0, 0xFF5CC8, 0.2, 0xFF70D8, 0.5, 0xB070FF), keys(0, 0xFFF0A0, 0.3, 0xC0FFF0), FLOW, 0xF060C8,
-                0xFFE4F8, STAR, 0xFFF4A0));
-        LOOKS.put("maxwyrmwind",
-                look(keys(0, 0x2A1238), keys(0, 0xFF00FF, 0.4, 0x143EFF, 0.88, 0xFF24FF), HEAT, 0x30104C, 0xE850FF, SPARK, 0xFF80FF).own());
-        LOOKS.put("maxmindstorm", look(keys(0, 0x00FFFF, 0.1, 0x00FFFF, 0.21, 0x44FFB0, 0.34, 0xFF50FF, 0.52, 0xFFE040),
-                keys(0, 0xFF7F00, 0.17, 0xFFFF00, 0.34, 0xFFFF46), FLOW, 0xFF58C0, 0xFFE0F8, SPARK, 0xFFE0F8));
-        LOOKS.put("maxrockfall", look(keys(0.05, 0x8A6A20, 0.28, 0x6A4010, 0.76, 0x3A2408),
-                keys(0.08, 0xDE8B31, 0.29, 0x9D6924, 0.77, 0xFFB72C), HEAT, 0x7A5A20, 0xF0B050, SAND, 0xE0C080).own());
-        LOOKS.put("maxquake", look(keys(0.08, 0xC07828, 0.29, 0x80501C, 0.77, 0x4A3008),
-                keys(0.05, 0xE0B050, 0.28, 0xC88030, 0.76, 0xA06020), HEAT, 0x84541C, 0xF8B048, SAND, 0xD8B070).own());
-        LOOKS.put("maxovergrowth", look(keys(0.05, 0x00FFFF, 0.33, 0x20A850, 0.79, 0x65F84F),
-                keys(0.08, 0x5BFFCC, 0.29, 0x80F080, 0.66, 0x60E424), HEAT, 0x2CB020, 0xD0FF70, LEAF, 0xA0F060).own());
-        LOOKS.put("maxsteelspike", look(keys(0, 0x8088A0), keys(0, 0x8DE6FF), HEAT, 0x70788C, 0xE8F8FF, SHARD, 0xE0E8F4).own());
-    }
-
-    public static Look look(String move, int rgb, int edge) {
-        Look l = LOOKS.get(move);
-        return l != null ? l : look(keys(0, rgb), keys(0, edge), HEAT, rgb, edge, SPARK, edge);
-    }
-
-    private MaxMoveKit() {
-    }
-
-    public static final double END = 1.5;
-
-    public static void ending(Scene s, Painter p, double since, Look look, double reach) {
-        if (!s.hit || since < 0 || since > END) return;
-        double left = quarter(1 - smooth((since - END + 0.35) / 0.35));
-        for (Body b : s.targets.length > 0 ? s.targets : new Body[]{s.user}) {
-            double k = s.kt(b);
-            double far = k * (reach + 0.6);
-            double[] foot = {b.x(), b.y() + 0.02 + k * 0.002, b.z()};
-            double flash = since < 0.08 ? since / 0.08 : 1 - (since - 0.08) / 0.3;
-            if (flash > 0) {
-                double[] mid = p.onFront(b, 0.4);
-                double kept = p.kept(b.at(0.4), mid);
-                double near = p.nearFade(mid);
-                p.light(mid, p.fit(mid, k * (0.7 + 0.5 * smooth(since / 0.2)) * kept), look.lightAt(0.2), flash * 0.8);
-                corona(p, mid, p.fit(mid, k * (0.6 + 1.4 * outCubic(since / 0.3)) * kept), since,
-                        argb(look.lightAt(0.2), quarter(flash) * near));
+        double opacity = toQuarters(1 - smooth((since - SHOCK_SECONDS + 0.35) / 0.35));
+        for (Body body : scene.getStruck()) {
+            double targetSize = scene.getTargetSize(body);
+            double shockRadius = targetSize * (reach + 0.6);
+            double flashStrength = getFlashStrength(since, 0.08, 0.3);
+            double[] groundPos = body.feet(0.02, targetSize * 0.002);
+            double[] flashPos = painter.getPosInFront(body, 0.4);
+            if (flashStrength > 0) {
+                double sizeRatio = painter.getSizeRatio(body.atHeight(0.4), flashPos);
+                painter.drawLight(flashPos, painter.limitGlowSize(flashPos, targetSize * (0.7 + 0.5 * smooth(since / 0.2)) * sizeRatio),
+                        flashColour, flashStrength * 0.8);
+                drawCorona(painter, flashPos, painter.limitGlowSize(flashPos, targetSize * (0.6 + 1.4 * easeOut(since / 0.3)) * sizeRatio),
+                        since, argb(flashColour, toQuarters(flashStrength) * painter.getNearFade(flashPos)));
             }
-            if (look.floor != NONE) {
-                floor(p, foot, far * 0.78 * (0.75 + 0.25 * outCubic(since / 0.5)), 0.4, look.floor, since / END, look.floorBody,
-                        look.floorLight, quarter(left * look.show));
+            if (rings != null) {
+                for (int i = 0; i < 3; i++) {
+                    drawWave(painter, groundPos, shockRadius, since - 15 / 60.0 * i, rings, i * 1.9 + scene.hash(0, 40 + i), opacity);
+                }
             }
-            for (int i = 0; i < look.rings; i++) {
-                wave(p, foot, far, since - RING_EVERY * i, look, i * 1.9 + hash(s.seed, 40 + i), quarter(left * look.show));
+            for (int i = 0; i < 22; i++) {
+                double born = 0.5 * scene.hash(61, i);
+                double age = (since - born) / 0.7;
+                if (age < 0 || age >= 1) continue;
+                double distance = shockRadius * interpolateKeys(RING_RADIUS_KEYS, born / RING_SECONDS + 0.08) * (0.9 + 0.35 * age);
+                double hopHeight = targetSize * (0.25 + 0.6 * scene.hash(63, i)) * 4 * age * (1 - age);
+                double halfSize = targetSize * 0.085 * (3 - Math.floor(age * 3)) / 3 * (0.8 + 0.5 * scene.hash(65, i));
+                painter.phase = scene.hash(64, i);
+                painter.drawTurned(fleckCell, pointAround(groundPos, scene.getSliceAngle(i, 1, 62, 22), distance,
+                        groundPos[1] + targetSize * 0.06 + hopHeight), halfSize, Math.floor(age * 4 + 8 * scene.hash(66, i)) * Math.PI / 4,
+                        argb(fleckColour, opacity), false);
             }
-            flecks(s, p, foot, far, k, since, look, left);
+            painter.phase = 0;
         }
     }
 
-    static void wave(Painter p, double[] foot, double far, double since, Look look, double turn, double a) {
-        double u = since / RING_LIFE;
-        if (u < 0 || u >= 1) return;
-        double r = far * keyed(ROLL, u);
-        double shown = Math.min(1, u / 0.70);
-        ring(p, foot, r, far * 0.145, turn, shown, 1, argb(look.bodyAt(u), a), argb(look.lightAt(u), a * quarter(1.6 - 0.8 * shown)));
-    }
+    static void drawWave(Painter painter, double[] groundPos, double shockRadius, double since, Rings rings, double turn, double opacity) {
+        double progress = since / RING_SECONDS;
+        double openness = Math.min(1, progress / 0.70);
+        if (progress < 0 || progress >= 1) return;
 
-    static void ring(Painter p, double[] foot, double r, double wide, double turn, double u, int round, int body, int light) {
-        double in = Math.min(0.42, wide / Math.max(1e-6, r));
-        double h = r * in * (0.80 - 0.30 * u);
-        double[][] wall = {{1 - in, 1}, {1 - in * 0.42, 0.70}, {1, 0}};
-        int y = RINGS + 32 * (int) (Math.min(0.999, Math.max(0, u)) * RING_FRAMES);
-        turn -= Math.floor(u * 60) * Math.PI / 256;
-        lathe(p, wall, foot, r, h, turn, y, 16, 32, round, body, false, BOTH);
-        lathe(p, wall, foot, r, h, turn, y + 16, 16, 32, round, light, false, BOTH);
-    }
-
-    private static void flecks(Scene s, Painter p, double[] foot, double far, double k, double since, Look look, double a) {
-        for (int i = 0; i < 22; i++) {
-            double born = 0.5 * hash(s.seed + 61, i);
-            double age = (since - born) / 0.7;
-            if (age < 0 || age >= 1) continue;
-            double az = 2 * Math.PI * (i + hash(s.seed + 62, i)) / 22;
-            double r = far * keyed(ROLL, born / RING_LIFE + 0.08) * (0.9 + 0.35 * age);
-            double up = k * (0.25 + 0.6 * hash(s.seed + 63, i)) * 4 * age * (1 - age);
-            p.phase = hash(s.seed + 64, i);
-            p.spin(look.fleck, new double[]{foot[0] + Math.cos(az) * r, foot[1] + k * 0.06 + up, foot[2] + Math.sin(az) * r},
-                    k * 0.085 * (3 - Math.floor(age * 3)) / 3 * (0.8 + 0.5 * hash(s.seed + 65, i)),
-                    Math.floor(age * 4 + 8 * hash(s.seed + 66, i)) * Math.PI / 4, argb(look.fleckColour, a), false);
+        double radius = shockRadius * interpolateKeys(RING_RADIUS_KEYS, progress);
+        double thickness = Math.min(0.42, shockRadius * 0.145 / Math.max(1e-6, radius));
+        double height = radius * thickness * (0.80 - 0.30 * openness);
+        double[][] profile = {{1 - thickness, 1}, {1 - thickness * 0.42, 0.70}, {1, 0}};
+        int textureY = RINGS_TOP + 32 * (int) (Math.min(0.999, openness) * 8);
+        int bodyColour = getKeyedColour(rings.bodyKeys, progress);
+        int lightColour = getKeyedColour(rings.lightKeys, progress);
+        int combinedColour = 0;
+        for (int bits = 16; bits >= 0; bits -= 8) {
+            combinedColour |= Math.min(255, (bodyColour >> bits & 255) + (lightColour >> bits & 255)) << bits;
         }
-        p.phase = 0;
+        turn -= Math.floor(openness * 60) * Math.PI / 256;
+        drawCurvedWall(painter, profile, groundPos, radius, height, turn, textureY, 16, 32, 1, argb(bodyColour, opacity));
+        drawCurvedWall(painter, profile, groundPos, radius, height, turn, textureY + 16, 16, 32, 1,
+                argb(mixRgb(combinedColour, WHITE, 0.2), opacity * toQuarters(1.6 - 0.8 * openness)));
     }
 
-    public static void windup(Scene s, Painter p, double t, double from, double to, Look look, boolean front) {
-        windup(s, p, t, from, to, look, front, 1);
-    }
-
-    public static void windup(Scene s, Painter p, double t, double from, double to, Look look, boolean front, double tall) {
-        if (t < from || t >= to + 0.35) return;
-        Body u = s.user;
-        double ku = s.ku();
-        double in = smooth((t - from) / 0.25);
-        double left = quarter(1 - smooth((t - to) / 0.35));
-        double out = waist(s);
-        int body = look.floor == NONE ? look.bodyAt(0.3) : look.floorBody;
-        int light = look.floor == NONE ? look.lightAt(0.3) : look.floorLight;
-        double[] foot = {u.x(), u.y() + 0.02, u.z()};
-        double burn = t - from > 0.5 ? 0.06 * Math.sin(t * 9) : 0;
-        double life = t < to ? Math.min(0.42, 0.06 + 0.72 * (t - from)) + burn : 0.45 + 0.5 * (t - to) / 0.35;
-        floor(p, foot, (out + ku * 0.55) * (0.55 + 0.45 * in), 0.2, look.floor == FLOW ? FLOW : HEAT, life, body, light, left);
-        for (int i = 0; i < 3; i++) {
-            double c = (t - from) / 0.75 - i / 3.0;
-            double k = c - Math.floor(c);
-            if (c < 0 || t - k * 0.75 > to) continue;
-            double r = (out * 1.15 + ku * 0.12) * (1.15 - 0.25 * k);
-            double turn = -Math.floor(t * 30) * 2 * Math.PI / 64 + i * 2.1;
-            double a = quarter(1.2 - k) * left;
-            double[] at = {foot[0], foot[1] + u.h() * 0.75 * k, foot[2]};
-            int f = WHIRL + 32 * (int) (k * 4);
-            lathe(p, CYLINDER, at, r, ku * 0.17, turn, f, 16, 32, 1, argb(body, a), false, BOTH);
-            lathe(p, CYLINDER, at, r, ku * 0.17, turn, f + 16, 16, 32, 1, argb(light, a), false, BOTH);
-        }
-        flames(s, p, t, from, to, body, light, 14, tall, 71);
-        rising(s, p, foot, out * 1.2, u.h(), 12, 0.6, t, from, to - 0.2, SPARK, ku * 0.035, new int[]{light, 0xFFFFFF}, 73);
-        if (front && t < to) {
-            double[] at = s.atStart(0.12);
-            double c = (t - from) / 0.4;
-            double k = c - Math.floor(c);
-            corona(p, at, p.fit(at, ku * (0.50 - 0.28 * outCubic(k))), t, argb(light, quarter(0.25 + k) * in * p.nearFade(at)));
-            p.glow(at, ku * 0.16 * in, light, 0.6);
-        }
-    }
-
-    private static final double[][] CYLINDER = {{1.04, 1}, {1, 0}};
-
-    static double waist(Scene s) {
-        return Math.max(s.user.w() * 0.5, Math.min(s.user.half(), s.ku() * 0.6));
-    }
-
-    static void flames(Scene s, Painter p, double t, double from, double to, int body, int light, int n, double tall, long salt) {
-        Body u = s.user;
-        double ku = s.ku();
-        double out = waist(s) * 1.08 + ku * 0.04;
-        for (int i = 0; i < n; i++) {
-            double c = (t - from) / 0.55 - hash(s.seed + salt, i);
-            double k = c - Math.floor(c);
-            if (c < 0 || t - k * 0.55 > to) continue;
-            long gen = (long) Math.floor(c) * 64 + i;
-            double az = 2 * Math.PI * (i + 0.8 * hash(s.seed + salt + 1, gen)) / n;
-            double h = ku * (0.55 + 0.35 * hash(s.seed + salt + 2, gen)) * tall * (0.7 + 0.3 * outCubic(k * 2));
-            double[] base = {u.x() + Math.cos(az) * out, u.y() + ku * 0.25 * k, u.z() + Math.sin(az) * out};
-            flame(p, base, h * 0.32, h, (int) (k * 8), argb(body, 1), argb(light, 1));
-        }
-    }
-
-    static void flame(Painter p, double[] base, double halfW, double h, int f, int body, int light) {
-        double dx = p.eye[0] - base[0];
-        double dz = p.eye[2] - base[2];
-        double n = Math.sqrt(dx * dx + dz * dz);
-        double[] mid = {base[0], base[1] + h / 2, base[2]};
-        double[] c = new double[12];
-        double near = quarter(p.nearFade(mid));
-        double ax = n < 1e-6 ? p.right[0] : dz / n;
-        double az = n < 1e-6 ? p.right[2] : -dx / n;
-        for (int k = 0; k < 4; k++) {
-            double i = k == 1 || k == 2 ? halfW : -halfW;
-            c[k * 3] = base[0] + ax * i;
-            c[k * 3 + 1] = base[1] + (k >= 2 ? h : 0);
-            c[k * 3 + 2] = base[2] + az * i;
-        }
-        p.piece(c, 32 * f, AURA, 32 * f + 32, AURA + 64, MaxMoveFx.fade(body, near), false);
-        p.piece(c, 32 * f, AURA + 64, 32 * f + 32, AURA + 128, MaxMoveFx.fade(light, near), false);
-    }
-
-    static void corona(Painter p, double[] at, double half, double clock, int argb) {
-        int step = (int) Math.floor(clock * 14);
-        square(p, at, half, step * 0.19, 64 * Math.floorMod(step, 4), CORONA, 64, argb, true);
-    }
-
-    static double keyed(double[][] keys, double u) {
-        if (u <= keys[0][0]) return keys[0][1];
+    static int getKeyedColour(double[][] keys, double progress) {
+        progress = Math.floor(progress * 16) / 16;
+        if (progress <= keys[0][0]) return (int) keys[0][1];
         for (int i = 1; i < keys.length; i++) {
-            if (u <= keys[i][0]) return lerp(keys[i - 1][1], keys[i][1], (u - keys[i - 1][0]) / (keys[i][0] - keys[i - 1][0]));
-        }
-        return keys[keys.length - 1][1];
-    }
-
-    static int colour(double[][] keys, double u) {
-        u = Math.floor(u * 16) / 16;
-        if (u <= keys[0][0]) return (int) keys[0][1];
-        for (int i = 1; i < keys.length; i++) {
-            if (u <= keys[i][0])
-                return mixRgb((int) keys[i - 1][1], (int) keys[i][1], (u - keys[i - 1][0]) / (keys[i][0] - keys[i - 1][0]));
+            if (progress <= keys[i][0]) {
+                return mixRgb((int) keys[i - 1][1], (int) keys[i][1], (progress - keys[i - 1][0]) / (keys[i][0] - keys[i - 1][0]));
+            }
         }
         return (int) keys[keys.length - 1][1];
     }
 
-    static void square(Painter p, double[] at, double half, double ang, int x, int y, int n, int argb, boolean add) {
-        if (half <= 0 || (argb >>> 24) < 3) return;
-        double c = Math.cos(ang) * half;
-        double sn = Math.sin(ang) * half;
-        double[] q = new double[12];
-        for (int k = 0; k < 4; k++) {
-            double i = k == 1 || k == 2 ? 1 : -1;
-            double j = k >= 2 ? 1 : -1;
-            for (int d = 0; d < 3; d++) {
-                q[k * 3 + d] = at[d] + p.right[d] * (c * i - sn * j) + p.up[d] * (sn * i + c * j);
-            }
+    static void drawWindUp(Scene scene, Painter painter, double t, double start, double end, int floorKind, int bodyColour, int lightColour,
+            boolean lightsFront, double flameHeight) {
+        if (t < start || t >= end + 0.35) return;
+
+        Body user = scene.user;
+        double userSize = scene.getUserSize();
+        double waistRadius = getWaistRadius(scene);
+        double fadeIn = smooth((t - start) / 0.25);
+        double fadeOut = toQuarters(1 - smooth((t - end) / 0.35));
+        double[] groundPos = user.feet(0.02);
+        double flicker = 0;
+        if (t - start > 0.5) flicker = 0.06 * Math.sin(t * 9);
+        double burnProgress;
+        if (t < end) burnProgress = Math.min(0.42, 0.06 + 0.72 * (t - start)) + flicker;
+        else burnProgress = 0.45 + 0.5 * (t - end) / 0.35;
+        drawGlowingFloor(painter, groundPos, (waistRadius + userSize * 0.55) * (0.55 + 0.45 * fadeIn), 0.2, floorKind, burnProgress,
+                bodyColour, lightColour, fadeOut);
+        for (int i = 0; i < 3; i++) {
+            double cycle = (t - start) / 0.75 - i / 3.0;
+            double progress = fraction(cycle);
+            if (cycle < 0 || t - progress * 0.75 > end) continue;
+            double radius = (waistRadius * 1.15 + userSize * 0.12) * (1.15 - 0.25 * progress);
+            double opacity = toQuarters(1.2 - progress) * fadeOut;
+            double turn = -Math.floor(t * 30) * 2 * Math.PI / 64 + i * 2.1;
+            double[] ringPos = add(groundPos, up(user.height() * 0.75 * progress));
+            int textureY = WHIRL_TOP + 32 * (int) (progress * 4);
+            double[][] profile = {{1.04, 1}, {1, 0}};
+            drawCurvedWall(painter, profile, ringPos, radius, userSize * 0.17, turn, textureY, 16, 32, 1, argb(bodyColour, opacity));
+            drawCurvedWall(painter, profile, ringPos, radius, userSize * 0.17, turn, textureY + 16, 16, 32, 1, argb(lightColour, opacity));
         }
-        p.piece(q, x, y, x + n, y + n, argb, add);
+
+        drawFlames(scene, painter, t, start, end, bodyColour, lightColour, 14, flameHeight, 71);
+        drawRising(scene, painter, groundPos, waistRadius * 1.2, user.height(), 12, 0.6, t, start, end - 0.2, SPARK, userSize * 0.035,
+                new int[]{lightColour, WHITE}, 73);
+        if (!lightsFront || t >= end) return;
+        double[] startPos = scene.getMoveStart(0.12);
+        double pulse = fraction((t - start) / 0.4);
+        drawCorona(painter, startPos, painter.limitGlowSize(startPos, userSize * (0.50 - 0.28 * easeOut(pulse))), t,
+                argb(lightColour, toQuarters(0.25 + pulse) * fadeIn * painter.getNearFade(startPos)));
+        painter.drawGlow(startPos, userSize * 0.16 * fadeIn, lightColour, 0.6);
     }
 
-    static void lathe(Painter p, double[][] curve, double[] foot, double r, double h, double turn, int y, int rows, int segs, int round,
-            int argb, boolean add, int show) {
-        if (r <= 0 || (argb >>> 24) < 3) return;
-        int n = segs * round;
-        int bands = curve.length - 1;
-        double wide = 256.0 / segs;
-        double deep = (double) rows / bands;
-        for (int i = 0; i < n; i++) {
-            double a0 = turn + 2 * Math.PI * i / n;
-            double a1 = turn + 2 * Math.PI * (i + 1) / n;
-            double c0 = Math.cos(a0);
-            double s0 = Math.sin(a0);
-            double c1 = Math.cos(a1);
-            double s1 = Math.sin(a1);
-            double x = wide * (i % segs);
-            for (int j = 0; j < bands; j++) {
-                double r0 = r * curve[j][0];
-                double r1 = r * curve[j + 1][0];
-                double y0 = foot[1] + h * curve[j][1];
-                double y1 = foot[1] + h * curve[j + 1][1];
-                double ex = p.eye[0] - foot[0] - (c0 + c1) * (r0 + r1) / 4;
-                double ey = p.eye[1] - (y0 + y1) / 2;
-                double ez = p.eye[2] - foot[2] - (s0 + s1) * (r0 + r1) / 4;
-                if (show != BOTH) {
-                    double facing = (c0 + c1) / 2 * ex + (r1 - r0) / Math.max(1e-6, y0 - y1) * ey + (s0 + s1) / 2 * ez;
-                    if (facing > 0 != (show == NEAR)) continue;
-                }
-                double near = solid(Math.sqrt(ex * ex + ey * ey + ez * ez));
-                if (near <= 0) continue;
-                p.piece(new double[]{foot[0] + c0 * r1, y1, foot[2] + s0 * r1, foot[0] + c1 * r1, y1, foot[2] + s1 * r1, foot[0] + c1 * r0,
-                        y0, foot[2] + s1 * r0, foot[0] + c0 * r0, y0, foot[2] + s0 * r0}, x, y + deep * j, x + wide, y + deep * (j + 1),
-                        MaxMoveFx.fade(argb, near), add);
-            }
-        }
+    static double getWaistRadius(Scene scene) {
+        return Math.max(scene.user.width() * 0.5, Math.min(scene.user.getHalfWidth(), scene.getUserSize() * 0.6));
     }
 
-    static void floor(Painter p, double[] at, double half, double turn, int which, double u, int body, int light, double a) {
-        if (half <= 0 || a <= 0 || which == NONE) return;
-        int f = (int) (Math.min(0.999, Math.max(0, u)) * GROUND_FRAMES);
-        int x = 64 * (f % 4);
-        int y = GROUNDS + 256 * which + 128 * (f / 4);
-        for (int layer = 0; layer < 2; layer++) {
-            int argb = argb(layer == 0 ? body : light, a);
-            for (int q = 0; q < 4; q++) {
-                patch(p, at, half, turn + q * Math.PI / 2, x, y + 64 * layer, 64, 0, 4, argb);
-            }
+    static void drawFlames(Scene scene, Painter painter, double t, double start, double end, int bodyColour, int lightColour, int count,
+            double heightScale, long salt) {
+        double userSize = scene.getUserSize();
+        double radius = getWaistRadius(scene) * 1.08 + userSize * 0.04;
+        for (int i = 0; i < count; i++) {
+            double cycle = (t - start) / 0.55 - scene.hash(salt, i);
+            double progress = fraction(cycle);
+            if (cycle < 0 || t - progress * 0.55 > end) continue;
+            long flameId = (long) Math.floor(cycle) * 64 + i;
+            double height = userSize * (0.55 + 0.35 * scene.hash(salt + 2, flameId)) * heightScale * (0.7 + 0.3 * easeOut(progress * 2));
+            drawFlame(painter, scene.user.pointAround(scene.getSliceAngle(i, 0.8, salt + 1, flameId, count), radius,
+                    scene.user.y() + userSize * 0.25 * progress), height * 0.32, height, (int) (progress * 8), bodyColour, lightColour);
         }
     }
 
-    static void ground(Painter p, double[] at, double half, double turn, int x, int y, int n, int argb) {
-        if (half > 0) patch(p, at, half, turn, x, y, n, -1, 8, argb);
+    private static void drawFlame(Painter painter, double[] base, double halfWidth, double height, int frame, int bodyColour,
+            int lightColour) {
+        double dx = painter.cameraPos[0] - base[0], dz = painter.cameraPos[2] - base[2];
+        double distance = Math.sqrt(dx * dx + dz * dz);
+        double offsetX = (distance < 1e-6 ? painter.right[0] : dz / distance) * halfWidth;
+        double offsetZ = (distance < 1e-6 ? painter.right[2] : -dx / distance) * halfWidth;
+        double x0 = base[0] - offsetX;
+        double x1 = base[0] + offsetX;
+        double z0 = base[2] - offsetZ;
+        double z1 = base[2] + offsetZ;
+        double y = base[1];
+        double top = y + height;
+        double[] corners = {x0, y, z0, x1, y, z1, x1, top, z1, x0, top, z0};
+        double nearFade = toQuarters(painter.getNearFade(add(base, up(height / 2))));
+        painter.drawAtlasPart(corners, 32 * frame, AURA_TOP, 32 * frame + 32, AURA_TOP + 64, argb(bodyColour, nearFade), false);
+        painter.drawAtlasPart(corners, 32 * frame, AURA_TOP + 64, 32 * frame + 32, AURA_TOP + 128, argb(lightColour, nearFade), false);
     }
 
-    private static void patch(Painter p, double[] at, double half, double turn, int x, int y, int n, double from, int parts, int argb) {
-        double c = Math.cos(turn) * half;
-        double s = Math.sin(turn) * half;
-        double step = (double) n / parts;
-        double wide = (1 - from) / parts;
-        for (int i = 0; i < parts; i++) {
-            for (int j = 0; j < parts; j++) {
-                double[] q = new double[12];
-                for (int k = 0; k < 4; k++) {
-                    double u = from + wide * (i + (k == 1 || k == 2 ? 1 : 0));
-                    double v = from + wide * (j + (k < 2 ? 1 : 0));
-                    q[k * 3] = at[0] + u * c - v * s;
-                    q[k * 3 + 1] = at[1];
-                    q[k * 3 + 2] = at[2] + u * s + v * c;
-                }
-                p.piece(q, x + i * step, y + j * step, x + (i + 1) * step, y + (j + 1) * step, argb, false);
+    static void drawCorona(Painter painter, double[] pos, double halfSize, double seconds, int argb) {
+        int step = (int) Math.floor(seconds * 14);
+        drawSquare(painter, pos, halfSize, step * 0.19, 64 * Math.floorMod(step, 4), CORONA_TOP, 64, argb, true);
+    }
+
+    static void drawSquare(Painter painter, double[] pos, double halfSize, double angle, int x, int y, int pictureSize, double opacity) {
+        drawSquare(painter, pos, halfSize, angle, x, y, pictureSize, white(opacity), false);
+    }
+
+    static void drawSquare(Painter painter, double[] pos, double halfSize, double angle, int x, int y, int pictureSize, int argb,
+            boolean isGlowing) {
+        if (halfSize <= 0) return;
+        double cos = Math.cos(angle) * halfSize, sin = Math.sin(angle) * halfSize;
+        double[] corners = new double[12];
+        for (int corner = 0; corner < 4; corner++) {
+            int i = corner == 1 || corner == 2 ? 1 : -1;
+            int j = corner >= 2 ? 1 : -1;
+            System.arraycopy(add(add(pos, mul(painter.right, cos * i - sin * j)), mul(painter.up, sin * i + cos * j)), 0, corners,
+                    corner * 3, 3);
+        }
+        painter.drawAtlasPart(corners, x, y, x + pictureSize, y + pictureSize, argb, isGlowing);
+    }
+
+    // The picture is only a quarter of the floor so it gets drawn four times
+    static void drawGlowingFloor(Painter painter, double[] pos, double halfSize, double turn, int floorKind, double burnProgress,
+            int bodyColour, int lightColour, double opacity) {
+        if (halfSize <= 0 || opacity <= 0) return;
+        int frame = (int) (Math.min(0.999, Math.max(0, burnProgress)) * 8);
+        int textureY = FLOORS_TOP + 256 * floorKind + 128 * (frame / 4);
+        for (int quarterIndex = 0; quarterIndex < 4; quarterIndex++) {
+            drawPatch(painter, pos, halfSize, turn + quarterIndex * Math.PI / 2, 64 * (frame % 4), textureY, 64, 0, 4,
+                    argb(bodyColour, opacity));
+        }
+        for (int quarterIndex = 0; quarterIndex < 4; quarterIndex++) {
+            drawPatch(painter, pos, halfSize, turn + quarterIndex * Math.PI / 2, 64 * (frame % 4), textureY + 64, 64, 0, 4,
+                    argb(lightColour, opacity));
+        }
+    }
+
+    // Draws a mark on the floor. There's two 128 pixel frames in a row
+    static void drawMark(Painter painter, double[] pos, double halfSize, double turn, int textureY, int frame, double opacity) {
+        if (halfSize > 0) {
+            drawPatch(painter, pos, halfSize, turn, 128 * (frame % 2), textureY + 128 * (frame / 2), 128, -1, 8, white(opacity));
+        }
+    }
+
+    // Draws a flat picture on the floor. from is -1 for the whole picture and 0 for just one quarter
+    private static void drawPatch(Painter painter, double[] pos, double halfSize, double turn, int x, int y, int pictureSize, double from,
+            int parts, int argb) {
+        double cos = Math.cos(turn) * halfSize, sin = Math.sin(turn) * halfSize;
+        double partSize = (1 - from) / parts;
+        double partPixels = (double) pictureSize / parts;
+        drawGrid(painter, parts, parts, (i, j) -> {
+            double u = from + partSize * i, v = from + partSize * j;
+            return new double[]{pos[0] + u * cos - v * sin, pos[1], pos[2] + u * sin + v * cos};
+        }, x, y, partPixels, partPixels, argb, false, (i, j, q) -> 1);
+    }
+
+    static void drawShockField(Painter painter, Body body, double targetSize, double progress, int x, int y, int wallY, int frames,
+            double wallHeight) {
+        double opacity = toQuarters((1.2 - progress) / 0.3);
+        double widthScale = Math.max(1, body.width() * 0.55 / (targetSize * 0.5));
+        if (progress < 0 || opacity <= 0) return;
+        double halfSize = targetSize * widthScale * (1.3 + 3.9 * easeOut(progress / 0.6));
+        double wallRadius = targetSize * widthScale * (0.9 + 3.3 * easeOut(progress / 0.9));
+        drawFlat(painter, body.feet(0.03), halfSize, 0.9, x, y, 128, opacity);
+        drawFlat(painter, body.feet(0.03, 0.014 + targetSize * 0.0015), halfSize * 0.6, 2.8, x, y, 128, opacity);
+        drawWall(painter, body.feet(0.03), new double[][]{{wallRadius * 1.14, targetSize * wallHeight * (1 - 0.45 * Math.min(1, progress))},
+                {wallRadius, 0}}, 1.3, wallY + 32 * Math.min(frames - 1, (int) (progress / 1.1 * frames)), 32, opacity);
+    }
+
+    static int getStep(double[] stepStarts, double since) {
+        int frame = 0;
+        while (frame + 1 < stepStarts.length && since >= stepStarts[frame + 1]) frame++;
+        return frame;
+    }
+
+    static void drawRays(Scene scene, Painter painter, double[] from, double targetSize, double since, double opacity, double lowestPitch,
+            double pitchSpan, int highlightEvery, int highlightColour, int colour, long salt) {
+        if (opacity <= 0) return;
+        for (int i = 0; i < 10; i++) {
+            double rayLength = targetSize * (2.0 + 1.5 * scene.hash(salt + 2, i));
+            double travelled = easeOut(since / 0.2);
+            double[] direction = getDirection(scene.getSliceAngle(i, 1, salt, 10),
+                    Math.toRadians(lowestPitch + pitchSpan * scene.hash(salt + 1, i)));
+            painter.drawRibbon(STREAK, add(from, mul(direction, targetSize * 0.3 + rayLength * 0.4 * travelled)),
+                    add(from, mul(direction, targetSize * 0.3 + rayLength * travelled)), targetSize * 0.06,
+                    argb(i % highlightEvery == 0 ? highlightColour : colour, 0.85 * opacity), true);
+        }
+    }
+
+    static void drawCrackle(Scene scene, Painter painter, Body body, double t, int count, double halfWidth, double opacity, long salt,
+            int highlightColour, int colour) {
+        if (opacity <= 0) return;
+        double bodySize = Math.max(1, body.height());
+        for (int i = 0; i < count; i++) {
+            long boltId = (int) Math.floor(t / 0.07) * 31L + i;
+            double[] from = body.pointAround(scene.randomAngle(salt, boltId), body.width() * 0.5 + 0.06 * bodySize,
+                    body.y() + body.height() * (0.1 + 0.85 * scene.hash(salt + 1, boltId)));
+            double[] direction = {(scene.hash(salt + 2, boltId) - 0.5) * 0.45 * bodySize,
+                    (scene.hash(salt + 3, boltId) - 0.3) * 0.35 * bodySize, (scene.hash(salt + 4, boltId) - 0.5) * 0.45 * bodySize};
+            painter.phase = scene.hash(151, i);
+            painter.drawRibbon(BOLT, from, add(from, direction), halfWidth, argb(i % 3 == 0 ? highlightColour : colour, opacity), true);
+        }
+        painter.phase = 0;
+    }
+
+    static void drawChunks(Scene scene, Painter painter, double[] from, double speed, double upSpeed, double gravity, int count, double size,
+            double since, double life, int[] colours, long salt) {
+        if (since < 0 || since > life) return;
+        for (int i = 0; i < count; i++) {
+            double chunkSpeed = speed * (0.45 + 0.55 * scene.hash(salt + 1, i));
+            double angle = scene.getSliceAngle(i, 0.6, salt, count);
+            double height = upSpeed * (0.5 + 0.5 * scene.hash(salt + 2, i)) * since - 0.5 * gravity * since * since;
+            if (since > 0.2 && from[1] + height < from[1] - size) continue;
+            double halfSize = size * (0.45 + 0.55 * scene.hash(salt + 3, i)) * Math.min(1, (life - since) / (life * 0.25));
+            double[] pos = {from[0] + Math.cos(angle) * chunkSpeed * since, from[1] + height,
+                    from[2] + Math.sin(angle) * chunkSpeed * since};
+            if (painter.getNearFade(pos) >= 1) {
+                painter.drawBlock(ROCK, pos, halfSize, halfSize * 0.75, halfSize * 0.9, i + since * (2 + 3 * scene.hash(salt + 4, i)),
+                        since * (2 + 3 * scene.hash(salt + 5, i)), argb(colours[i % colours.length], 1));
             }
         }
     }
 
-    interface Wide {
-        double at(int i, double texel, double g);
-    }
-
-    static void tube(Painter p, double[][] at, Wide w, int y, double slide, double turn, int argb, int show) {
-        if ((argb >>> 24) < 3) return;
-        int n = at.length - 1;
-        int round = 16;
-        double first = Math.floor(slide);
-        double[][] last = null;
-        for (int i = 0; i <= n; i++) {
-            double[] d = norm(sub(at[Math.min(n, i + 1)], at[Math.max(0, i - 1)]));
-            double[] start = at[i];
-            double[] side = norm(cross(d, Math.abs(d[1]) > 0.95 ? new double[]{1, 0, 0} : new double[]{0, 1, 0}));
-            double[] up = cross(side, d);
-            double texel = 8 * i - first;
-            texel -= Math.floor(texel / LOOP) * LOOP;
-            double[][] rim = new double[round + 1][3];
-            for (int j = 0; j <= round; j++) {
-                double g = turn + 2 * Math.PI * j / round;
-                double r = w.at(i, texel, (double) j / round);
-                double c = Math.cos(g) * r;
-                double sn = Math.sin(g) * r;
-                for (int k = 0; k < 3; k++) {
-                    rim[j][k] = start[k] + side[k] * c + up[k] * sn;
-                }
-            }
-            if (last != null) {
-                double x = 8 * (i - 1) - first;
-                x -= Math.floor(x / LOOP) * LOOP;
-                double[] prev = at[i - 1];
-                for (int j = 0; j < round; j++) {
-                    double[] a = last[j + 1];
-                    double[] b = rim[j + 1];
-                    double[] c = rim[j];
-                    double[] e = last[j];
-                    double mx = (a[0] + c[0]) / 2;
-                    double my = (a[1] + c[1]) / 2;
-                    double mz = (a[2] + c[2]) / 2;
-                    double ex = p.eye[0] - mx;
-                    double ey = p.eye[1] - my;
-                    double ez = p.eye[2] - mz;
-                    if (show != BOTH) {
-                        double facing = (mx - (start[0] + prev[0]) / 2) * ex + (my - (start[1] + prev[1]) / 2) * ey
-                                + (mz - (start[2] + prev[2]) / 2) * ez;
-                        if (facing > 0 != (show == NEAR)) continue;
-                    }
-                    double near = solid(Math.sqrt(ex * ex + ey * ey + ez * ez));
-                    if (near <= 0) continue;
-                    int row = y + 8 * (j % 8);
-                    p.piece(new double[]{a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], e[0], e[1], e[2]}, x, row, x + 8, row + 8,
-                            MaxMoveFx.fade(argb, near), false);
-                }
-            }
-            last = rim;
+    static void drawRocks(Scene scene, Painter painter, Body body, double since, double targetSize, int count, double size, double speed,
+            int argb, long salt) {
+        if (since < 0 || since > 1.7) return;
+        for (int i = 0; i < count; i++) {
+            double angle = scene.randomAngle(salt, i);
+            double rockSpeed = targetSize * (2.2 + 1.6 * scene.hash(salt + 1, i)) * speed;
+            double upSpeed = targetSize * (3.5 + 2.5 * scene.hash(salt + 2, i)) * speed;
+            double height = upSpeed * since - 0.5 * (targetSize * 9 * speed * speed) * since * since;
+            double halfSize = targetSize * size * (1 + scene.hash(salt + 3, i));
+            if (height < -0.2 && since > 0.3) continue;
+            painter.drawBlock(ROCK, new double[]{body.x() + Math.cos(angle) * rockSpeed * since * 0.6,
+                    body.y() + Math.max(0, height) + targetSize * 0.1, body.z() + Math.sin(angle) * rockSpeed * since * 0.6}, halfSize,
+                    halfSize * 0.8, halfSize, since * 4 + i, since * 3, argb);
         }
-    }
-
-    static void torus(Painter p, double[] mid, double r, double fat, double[] face, double spin, int y, int segs, int argb) {
-        if (r <= 0 || fat <= 0 || (argb >>> 24) < 3) return;
-        double[] n = norm(face);
-        double[] a = norm(cross(n, Math.abs(n[1]) > 0.95 ? new double[]{1, 0, 0} : new double[]{0, 1, 0}));
-        double[] b = cross(a, n);
-        int body = 8;
-        double wide = 256.0 / segs;
-        double[][] last = null;
-        for (int i = 0; i <= segs; i++) {
-            double g = spin + 2 * Math.PI * i / segs;
-            double[] out = add(mul(a, Math.cos(g)), mul(b, Math.sin(g)));
-            double[][] rim = new double[body + 1][];
-            for (int j = 0; j <= body; j++) {
-                double m = 2 * Math.PI * j / body;
-                rim[j] = add(mid, add(mul(out, r - fat * Math.cos(m)), mul(n, fat * Math.sin(m))));
-            }
-            if (last != null) {
-                double h = g - Math.PI / segs;
-                double[] way = add(mul(a, Math.cos(h)), mul(b, Math.sin(h)));
-                for (int j = 0; j < body; j++) {
-                    double m = 2 * Math.PI * (j + 0.5) / body;
-                    double[] q0 = last[j + 1];
-                    double[] q1 = rim[j + 1];
-                    double[] q2 = rim[j];
-                    double[] q3 = last[j];
-                    double[] eye = sub(p.eye, mul(add(q0, q2), 0.5));
-                    if (dot(add(mul(way, -Math.cos(m)), mul(n, Math.sin(m))), eye) <= 0) continue;
-                    double near = solid(len(eye));
-                    if (near <= 0) continue;
-                    p.piece(new double[]{q0[0], q0[1], q0[2], q1[0], q1[1], q1[2], q2[0], q2[1], q2[2], q3[0], q3[1], q3[2]},
-                            wide * (i - 1), y + 4 * j, wide * i, y + 4 * j + 4, MaxMoveFx.fade(argb, near), false);
-                }
-            }
-            last = rim;
-        }
-    }
-
-    static double solid(double far) {
-        return quarter((far - 0.7) / 0.6);
-    }
-
-    static void band(Painter p, double[][] a, double[][] b, int y, int rows, double per, double slide, int argb, boolean add) {
-        if ((argb >>> 24) < 3) return;
-        for (int i = 0; i + 1 < a.length; i++) {
-            double x = Math.floor(per * i - slide);
-            x -= Math.floor(x / LOOP) * LOOP;
-            double near = solid(len(sub(mul(add(a[i], b[i + 1]), 0.5), p.eye)));
-            if (near <= 0) continue;
-            p.piece(new double[]{b[i][0], b[i][1], b[i][2], b[i + 1][0], b[i + 1][1], b[i + 1][2], a[i + 1][0], a[i + 1][1], a[i + 1][2],
-                    a[i][0], a[i][1], a[i][2]}, x, y, x + Math.min(16, per), y + rows, MaxMoveFx.fade(argb, near), add);
-        }
-    }
-
-    static double[][] line(double[] a, double[] b, int n) {
-        double[][] out = new double[n + 1][];
-        for (int i = 0; i <= n; i++) {
-            out[i] = lerp(a, b, (double) i / n);
-        }
-        return out;
     }
 }

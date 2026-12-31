@@ -18,13 +18,10 @@ import dev.raiddenplus.RaidDenPlus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.model.geom.ModelPart;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.Resource;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
@@ -32,85 +29,80 @@ import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.util.Collection;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 
-/** A Pokémon drawn whole on a raid card. */
 public final class RaidModel {
-    private static final float YAW = 325f;
-    private static final float PITCH = 0f;
-    public static final float YAW_LEFT = 360f - YAW;
-    private static final float UNIT = 20f;
-    private static final float PUSH = -4f;
-    private static final int LIGHT = 13;
-    private static final Map<ResourceLocation, ResourceLocation> ALPHA_ONLY = new HashMap<>();
+    private static final float MODEL_SCALE = 20f;
+    public static final Map<ResourceLocation, ResourceLocation> SILHOUETTE_TEXTURES = new HashMap<>();
 
-    private final ResourceLocation species;
-    private final Species form;
+    private final ResourceLocation id;
+    private final Species species;
     private final Set<String> aspects;
     private final FloatingState state = new FloatingState();
-    private final float yaw;
     private double @Nullable [] bounds;
     private boolean failed;
     private long lastFrame;
 
-    private RaidModel(Species form, Set<String> aspects, float yaw) {
-        this.yaw = yaw;
-        this.form = form;
-        this.species = form.getResourceIdentifier();
+    private RaidModel(Species species, Set<String> aspects) {
+        this.species = species;
         this.aspects = aspects;
+        id = species.getResourceIdentifier();
         state.setCurrentAspects(aspects);
     }
 
-    public static @Nullable RaidModel of(String id, Collection<String> aspects, float yaw) {
-        ResourceLocation key = id == null || id.isEmpty() ? null : ResourceLocation.tryParse(id);
-        Species found = key == null ? null : PokemonSpecies.getByIdentifier(key);
-        return found == null ? null : new RaidModel(found, new HashSet<>(aspects), yaw);
+    public static @Nullable RaidModel create(String id, Collection<String> aspects) {
+        ResourceLocation speciesId;
+        if (id == null || id.isEmpty()) speciesId = null;
+        else speciesId = ResourceLocation.tryParse(id);
+        Species species = speciesId == null ? null : PokemonSpecies.getByIdentifier(speciesId);
+        if (species == null) return null;
+        return new RaidModel(species, new HashSet<>(aspects));
     }
 
-    public boolean is(String id, Collection<String> them) {
-        return species.toString().equals(id) && aspects.equals(new HashSet<>(them));
+    public boolean matches(String id, Collection<String> otherAspects) {
+        return this.id.toString().equals(id) && aspects.equals(new HashSet<>(otherAspects));
     }
 
-    public void draw(GuiGraphics graphics, float cx, float feetY, float maxW, float maxH, int flat, float partialTick) {
+    public void draw(GuiGraphics graphics, float centreX, float feetY, float maxWidth, float maxHeight, int silhouetteColour) {
         if (failed) return;
-        double[] b = bounds();
-        if (b == null) return;
+
+        double[] modelBounds = getBounds();
+        failed = modelBounds == null;
+        if (failed) return;
         long now = System.nanoTime();
-        float step = lastFrame == 0 ? 0f : (float) Math.max(0, Math.min(5, (now - lastFrame) / 1e9 * 20));
+        float elapsedTicks = 0f;
+        if (lastFrame != 0) elapsedTicks = (float) Math.max(0, Math.min(5, (now - lastFrame) / 1e9 * 20));
         lastFrame = now;
-        float k = (float) Math.min(maxW / (b[1] - b[0]), maxH / (b[3] - b[2]));
+        float scale = (float) Math.min(maxWidth / (modelBounds[1] - modelBounds[0]), maxHeight / (modelBounds[3] - modelBounds[2]));
         PoseStack poses = graphics.pose();
         graphics.flush();
         RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
         poses.pushPose();
         try {
-            poses.translate(cx - (b[0] + b[1]) / 2 * k, feetY - b[3] * k, 0);
-            poses.scale(k, k, 1f);
+            poses.translate(centreX - (modelBounds[0] + modelBounds[1]) / 2 * scale, feetY - modelBounds[3] * scale, 0);
+            poses.scale(scale, scale, 1f);
             state.setCurrentAspects(aspects);
-            ResourceLocation white = flat == 0 ? null : alphaOnly(VaryingModelRepository.INSTANCE.getTexture(species, state));
-            if (white == null) {
-                float shade = flat == 0 ? 1f : 0f;
-                PokemonGuiUtilsKt.drawProfilePokemon(species, poses, turn(), PoseType.PROFILE, state, step, UNIT, ProfileTransformType.NONE,
-                        false, false, shade, shade, shade, 1f, 0f, 0f, LIGHT);
+            ResourceLocation silhouetteTexture = null;
+            if (silhouetteColour != 0) {
+                silhouetteTexture = getSilhouetteTexture(VaryingModelRepository.INSTANCE.getTexture(id, state));
+            }
+            if (silhouetteTexture == null) {
+                float shade = silhouetteColour == 0 ? 1f : 0f;
+                PokemonGuiUtilsKt.drawProfilePokemon(id, poses, getRotation(), PoseType.PROFILE, state, elapsedTicks, MODEL_SCALE,
+                        ProfileTransformType.NONE, false, false, shade, shade, shade, 1f, 0f, 0f, 13);
             } else {
-                place(poses);
-                PosableModel model = posed(step);
+                applyModelTransform(poses);
+                PosableModel model = poseModel(elapsedTicks);
                 MultiBufferSource.BufferSource buffer = Minecraft.getInstance().renderBuffers().bufferSource();
-                model.render(model.getContext(), poses, buffer.getBuffer(RenderType.text(white)), LightTexture.FULL_BRIGHT,
-                        OverlayTexture.NO_OVERLAY, flat);
+                model.render(model.getContext(), poses, buffer.getBuffer(RenderType.text(silhouetteTexture)), LightTexture.FULL_BRIGHT,
+                        OverlayTexture.NO_OVERLAY, silhouetteColour);
                 buffer.endBatch();
                 model.setDefault();
             }
         } catch (RuntimeException e) {
             failed = true;
             if (state.getCurrentModel() != null) state.getCurrentModel().setDefault();
-            RaidDenPlus.LOGGER.warn("Couldn't draw the {} model on a raid card", species, e);
+            RaidDenPlus.LOGGER.warn("Couldn't draw the {} model on a raid card", id, e);
         } finally {
             poses.popPose();
             Minecraft.getInstance().renderBuffers().bufferSource().endBatch();
@@ -119,24 +111,24 @@ public final class RaidModel {
         }
     }
 
-    private Quaternionf turn() {
-        return QuaternionUtilsKt.fromEulerXYZDegrees(new Quaternionf(), new Vector3f(PITCH, yaw, 0f));
+    private Quaternionf getRotation() {
+        return QuaternionUtilsKt.fromEulerXYZDegrees(new Quaternionf(), new Vector3f(0f, 35f, 0f));
     }
 
-    private void place(PoseStack poses) {
-        poses.scale(UNIT, UNIT, -UNIT);
-        poses.translate(0f, 0f, PUSH);
-        poses.mulPose(turn());
+    private void applyModelTransform(PoseStack poses) {
+        poses.scale(MODEL_SCALE, MODEL_SCALE, -MODEL_SCALE);
+        poses.translate(0f, 0f, -4f);
+        poses.mulPose(getRotation());
     }
 
-    private PosableModel posed(float partialTick) {
+    private PosableModel poseModel(float partialTick) {
         state.setCurrentAspects(aspects);
-        PosableModel model = VaryingModelRepository.INSTANCE.getPoser(species, state);
+        PosableModel model = VaryingModelRepository.INSTANCE.getPoser(id, state);
         RenderContext context = new RenderContext();
         model.setContext(context);
-        context.put(RenderContext.Companion.getTEXTURE(), VaryingModelRepository.INSTANCE.getTextureNoSubstitute(species, state));
-        context.put(RenderContext.Companion.getSCALE(), form.getForm(aspects).getBaseScale());
-        context.put(RenderContext.Companion.getSPECIES(), species);
+        context.put(RenderContext.Companion.getTEXTURE(), VaryingModelRepository.INSTANCE.getTextureNoSubstitute(id, state));
+        context.put(RenderContext.Companion.getSCALE(), species.getForm(aspects).getBaseScale());
+        context.put(RenderContext.Companion.getSPECIES(), id);
         context.put(RenderContext.Companion.getASPECTS(), aspects);
         context.put(RenderContext.Companion.getRENDER_STATE(), RenderContext.RenderState.PROFILE);
         context.put(RenderContext.Companion.getPOSABLE_STATE(), state);
@@ -148,70 +140,56 @@ public final class RaidModel {
         return model;
     }
 
-    private double @Nullable [] bounds() {
-        if (bounds != null || failed) return bounds;
+    private double @Nullable [] getBounds() {
+        if (bounds != null) return bounds;
+
         PosableModel model = null;
         try {
-            model = posed(0f);
+            model = poseModel(0f);
             if (!((Object) model.getRootPart() instanceof ModelPart root)) {
-                failed = true;
-                RaidDenPlus.LOGGER.warn("The {} model has no root part to measure", species);
+                RaidDenPlus.LOGGER.warn("The {} model has no root part to measure", id);
                 return null;
             }
             PoseStack stack = new PoseStack();
-            place(stack);
-            double[] out = {Double.MAX_VALUE, -Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE};
-            Vector3f v = new Vector3f();
+            applyModelTransform(stack);
+            double[] measured = {Double.MAX_VALUE, -Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE};
+            Vector3f vector = new Vector3f();
             root.visit(stack, (pose, path, index, cube) -> {
-                Matrix4f m = pose.pose();
-                for (int c = 0; c < 8; c++) {
-                    float x = ((c & 1) == 0 ? cube.minX : cube.maxX) / 16f;
-                    float y = ((c & 2) == 0 ? cube.minY : cube.maxY) / 16f;
-                    float z = ((c & 4) == 0 ? cube.minZ : cube.maxZ) / 16f;
-                    m.transformPosition(x, y, z, v);
-                    out[0] = Math.min(out[0], v.x());
-                    out[1] = Math.max(out[1], v.x());
-                    out[2] = Math.min(out[2], v.y());
-                    out[3] = Math.max(out[3], v.y());
+                Matrix4f matrix = pose.pose();
+                for (int corner = 0; corner < 8; corner++) {
+                    float x = ((corner & 1) == 0 ? cube.minX : cube.maxX) / 16f;
+                    float y = ((corner & 2) == 0 ? cube.minY : cube.maxY) / 16f;
+                    float z = ((corner & 4) == 0 ? cube.minZ : cube.maxZ) / 16f;
+                    matrix.transformPosition(x, y, z, vector);
+                    measured[0] = Math.min(measured[0], vector.x());
+                    measured[1] = Math.max(measured[1], vector.x());
+                    measured[2] = Math.min(measured[2], vector.y());
+                    measured[3] = Math.max(measured[3], vector.y());
                 }
             });
-            if (out[1] > out[0] && out[3] > out[2]) {
-                bounds = out;
-            } else {
-                failed = true;
-            }
+            if (measured[1] > measured[0] && measured[3] > measured[2]) bounds = measured;
         } catch (RuntimeException e) {
-            failed = true;
-            RaidDenPlus.LOGGER.warn("Couldn't measure the {} model", species, e);
+            RaidDenPlus.LOGGER.warn("Couldn't measure the {} model", id, e);
         } finally {
             if (model != null) model.setDefault();
         }
         return bounds;
     }
 
-    private static @Nullable ResourceLocation alphaOnly(ResourceLocation texture) {
-        if (ALPHA_ONLY.containsKey(texture)) return ALPHA_ONLY.get(texture);
-        ResourceLocation out = null;
-        Minecraft mc = Minecraft.getInstance();
+    private static @Nullable ResourceLocation getSilhouetteTexture(ResourceLocation texture) {
+        if (SILHOUETTE_TEXTURES.containsKey(texture)) return SILHOUETTE_TEXTURES.get(texture);
+        ResourceLocation silhouette = null;
         try {
-            Optional<Resource> resource = mc.getResourceManager().getResource(texture);
-            if (resource.isPresent()) {
-                try (InputStream in = resource.get().open()) {
-                    NativeImage image = NativeImage.read(in);
-                    for (int y = 0; y < image.getHeight(); y++) {
-                        for (int x = 0; x < image.getWidth(); x++) {
-                            image.setPixelRGBA(x, y, image.getPixelRGBA(x, y) | 0x00FFFFFF);
-                        }
-                    }
-                    out = RaidDenPlus.id("raid_silhouette/" + texture.getNamespace() + "/" + texture.getPath());
-                    mc.getTextureManager().register(out, new DynamicTexture(image));
-                }
+            NativeImage image = PokemonIcons.readImage(texture);
+            if (image != null) {
+                image.applyToAllPixels(pixel -> pixel | 0xFFFFFF);
+                silhouette = RaidDenPlus.id("raid_silhouette/" + texture.getNamespace() + "/" + texture.getPath());
+                Minecraft.getInstance().getTextureManager().register(silhouette, new DynamicTexture(image));
             }
         } catch (IOException e) {
             RaidDenPlus.LOGGER.warn("Couldn't make a flat copy of {} ({}); drawing it black", texture, e.toString());
-            out = null;
         }
-        ALPHA_ONLY.put(texture, out);
-        return out;
+        SILHOUETTE_TEXTURES.put(texture, silhouette);
+        return silhouette;
     }
 }

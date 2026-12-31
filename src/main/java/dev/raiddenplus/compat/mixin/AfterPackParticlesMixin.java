@@ -8,11 +8,11 @@ import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.client.renderer.LightTexture;
 import org.spongepowered.asm.mixin.Mixin;
 
-/** In a den with a shader pack, leaves the particles for AfterPack to draw over the den's sky. */
+// With a shader pack on the den's sky covers up particles
 @Mixin(ParticleEngine.class)
 public abstract class AfterPackParticlesMixin {
     @WrapMethod(method = "render")
-    private void raid_den_plus$wait(LightTexture light, Camera camera, float partial, Operation<Void> original) {
+    private void raid_den_plus$drawAfterPack(LightTexture light, Camera camera, float partial, Operation<Void> original) {
         if (!AfterPack.holdsParticles()) original.call(light, camera, partial);
     }
 }

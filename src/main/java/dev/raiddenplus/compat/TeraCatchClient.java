@@ -3,28 +3,23 @@ package dev.raiddenplus.compat;
 import com.cobblemon.mod.common.api.pokeball.PokeBalls;
 import com.cobblemon.mod.common.client.entity.PokemonClientDelegate;
 import com.cobblemon.mod.common.client.sound.BattleMusicController;
+import com.cobblemon.mod.common.entity.pokeball.EmptyPokeBallEntity.CaptureState;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.pokeball.PokeBall;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.*;
+import dev.raiddenplus.LeftWorld;
 import dev.raiddenplus.RaidDenPlus;
 import dev.raiddenplus.battle.RaidMusic;
-import dev.raiddenplus.battleanim.BattleAnims;
-import dev.raiddenplus.battleanim.BattleBall;
-import dev.raiddenplus.battleanim.RecallBeams;
-import dev.raiddenplus.dialogue.TalkScreen;
+import dev.raiddenplus.battleanim.*;
+import dev.raiddenplus.battleanim.gestures.Gestures;
+import dev.raiddenplus.dialogue.DialogueScreen;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderStateShard;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -32,417 +27,375 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Set;
+import java.io.Reader;
+import java.util.*;
 
-/** Plays the Tera Raid catch on this player's client. */
+import static dev.raiddenplus.compat.SvRaidIntroClient.playRaidSound;
+
 public final class TeraCatchClient {
-    private static final double HOLD = 8;
-    private static final int FIRST = 60;
+    private static final double MAX_END_SECONDS = 8;
+    private static final double SEAL_DISTANCE = 0.005;
+    private static final int EFFECTS_ORDER = 60;
     private static final int DARK_ORDER = 48;
     private static final int BALL_ORDER = 49;
     private static final int SEAL_ORDER = 1000;
-    private static final double SEAL = 0.005;
-
-    private record Cue(double at, Runnable does) {
-    }
-
-    private static final class Run {
-        final TeraCatch.Play p;
-        final long start = SceneClock.nanos();
-        final @Nullable ClientLevel level;
-        final PokeBall ball;
-        final int colour;
-        final float yaw;
-        final TeraCatchPlan plan;
-        final Component name;
-        final CatchBall thrown;
-        final List<Cue> cues = new ArrayList<>();
-        @Nullable
-        TalkScreen words;
-        boolean said;
-        long endedAt = -1;
-
-        Run(TeraCatch.Play p, ClientLevel level, PokeBall ball, int colour, float yaw, TeraCatchPlan plan, Component name) {
-            this.p = p;
-            this.level = level;
-            this.ball = ball;
-            this.colour = colour;
-            this.yaw = yaw;
-            this.plan = plan;
-            this.name = name;
-            this.thrown = new CatchBall(level, ball);
-        }
-
-        double frame() {
-            return Math.min(plan.show.end() - 0.5, TeraCatchPlan.START + (SceneClock.nanos() - start) / 1e9 * TeraCatchPlan.FPS);
-        }
-    }
-
-    private static @Nullable Run run;
-    private static @Nullable CatchTracks tracks;
-    private static boolean drawFailed;
-    private static final MultiBufferSource.BufferSource BALL = MultiBufferSource.immediate(new ByteBufferBuilder(1 << 14));
-
-    private TeraCatchClient() {
-    }
-
-    static void init() {
-        ClientPlayNetworking.registerGlobalReceiver(TeraCatch.Play.TYPE, (payload, context) -> start(payload));
-        ClientTickEvents.END_CLIENT_TICK.register(TeraCatchClient::tick);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> finish("disconnected"));
-        RaidRender.collect(false, TeraCatchClient::submit);
-    }
-
-    private static CatchTracks tracks() {
-        if (tracks == null) {
-            try (InputStreamReader in = new InputStreamReader(
-                    Minecraft.getInstance().getResourceManager().open(RaidDenPlus.id("sv_raid/catch_cameras.json")),
-                    StandardCharsets.UTF_8)) {
-                tracks = CatchTracks.read(in);
-            } catch (IOException | RuntimeException e) {
-                RaidDenPlus.LOGGER.error("Couldn't read the Tera catch's cameras", e);
-                tracks = new CatchTracks();
-            }
-        }
-        return tracks;
-    }
-
-    private static void start(TeraCatch.Play p) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null) return;
-        if (run != null) finish("a new catch");
-        Entity mon = mc.level.getEntity(p.entity());
-        Vec3 player = mc.player.position();
-        Vec3 look = mc.player.getLookAngle();
-        Vec3 spot = mon != null ? mon.position() : SvRaidDensClient.bossSpot();
-        Vec3 feet = spot != null ? spot : player.add(new Vec3(look.x, 0, look.z).normalize().scale(9));
-        Vec3 to = feet.subtract(player).multiply(1, 0, 1);
-        if (to.lengthSqr() < 0.04) to = look;
-        float yaw = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
-        ResourceLocation id = ResourceLocation.tryParse(p.ball());
-        PokeBall thrown = id == null ? null : PokeBalls.getPokeBall(id);
-        PokeBall ball = thrown != null ? thrown : PokeBalls.INSTANCE.getPOKE_BALL();
-        ThirdPerson.hold(mc);
-        MaxCatchClient.face(mc, yaw);
-        int me = mc.player.getId();
-        double gesture = BattleAnims.teraCatch(me, ball);
-        boolean posed = !Double.isNaN(gesture) && BattleAnims.ballInHandAt(me, gesture, 1f) != null;
-        TeraCatchPlan plan = new TeraCatchPlan(tracks(), sight(mc), p.show(), feet, SvRaidIntroClient.drawnHeight(mon),
-                SvRaidIntroClient.drawnWidth(mon), player, look, posed ? f -> {
-                    Vec3 at = BattleAnims.ballInHandAt(me, gesture + (f - TeraCatchPlan.START) / TeraCatchPlan.FPS, 1f);
-                    return at != null ? at : player.add(0, 1.25, 0);
-                } : null, posed ? BattleAnims.handBallRadius(me) : 0.127);
-        run = new Run(p, mc.level, ball, SvDenRenderer.teraColour(p.tera()), yaw, plan, mon == null ? Component.empty() : mon.getName());
-        cues(run);
-        facing(run);
-        RaidMusic.stop();
-        BattleMusicController.INSTANCE.endMusic();
-        RaidDenPlus.LOGGER.debug(
-                "Tera catch starts{}: entity {}{}, {} high, {} wide, {}; Tera {}; throw shots at {}, den shots turned {}, lands at {}{}",
-                p.preview() ? " (preview)" : "", p.entity(), mon == null ? " (NOT on this client)" : "", plan.height, plan.width,
-                ball.getName(), p.tera(), plan.near, plan.turn, plan.ground(),
-                posed ? "" : "; the player can't be posed, so the ball is drawn before their chest");
-    }
-
-    private static TeraCatchPlan.Sight sight(Minecraft mc) {
-        return new TeraCatchPlan.Sight() {
-            @Override
-            public boolean clear(Vec3 cam, Vec3 to) {
-                return MaxCatchClient.clear(mc, cam, to);
-            }
-
-            @Override
-            public double ground(Vec3 at) {
-                if (mc.level == null) return Double.NaN;
-                for (BlockPos pos = BlockPos.containing(at.x, at.y + 0.6, at.z),
-                        low = pos.below(5); pos.getY() > low.getY(); pos = pos.below()) {
-                    BlockState block = mc.level.getBlockState(pos);
-                    VoxelShape shape = block.getCollisionShape(mc.level, pos);
-                    if (!shape.isEmpty()) return pos.getY() + shape.max(Direction.Axis.Y);
-                }
-                return Double.NaN;
-            }
-
-            @Override
-            public double aspect() {
-                return MaxCatchClient.aspect();
-            }
-        };
-    }
-
-    private static void cues(Run r) {
-        TeraCatchPlan.Show show = r.plan.show;
-        CatchBall b = r.thrown;
-        List<Cue> c = r.cues;
-        c.add(new Cue(2, () -> SvRaidIntroClient.sfx("raid_catch_1")));
-        c.add(new Cue(242, () -> SvRaidIntroClient.sfx("raid_catch_2")));
-        c.add(new Cue(TeraCatchPlan.GALAXY, () -> SvRaidIntroClient.sfx("raid_catch_3")));
-        c.add(new Cue(TeraCatchPlan.LIGHT, () -> SvRaidIntroClient.sfx("raid_catch_4")));
-        c.add(new Cue(734, () -> SvRaidIntroClient.sfx("raid_catch_5")));
-        c.add(new Cue(889, () -> SvRaidIntroClient.sfx("raid_catch_6")));
-        c.add(new Cue(TeraCatchPlan.OPEN, () -> {
-            b.open();
-            b.effect("casual/sendflash");
-            if (mon(r) instanceof PokemonEntity mon && mon.getDelegate() instanceof PokemonClientDelegate d)
-                d.addFirstAnimation(Set.of("recoil"));
-        }));
-        sparks(r, TeraCatchPlan.OPEN);
-        c.add(new Cue(TeraCatchPlan.BEAM, () -> {
-            b.beam();
-            beam(r, TAKE_IN);
-        }));
-        c.add(new Cue(TeraCatchPlan.IN, b::shut));
-        c.add(new Cue(TeraCatchPlan.LAND, () -> b.land(show.critical())));
-        if (show.rocks()) c.add(new Cue(TeraCatchPlan.ROCK, () -> b.shake(show.shakes())));
-        if (show.caught()) {
-            c.add(new Cue(show.click(), b::click));
-            c.add(new Cue(show.words(), () -> SvRaidIntroClient.sfx("raid_catch_jingle")));
-        } else {
-            c.add(new Cue(show.click(), () -> {
-                b.breakOpen();
-                beam(r, LET_OUT);
-            }));
-            c.add(new Cue(show.click() + 6, () -> b.effect("casual/sendflash")));
-            sparks(r, show.click() + 6);
-        }
-        c.sort(Comparator.comparingDouble(Cue::at));
-    }
-
-    private static void sparks(Run r, double flash) {
-        r.cues.add(new Cue(flash + 1, () -> {
-            r.thrown.effect("casual/ballsparks");
-            r.thrown.effect("casual/ballsendsparkle");
-        }));
-        r.cues.add(new Cue(flash + 25, () -> {
-            Vec3 mid = r.plan.middle();
-            Vec3 to = r.plan.ball(r.frame()).at().subtract(mid);
-            double off = Math.max(0, Math.max(r.plan.height, r.plan.width) / 2 - 1);
-            r.thrown.effect("ballsparkle", mid.add(to.normalize().scale(Math.min(off, to.length()))).add(0, -1.5, 0));
-        }));
-    }
-
-    private static @Nullable Entity mon(Run r) {
-        return r.level == null ? null : r.level.getEntity(r.p.entity());
-    }
-
-    private static final byte TAKE_IN = 3;
-    private static final byte LET_OUT = 2;
-    private static final byte NONE = 0;
-
-    private static void beam(Run r, byte mode) {
-        if (!(mon(r) instanceof PokemonEntity mon) || !(mon.getDelegate() instanceof PokemonClientDelegate d)) return;
-        d.setPhaseTarget(mode == TAKE_IN ? r.thrown.entity() : null);
-        if (mode == LET_OUT) d.setBallDone(true);
-        mon.getEntityData().set(PokemonEntity.getBEAM_MODE(), mode);
-        if (mode == NONE) d.setActiveSendoutScale(1);
-    }
-
-    private static void words(Run r, Minecraft mc) {
-        r.said = true;
-        r.words = TalkScreen.local(-1, Component.empty(), Component.translatable("raid_den_plus.sv_raid.gotcha", r.name), List.of(),
-                row -> shut(r));
-        mc.setScreen(r.words);
-    }
-
-    private static void shut(Run r) {
-        Minecraft mc = Minecraft.getInstance();
-        if (r.words != null && mc.screen == r.words) mc.setScreen(null);
-        r.words = null;
-    }
-
-    private static void facing(Run r) {
-        if (!(mon(r) instanceof LivingEntity mon)) return;
-        float yaw = Mth.wrapDegrees(r.yaw + 180);
-        mon.setYRot(yaw);
-        mon.yRotO = yaw;
-        mon.yBodyRot = mon.yBodyRotO = yaw;
-        mon.yHeadRot = mon.yHeadRotO = yaw;
-    }
-
-    private static void tick(Minecraft mc) {
-        Run r = run;
-        if (r == null) return;
-        if (mc.level == null || mc.player == null || mc.level != r.level) {
-            finish("another level");
-            return;
-        }
-        ThirdPerson.hold(mc);
-        double f = r.frame();
-        if (f < TeraCatchPlan.THROWN) MaxCatchClient.face(mc, r.yaw);
-        facing(r);
-        while (!r.cues.isEmpty() && f >= r.cues.getFirst().at) {
-            r.cues.removeFirst().does.run();
-        }
-        if (f >= TeraCatchPlan.THROWN && !mc.isPaused()) r.thrown.tick();
-        if (!r.said && r.plan.show.caught() && f >= r.plan.show.words() && mc.screen == null) words(r, mc);
-        if (f < r.plan.show.end() - 1) return;
-        if (r.endedAt < 0) r.endedAt = SceneClock.nanos();
-        if (r.p.preview()) {
-            finish("played to its end");
-        } else if ((SceneClock.nanos() - r.endedAt) / 1e9 > HOLD) {
-            finish("no rewards came in " + (int) HOLD + " s");
-        }
-    }
-
-    static void rewards() {
-        if (run != null && !run.p.preview()) finish("the rewards are up");
-    }
-
-    private static void finish(String why) {
-        Run r = run;
-        if (r == null) return;
-        run = null;
-        shut(r);
-        beam(r, NONE);
-        r.thrown.gone();
-        ThirdPerson.release(Minecraft.getInstance());
-        RaidDenPlus.LOGGER.debug("Tera catch over ({}) at frame {}", why, (int) r.frame());
-    }
-
-    static boolean playing() {
-        return run != null;
-    }
-
-    static SvRaidFxClient.@Nullable View view() {
-        Run r = run;
-        if (r == null) return null;
-        TeraCatchPlan.Cam c = r.plan.camera(r.frame());
-        return SvRaidFxClient.look(c.at(), c.at().add(c.way().scale(10)));
-    }
-
-    static double lens() {
-        Run r = run;
-        return r == null ? 40 : r.plan.camera(r.frame()).lens();
-    }
-
-    public static boolean owns(Entity e) {
-        return run != null && e.getId() == run.p.entity();
-    }
-
-    static boolean hides(Entity e) {
-        Run r = run;
-        if (r == null) return false;
-        double f = r.frame();
-        return owns(e) ? !r.plan.out(f) : e != Minecraft.getInstance().player || f >= TeraCatchPlan.CLOSED_IN;
-    }
-
-    public static boolean shows(Entity e) {
-        return owns(e) && !hides(e);
-    }
-
-    public static boolean hidesHands(Entity e) {
-        return run != null && e == Minecraft.getInstance().player;
-    }
-
-    private static void submit(WorldRenderContext context) {
-        Run r = run;
-        if (r == null || drawFailed) return;
-        try {
-            double f = r.frame();
-            TeraCatchPlan.Cam c = r.plan.camera(f);
-            Vec3 cam = context.camera().getPosition();
-            TeraCatchPlan.Ball b = r.plan.ball(f);
-            float partial = context.tickCounter().getGameTimeDeltaPartialTick(false);
-            boolean space = TeraCatchPlan.space(f);
-            if (space) dark(r.plan, f, c, cam);
-            if (f >= TeraCatchPlan.THROWN) {
-                r.thrown.place(b);
-                r.thrown.draw(space ? CatchBall.UNSEEN : BALL, cam, partial);
-                if (space) r.thrown.submit(BALL_ORDER, cam);
-                if (mon(r) instanceof PokemonEntity mon && !hides(mon)) RecallBeams.far(mon, r.thrown.lid(), BALL, cam, partial);
-                BALL.endBatch();
-                r.thrown.crystal(r.plan, f, r.p.tera(), r.colour, cam, FIRST - 10);
-            } else if (b.shown()) {
-                r.thrown.place(b);
-                BattleBall.world(space ? r.thrown.kept(cam) : BALL, cam, r.ball, b.at().x, b.at().y, b.at().z,
-                        Math.toDegrees(Math.atan2(-b.front().x, -b.front().z)), 0, 0, b.r() / BattleBall.MIDDLE, partial, null, false);
-                if (space) r.thrown.submit(BALL_ORDER, cam);
-                BALL.endBatch();
-            }
-            TeraCatchQuads fx = new TeraCatchQuads(cam);
-            TeraCatchFx.draw(r.plan, f, r.colour, c, fx);
-            int[] order = {FIRST};
-            fx.layers((texture, glow, quads) -> RaidRender.submit(order[0]++,
-                    RaidRender.texColor((glow ? "tera_catch_glow_" : "tera_catch_") + texture.substring(texture.indexOf('/') + 1),
-                            texture(texture), glow ? RaidRender.Blend.ADDITIVE : RaidRender.Blend.TRANSLUCENT, !glow),
-                    out -> put(out, quads, cam)));
-        } catch (RuntimeException e) {
-            drawFailed = true;
-            RaidDenPlus.LOGGER.warn("Couldn't draw the Tera catch's ball and effects", e);
-        }
-    }
-
-    private static final RenderStateShard.TexturingStateShard OVER = new RenderStateShard.TexturingStateShard("raid_den_plus_over", () -> {
+    private static final byte BEAM_TAKE_IN = 3;
+    private static final byte BEAM_LET_OUT = 2;
+    private static final byte BEAM_NONE = 0;
+    private static final MultiBufferSource.BufferSource BALL_BUFFERS = MultiBufferSource.immediate(new ByteBufferBuilder(1 << 14));
+    private static final RenderStateShard.TexturingStateShard IGNORES_DEPTH =
+            new RenderStateShard.TexturingStateShard("raid_den_plus_over", () -> {
         RenderSystem.enableDepthTest();
         RenderSystem.depthFunc(GL11.GL_ALWAYS);
     }, () -> {
         RenderSystem.depthFunc(GL11.GL_LEQUAL);
         RenderSystem.disableDepthTest();
     });
-    private static @Nullable RenderType dark, seal;
 
-    private static RenderType over(String name, RenderStateShard.WriteMaskStateShard writes, int stage) {
-        return AfterPack.type(RenderType.create("raid_den_plus_tera_catch_" + name, DefaultVertexFormat.POSITION_COLOR,
-                VertexFormat.Mode.QUADS, 1536, false, false,
-                RenderType.CompositeState.builder()
-                        .setShaderState(RenderStateShard.POSITION_COLOR_SHADER)
-                        .setTransparencyState(RenderStateShard.NO_TRANSPARENCY)
-                        .setCullState(RenderStateShard.NO_CULL)
-                        .setDepthTestState(RenderStateShard.NO_DEPTH_TEST)
-                        .setTexturingState(OVER)
-                        .setWriteMaskState(writes)
-                        .createCompositeState(false)),
-                false, stage, false, null);
+    private record Cue(double frame, Runnable action) {}
+
+    private record RunningScene(TeraCatch.Play play, long startedAt, ClientLevel level, int colour, float yaw, TeraCatchPlan plan,
+            Component name, CatchBall ball, List<Cue> cues) {
+        double getFrame() {
+            return Math.min(plan.result.getEndFrame() - 0.5,
+                    TeraCatchPlan.SCENE_START + (SceneClock.nanos() - startedAt) / 1e9 * TeraCatchPlan.FPS);
+        }
+
+        @Nullable Entity getPokemon() { return level.getEntity(play.entityId()); }
+        void addCue(double frame, Runnable action) { cues.add(new Cue(frame, action)); }
     }
 
-    private static void dark(TeraCatchPlan plan, double f, TeraCatchPlan.Cam c, Vec3 cam) {
-        if (dark == null) dark = over("dark", RenderStateShard.COLOR_DEPTH_WRITE, AfterPack.EARLY);
-        if (seal == null) seal = over("seal", RenderStateShard.DEPTH_WRITE, AfterPack.LATE);
-        RaidRender.submit(DARK_ORDER, dark, out -> TeraCatchFx.dark(plan, f, c, (p, q, s, t) -> plain(out, cam, 1, p, q, s, t)));
-        RaidRender.submit(SEAL_ORDER, seal, out -> TeraCatchFx.dark(plan, f, c, (p, q, s, t) -> plain(out, cam, SEAL, p, q, s, t)));
+    private static @Nullable RunningScene scene;
+    private static @Nullable DialogueScreen gotchaScreen;
+    private static boolean gotchaShown;
+    private static long endedAt;
+    private static @Nullable CatchTracks tracks;
+    private static @Nullable RenderType darkType, sealType;
+    private static boolean drawFailed;
+
+    static void init() {
+        ClientPlayNetworking.registerGlobalReceiver(TeraCatch.Play.TYPE, (payload, context) -> start(payload));
+        ClientTickEvents.END_CLIENT_TICK.register(TeraCatchClient::tick);
+        LeftWorld.onLeave(TeraCatchClient::finish);
+        RaidRender.addCollector(false, TeraCatchClient::draw);
     }
 
-    private static void plain(VertexConsumer out, Vec3 cam, double near, Vec3... corners) {
-        for (Vec3 p : corners) {
-            out.addVertex((float) ((p.x - cam.x) * near), (float) ((p.y - cam.y) * near), (float) ((p.z - cam.z) * near))
-                    .setColor(TeraCatchFx.DARK);
+    private static CatchTracks getTracks() {
+        if (tracks != null) return tracks;
+        try (Reader reader = Minecraft.getInstance().getResourceManager().openAsReader(RaidDenPlus.id("sv_raid/catch_cameras.json"))) {
+            tracks = CatchTracks.read(reader);
+        } catch (IOException | RuntimeException e) {
+            RaidDenPlus.LOGGER.error("Couldn't read the Tera catch's cameras", e);
+            tracks = new CatchTracks();
+        }
+        return tracks;
+    }
+
+    private static void start(TeraCatch.Play play) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) return;
+
+        finish();
+        Entity pokemon = mc.level.getEntity(play.entityId());
+        Vec3 player = mc.player.position();
+        Vec3 look = mc.player.getLookAngle();
+        Vec3 bossPos = pokemon == null ? SvRaidDensClient.getBossPos() : pokemon.position();
+        Vec3 feet = bossPos;
+        if (bossPos == null) feet = player.add(new Vec3(look.x, 0, look.z).normalize().scale(9));
+        Vec3 toBoss = feet.subtract(player).multiply(1, 0, 1);
+        if (toBoss.lengthSqr() < 0.04) toBoss = look;
+        float yaw = (float) Math.toDegrees(Math.atan2(-toBoss.x, toBoss.z));
+        ResourceLocation ballId = ResourceLocation.tryParse(play.ball());
+        PokeBall thrownBall = ballId == null ? null : PokeBalls.getPokeBall(ballId);
+        PokeBall ball = thrownBall == null ? PokeBalls.INSTANCE.getPOKE_BALL() : thrownBall;
+        ThirdPerson.hold(mc);
+        MaxCatchClient.turnPlayer(mc, yaw);
+        int playerId = mc.player.getId();
+        boolean hasPose = BattleAnims.startTeraCatch(playerId, ball) && BattleAnims.getCatchBallPosition(playerId, 0) != null;
+        TeraCatchPlan plan = new TeraCatchPlan(getTracks(), createObstacles(mc), play.toShow(), feet,
+                SvRaidIntroClient.getDrawnHeight(pokemon), SvRaidIntroClient.getDrawnWidth(pokemon), player, look, hasPose ? frame -> {
+                    Vec3 pos = BattleAnims.getCatchBallPosition(playerId, (frame - TeraCatchPlan.SCENE_START) / TeraCatchPlan.FPS);
+                    if (pos != null) return pos;
+                    return player.add(0, 1.25, 0);
+                } : null, hasPose ? BattleAnims.getHandBallRadius(playerId) : 0.127);
+        drawFailed = false;
+        scene = new RunningScene(play, SceneClock.nanos(), mc.level, SvDenRenderer.getTeraColour(play.tera()), yaw, plan,
+                pokemon == null ? Component.empty() : pokemon.getName(), new CatchBall(mc.level, ball), new ArrayList<>());
+        gotchaShown = false;
+        endedAt = -1;
+        addCues(scene);
+        facePlayer(scene);
+        RaidMusic.stop();
+        BattleMusicController.INSTANCE.endMusic();
+    }
+
+    private static TeraCatchPlan.Obstacles createObstacles(Minecraft mc) {
+        return new TeraCatchPlan.Obstacles() {
+            @Override public boolean isClear(Vec3 cameraPos, Vec3 target) {
+                return MaxCatchClient.isViewClear(mc, cameraPos, target);
+            }
+
+            @Override public double getAspectRatio() { return MaxCatchClient.getAspectRatio(); }
+
+            @Override
+            public double getGroundHeight(Vec3 start) {
+                BlockPos top = BlockPos.containing(start.x, start.y + 0.6, start.z);
+                for (int i = 0; i < 5; i++) {
+                    BlockPos pos = top.below(i);
+                    VoxelShape shape = mc.level.getBlockState(pos).getCollisionShape(mc.level, pos);
+                    if (!shape.isEmpty()) return pos.getY() + shape.max(Direction.Axis.Y);
+                }
+                return Double.NaN;
+            }
+        };
+    }
+
+    private static void addCues(RunningScene scene) {
+        TeraCatchPlan.CatchResult result = scene.plan.result;
+        CatchBall ball = scene.ball;
+        scene.addCue(2, () -> playRaidSound("raid_catch_1"));
+        scene.addCue(242, () -> playRaidSound("raid_catch_2"));
+        scene.addCue(TeraCatchPlan.GALAXY_START, () -> playRaidSound("raid_catch_3"));
+        scene.addCue(TeraCatchPlan.LIGHT_START, () -> playRaidSound("raid_catch_4"));
+        scene.addCue(734, () -> playRaidSound("raid_catch_5"));
+        scene.addCue(889, () -> playRaidSound("raid_catch_6"));
+        scene.addCue(TeraCatchPlan.BALL_OPENS, () -> {
+            ball.setPose("open");
+            ball.playEffect("casual/sendflash");
+            if (scene.getPokemon() instanceof PokemonEntity pokemon && pokemon.getDelegate() instanceof PokemonClientDelegate delegate) {
+                delegate.addFirstAnimation(Set.of("recoil"));
+            }
+        });
+
+        addSparkCues(scene, TeraCatchPlan.BALL_OPENS);
+        scene.addCue(TeraCatchPlan.BEAM_START, () -> {
+            ball.playBeamSound();
+            setBeam(scene, BEAM_TAKE_IN);
+        });
+        scene.addCue(TeraCatchPlan.BALL_SHUTS, () -> ball.setPose("shut"));
+        scene.addCue(TeraCatchPlan.BALL_LANDS, () -> ball.entity.setCaptureState(result.critical() ? CaptureState.CRITICAL
+                : CaptureState.SHAKE));
+        if (result.hasShakes()) scene.addCue(TeraCatchPlan.SHAKE_START, () -> ball.shake(result.shakes()));
+        if (result.caught()) {
+            scene.addCue(result.getResultFrame(), () -> ball.entity.setCaptureState(CaptureState.CAPTURED));
+            scene.addCue(result.getGotchaFrame(), () -> playRaidSound("raid_catch_jingle"));
+        } else {
+            scene.addCue(result.getResultFrame(), () -> {
+                ball.entity.setCaptureState(CaptureState.BROKEN_FREE);
+                setBeam(scene, BEAM_LET_OUT);
+            });
+            scene.addCue(result.getResultFrame() + 6, () -> ball.playEffect("casual/sendflash"));
+            addSparkCues(scene, result.getResultFrame() + 6);
+        }
+        scene.cues.sort(Comparator.comparingDouble(Cue::frame));
+    }
+
+    private static void addSparkCues(RunningScene scene, double flashFrame) {
+        scene.addCue(flashFrame + 1, () -> {
+            scene.ball.playEffect("casual/ballsparks");
+            scene.ball.playEffect("casual/ballsendsparkle");
+        });
+        scene.addCue(flashFrame + 25, () -> {
+            Vec3 middle = scene.plan.getMiddle();
+            Vec3 toBall = scene.plan.getBall(scene.getFrame()).pos().subtract(middle);
+            double distance = Math.max(0, Math.max(scene.plan.height, scene.plan.width) / 2 - 1);
+            scene.ball.playEffect("ballsparkle", middle.add(toBall.normalize().scale(Math.min(distance, toBall.length()))).add(0, -1.5, 0));
+        });
+    }
+
+    private static void setBeam(RunningScene scene, byte mode) {
+        if (!(scene.getPokemon() instanceof PokemonEntity pokemon) || !(pokemon.getDelegate() instanceof PokemonClientDelegate delegate)) {
+            return;
+        }
+        delegate.setPhaseTarget(mode == BEAM_TAKE_IN ? scene.ball.entity : null);
+        if (mode == BEAM_LET_OUT) delegate.setBallDone(true);
+        pokemon.getEntityData().set(PokemonEntity.getBEAM_MODE(), mode);
+        if (mode == BEAM_NONE) delegate.setActiveSendoutScale(1);
+    }
+
+    private static void closeGotcha() {
+        Minecraft mc = Minecraft.getInstance();
+        if (gotchaScreen != null && mc.screen == gotchaScreen) mc.setScreen(null);
+        gotchaScreen = null;
+    }
+
+    private static void facePlayer(RunningScene scene) {
+        if (!(scene.getPokemon() instanceof LivingEntity pokemon)) return;
+        float yaw = Mth.wrapDegrees(scene.yaw + 180);
+        pokemon.setYRot(yaw);
+        pokemon.yRotO = pokemon.yBodyRot = pokemon.yBodyRotO = pokemon.yHeadRot = pokemon.yHeadRotO = yaw;
+    }
+
+    private static void tick(Minecraft mc) {
+        RunningScene current = scene;
+        if (current == null) return;
+        if (mc.level == null || mc.player == null || mc.level != current.level) {
+            finish();
+            return;
+        }
+
+        ThirdPerson.hold(mc);
+        double frame = current.getFrame();
+        if (frame < TeraCatchPlan.FLIGHT_START) MaxCatchClient.turnPlayer(mc, current.yaw);
+        facePlayer(current);
+        while (!current.cues.isEmpty() && frame >= current.cues.getFirst().frame) current.cues.removeFirst().action.run();
+        if (frame >= TeraCatchPlan.FLIGHT_START && !mc.isPaused()) current.ball.tick();
+        if (!gotchaShown && current.plan.result.caught() && frame >= current.plan.result.getGotchaFrame() && mc.screen == null) {
+            gotchaShown = true;
+            Component gotcha = Component.translatable("raid_den_plus.sv_raid.gotcha", current.name);
+            gotchaScreen = DialogueScreen.create(-1, Component.empty(), gotcha, List.of(), row -> closeGotcha());
+            mc.setScreen(gotchaScreen);
+        }
+
+        if (frame < current.plan.result.getEndFrame() - 1) return;
+        if (endedAt < 0) endedAt = SceneClock.nanos();
+        if (current.play.preview() || (SceneClock.nanos() - endedAt) / 1e9 > MAX_END_SECONDS) finish();
+    }
+
+    static void onRewards() { if (scene != null && !scene.play.preview()) finish(); }
+
+    private static void finish() {
+        RunningScene current = scene;
+        if (current == null) return;
+        scene = null;
+        closeGotcha();
+        setBeam(current, BEAM_NONE);
+        current.ball.entity.discard();
+        ThirdPerson.release(Minecraft.getInstance());
+    }
+
+    static boolean isPlaying() { return scene != null; }
+
+    static SvRaidFxClient.@Nullable View getView() {
+        if (scene == null) return null;
+        TeraCatchPlan.Cam camera = scene.plan.getCamera(scene.getFrame());
+        return RaidCamera.lookFrom(camera.pos(), camera.pos().add(camera.direction().scale(10)));
+    }
+
+    static double getFieldOfView() {
+        if (scene == null) return 40;
+        return scene.plan.getCamera(scene.getFrame()).fov();
+    }
+
+    public static boolean isTarget(Entity entity) {
+        return scene != null && entity.getId() == scene.play.entityId();
+    }
+
+    static boolean isHidden(Entity entity) {
+        if (scene == null) return false;
+        double frame = scene.getFrame();
+        if (isTarget(entity)) return !scene.plan.isPokemonOut(frame);
+        return entity != Minecraft.getInstance().player || frame >= TeraCatchPlan.SPACE_CLOSED;
+    }
+
+    public static boolean isShown(Entity entity) { return isTarget(entity) && !isHidden(entity); }
+
+    public static boolean hidesHands(Entity entity) {
+        return scene != null && entity == Minecraft.getInstance().player;
+    }
+
+    private static void draw(WorldRenderContext context) {
+        RunningScene current = scene;
+        if (current == null || drawFailed) return;
+
+        try {
+            double frame = current.getFrame();
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.isPaused()) {
+                BattleAnims.holdGestureAt(mc.player.getId(), Gestures.TERA_CATCH, (frame - TeraCatchPlan.SCENE_START) / TeraCatchPlan.FPS);
+            }
+            TeraCatchPlan.Cam camera = current.plan.getCamera(frame);
+            Vec3 cameraPos = context.camera().getPosition();
+            TeraCatchPlan.Ball ball = current.plan.getBall(frame);
+            float partialTick = context.tickCounter().getGameTimeDeltaPartialTick(false);
+
+            boolean inSpace = TeraCatchPlan.isInSpace(frame);
+            if (inSpace) drawDark(current.plan, frame, camera, cameraPos);
+            if (frame >= TeraCatchPlan.FLIGHT_START) {
+                current.ball.moveTo(ball);
+                current.ball.draw(inSpace ? CatchBall.INVISIBLE_BUFFERS : BALL_BUFFERS, cameraPos, partialTick);
+                if (inSpace) current.ball.submit(BALL_ORDER, cameraPos);
+                if (current.getPokemon() instanceof PokemonEntity pokemon && !isHidden(pokemon)) {
+                    RecallBeams.drawFarBeam(pokemon, current.ball.getLidPos(), BALL_BUFFERS, cameraPos, partialTick);
+                }
+                BALL_BUFFERS.endBatch();
+                current.ball.submitCrystal(current.plan, frame, current.play.tera(), current.colour, cameraPos, EFFECTS_ORDER - 10);
+            } else if (ball.isVisible()) {
+                current.ball.moveTo(ball);
+                BattleBall.drawInWorld(inSpace ? current.ball.recordQuads(cameraPos) : BALL_BUFFERS, cameraPos,
+                        current.ball.entity.getPokeBall(), ball.pos().x, ball.pos().y, ball.pos().z,
+                        Math.toDegrees(Math.atan2(-ball.front().x, -ball.front().z)), 0, 0, ball.radius() / BattleBall.CENTRE_HEIGHT,
+                        partialTick, null, false);
+                if (inSpace) current.ball.submit(BALL_ORDER, cameraPos);
+                BALL_BUFFERS.endBatch();
+            }
+            TeraCatchQuads effects = new TeraCatchQuads(cameraPos);
+            TeraCatchFx.draw(current.plan, frame, current.colour, camera, effects);
+            int[] order = {EFFECTS_ORDER};
+            effects.drawLayers((texture, isGlow, quads) -> {
+                String name = (isGlow ? "tera_catch_glow_" : "tera_catch_") + texture.substring(texture.indexOf('/') + 1);
+                RaidRender.Blend blend = isGlow ? RaidRender.Blend.ADDITIVE : RaidRender.Blend.TRANSLUCENT;
+                RaidRender.submit(order[0]++, RaidRender.getTexColorType(name, getTexture(texture), blend, !isGlow), consumer -> {
+                    for (TeraCatchQuads.Quad quad : quads) {
+                        addCorner(consumer, quad.a(), cameraPos, quad.u0(), quad.v0(), quad.argb());
+                        addCorner(consumer, quad.b(), cameraPos, quad.u0(), quad.v1(), quad.argb());
+                        addCorner(consumer, quad.c(), cameraPos, quad.u1(), quad.v1(), quad.argb());
+                        addCorner(consumer, quad.d(), cameraPos, quad.u1(), quad.v0(), quad.argb());
+                    }
+                });
+            });
+        } catch (RuntimeException e) {
+            drawFailed = true;
+            RaidDenPlus.LOGGER.warn("Couldn't draw the Tera catch's ball and effects", e);
         }
     }
 
-    static boolean hidesLights(boolean pack) {
-        Run r = run;
-        if (r == null || drawFailed) return false;
-        double f = r.frame();
-        return TeraCatchPlan.closed(f) || pack && TeraCatchPlan.space(f);
+    private static void addCorner(VertexConsumer consumer, Vec3 pos, Vec3 cameraPos, float u, float v, int argb) {
+        consumer.addVertex((float) (pos.x - cameraPos.x), (float) (pos.y - cameraPos.y), (float) (pos.z - cameraPos.z)).setUv(u, v)
+                .setColor(argb);
     }
 
-    static ResourceLocation texture(String name) {
-        return name.startsWith("minecraft:") ? ResourceLocation.withDefaultNamespace("textures/" + name.substring(10) + ".png")
-                : RaidDenPlus.id("textures/" + name + ".png");
+    private static RenderType createDarkType(String name, RenderStateShard.WriteMaskStateShard writes, int stage) {
+        return AfterPack.wrapType(RenderType.create("raid_den_plus_tera_catch_" + name, DefaultVertexFormat.POSITION_COLOR,
+                VertexFormat.Mode.QUADS, 1536, false, false, RenderType.CompositeState.builder()
+                .setShaderState(RenderStateShard.POSITION_COLOR_SHADER).setTransparencyState(RenderStateShard.NO_TRANSPARENCY)
+                .setCullState(RenderStateShard.NO_CULL).setDepthTestState(RenderStateShard.NO_DEPTH_TEST).setTexturingState(IGNORES_DEPTH)
+                .setWriteMaskState(writes).createCompositeState(false)), false, stage, false, null);
     }
 
-    private static void put(VertexConsumer out, List<TeraCatchQuads.Quad> quads, Vec3 cam) {
-        for (TeraCatchQuads.Quad q : quads) {
-            corner(out, q.a(), cam, q.u0(), q.v0(), q.argb());
-            corner(out, q.b(), cam, q.u0(), q.v1(), q.argb());
-            corner(out, q.c(), cam, q.u1(), q.v1(), q.argb());
-            corner(out, q.d(), cam, q.u1(), q.v0(), q.argb());
+    // Blacks out the den for the catch scene. It's drawn again as just depth to stop anything covering the scene later
+    private static void drawDark(TeraCatchPlan plan, double frame, TeraCatchPlan.Cam camera, Vec3 cameraPos) {
+        if (darkType == null) darkType = createDarkType("dark", RenderStateShard.COLOR_DEPTH_WRITE, AfterPack.EARLY);
+        if (sealType == null) sealType = createDarkType("seal", RenderStateShard.DEPTH_WRITE, AfterPack.LATE);
+        RaidRender.submit(DARK_ORDER, darkType, consumer -> TeraCatchFx.drawDark(plan, frame, camera,
+                corners -> addDarkQuad(consumer, cameraPos, 1, corners)));
+        RaidRender.submit(SEAL_ORDER, sealType, consumer -> TeraCatchFx.drawDark(plan, frame, camera,
+                corners -> addDarkQuad(consumer, cameraPos, SEAL_DISTANCE, corners)));
+    }
+
+    private static void addDarkQuad(VertexConsumer consumer, Vec3 cameraPos, double distance, Vec3[] corners) {
+        for (Vec3 corner : corners) {
+            consumer.addVertex((float) ((corner.x - cameraPos.x) * distance), (float) ((corner.y - cameraPos.y) * distance),
+                    (float) ((corner.z - cameraPos.z) * distance)).setColor(TeraCatchFx.DARK_COLOUR);
         }
     }
 
-    private static void corner(VertexConsumer out, Vec3 p, Vec3 cam, float u, float v, int argb) {
-        out.addVertex((float) (p.x - cam.x), (float) (p.y - cam.y), (float) (p.z - cam.z)).setUv(u, v).setColor(argb);
+    static boolean hidesLights(boolean hasShaderPack) {
+        if (scene == null || drawFailed) return false;
+        double frame = scene.getFrame();
+        return TeraCatchPlan.isSpaceClosed(frame) || hasShaderPack && TeraCatchPlan.isInSpace(frame);
+    }
+
+    static ResourceLocation getTexture(String name) {
+        if (name.startsWith("minecraft:")) {
+            return ResourceLocation.withDefaultNamespace("textures/" + name.substring(10) + ".png");
+        }
+        return RaidDenPlus.id("textures/" + name + ".png");
     }
 }

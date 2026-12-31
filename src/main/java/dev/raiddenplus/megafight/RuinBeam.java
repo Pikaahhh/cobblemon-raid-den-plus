@@ -1,10 +1,6 @@
 package dev.raiddenplus.megafight;
 
-import com.cobblemon.mod.common.pokemon.Pokemon;
-import dev.raiddenplus.RaidDenPlus;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -12,306 +8,268 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-/** Mega Floette's big attack, its own Light of Ruin. */
 final class RuinBeam extends BossAct {
-    static final int OFF = 0;
-    static final int SEEK = 1;
+    static final int MOVE_TO_MIDDLE = 1;
     static final int GATHER = 2;
-    static final int AWAY = 3;
+    static final int RISE = 3;
     static final int CHARGE = 4;
     static final int BEAM = 5;
     static final int FADE = 6;
-    static final int BACK = 7;
-    private static final int[] TICKS = {0, 30, 160, 40, 80, 200, 16, 40};
-    static final int STILL = 50;
-    static final int SWELL = 10;
-    private static final double WIDE = 4.2;
-    private static final double NARROWEST = 1.6;
-    private static final double WIDEST = 3.1;
-    private static final double SLOW = 0.25;
-    private static final double FAST = 0.34;
-    private static final int EASE = 10;
-    private static final int TURN_WAIT = 24;
-    private static final double BENDS = 3;
-    private static final double BEHIND = 75;
-    private static final double TRAINER = 90;
-    private static final double PARTNER = 0.6;
-    private static final int EVERY = 30;
-    private static final int GRACE = 5;
-    private static final double HIGH = 16;
-    private static final int SET = 26;
-    private static final double FOLLOWS = 0.4;
-    private static final float TURNS = 14;
-    static final double AHEAD = 35.7;
-    static final double UP = 9.75;
-    static final double REACH = 25;
+    static final int DESCEND = 7;
 
-    private final double scale, narrow;
-    private Vec3 from = Vec3.ZERO;
-    private Vec3 to = Vec3.ZERO;
-    private @Nullable Fighter target;
-    private @Nullable Shot shot;
+    static final int STILL_TICKS = 50;
+    static final int SWELL_TICKS = 10;
+    private static final int[] PHASE_TICKS = {0, 30, 160, 40, 80, 200, 16, 40};
+
+    private static final int SPEED_UP_TICKS = 10;
+    private static final int TURN_WAIT_TICKS = 24;
+    private static final int HIT_EVERY_TICKS = 30;
+    private static final int GRACE_TICKS = 5;
+    private static final int AIM_LOCKED_TICKS = 26;
+
+    static final double FLOWER_AHEAD = 35.7;
+    static final double PIVOT_HEIGHT = 9.75;
+    static final double FLOWER_RADIUS = 25;
+    private static final double FULL_RADIUS = 4.2;
+    private static final double MIN_START_RADIUS = 1.6;
+    private static final double MAX_START_RADIUS = 3.1;
+    private static final double START_SPEED = 0.25;
+    private static final double END_SPEED = 0.34;
+    private static final double FOLLOW_SPEED = 0.4;
+    private static final double FLY_HEIGHT = 16;
+    private static final double BEND_DEGREES = 3;
+    private static final double BEHIND_DEGREES = 75;
+    private static final double TRAINER_DAMAGE = 90;
+    private static final double PARTNER_DAMAGE_SCALE = 0.6;
+    private static final float TURN_DEGREES = 14;
+
+    private final double pixelSize = boss.pokemon.getForm().getBaseScale() * boss.pokemon.getScaleModifier() / 16;
+    private final double startRadius = Mth.clamp(FLOWER_RADIUS * pixelSize, MIN_START_RADIUS, MAX_START_RADIUS);
+    private Vec3 moveStart = Vec3.ZERO;
+    private Vec3 moveEnd = Vec3.ZERO;
+    private Vec3 hoverPos = Vec3.ZERO;
     private Vec3 spot = Vec3.ZERO;
     private Vec3 heading = Vec3.ZERO;
+    private @Nullable Fighter target;
+    private @Nullable Shot shot;
     private double speed;
-    private Vec3 over = Vec3.ZERO;
-    private long turnAt;
+    private long turnsAt;
 
     RuinBeam(MegaFight fight, ZaMoves.Move move) {
         super(fight, move, MoveAction.Placement.LINE);
-        action.damageScale = PARTNER;
-        Pokemon p = boss.pokemon;
-        this.scale = p.getForm().getBaseScale() * p.getScaleModifier() / 16;
-        this.narrow = Mth.clamp(REACH * scale, NARROWEST, WIDEST);
-        begin(SEEK);
+        action.damageScale = PARTNER_DAMAGE_SCALE;
+        startPhase(MOVE_TO_MIDDLE);
     }
 
-    @Override
-    boolean away() {
-        return phase >= AWAY;
-    }
+    @Override boolean isAway() { return phase >= RISE; }
 
-    private void begin(int next) {
-        phase = next;
-        age = 0;
-        from = boss.entity.position();
-        Vec3 middle = fight.wallCentre;
-        double floor = fight.floor(middle);
-        switch (next) {
-            case SEEK -> to = new Vec3(middle.x, floor, middle.z);
+    private void startPhase(int newPhase) {
+        enterPhase(newPhase);
+        moveStart = bossPos();
+        double floorY = fight.arena.getFloorY(fight.wallCentre);
+        switch (newPhase) {
+            case MOVE_TO_MIDDLE -> moveEnd = new Vec3(fight.wallCentre.x, floorY, fight.wallCentre.z);
             case GATHER -> {
-                fight.stepTo(boss, to);
+                fight.arena.moveTo(boss, moveEnd);
                 boss.aloft = false;
-                fight.bigStarted();
-                fight.bossRoars();
-                fight.check("");
+                startBigMove();
+                fight.phases.startDamageCheck("");
             }
-            case AWAY -> {
-                fight.checkOver();
-                target = fight.pickFocus();
-                Vec3 at = where();
-                spot = onFloor(at == null ? from.add(boss.forward().scale(4)) : at);
-                to = new Vec3(from.x, floor + HIGH, from.z);
-                fight.bodyAnim(boss, MegaFightAnims.RUIN);
+            case RISE -> {
+                fight.damageCheck = null;
+                target = fight.turns.pickFocus();
+                Vec3 targetPos = positionOf(target);
+                spot = onFloor(targetPos == null ? moveStart.add(boss.forward().scale(4)) : targetPos);
+                moveEnd = new Vec3(moveStart.x, floorY + FLY_HEIGHT, moveStart.z);
+                fight.packets.sendBodyAnimation(boss, MegaFightAnims.RUIN);
             }
             case CHARGE -> {
-                over = to;
-                fight.stepTo(boss, to);
-                MegaFightSounds.play(fight.level, boss.centre(), MegaFightSounds.charge(action.move, true), SoundSource.HOSTILE,
-                        MegaFightSounds.BOSS_VOLUME, 1f);
-                MegaFightSounds.play(fight.level, boss.centre(), MegaFightSounds.BOSS_BIG_CHARGE, SoundSource.HOSTILE,
-                        MegaFightSounds.BOSS_VOLUME, 1f);
+                hoverPos = moveEnd;
+                fight.arena.moveTo(boss, moveEnd);
+                playChargeSound(move);
+                playSound(boss.centre(), MegaFightSounds.BOSS_BIG_CHARGE);
             }
-            case BEAM -> fire();
+            case BEAM -> {
+                shot = addShot(action, spot, startRadius, 2 * PHASE_TICKS[BEAM], TRAINER_DAMAGE, HIT_EVERY_TICKS);
+                shot.graceTicks = GRACE_TICKS;
+                shot.hitTest = this::isInBeam;
+                updateShot();
+                logMove(move);
+                playBlastSound();
+            }
             case FADE -> stopShot();
-            case BACK -> to = new Vec3(from.x, floor, from.z);
-            default -> {
-            }
+            case DESCEND -> moveEnd = new Vec3(moveStart.x, floorY, moveStart.z);
         }
-        RaidDenPlus.LOGGER.debug("Mega fight {}: Light of Ruin, phase {}", fight.tick, next);
-        tell();
+        sendPhase();
     }
 
     @Override
-    boolean tick() {
-        age++;
-        if (target != null && where() == null) target = fight.pickFocus();
-        double k = Math.min(1, age / (double) TICKS[phase]);
+    boolean step() {
+        if (target != null && positionOf(target) == null) target = fight.turns.pickFocus();
+        Vec3 targetPos = positionOf(target);
+        double progress = Math.min(1, phaseTicks / (double) PHASE_TICKS[phase]);
         switch (phase) {
-            case SEEK -> {
-                glide(k, 0.6);
-                Vec3 at = nearest();
-                if (at != null) boss.turnTo(at, 1);
+            case MOVE_TO_MIDDLE -> {
+                glide(progress, 0.6);
+                if (getNearestPlayerPos() instanceof Vec3 nearestPos) boss.turnTo(nearestPos, 1);
             }
-            case GATHER -> {
-                Vec3 at = nearest();
-                boss.stand(at, 0.05, fight.tick);
-            }
-            case AWAY -> {
-                glide(k, 0);
-                Vec3 at = where();
-                if (at != null) spot = onFloor(at);
-                face();
+            case GATHER -> boss.stand(getNearestPlayerPos(), 0.05, fight.tick);
+            case RISE -> {
+                glide(progress, 0);
+                if (targetPos != null) spot = onFloor(targetPos);
+                faceSpot();
             }
             case CHARGE -> {
-                Vec3 at = where();
-                if (at != null && age < TICKS[CHARGE] - SET) {
-                    Vec3 go = onFloor(at).subtract(spot);
-                    spot = onFloor(spot.add(go.scale(Math.min(1, FOLLOWS / Math.max(1.0E-3, go.horizontalDistance())))));
+                if (targetPos != null && phaseTicks < PHASE_TICKS[CHARGE] - AIM_LOCKED_TICKS) {
+                    Vec3 toTarget = onFloor(targetPos).subtract(spot);
+                    spot = onFloor(spot.add(toTarget.scale(Math.min(1, FOLLOW_SPEED / Math.max(1.0E-3, toTarget.horizontalDistance())))));
                 }
                 hover();
             }
-            case BEAM -> sweep();
+            case BEAM -> sweepBeam(targetPos);
             case FADE -> hover();
-            case BACK -> glide(k, 0);
-            default -> {
-            }
+            case DESCEND -> glide(progress, 0);
         }
-        if (age >= TICKS[phase]) {
-            if (phase == BACK) {
-                fight.stepTo(boss, to);
-                boss.aloft = false;
-                drop();
-                return true;
-            }
-            begin(phase + 1);
-        } else if (phase >= AWAY && phase <= FADE && age % 2 == 0) {
-            tell();
+
+        if (phaseTicks < PHASE_TICKS[phase]) {
+            if (phase >= RISE && phase <= FADE && phaseTicks % 2 == 0) sendPhase();
+            return false;
         }
-        return false;
+        if (phase < DESCEND) {
+            startPhase(phase + 1);
+            return false;
+        }
+        fight.arena.moveTo(boss, moveEnd);
+        boss.aloft = false;
+        return finish();
     }
 
-    private void glide(double k, double high) {
-        double on = k * k * (3 - 2 * k);
-        Vec3 at = from.lerp(to, on);
-        fight.stepTo(boss, at.add(0, 4 * high * on * (1 - on), 0));
+    private void glide(double progress, double arcHeight) {
+        double easedProgress = easeInOut(progress);
+        fight.arena.moveTo(boss, moveStart.lerp(moveEnd, easedProgress).add(0, 4 * arcHeight * easedProgress * (1 - easedProgress), 0));
         boss.aloft = true;
     }
 
     private void hover() {
-        fight.stepTo(boss, over);
+        fight.arena.moveTo(boss, hoverPos);
         boss.aloft = true;
-        face();
+        faceSpot();
     }
 
-    private void face() {
-        Vec3 off = spot.subtract(boss.entity.position());
-        if (off.horizontalDistance() < 0.5) return;
-        boss.faceYaw(boss.entity.getYRot() + Mth.clamp(Mth.wrapDegrees(boss.yawTo(spot) - boss.entity.getYRot()), -TURNS, TURNS));
+    private void faceSpot() {
+        if (spot.subtract(bossPos()).horizontalDistance() < 0.5) return;
+        float yaw = boss.entity.getYRot();
+        boss.faceYaw(yaw + Mth.clamp(Mth.wrapDegrees(boss.yawTo(spot) - yaw), -TURN_DEGREES, TURN_DEGREES));
     }
 
-    private void fire() {
-        ZaMoves.Attack attack = action.move.attacks().getFirst();
-        shot = new Shot(action, attack, attack.bullets().getFirst(), spot, Vec3.ZERO, fight.tick + 2L * TICKS[BEAM], narrow);
-        shot.starts = fight.tick;
-        shot.repeatEvery = EVERY;
-        shot.trainer = TRAINER;
-        shot.grace = GRACE;
-        shot.where = this::in;
-        aim();
-        fight.add(shot);
-        fight.log(boss,
-                Component.translatable("raid_den_plus.megafight.log.used", boss.pokemon.getDisplayName(false), fight.moveName(action.move)),
-                action.move);
-        blast();
+    private void playBlastSound() {
+        playSound(getFlowerPos(), MegaFightSounds.BOSS_BIG_RELEASE);
+        playReleaseSound(move, getFlowerPos());
     }
 
-    private void blast() {
-        MegaFightSounds.play(fight.level, flower(), MegaFightSounds.BOSS_BIG_RELEASE, SoundSource.HOSTILE, MegaFightSounds.BOSS_VOLUME, 1f);
-        MegaFightSounds.play(fight.level, flower(), MegaFightSounds.release(action.move, true), SoundSource.HOSTILE,
-                MegaFightSounds.BOSS_VOLUME, 1f);
-    }
-
-    private void sweep() {
-        if (age == STILL) {
-            blast();
-        } else if (age > STILL && (age - STILL) % 40 == 0) {
-            MegaFightSounds.play(fight.level, flower(), MegaFightSounds.release(action.move, true), SoundSource.HOSTILE,
-                    MegaFightSounds.BOSS_VOLUME * 0.7f, 0.8f);
+    private void sweepBeam(@Nullable Vec3 targetPos) {
+        if (phaseTicks == STILL_TICKS) playBlastSound();
+        else if (phaseTicks > STILL_TICKS && (phaseTicks - STILL_TICKS) % 40 == 0) {
+            playSound(getFlowerPos(), MegaFightSounds.getReleaseSound(move, true), 0.7f, 0.8);
         }
-        Vec3 at = where();
-        if (age > STILL + SWELL && at != null) hunt(at);
+        if (phaseTicks > STILL_TICKS + SWELL_TICKS && targetPos != null) chase(targetPos);
         hover();
-        aim();
+        updateShot();
     }
 
-    private void hunt(Vec3 at) {
-        double top = Mth.lerp(Mth.clamp((age - STILL) / (double) (TICKS[BEAM] - STILL), 0, 1), SLOW, FAST);
-        double go = top;
-        Vec3 off = new Vec3(at.x - spot.x, 0, at.z - spot.z);
-        double far = off.length();
-        if (far < 0.2) {
-            go = 0;
+    private void chase(Vec3 targetPos) {
+        double maxSpeed = Mth.lerp(Mth.clamp((phaseTicks - STILL_TICKS) / (double) (PHASE_TICKS[BEAM] - STILL_TICKS), 0, 1), START_SPEED,
+                END_SPEED);
+        double wantedSpeed = maxSpeed;
+        Vec3 toTarget = horizontalOffset(spot, targetPos);
+        double distance = toTarget.length();
+        if (distance < 0.2) {
+            wantedSpeed = 0;
         } else {
-            Vec3 want = off.scale(1 / far);
-            if (heading == Vec3.ZERO) heading = want;
-            double round = Math.toDegrees(Mth.atan2(heading.x * want.z - heading.z * want.x, heading.dot(want)));
-            if (Math.abs(round) > BEHIND) {
-                if (turnAt == 0) {
-                    turnAt = fight.tick + TURN_WAIT;
-                } else if (fight.tick >= turnAt) {
-                    heading = want;
+            Vec3 wantedHeading = toTarget.scale(1 / distance);
+            if (heading == Vec3.ZERO) heading = wantedHeading;
+            double degrees = Math.toDegrees(Mth.atan2(heading.x * wantedHeading.z - heading.z * wantedHeading.x,
+                    heading.dot(wantedHeading)));
+            if (Math.abs(degrees) > BEHIND_DEGREES) {
+                if (turnsAt == 0) {
+                    turnsAt = fight.tick + TURN_WAIT_TICKS;
+                } else if (fight.tick >= turnsAt) {
+                    heading = wantedHeading;
                     speed = 0;
-                    turnAt = 0;
+                    turnsAt = 0;
                 }
             } else {
-                turnAt = 0;
-                double by = Math.toRadians(Mth.clamp(round, -BENDS, BENDS));
-                double c = Math.cos(by);
-                double s = Math.sin(by);
-                heading = new Vec3(heading.x * c - heading.z * s, 0, heading.x * s + heading.z * c).normalize();
-                go = Math.min(top, far);
+                turnsAt = 0;
+                heading = BeamAct.rotate(heading, Mth.clamp(degrees, -BEND_DEGREES, BEND_DEGREES)).normalize();
+                wantedSpeed = Math.min(maxSpeed, distance);
             }
         }
-        speed += Mth.clamp(go - speed, -top / EASE, top / EASE);
+        speed += Mth.clamp(wantedSpeed - speed, -maxSpeed / SPEED_UP_TICKS, maxSpeed / SPEED_UP_TICKS);
         spot = onFloor(spot.add(heading.scale(speed)));
     }
 
-    private void aim() {
-        if (shot == null) return;
+    private void updateShot() {
         shot.pos = spot.add(0, 1, 0);
-        shot.radius = radius();
+        shot.radius = getRadius();
     }
 
-    private boolean in(AABB box) {
-        Vec3 way = spot.subtract(flower()).normalize();
-        double r = radius() + box.getXsize() / 2;
+    private boolean isInBeam(AABB box) {
+        Vec3 direction = spot.subtract(getFlowerPos()).normalize();
+        double radius = getRadius() + box.getXsize() / 2;
         for (int i = 0; i <= 4; i++) {
-            Vec3 off = new Vec3((box.minX + box.maxX) / 2, Mth.lerp(i / 4.0, box.minY, box.maxY), (box.minZ + box.maxZ) / 2).subtract(spot);
-            if (off.subtract(way.scale(off.dot(way))).length() <= r) return true;
+            Vec3 offset = new Vec3((box.minX + box.maxX) / 2, Mth.lerp(i / 4.0, box.minY, box.maxY), (box.minZ + box.maxZ) / 2)
+                    .subtract(spot);
+            if (offset.subtract(direction.scale(offset.dot(direction))).length() <= radius) return true;
         }
         return false;
     }
 
-    private Vec3 onFloor(Vec3 at) {
-        Vec3 in = fight.inside(at, 0.5);
-        return new Vec3(in.x, fight.floor(in), in.z);
+    private Vec3 onFloor(Vec3 pos) {
+        Vec3 inside = fight.arena.keepInArena(pos, 0.5);
+        return new Vec3(inside.x, fight.arena.getFloorY(inside), inside.z);
     }
 
-    private double radius() {
-        return phase < BEAM ? narrow : Mth.lerp(Mth.clamp((age - STILL) / (double) SWELL, 0, 1), narrow, WIDE);
+    private double getRadius() {
+        if (phase < BEAM) return startRadius;
+        if (phase > BEAM) return FULL_RADIUS;
+        return Mth.lerp(Mth.clamp((phaseTicks - STILL_TICKS) / (double) SWELL_TICKS, 0, 1), startRadius,
+                FULL_RADIUS);
     }
 
-    private Vec3 flower() {
-        Vec3 turns = boss.entity.position().add(0, UP * scale, 0);
-        return turns.add(spot.subtract(turns).normalize().scale(AHEAD * scale));
+    private Vec3 getFlowerPos() {
+        Vec3 pivot = bossPos().add(0, PIVOT_HEIGHT * pixelSize, 0);
+        return pivot.add(spot.subtract(pivot).normalize().scale(FLOWER_AHEAD * pixelSize));
     }
 
-    private @Nullable Vec3 where() {
-        return target == null ? null : fight.standing(target);
-    }
-
-    private @Nullable Vec3 nearest() {
-        ServerPlayer p = null;
-        for (ServerPlayer each : fight.players()) {
-            if (p == null || each.distanceToSqr(boss.entity) < p.distanceToSqr(boss.entity)) p = each;
-        }
-        return p == null ? null : p.position();
+    private @Nullable Vec3 getNearestPlayerPos() {
+        return fight.getPlayers().stream().map(ServerPlayer::position)
+                .reduce((a, b) -> b.distanceToSqr(bossPos()) < a.distanceToSqr(bossPos()) ? b : a).orElse(null);
     }
 
     private void stopShot() {
-        if (shot != null) shot.spent = true;
+        endShot(shot);
         shot = null;
     }
 
     @Override
-    void drop() {
+    void cleanUp() {
         stopShot();
-        phase = OFF;
-        age = 0;
-        tell();
+        enterPhase(OFF);
+        sendPhase();
     }
 
     @Override
-    List<MegaFightNet.Mark> marks() {
+    List<MegaFightNet.Mark> getMarks() {
         if (phase != CHARGE) return List.of();
-        return List.of(new MegaFightNet.Mark(action.id * 8 + MegaFightNet.MARK_RING, MegaFightNet.MARK_RING, (float) spot.x, (float) spot.y,
-                (float) spot.z, (float) narrow, 0, 0, 0, age, TICKS[CHARGE]));
+        return List.of(createRingMark(action.id * 8 + MegaFightNet.MARK_RING, spot, spot.y, startRadius, phaseTicks, PHASE_TICKS[CHARGE]));
     }
 
-    private void tell() {
-        Vec3 f = phase < AWAY ? boss.entity.position().add(0, boss.entity.getBbHeight(), 0) : flower();
-        Vec3 at = phase < AWAY ? new Vec3(f.x, fight.floor(f), f.z) : spot;
-        fight.fx(MegaFightNet.FX_RUIN, action, phase, f, new Vec3(at.x - f.x, at.y, at.z - f.z), radius(), TICKS[phase], 0, 0);
+    private void sendPhase() {
+        Vec3 flowerPos = phase < RISE ? bossPos().add(0, boss.entity.getBbHeight(), 0) : getFlowerPos();
+        Vec3 floorPos = spot;
+        if (phase < RISE) floorPos = new Vec3(flowerPos.x, fight.arena.getFloorY(flowerPos), flowerPos.z);
+        // Tells everyone where the beam is. The phase gets sent as the target and y is the floor's real height
+        fight.packets.sendEffect(MegaFightNet.FX_RUIN, action, phase, flowerPos,
+                new Vec3(floorPos.x - flowerPos.x, floorPos.y, floorPos.z - flowerPos.z), getRadius(), PHASE_TICKS[phase], 0, 0);
     }
 }

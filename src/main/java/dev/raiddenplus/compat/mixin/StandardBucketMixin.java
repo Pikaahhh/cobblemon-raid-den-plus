@@ -11,13 +11,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.Set;
 
-/** Makes Raid Dens' boss buckets work with the standard dens' copies of their bosses. */
+// Standard dens use copies of Raid Dens' bosses and the buckets don't know about those
 @Mixin(value = RaidBucket.class, remap = false)
 public abstract class StandardBucketMixin {
-    @Shadow
-    private Set<ResourceLocation> includeBosses;
-    @Shadow
-    private Set<ResourceLocation> excludeBosses;
+    @Shadow private Set<ResourceLocation> includeBosses;
+    @Shadow private Set<ResourceLocation> excludeBosses;
 
     @Inject(method = "resolveRaidBosses", at = @At("TAIL"))
     private void raid_den_plus$bothKinds(CallbackInfo info) {

@@ -8,56 +8,57 @@ import org.jetbrains.annotations.Nullable;
 import java.util.HashMap;
 import java.util.Map;
 
-/** What a partner's move leaves in the arena for as long as it works, in the move's own look. */
 final class LastingFx {
-    private static final double STANDS = 0.5;
-    private static final double STOOD = 1.6;
-    private static final double GONE = 2.6;
-    private static final double TALL = 2.6;
+    private static final double LOOP_START = 0.5;
+    private static final double LOOP_END = 1.6;
+    private static final double FADED_OUT = 2.6;
+    private static final double USER_HEIGHT = 2.6;
+    private static final Map<Integer, LastingEffect> ACTIVE = new HashMap<>();
 
-    private static final class Lasting {
+    private static final class LastingEffect {
         final HandFx.Use use;
-        final boolean room;
-        final double start;
-        double ends;
+        final boolean isTrickRoom;
+        final double startTime;
+        double endTime;
 
-        Lasting(HandFx.Use use, boolean room, double start, double ends) {
+        LastingEffect(HandFx.Use use, boolean isTrickRoom, double startTime, double endTime) {
             this.use = use;
-            this.room = room;
-            this.start = start;
-            this.ends = ends;
+            this.isTrickRoom = isTrickRoom;
+            this.startTime = startTime;
+            this.endTime = endTime;
         }
 
-        double at(double now) {
-            double t = now - start;
-            if (!room) return t > use.fx.length(use) ? -1 : t;
-            double stood = use.release + STANDS;
-            double since = now - Math.max(ends, start + use.release);
-            if (since > 0) return since > GONE - STOOD ? -1 : use.release + STOOD + since;
-            return t < stood ? t : stood + (t - stood) % (STOOD - STANDS);
+        // -1 once it's over. Trick Room keeps repeating the part where its walls are up until it ends
+        double getEffectTime(double now) {
+            double time = now - startTime;
+            double loopStart = use.releaseTime + LOOP_START;
+            double sinceEnd = now - Math.max(endTime, startTime + use.releaseTime);
+            if (!isTrickRoom) {
+                return time > use.effect.getDuration(use) ? -1 : time;
+            }
+            if (sinceEnd > 0) {
+                if (sinceEnd > FADED_OUT - LOOP_END) return -1;
+                return use.releaseTime + LOOP_END + sinceEnd;
+            }
+            if (time < loopStart) return time;
+            return loopStart + (time - loopStart) % (LOOP_END - LOOP_START);
         }
     }
 
-    private static final Map<Integer, Lasting> ALL = new HashMap<>();
-
-    private LastingFx() {
-    }
+    private LastingFx() {}
 
     static void register() {
-        HandFxClient.EXTRAS.add(new HandFxClient.Extra() {
-            @Override
-            public boolean on() {
-                return !ALL.isEmpty() && MegaFightClient.active();
-            }
+        HandFxRenderer.EXTRAS.add(new HandFxClient.Extra() {
+            @Override public boolean isActive() { return !ACTIVE.isEmpty() && MegaFightClient.isActive(); }
 
             @Override
-            public void draw(double now, MaxMoveFx.Painter p) {
+            public void draw(double now, MaxMoveFx.Painter painter) {
                 try {
-                    ALL.values().removeIf(l -> l.at(now) < 0);
-                    for (Lasting l : ALL.values()) {
-                        p.clock = l.at(now);
-                        p.phase = 0;
-                        l.use.fx.draw(l.use, p.clock, p);
+                    ACTIVE.values().removeIf(lasting -> lasting.getEffectTime(now) < 0);
+                    for (LastingEffect lasting : ACTIVE.values()) {
+                        painter.clock = lasting.getEffectTime(now);
+                        painter.phase = 0;
+                        lasting.use.effect.draw(lasting.use, painter.clock, painter);
                     }
                 } catch (RuntimeException e) {
                     RaidDenPlus.LOGGER.error("Mega fight: what a move left in the arena couldn't be drawn and was stopped", e);
@@ -67,38 +68,40 @@ final class LastingFx {
         });
     }
 
-    static void clear() {
-        ALL.clear();
-    }
+    static void clear() { ACTIVE.clear(); }
 
-    static void handle(MegaFightNet.Fx fx, HandFx.@Nullable Use by, double t) {
+    static void handle(MegaFightNet.Fx fx, HandFx.@Nullable Use partnerUse, double effectTime) {
         double now = HandFxClient.now();
-        Lasting was = ALL.get(fx.target());
+        double seconds = fx.ticks() / 20.0;
         if (fx.ticks() <= 0) {
-            if (was != null) was.ends = Math.min(was.ends, now);
-            if (by != null && by.fight) by.shots.clear();
+            LastingEffect previous = ACTIVE.get(fx.target());
+            if (previous != null) previous.endTime = Math.min(previous.endTime, now);
+            if (partnerUse != null && partnerUse.isMegaFight) partnerUse.shots.clear();
             return;
         }
-        if (by == null || !by.fight) return;
-        double seconds = fx.ticks() / 20.0;
-        boolean room = by.move.equals("trickroom");
-        HandFx.Use use = new HandFx.Use(by.move, by.num, by.type, false, false, by.area, by.seed, by.fx);
-        use.staged = true;
-        use.radius = by.radius;
-        if (room) {
-            if (by.shots.isEmpty()) return;
-            use.charge = use.release = by.release;
-            use.loop = seconds + GONE;
-            use.spot = by.spot;
-            use.user = by.user != null ? by.user : new Body(fx.x(), fx.y(), fx.z(), 1.8, 0.6);
-            use.shots.addAll(by.shots);
-            by.shots.clear();
+
+        if (partnerUse == null || !partnerUse.isMegaFight) return;
+
+        boolean isTrickRoom = partnerUse.move.equals("trickroom");
+        if (isTrickRoom && partnerUse.shots.isEmpty()) return;
+        HandFx.Use use = new HandFx.Use(partnerUse.move, partnerUse.moveNumber, partnerUse.type, false, false, partnerUse.isArea,
+                partnerUse.seed, partnerUse.effect);
+        use.isStaged = true;
+        use.radius = partnerUse.radius;
+        if (isTrickRoom) {
+            use.chargeSeconds = use.releaseTime = partnerUse.releaseTime;
+            use.loopSeconds = seconds + FADED_OUT;
+            use.targetPos = partnerUse.targetPos;
+            if (partnerUse.user != null) use.user = partnerUse.user;
+            else use.user = new Body(fx.x(), fx.y(), fx.z(), 1.8, 0.6);
+            use.shots.addAll(partnerUse.shots);
+            partnerUse.shots.clear();
         } else {
-            use.charge = use.dropped = seconds;
-            use.spot = new double[]{fx.x() + fx.dx() * 4, fx.y(), fx.z() + fx.dz() * 4};
-            use.user = new Body(fx.x(), fx.y(), fx.z(), TALL, 1);
+            use.chargeSeconds = use.stopTime = seconds;
+            use.targetPos = new double[]{fx.x() + fx.dx() * 4, fx.y(), fx.z() + fx.dz() * 4};
+            use.user = new Body(fx.x(), fx.y(), fx.z(), USER_HEIGHT, 1);
         }
-        use.own = use.user;
-        ALL.put(fx.target(), new Lasting(use, room, room ? now - t : now, now + seconds));
+        use.ownBody = use.user;
+        ACTIVE.put(fx.target(), new LastingEffect(use, isTrickRoom, isTrickRoom ? now - effectTime : now, now + seconds));
     }
 }
