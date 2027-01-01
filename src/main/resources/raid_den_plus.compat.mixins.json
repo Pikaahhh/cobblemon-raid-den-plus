@@ -3,6 +3,7 @@
   "package": "dev.raiddenplus.compat.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "AsymmetricBattleFormatsMixin",
     "RaidCrystalBlockEntityMixin",
     "RaidReloadMixin",
     "RaidRegistryMixin",
